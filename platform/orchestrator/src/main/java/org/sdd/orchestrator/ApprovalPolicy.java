@@ -1,0 +1,144 @@
+package org.sdd.orchestrator;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+
+/** Доверенная матрица: проверяемая конфигурация, без произвольных выражений и исполняемых скриптов. */
+public final class ApprovalPolicy {
+    /** Ролевые полномочия людей назначаются оператором IAM/пилота, не матрицей. */
+    public static final List<String> ROLES=List.of("product","analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security");
+    /** Правила по всем логическим артефактам. */
+    public record Rule(String owner,List<String> reviewers,boolean architectureReviewer,boolean externalReviewer,
+                       String mode,int dueHours,int reminderMinutes,int escalationHours,String escalationRole,boolean delegation) {}
+    /** Настройки назначения и матрица; опубликованные версии неизменяемы. */
+    public record Config(Map<String,Rule> rules,Map<String,String> assignees) {}
+    /** Выбранная DMN ветвь с явно определёнными ролями. */
+    public record Route(String type,String owner,List<String> reviewers,String mode,int dueHours,int reminderMinutes,
+                        int escalationHours,String escalationRole,boolean delegation,boolean externalEvidence) {}
+    /** Минимальные правила, исключающие удаление независимого QA/ИТ-лида через настройку. */
+    private static Rule floor(String owner,String... reviewers) {
+        return new Rule(owner,List.of(reviewers),false,false,"PARALLEL",24,60,4,"lead",true);
+    }
+    /** Базовая политика — проект для публикации ответственным человеком. */
+    public static Map<String,Rule> defaults() {
+        Map<String,Rule> rules=new LinkedHashMap<>();
+        rules.put("STORY",floor("product","analyst"));
+        rules.put("REQUIREMENTS",floor("analyst","architect","qa"));
+        rules.put("ARCHITECTURE",floor("architect","lead"));
+        rules.put("API",floor("architect","analyst","developer","qa","sdet"));
+        rules.put("TEST_PLAN",floor("qa","analyst"));
+        rules.put("CONTRACT_TESTS",floor("sdet","qa"));
+        rules.put("IMPLEMENTATION_PLAN",floor("lead","developer"));
+        rules.put("CODE",new Rule("lead",List.of("developer","peer","qa"),true,false,"PARALLEL",24,60,4,"lead",true));
+        rules.put("AUTOTESTS",floor("sdet","qa","lead"));
+        rules.put("QUALITY_REVIEW",floor("qa","lead"));
+        rules.put("DEVELOPER_REVIEW",floor("peer","lead"));
+        rules.put("ARCHITECTURE_REVIEW",floor("architect","lead"));
+        rules.put("PR_REVIEW",floor("lead","peer","qa"));
+        rules.put("DEPLOYMENT",floor("devops","lead","operations"));
+        rules.put("RUNBOOK",floor("operations","devops"));
+        rules.put("RELEASE_REVIEW",floor("lead","qa","devops","operations"));
+        return java.util.Collections.unmodifiableMap(rules);
+    }
+    /** Проверяет структуру, обязательный минимум и существование полномочий назначенных людей. */
+    public static void validate(Config config,Map<String,Set<String>> directory) {
+        require(config!=null&&config.rules()!=null&&config.assignees()!=null&&config.rules().keySet().equals(defaults().keySet()),"policy-types");
+        for(var entry:config.assignees().entrySet()) {
+            require(ROLES.contains(entry.getKey())&&entry.getValue()!=null&&directory.getOrDefault(entry.getValue(),Set.of()).contains(entry.getKey()),"assignee-not-eligible");
+        }
+        for(var entry:defaults().entrySet()) {
+            String type=entry.getKey();
+            Rule min=entry.getValue(),r=config.rules().get(type);
+            require(r!=null&&min.owner().equals(r.owner())&&r.reviewers()!=null&&r.reviewers().containsAll(min.reviewers()),"mandatory-roles");
+            require(!min.architectureReviewer()||r.architectureReviewer(),"mandatory-architect");
+            require(List.of("PARALLEL","SEQUENTIAL").contains(r.mode())&&r.dueHours()>=1&&r.dueHours()<=720
+                    &&r.reminderMinutes()>=0&&r.reminderMinutes()<=r.dueHours()*60
+                    &&r.escalationHours()>=0&&r.escalationHours()<=720&&ROLES.contains(r.escalationRole()),"policy-limits");
+            require(r.reviewers().size()<=ROLES.size()&&new TreeSet<>(r.reviewers()).size()==r.reviewers().size()
+                    &&ROLES.containsAll(r.reviewers())&&!r.reviewers().contains(r.owner()),"reviewer-roles");
+            require(!(r.architectureReviewer()&&"architect".equals(r.owner())),"conditional-owner");
+            for(boolean arch:List.of(false,true)) for(boolean external:List.of(false,true)) {
+                Route route=route(type,r,arch,external);
+                List<String> actors=new ArrayList<>();
+                for(String role:participants(route)) {
+                    String actor=config.assignees().get(role);
+                    require(actor!=null&&directory.getOrDefault(actor,Set.of()).contains(role),"assignee-required");
+                    require(!actors.contains(actor),"independent-assignees-required");
+                    actors.add(actor);
+                }
+                require(config.assignees().containsKey(r.escalationRole()),"escalation-assignee-required");
+            }
+        }
+    }
+    /** Расчёт ожидаемой строки DMN; результат движка сравнивается с этой политикой. */
+    public static Route route(String type,Rule rule,boolean arch,boolean external) {
+        List<String> reviewers=new ArrayList<>(rule.reviewers());
+        if(arch&&rule.architectureReviewer()&&!reviewers.contains("architect")) reviewers.add("architect");
+        if(external&&rule.externalReviewer()&&!reviewers.contains("security")&&!"security".equals(rule.owner())) reviewers.add("security");
+        boolean manual=external&&List.of("ARCHITECTURE","API").contains(type);
+        return new Route(type,rule.owner(),List.copyOf(reviewers),rule.mode(),rule.dueHours(),rule.reminderMinutes(),
+                rule.escalationHours(),rule.escalationRole(),rule.delegation(),manual);
+    }
+    /** Владелец утверждает после всех независимых согласующих. */
+    public static List<String> participants(Route route) {
+        List<String> roles=new ArrayList<>(route.reviewers());roles.add(route.owner());return List.copyOf(roles);
+    }
+    /** Детерминированная идентификация версии: допустимые значения не содержат XML/UEL. */
+    public static String key(UUID id) {return "approval_"+id.toString().replace("-","");}
+    /** Генерирует стандартную таблицу DMN для трёх входов и выбранного маршрута. */
+    public static String dmn(UUID id,Config config) {
+        String key=key(id);
+        StringBuilder b=new StringBuilder("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="definitions" name="Approval matrix" namespace="urn:sdd:approval">
+            <decision id="%s" name="Artifact approval">
+            <decisionTable id="table" hitPolicy="UNIQUE">
+              <input id="type"><inputExpression typeRef="string"><text>artifactType</text></inputExpression></input>
+              <input id="arch"><inputExpression typeRef="boolean"><text>architectureImpact</text></inputExpression></input>
+              <input id="external"><inputExpression typeRef="boolean"><text>externalApproval</text></inputExpression></input>
+              <output id="route" name="routeKey" typeRef="string"/>
+            """.formatted(key));
+        int index=0;
+        for(String type:defaults().keySet()) for(boolean arch:List.of(false,true)) for(boolean external:List.of(false,true)) {
+            b.append("<rule id=\"r").append(++index).append("\"><inputEntry><text>\"").append(type)
+                .append("\"</text></inputEntry><inputEntry><text>").append(arch)
+                .append("</text></inputEntry><inputEntry><text>").append(external)
+                .append("</text></inputEntry><outputEntry><text>\"").append(routeKey(route(type,config.rules().get(type),arch,external)))
+                .append("\"</text></outputEntry></rule>\n");
+        }
+        return b.append("</decisionTable></decision></definitions>\n").toString();
+    }
+    /** Маршрут содержит весь набор параметров, поэтому DMN закрепляет не только тип. */
+    public static String routeKey(Route r) {
+        return Workflow.hash(r.type()+"|"+r.owner()+"|"+String.join(",",r.reviewers())+"|"+r.mode()+"|"+
+            r.dueHours()+"|"+r.reminderMinutes()+"|"+r.escalationHours()+"|"+r.escalationRole()+"|"+r.delegation()+"|"+r.externalEvidence());
+    }
+    /** Две безопасные BPMN схемы; пользователь управляет только конфигурацией. */
+    public static String bpmn(UUID id,boolean sequential) {
+        String key=key(id)+(sequential?"_sequential":"_parallel");
+        return """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" targetNamespace="urn:sdd:approval">
+              <process id="%s" name="Artifact approval" isExecutable="true">
+                <startEvent id="start"/>
+                <sequenceFlow id="s1" sourceRef="start" targetRef="review"/>
+                <userTask id="review" name="Specialist review" flowable:assignee="${reviewer}">
+                  <multiInstanceLoopCharacteristics isSequential="%s" flowable:collection="reviewers" flowable:elementVariable="reviewer"/>
+                </userTask>
+                <sequenceFlow id="s2" sourceRef="review" targetRef="owner"/>
+                <userTask id="owner" name="Owner approval" flowable:assignee="${owner}"/>
+                <sequenceFlow id="s3" sourceRef="owner" targetRef="end"/>
+                <endEvent id="end"/>
+              </process>
+            </definitions>
+            """.formatted(key,sequential);
+    }
+    /** Условия запрета не зависят от UI. */
+    private static void require(boolean valid,String code) {if(!valid)throw new IllegalArgumentException(code);}
+    private ApprovalPolicy() {}
+}
