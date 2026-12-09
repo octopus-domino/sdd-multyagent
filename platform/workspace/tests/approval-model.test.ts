@@ -1,0 +1,13 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { previewRoute, approvalsReady } from "../src/approval-model.ts";
+import type { ApprovalRule,RunApprovalView } from "../src/approval-types.ts";
+const rule:ApprovalRule={owner:"lead",reviewers:["peer","qa"],architectureReviewer:true,externalReviewer:true,securityReviewer:true,mode:"PARALLEL",dueHours:24,reminderMinutes:60,escalationHours:4,escalationRole:"lead",delegation:true};
+test("local code does not require architect",()=>assert.deepEqual(previewRoute("CODE",rule,false,false,false).reviewers,["peer","qa"]));
+test("architecture and security join once",()=>assert.deepEqual(previewRoute("CODE",rule,true,true,true).reviewers,["peer","qa","architect","security"]));
+test("preview does not mutate policy",()=>assert.deepEqual(rule.reviewers,["peer","qa"]));
+test("external evidence only when required",()=>{assert.equal(previewRoute("API",rule,false,true,false).externalEvidence,true);assert.equal(previewRoute("CODE",rule,false,true,false).externalEvidence,false)});
+const view=()=>({runVersion:2,synchronized:true,stored:{syncedRunVersion:2,state:{policyId:"p",activeKeys:{code:"r"},rounds:[{id:"r",policyId:"p",status:"APPROVED",slots:[{status:"APPROVE"}]}]}}} as unknown as RunApprovalView);
+test("exact active approvals enable the UI hint",()=>assert.equal(approvalsReady(view(),2),true));
+test("stale version fails closed",()=>assert.equal(approvalsReady(view(),3),false));
+test("negative and incomplete approvals fail closed",()=>{const v=view();v.stored!.state.rounds[0].slots[0].status="REJECT";assert.equal(approvalsReady(v,2),false);v.stored!.state.activeKeys={};assert.equal(approvalsReady(v,2),false)});

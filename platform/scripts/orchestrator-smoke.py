@@ -4,6 +4,7 @@ import json
 import os
 import time
 import uuid
+from approval_fixture import ensure_policy, complete_approvals
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.error import HTTPError
@@ -59,6 +60,7 @@ def decision(path, token, state, action, **kwargs):
 
 def main():
     """Проверяет передачу результатов, три независимых согласования, доработку и отзыв знаний."""
+    ensure_policy(call, O)
     suffix = uuid.uuid4().hex
     marker = "marker" + suffix
     doc = "/v1/documents/DEMO-" + suffix
@@ -80,14 +82,18 @@ def main():
     call(O, path + "/decision", "SDD_ORCHESTRATOR_SUBMIT_TOKEN", body, 403)
     call(O, path + "/decision", "SDD_ORCHESTRATOR_DESIGN_TOKEN",
          dict(body, snapshotSha256="0" * 64), 409)
+    # Переход запрещён, даже если у человека есть право закрытия этапа.
+    call(O, path + "/decision", "SDD_ORCHESTRATOR_DESIGN_TOKEN", body, 409)
     missing = dict(body)
     del missing["externalRef"]
     call(O, path + "/decision", "SDD_ORCHESTRATOR_DESIGN_TOKEN", missing, 409)
     decision(path, "SDD_ORCHESTRATOR_DESIGN_TOKEN", gate, "REWORK", feedback="Учебная доработка")
     gate2 = wait_gate(path, "DESIGN")
     assert len(gate2["history"]) == 10 and gate2["snapshotSha256"] != gate["snapshotSha256"]
+    complete_approvals(call,O,start["id"],exercise=True)
     decision(path, "SDD_ORCHESTRATOR_DESIGN_TOKEN", gate2, "APPROVE", externalRef="SYNTHETIC-ONLY")
     quality = wait_gate(path, "IMPLEMENT")
+    complete_approvals(call,O,start["id"])
     # Выполняем именно проверенные Java-исходники и тесты.
     drafts = call(O, path + "/drafts", "SDD_ORCHESTRATOR_SUBMIT_TOKEN")
     submitted = {p: text for d in drafts if d["stepId"] in ("code", "automated-tests")
@@ -102,6 +108,7 @@ def main():
     quality = decision(path, "SDD_ORCHESTRATOR_QUALITY_TOKEN", quality, "QA_PASS", evidenceRef=receipt["receiptId"])
     decision(path, "SDD_ORCHESTRATOR_LEAD_TOKEN", quality, "APPROVE", evidenceRef=receipt["receiptId"])
     release = wait_gate(path, "RELEASE")
+    complete_approvals(call,O,start["id"])
     final = decision(path, "SDD_ORCHESTRATOR_RELEASE_TOKEN", release, "APPROVE")
     assert final["status"] == "COMPLETE" and len(final["history"]) == 19
     drafts = call(O, path + "/drafts", "SDD_ORCHESTRATOR_SUBMIT_TOKEN")

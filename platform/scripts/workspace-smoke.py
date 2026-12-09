@@ -3,6 +3,7 @@ import json
 import os
 import time
 import uuid
+from approval_fixture import ensure_policy
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.error import HTTPError
 
@@ -39,6 +40,7 @@ def call(base, path, token, body=None, expected=200, events=False):
 
 def main():
     """Проверяет настоящие данные, ограничения доступа, замечание и события консультации."""
+    ensure_policy(call,O)
     suffix = uuid.uuid4().hex
     marker = "workspace" + suffix
     path = "/v1/documents/WS-" + suffix
