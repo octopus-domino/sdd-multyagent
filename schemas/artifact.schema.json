@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "artifactId",
+    "storyId",
+    "revision",
+    "ownerRole",
+    "status",
+    "dependencies"
+  ],
+  "properties": {
+    "artifactId": {
+      "type": "string"
+    },
+    "storyId": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "string"
+    },
+    "ownerRole": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "DRAFT",
+        "PROPOSED",
+        "APPROVED",
+        "SUPERSEDED"
+      ]
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "commit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "additionalProperties": false
+}

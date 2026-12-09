@@ -1,0 +1,8 @@
+status: DRAFT
+storyId: null
+systems: []
+services: []
+interfaces: []
+relationships: []
+views: [conceptual, system_interfaces, application]
+sourceRevision: null

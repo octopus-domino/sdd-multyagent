@@ -1,0 +1,4 @@
+status: DRAFT
+systems: [{id: DEMO-CONSUMER}, {id: DEMO-PKI}]
+services: [{id: DEMO-VALIDATOR, system: DEMO-PKI}]
+interfaces: [{id: DEMO-IF-01, from: DEMO-CONSUMER, to: DEMO-VALIDATOR, contract: 06-openapi.yaml}]

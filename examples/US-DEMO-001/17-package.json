@@ -1,0 +1,15 @@
+{
+  "status": "DRAFT",
+  "storyId": "US-DEMO-001",
+  "revision": "0.1",
+  "files": [
+    "02-requirements.md",
+    "03-architecture.md",
+    "04-adr.md",
+    "05-model.yaml",
+    "06-openapi.yaml"
+  ],
+  "commit": null,
+  "hashes": null,
+  "transferAuthorized": false
+}
