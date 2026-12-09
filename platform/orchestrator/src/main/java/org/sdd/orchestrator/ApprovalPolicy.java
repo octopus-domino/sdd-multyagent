@@ -34,7 +34,7 @@ public final class ApprovalPolicy {
         rules.put("TEST_PLAN",floor("qa","analyst"));
         rules.put("CONTRACT_TESTS",floor("sdet","qa"));
         rules.put("IMPLEMENTATION_PLAN",floor("lead","developer"));
-        rules.put("CODE",new Rule("lead",List.of("developer","peer","qa"),true,false,"PARALLEL",24,60,4,"lead",true));
+        rules.put("CODE",new Rule("lead",List.of("peer","qa"),true,false,"PARALLEL",24,60,4,"lead",true));
         rules.put("AUTOTESTS",floor("sdet","qa","lead"));
         rules.put("QUALITY_REVIEW",floor("qa","lead"));
         rules.put("DEVELOPER_REVIEW",floor("peer","lead"));
