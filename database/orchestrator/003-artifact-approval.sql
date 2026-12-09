@@ -3,7 +3,7 @@ BEGIN;
 CREATE TABLE orchestration.approval_policy (
   scope text NOT NULL, id uuid NOT NULL, version integer NOT NULL CHECK(version>0),
   config jsonb NOT NULL, sha256 text NOT NULL CHECK(sha256 ~ '^[0-9a-f]{64}$'),
-  author text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  author text NOT NULL, dmn_xml text NOT NULL, parallel_xml text NOT NULL, sequential_xml text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(scope,id), UNIQUE(scope,version)
 );
 CREATE TABLE orchestration.approval_active (

@@ -73,8 +73,9 @@ public class ApprovalEngine {
     @Transactional(readOnly=true)
     public Map<String,Object> policy(String scope,UUID id) {
         store.scope(scope);Policy policy=store.policy(scope,id);
-        return Map.of("policy",policy,"dmn",ApprovalPolicy.dmn(id,policy.config()),"parallelBpmn",ApprovalPolicy.bpmn(id,false),
-            "sequentialBpmn",ApprovalPolicy.bpmn(id,true));
+        var definitions=store.definitions(scope,id);
+        return Map.of("policy",policy,"dmn",definitions.dmn(),"parallelBpmn",definitions.parallelBpmn(),
+            "sequentialBpmn",definitions.sequentialBpmn());
     }
     /** Публикация атомарна с развёртыванием определений. Не принимает XML или выражения от пользователя. */
     @Transactional
@@ -96,7 +97,7 @@ public class ApprovalEngine {
         // Каждая ветвь DMN реально исполняется перед публикацией.
         for(String type:ApprovalPolicy.defaults().keySet())for(boolean arch:List.of(false,true))for(boolean external:List.of(false,true))for(boolean security:List.of(false,true))
             route(policy,type,arch,external,security);
-        store.publish(actor.scope(),policy);return policy;
+        store.publish(actor.scope(),policy,dmn,parallel,sequential);return policy;
     }
     /** Результат Flowable DMN должен совпадать с ожидаемой ветвью проверенной политики. */
     private ApprovalPolicy.Route route(Policy policy,String type,boolean arch,boolean external,boolean security) {
@@ -104,9 +105,17 @@ public class ApprovalEngine {
         Map<String,Object> result=decisions.createExecuteDecisionBuilder().decisionKey(ApprovalPolicy.key(policy.id()))
             .variables(Map.of("artifactType",type,"architectureImpact",Boolean.toString(arch),"externalApproval",Boolean.toString(external),"securityImpact",Boolean.toString(security)))
             .executeDecisionWithSingleResult();
-        if(result==null||!ApprovalPolicy.routeKey(expected).equals(result.get("routeKey")))
-            throw ApiError.unavailable("approval-dmn-mismatch");
-        return expected;
+        try {
+            if(result==null||!ApprovalPolicy.routeKey(expected).equals(result.get("routeKey")))throw new IllegalArgumentException();
+            ApprovalPolicy.Route actual=new ApprovalPolicy.Route(type,(String)result.get("ownerRole"),
+                List.of(((String)result.get("reviewerRoles")).split(",",-1)),(String)result.get("mode"),
+                Integer.parseInt((String)result.get("dueHours")),Integer.parseInt((String)result.get("reminderMinutes")),
+                Integer.parseInt((String)result.get("escalationHours")),(String)result.get("escalationRole"),
+                "true".equals(result.get("delegation")),"true".equals(result.get("externalEvidence")));
+            if(!actual.equals(expected)||!List.of("true","false").contains(result.get("delegation"))
+                    ||!List.of("true","false").contains(result.get("externalEvidence")))throw new IllegalArgumentException();
+            return actual;
+        }catch(RuntimeException e){throw ApiError.unavailable("approval-dmn-mismatch");}
     }
     /** Новая история закрепляется за активной версией. Отсутствие политики блокирует запуск. */
     @Transactional

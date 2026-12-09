@@ -108,15 +108,27 @@ public final class ApprovalPolicy {
               <input id="external"><inputExpression id="expr_external" typeRef="string"><text>externalApproval</text></inputExpression></input>
               <input id="security"><inputExpression id="expr_security" typeRef="string"><text>securityImpact</text></inputExpression></input>
               <output id="route" name="routeKey" typeRef="string"/>
+              <output id="ownerRole" name="ownerRole" typeRef="string"/>
+              <output id="reviewerRoles" name="reviewerRoles" typeRef="string"/>
+              <output id="mode" name="mode" typeRef="string"/>
+              <output id="dueHours" name="dueHours" typeRef="string"/>
+              <output id="reminderMinutes" name="reminderMinutes" typeRef="string"/>
+              <output id="escalationHours" name="escalationHours" typeRef="string"/>
+              <output id="escalationRole" name="escalationRole" typeRef="string"/>
+              <output id="delegation" name="delegation" typeRef="string"/>
+              <output id="externalEvidence" name="externalEvidence" typeRef="string"/>
             """.formatted(key));
         int index=0;
         for(String type:defaults().keySet()) for(boolean arch:List.of(false,true)) for(boolean external:List.of(false,true)) for(boolean security:List.of(false,true)) {
-            b.append("<rule id=\"r").append(++index).append("\"><inputEntry><text>\"").append(type)
-                .append("\"</text></inputEntry><inputEntry><text>\"").append(arch)
-                .append("\"</text></inputEntry><inputEntry><text>\"").append(external)
-                .append("\"</text></inputEntry><inputEntry><text>\"").append(security)
-                .append("\"</text></inputEntry><outputEntry><text>\"").append(routeKey(route(type,config.rules().get(type),arch,external,security)))
-                .append("\"</text></outputEntry></rule>\n");
+            Route route=route(type,config.rules().get(type),arch,external,security);
+            b.append("<rule id=\"r").append(++index).append("\">");
+            for(String input:List.of(type,Boolean.toString(arch),Boolean.toString(external),Boolean.toString(security)))
+                b.append("<inputEntry><text>\"").append(input).append("\"</text></inputEntry>");
+            for(String output:List.of(routeKey(route),route.owner(),String.join(",",route.reviewers()),route.mode(),
+                    Integer.toString(route.dueHours()),Integer.toString(route.reminderMinutes()),Integer.toString(route.escalationHours()),
+                    route.escalationRole(),Boolean.toString(route.delegation()),Boolean.toString(route.externalEvidence())))
+                b.append("<outputEntry><text>\"").append(output).append("\"</text></outputEntry>");
+            b.append("</rule>\n");
         }
         return b.append("</decisionTable></decision></definitions>\n").toString();
     }

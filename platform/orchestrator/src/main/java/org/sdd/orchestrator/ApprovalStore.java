@@ -43,9 +43,9 @@ public class ApprovalStore {
         return rows.isEmpty()?null:rows.getFirst();
     }
     /** Создаёт новую неизменяемую редакцию и меняет только указатель. */
-    public void publish(String scope,Policy policy) {
-        jdbc.update("INSERT INTO orchestration.approval_policy(scope,id,version,config,sha256,author) VALUES (?,?,?,CAST(? AS jsonb),?,?)",
-                scope,policy.id(),policy.version(),json(policy.config()),policy.sha256(),policy.author());
+    public void publish(String scope,Policy policy,String dmn,String parallel,String sequential) {
+        jdbc.update("INSERT INTO orchestration.approval_policy(scope,id,version,config,sha256,author,dmn_xml,parallel_xml,sequential_xml) VALUES (?,?,?,CAST(? AS jsonb),?,?,?,?,?)",
+                scope,policy.id(),policy.version(),json(policy.config()),policy.sha256(),policy.author(),dmn,parallel,sequential);
         jdbc.update("UPDATE orchestration.approval_active SET policy_id=? WHERE scope=?",policy.id(),scope);
     }
     /** Версии политики не редактируются. */
@@ -56,6 +56,12 @@ public class ApprovalStore {
             parse(r.getString(4),ApprovalPolicy.Config.class),r.getString(5),r.getTimestamp(6).toInstant().toString()),scope,id);
         if(rows.isEmpty())throw new ApiError(HttpStatus.NOT_FOUND,"approval-policy-not-found");
         return rows.getFirst();
+    }
+    /** Хранит именно опубликованные определения, а не заново сгенерированные XML. */
+    public record Definitions(String dmn,String parallelBpmn,String sequentialBpmn) {}
+    public Definitions definitions(String scope,UUID id) {
+        return jdbc.queryForObject("SELECT dmn_xml,parallel_xml,sequential_xml FROM orchestration.approval_policy WHERE scope=? AND id=?",
+            (r,i)->new Definitions(r.getString(1),r.getString(2),r.getString(3)),scope,id);
     }
     /** Ограниченная история публикаций; старую версию можно получить по UUID. */
     public List<Map<String,Object>> policies(String scope,int offset) {
