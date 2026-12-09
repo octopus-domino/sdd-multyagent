@@ -4,5 +4,5 @@
   <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>3.5.8</version><relativePath/></parent>
   <groupId>org.sdd.platform</groupId><artifactId>platform</artifactId><version>0.1.0-SNAPSHOT</version><packaging>pom</packaging>
   <properties><java.version>21</java.version></properties>
-  <modules><module>common</module><module>model-gateway</module><module>knowledge-service</module></modules>
+  <modules><module>common</module><module>model-gateway</module><module>knowledge-service</module><module>orchestrator</module></modules>
 </project>

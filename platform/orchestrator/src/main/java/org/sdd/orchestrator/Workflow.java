@@ -1,0 +1,175 @@
+package org.sdd.orchestrator;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+
+/** Детерминированный автомат. Не содержит HTTP, SQL, моделей или полномочий на внешние действия. */
+public final class Workflow {
+    /** Максимум сетевых попыток на всю историю, включая ошибки и доработки. */
+    public static final int MAX_ATTEMPTS = 48;
+    /** Максимум возвратов на доработку каждого этапа. */
+    public static final int MAX_REWORK = 2;
+
+    /** Состояние исполнения, не свидетельство фактической готовности продукта. */
+    public enum Status { READY, RUNNING, WAITING_HUMAN, BLOCKED, COMPLETE }
+    /** Три контрольные точки. */
+    public enum Stage { DESIGN, IMPLEMENT, RELEASE }
+    /** Ролевые задания и явно разрешённые входные результаты. */
+    public record Step(String id, String role, Stage stage, String instruction, List<String> inputs) {}
+    /** Результат модели: всегда проект, даже если в тексте есть утверждение об успехе. */
+    public record Draft(String stepId, String role, Stage stage, int attempt, String content, String sha256,
+                        String modelRevision, String modelSha256, String contractSha256) {}
+    /** Зафиксированное решение человека по точному набору результатов. */
+    public record Decision(Stage stage, String decision, String actor, String snapshotSha256,
+                           String evidenceRef, String externalRef, String feedback) {}
+    /** Полное неизменяемое состояние процесса, сериализуемое в PostgreSQL. */
+    public record Run(UUID id, String storyId, String service, String story, String query,
+                      boolean externalApprovalRequired, String creator, String workflowSha256,
+                      UUID contextPackageId, int version, Status status, int step, int attempts,
+                      String failure, List<Draft> current, List<Draft> history, List<Decision> decisions) {
+        /** Текущий этап; завершённый процесс сохраняет последний этап для отображения. */
+        public Stage stage() { return STEPS.get(Math.min(step, STEPS.size() - 1)).stage(); }
+        /** Контрольная сумма содержания и редакций текущих результатов и источника знаний. */
+        public String snapshotSha256() {
+            StringBuilder value = new StringBuilder(workflowSha256).append('|').append(id)
+                    .append('|').append(hash(story)).append('|').append(contextPackageId).append('|').append(stage());
+            for (Draft draft : current) value.append('|').append(draft.stepId()).append(':')
+                    .append(draft.attempt()).append(':').append(draft.sha256()).append(':')
+                    .append(draft.modelSha256()).append(':').append(draft.contractSha256());
+            return hash(value.toString());
+        }
+    }
+
+    /** Граф пилота: все зависимости относятся к ранее выполненным шагам.
+     * Ревью выполняет иная роль; формальное утверждение остаётся у людей. */
+    public static final List<Step> STEPS = List.of(
+            new Step("requirements","analyst",Stage.DESIGN,
+                    "Подготовь проект ТЗ: требования с ID, сценарии, ошибки, критерии приёмки, открытые вопросы.",List.of()),
+            new Step("architecture","architect",Stage.DESIGN,
+                    "Проект архитектуры, влияние, альтернативы, ADR, границы доверия и проект API First. Не утверждай решения.",List.of("requirements")),
+            new Step("test-plan","qa",Stage.DESIGN,
+                    "Независимые сценарии, ожидаемые результаты и способы проверки. Проверь требования и архитектуру.",List.of("requirements","architecture")),
+            new Step("contract-tests","sdet",Stage.DESIGN,
+                    "План автоматизации и контрактных тестов до реализации; замечания к контракту.",List.of("requirements","architecture","test-plan")),
+            new Step("implementation-plan","lead",Stage.DESIGN,
+                    "Ревью проектных материалов, зависимости, декомпозиция, блокеры и план реализации.",List.of("requirements","architecture","test-plan","contract-tests")),
+            new Step("code","developer",Stage.IMPLEMENT,
+                    "Проект читаемого Java-кода, комментариев и модульных тестов. Не заявляй о сборке или запуске.",List.of("requirements","architecture","implementation-plan")),
+            new Step("automated-tests","sdet",Stage.IMPLEMENT,
+                    "Проект независимых автотестов по утверждённым сценариям и контракту; не изменяй ожидаемые результаты.",List.of("architecture","test-plan","contract-tests","code")),
+            new Step("quality-review","qa",Stage.IMPLEMENT,
+                    "Независимое ревью кода и автотестов: покрытие, отрицательные сценарии, замечания и недостающие доказательства.",List.of("requirements","test-plan","code","automated-tests")),
+            new Step("architecture-review","architect",Stage.IMPLEMENT,
+                    "Проверь проект реализации на соответствие ADR, API, требованиям безопасности и архитектурным ограничениям.",List.of("architecture","code","automated-tests","quality-review")),
+            new Step("deployment","devops",Stage.RELEASE,
+                    "Проект скриптов, плана поставки, проверок и отката; никаких действий в средах.",List.of("architecture","implementation-plan","code","quality-review")),
+            new Step("runbook","operations",Stage.RELEASE,
+                    "Проект руководства сопровождения, наблюдаемость, диагностика и отказоустойчивость.",List.of("requirements","architecture","deployment")),
+            new Step("release-review","lead",Stage.RELEASE,
+                    "Сводное ревью готовности, риски, блокеры и необходимые фактические доказательства; не разрешай поставку.",List.of("quality-review","architecture-review","deployment","runbook"))
+    );
+
+    /** Вспомогательный класс не имеет экземпляров. */
+    private Workflow() {}
+
+    /** Создаёт новый процесс без выполнения моделей. */
+    public static Run create(UUID id, String storyId, String service, String story, String query,
+                             boolean external, String creator, String workflowSha256) {
+        return new Run(id,storyId,service,story,query,external,creator,workflowSha256,null,0,
+                Status.READY,0,0,null,List.of(),List.of(),List.of());
+    }
+
+    /** Захватывает одну попытку до внешнего вызова. */
+    public static Run claim(Run run) {
+        require(run.status() == Status.READY && run.attempts() < MAX_ATTEMPTS, "not-ready");
+        return copy(run, Status.RUNNING,run.step(),run.attempts()+1,null,run.contextPackageId(),
+                run.current(),run.history(),run.decisions());
+    }
+
+    /** Записывает результат и останавливается на границе этапа. */
+    public static Run succeed(Run run, UUID packageId, Draft draft) {
+        require(run.status() == Status.RUNNING, "not-running");
+        Step step = STEPS.get(run.step());
+        require(draft.stepId().equals(step.id()) && draft.role().equals(step.role())
+                && draft.stage() == step.stage() && draft.attempt() == run.attempts()
+                && draft.sha256().equals(hash(draft.content())), "invalid-draft");
+        require(packageId != null && (run.contextPackageId()==null || run.contextPackageId().equals(packageId)), "context-changed");
+        List<Draft> current = append(run.current(),draft);
+        List<Draft> history = append(run.history(),draft);
+        int next = run.step()+1;
+        boolean gate = next == STEPS.size() || STEPS.get(next).stage() != step.stage();
+        return copy(run,gate ? Status.WAITING_HUMAN : Status.READY,gate ? run.step() : next,
+                run.attempts(),null,packageId,current,history,run.decisions());
+    }
+
+    /** Блокирует выполнение без автоматического повтора. */
+    public static Run block(Run run, String reason) {
+        require(run.status()==Status.RUNNING, "not-running");
+        return copy(run,Status.BLOCKED,run.step(),run.attempts(),reason,run.contextPackageId(),
+                run.current(),run.history(),run.decisions());
+    }
+
+    /** Повтор требует решения оператора; бюджет не восстанавливается. */
+    public static Run retry(Run run) {
+        require(run.status()==Status.BLOCKED && run.attempts()<MAX_ATTEMPTS, "retry-not-allowed");
+        return copy(run,Status.READY,run.step(),run.attempts(),null,run.contextPackageId(),
+                run.current(),run.history(),run.decisions());
+    }
+
+    /** Применяет только решение по текущей контрольной точке и точному набору материалов. */
+    public static Run decide(Run run, String actor, String snapshot, String decision,
+                             String evidence, String external, String feedback) {
+        require(run.status()==Status.WAITING_HUMAN && run.snapshotSha256().equals(snapshot), "gate-conflict");
+        require(!run.creator().equals(actor), "independent-approval-required");
+        require(evidence != null && !evidence.isBlank(), "evidence-required");
+        Stage stage = run.stage();
+        Decision item = new Decision(stage,decision,actor,snapshot,evidence,external,feedback);
+        List<Decision> decisions = append(run.decisions(),item);
+        if ("APPROVE".equals(decision)) {
+            require(stage!=Stage.DESIGN || !run.externalApprovalRequired()
+                    || (external!=null && !external.isBlank()), "external-approval-required");
+            int next = run.step()+1;
+            return copy(run,next==STEPS.size()?Status.COMPLETE:Status.READY,next,run.attempts(),
+                    null,run.contextPackageId(),run.current(),run.history(),decisions);
+        }
+        require("REWORK".equals(decision) && feedback!=null && !feedback.isBlank(), "feedback-required");
+        long count=run.decisions().stream().filter(d->d.stage()==stage && "REWORK".equals(d.decision())).count();
+        require(count<MAX_REWORK && run.attempts()<MAX_ATTEMPTS, "rework-limit");
+        int first=0;
+        while(STEPS.get(first).stage()!=stage) first++;
+        List<Draft> keep=run.current().stream().filter(d->d.stage()!=stage).toList();
+        return copy(run,Status.READY,first,run.attempts(),null,run.contextPackageId(),keep,run.history(),decisions);
+    }
+
+    /** Вычисляет SHA-256 исходного UTF-8 текста. */
+    public static String hash(String text) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch(NoSuchAlgorithmException error) { throw new IllegalStateException("SHA-256 unavailable"); }
+    }
+
+    /** Создаёт следующую версию состояния, сохраняя исходную историю и границы. */
+    private static Run copy(Run r, Status status,int step,int attempts,String failure,UUID packageId,
+                            List<Draft> current,List<Draft> history,List<Decision> decisions) {
+        return new Run(r.id(),r.storyId(),r.service(),r.story(),r.query(),r.externalApprovalRequired(),
+                r.creator(),r.workflowSha256(),packageId,r.version()+1,status,step,attempts,failure,
+                List.copyOf(current),List.copyOf(history),List.copyOf(decisions));
+    }
+
+    /** Добавление без изменения предыдущей версии. */
+    private static <T> List<T> append(List<T> old,T value) {
+        List<T> next=new ArrayList<>(old);
+        next.add(value);
+        return List.copyOf(next);
+    }
+
+    /** Ошибка перехода с устойчивой причиной. */
+    private static void require(boolean condition,String code) {
+        if (!condition) throw new IllegalStateException(code);
+    }
+}

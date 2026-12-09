@@ -32,12 +32,25 @@ public final class LocalJsonClient {
     /** Возвращает JSON и заголовки только успешного ответа, с ограниченным временем ожидания. */
     public HttpResponse<JsonNode> post(String endpoint, String path, JsonNode body, String token, int seconds) {
         URI base = LocalEndpoint.validate(endpoint);
-        if (!List.of("/v1/chat/completions", "/v1/embeddings").contains(path)) {
+        if (!List.of("/v1/chat/completions", "/v1/embeddings", "/v1/context-packages").contains(path)) {
             throw new IllegalArgumentException("Unsupported internal path");
         }
         HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path))
                 .timeout(Duration.ofSeconds(seconds)).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
+        return execute(request, token, seconds);
+    }
+
+    /** Читает только пакет контекста по UUID через настроенный внутренний адрес. */
+    public HttpResponse<JsonNode> getContextPackage(String endpoint, java.util.UUID id, String token, int seconds) {
+        URI base = LocalEndpoint.validate(endpoint);
+        HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve("/v1/context-packages/" + id))
+                .timeout(Duration.ofSeconds(seconds)).GET();
+        return execute(request, token, seconds);
+    }
+
+    /** Выполняет ограниченный запрос, сформированный только разрешённым методом. */
+    private HttpResponse<JsonNode> execute(HttpRequest.Builder request, String token, int seconds) {
         if (token != null && !token.isBlank()) request.header("Authorization", "Bearer " + token);
         CompletableFuture<HttpResponse<JsonNode>> pending = client.sendAsync(request.build(),
                 info -> HttpResponse.BodySubscribers.mapping(new LimitedBody(), bytes -> {

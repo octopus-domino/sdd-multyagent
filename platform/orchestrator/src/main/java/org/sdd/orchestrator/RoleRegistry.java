@@ -1,0 +1,61 @@
+package org.sdd.orchestrator;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.sdd.common.Input;
+import org.sdd.common.LocalEndpoint;
+import org.springframework.stereotype.Component;
+
+/** Восемь версионируемых ролевых инструкций, загружаемых из ресурсов сборки. */
+@Component
+public final class RoleRegistry {
+    /** Роль, текст паспорта, хеш и назначенный профиль модели. */
+    public record Role(String role,String contract,String contractSha256,String profile) {}
+    /** Фиксированный каталог ролей. */
+    private final Map<String,Role> roles;
+    /** Хеш графа, паспортов и политики формирования контекста. */
+    private final String digest;
+
+    /** Проверяет настройки; отсутствие профиля запрещает запуск, а не вызывает случайный выбор модели. */
+    public RoleRegistry(OrchestratorSettings settings) {
+        Input.identifier(settings.scope());
+        LocalEndpoint.validate(settings.knowledgeEndpoint());
+        LocalEndpoint.validate(settings.gatewayEndpoint());
+        if(settings.knowledgeToken()==null || settings.knowledgeToken().length()<32
+                || settings.gatewayToken()==null || settings.gatewayToken().length()<32
+                || !List.of("lexical","hybrid").contains(settings.searchMode())
+                || settings.maxOutputTokens()<1 || settings.maxOutputTokens()>8192
+                || settings.timeoutSeconds()<1 || settings.timeoutSeconds()>300
+                || settings.profiles()==null) throw new IllegalArgumentException("Invalid orchestrator configuration");
+        Map<String,Role> result=new LinkedHashMap<>();
+        for(String role:List.of("architect","analyst","lead","developer","qa","sdet","devops","operations")) {
+            String profile=Input.identifier(settings.profiles().get(role));
+            String path="/roles/"+role+".md";
+            try(var stream=RoleRegistry.class.getResourceAsStream(path)) {
+                if(stream==null) throw new IllegalStateException("Role contract missing");
+                String contract=new String(stream.readNBytes(16001),StandardCharsets.UTF_8);
+                if(contract.length()>16000 || contract.isBlank()) throw new IllegalStateException("Invalid role contract");
+                result.put(role,new Role(role,contract,Workflow.hash(contract),profile));
+            } catch(IOException error) { throw new IllegalStateException("Cannot read role contract"); }
+        }
+        roles=Map.copyOf(result);
+        StringBuilder manifest=new StringBuilder("workflow-0.1|").append(settings.searchMode()).append('|')
+                .append(settings.maxOutputTokens()).append('|').append(Workflow.STEPS);
+        result.forEach((key,value)->manifest.append('|').append(key).append(':')
+                .append(value.contractSha256()).append(':').append(value.profile()));
+        digest=Workflow.hash(manifest.toString());
+    }
+
+    /** Получает роль из фиксированного графа. */
+    public Role role(String id) { return roles.get(id); }
+    /** Список метаданных без внутренних текстов и секретов. */
+    public List<Map<String,String>> list() {
+        return roles.values().stream().sorted(java.util.Comparator.comparing(Role::role))
+                .map(r->Map.of("role",r.role(),"contractSha256",r.contractSha256(),"profile",r.profile())).toList();
+    }
+    /** Закреплённая редакция графа и паспортов. */
+    public String digest() { return digest; }
+}
