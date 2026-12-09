@@ -1,0 +1,105 @@
+package org.sdd.common;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
+import java.net.ProxySelector;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
+import org.springframework.http.HttpStatus;
+
+/** Ограниченный клиент внутреннего HTTP API: без внешнего прокси, redirects и автоматических повторов приложения. */
+public final class LocalJsonClient {
+    /** Максимум байтов ответа, включая ошибочные ответы. */
+    private static final int RESPONSE_LIMIT = 2 * 1024 * 1024;
+    /** Один общий клиент с запретом redirects. */
+    private final HttpClient client = HttpClient.newBuilder().proxy(ProxySelector.of(null))
+            .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
+    /** JSON-парсер, используемый приложением. */
+    private final ObjectMapper mapper;
+
+    /** Подключает парсер. */
+    public LocalJsonClient(ObjectMapper mapper) { this.mapper = mapper; }
+
+    /** Возвращает JSON и заголовки только успешного ответа, с ограниченным временем ожидания. */
+    public HttpResponse<JsonNode> post(String endpoint, String path, JsonNode body, String token, int seconds) {
+        URI base = LocalEndpoint.validate(endpoint);
+        if (!List.of("/v1/chat/completions", "/v1/embeddings").contains(path)) {
+            throw new IllegalArgumentException("Unsupported internal path");
+        }
+        HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path))
+                .timeout(Duration.ofSeconds(seconds)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
+        if (token != null && !token.isBlank()) request.header("Authorization", "Bearer " + token);
+        CompletableFuture<HttpResponse<JsonNode>> pending = client.sendAsync(request.build(),
+                ignored -> HttpResponse.BodySubscribers.mapping(new LimitedBody(), bytes -> {
+                    try {
+                        JsonNode result = mapper.readTree(bytes);
+                        if (result == null || !result.isObject()) throw new IllegalStateException("Invalid upstream JSON");
+                        return result;
+                    } catch (Exception failure) {
+                        throw new IllegalStateException("Invalid upstream JSON");
+                    }
+                }));
+        try {
+            HttpResponse<JsonNode> response = pending.get(seconds, TimeUnit.SECONDS);
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new ApiError(HttpStatus.BAD_GATEWAY, "runtime-rejected");
+            }
+            return response;
+        } catch (java.util.concurrent.TimeoutException timeout) {
+            pending.cancel(true);
+            throw new ApiError(HttpStatus.GATEWAY_TIMEOUT, "runtime-timeout");
+        } catch (InterruptedException interrupted) {
+            pending.cancel(true);
+            Thread.currentThread().interrupt();
+            throw ApiError.unavailable("request-interrupted");
+        } catch (java.util.concurrent.ExecutionException failure) {
+            throw new ApiError(HttpStatus.BAD_GATEWAY, "runtime-unavailable-or-invalid");
+        }
+    }
+
+    /** Потоковый подписчик ограничивает размер ответа до выделения чрезмерной памяти. */
+    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+        /** Буфер ограничен RESPONSE_LIMIT. */
+        private final ByteArrayOutputStream data = new ByteArrayOutputStream();
+        /** Будущий итог чтения. */
+        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+        /** Подписка нужна для отмены чтения при превышении лимита. */
+        private Flow.Subscription subscription;
+
+        /** Возвращает результат чтения. */
+        @Override public java.util.concurrent.CompletionStage<byte[]> getBody() { return result; }
+        /** Запрашивает первую часть потока. */
+        @Override public void onSubscribe(Flow.Subscription value) {
+            subscription = value;
+            value.request(1);
+        }
+        /** Проверяет длину до копирования и запрашивает следующую часть. */
+        @Override public void onNext(List<ByteBuffer> buffers) {
+            for (ByteBuffer buffer : buffers) {
+                if (buffer.remaining() > RESPONSE_LIMIT - data.size()) {
+                    subscription.cancel();
+                    result.completeExceptionally(new IllegalStateException("Response limit exceeded"));
+                    return;
+                }
+                byte[] part = new byte[buffer.remaining()];
+                buffer.get(part);
+                data.writeBytes(part);
+            }
+            subscription.request(1);
+        }
+        /** Завершает запрос при ошибке транспорта. */
+        @Override public void onError(Throwable error) { result.completeExceptionally(error); }
+        /** Возвращает полный ограниченный ответ. */
+        @Override public void onComplete() { result.complete(data.toByteArray()); }
+    }
+}
