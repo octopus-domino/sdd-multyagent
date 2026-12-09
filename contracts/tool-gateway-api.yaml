@@ -115,7 +115,7 @@ components:
             properties:
               ruleId: {type: string}
               validator: {type: string}
-              status: {type: string, enum: [PASS, FAIL, ERROR, NOT_RUN, NOT_APPLICABLE]}
+              status: {type: string, enum: [PASS, FAIL, ERROR, NOT_RUN, NOT_APPLICABLE, WARN]}
               location: {type: string}
               message: {type: string}
     Receipt:

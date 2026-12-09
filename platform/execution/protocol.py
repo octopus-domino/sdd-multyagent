@@ -144,7 +144,7 @@ def validation_report(value, payload):
         for key, limit in (("ruleId", 80), ("validator", 40), ("location", 200), ("message", 240)):
             if not isinstance(check[key], str) or not 1 <= len(check[key]) <= limit:
                 raise Rejected(400, "report-field-invalid")
-        if check["status"] not in ("PASS", "FAIL", "ERROR", "NOT_APPLICABLE", "NOT_RUN"):
+        if check["status"] not in ("PASS", "FAIL", "ERROR", "NOT_APPLICABLE", "NOT_RUN", "WARN"):
             raise Rejected(400, "report-status-invalid")
         states.add(check["status"])
     expected = "ERROR" if states & {"ERROR", "NOT_RUN"} else "FAIL" if "FAIL" in states else "PASS"

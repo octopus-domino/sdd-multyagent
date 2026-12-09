@@ -57,7 +57,8 @@
               "FAIL",
               "ERROR",
               "NOT_APPLICABLE",
-              "NOT_RUN"
+              "NOT_RUN",
+              "WARN"
             ]
           },
           "location": {

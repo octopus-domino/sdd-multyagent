@@ -9,11 +9,13 @@ import re
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from graph_rules import graph, no_external_refs
+from diagnostics import findings
 
 ROOT = Path(__file__).resolve().parent
 POLICY_FILES = ("typed-artifact.schema.json", "artifact-bundle.schema.json", "validation-report.schema.json",
-                "policy.json", "spectral.yaml", "checkstyle.xml", "pmd.xml", "api-baselines.json", "sphinx-conf.py", "graph_rules.py", "validator.py")
+                "policy.json", "spectral.yaml", "checkstyle.xml", "pmd.xml", "api-baselines.json", "sphinx-conf.py", "graph_rules.py", "diagnostics.py", "validator.py")
 METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 
@@ -90,21 +92,35 @@ def schema_check(value, name, report, location):
     return True
 
 
-def run_tool(args, cwd, report, rule, tool, env=None, accept=(0,), fail_codes=(1,)):
-    """Фиксированный argv, без shell; вывод не передаётся модели, время ограничено."""
+def run_tool(args, cwd, report, rule, tool, env=None, accept=(0,), fail_codes=(1,), structured=False):
+    """Фиксированный argv, без shell; вывод ограничен и никогда не передаётся модели целиком."""
     try:
-        with tempfile.TemporaryFile(dir=cwd) as output:
+        with tempfile.TemporaryFile(dir=cwd) as output, tempfile.TemporaryFile(dir=cwd) as errors:
             result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=output,
-                                    stderr=subprocess.STDOUT, env=env, timeout=40, check=False)
-            if output.tell() > 2 * 1024 * 1024:
+                                    stderr=errors, env=env, timeout=40, check=False)
+            if output.tell() > 2 * 1024 * 1024 or errors.tell() > 2 * 1024 * 1024:
                 report.add(rule, tool, "ERROR", "bundle", "Вывод валидатора превышает предел.")
                 return False
-        if result.returncode not in accept:
-            report.add(rule, tool, "FAIL" if result.returncode in fail_codes else "ERROR", "bundle",
-                       "Валидатор завершился с кодом " + str(result.returncode) + ".")
-            return False
-    except (OSError, subprocess.TimeoutExpired):
-        report.add(rule, tool, "ERROR", "bundle", "Валидатор недоступен или превышен таймаут.")
+            if structured:
+                output.seek(0)
+                diagnostics = findings(tool, output.read(), cwd)
+                for finding, place, status in diagnostics:
+                    report.add(finding, tool, status, place, "Сработало правило валидатора. Проверьте указанное место.")
+                if any(status == "ERROR" for _, _, status in diagnostics):
+                    return False
+                if any(status == "FAIL" for _, _, status in diagnostics):
+                    if result.returncode == 0:
+                        report.add(rule, tool, "ERROR", "bundle", "Нарушение обнаружено при нулевом коде выхода.")
+                    return False
+                if result.returncode != 0:
+                    report.add(rule, tool, "ERROR", "bundle", "Ненулевой код без подтверждённых нарушений.")
+                    return False
+            elif result.returncode not in accept:
+                report.add(rule, tool, "FAIL" if result.returncode in fail_codes else "ERROR", "bundle",
+                           "Валидатор завершился с кодом " + str(result.returncode) + ".")
+                return False
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError, ET.ParseError):
+        report.add(rule, tool, "ERROR", "bundle", "Валидатор недоступен, отчёт некорректен или превышен таймаут.")
         return False
     report.add(rule, tool, "PASS", "bundle", "Команда проверки завершилась успешно.")
     return True
@@ -170,7 +186,7 @@ def openapi_check(bundle, directory, report):
     spec = directory / "openapi.json"
     spec.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     run_tool(["/usr/local/bin/spectral", "lint", "--ruleset", str(ROOT / "spectral.yaml"),
-              "--fail-severity", "error", str(spec)], directory, report, "API-SPECTRAL", "spectral")
+              "--fail-severity", "error", "--format", "json", str(spec)], directory, report, "API-SPECTRAL", "spectral", structured=True)
     registry = strict_load((ROOT / "api-baselines.json").read_text(encoding="utf-8"))
     entry = registry["baselines"].get(bundle["service"])
     if change == "NEW":
@@ -236,13 +252,13 @@ def lint_files(files, directory, report):
         target.write_text(content, encoding="utf-8")
         (java if name.endswith(".java") else shell).append(str(target))
     if java:
-        run_tool(["/usr/local/bin/checkstyle", "-c", str(ROOT / "checkstyle.xml"), *java],
-                 directory, report, "CODE-CHECKSTYLE", "checkstyle")
+        run_tool(["/usr/local/bin/checkstyle", "-c", str(ROOT / "checkstyle.xml"), "-f", "xml", *java],
+                 directory, report, "CODE-CHECKSTYLE", "checkstyle", structured=True)
         run_tool(["/usr/local/bin/pmd", "check", "-R", str(ROOT / "pmd.xml"), "-d", str(workspace),
-                  "-f", "json", "--no-cache"], directory, report, "CODE-PMD", "pmd", fail_codes=(4,))
+                  "-f", "json", "--no-cache"], directory, report, "CODE-PMD", "pmd", structured=True)
     if shell:
         run_tool(["/usr/local/bin/shellcheck", "--norc", "--format=json", *shell],
-                 directory, report, "DEPLOY-SHELLCHECK", "shellcheck")
+                 directory, report, "DEPLOY-SHELLCHECK", "shellcheck", structured=True)
 
 
 def validate(raw):
