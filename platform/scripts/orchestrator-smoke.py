@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Сквозная проверка трёх сервисов на одноразовых БД и синтетическом исполнителе."""
+import json
+import os
+import time
+import uuid
+from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from urllib.error import HTTPError
+
+
+class NoRedirect(HTTPRedirectHandler):
+    """Не переходит по адресам, возвращённым сервером."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """Запрещает повтор по перенаправлению."""
+        return None
+
+
+OPENER = build_opener(ProxyHandler({}), NoRedirect())
+K = "http://127.0.0.1:8087"
+O = "http://127.0.0.1:8086"
+COUNT = 0
+
+
+def call(base, path, token_name, body=None, expected=200):
+    """Выполняет локальный запрос без вывода секретов и материалов."""
+    global COUNT
+    headers = {"Authorization": "Bearer " + os.environ[token_name], "Content-Type": "application/json"}
+    req = Request(base + path, headers=headers, data=None if body is None else json.dumps(body).encode())
+    try:
+        with OPENER.open(req, timeout=180) as response:
+            status, data = response.status, json.load(response)
+    except HTTPError as error:
+        status, data = error.code, json.load(error)
+    assert status == expected, (path, status, expected)
+    COUNT += 1
+    return data
+
+
+def wait_gate(path, stage):
+    """Ждёт конкретную контрольную точку с ограничением времени; не проходит её."""
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        state = call(O, path, "SDD_ORCHESTRATOR_SUBMIT_TOKEN")
+        assert state["status"] not in ("BLOCKED", "COMPLETE"), state["status"]
+        if state["status"] == "WAITING_HUMAN":
+            assert state["stage"] == stage
+            return state
+        time.sleep(1)
+    raise AssertionError("gate timeout")
+
+
+def decision(path, token, state, action, **kwargs):
+    """Передаёт решение только по точной редакции учебного набора."""
+    return call(O, path + "/decision", token, dict(expectedVersion=state["version"],
+        snapshotSha256=state["snapshotSha256"], decision=action, evidenceRef="SYNTHETIC-ONLY", **kwargs))
+
+
+def main():
+    """Проверяет передачу результатов, три независимых согласования, доработку и отзыв знаний."""
+    suffix = uuid.uuid4().hex
+    marker = "marker" + suffix
+    doc = "/v1/documents/DEMO-" + suffix
+    call(K, doc + "/revisions", "SDD_KNOWLEDGE_WRITE_TOKEN", dict(revision="1", title="Учебное правило",
+        source="git:demo/policy.md", sourceRevision="fixture", service="certificate-validation",
+        content="# Учебное правило\n" + marker + " Не подтверждать действительность без сведений."), 201)
+    call(K, doc + "/activate", "SDD_KNOWLEDGE_APPROVE_TOKEN",
+         dict(revision="1", expectedCurrentRevision=None, approvalRef="SYNTHETIC-ONLY"))
+    roles = call(O, "/v1/agents", "SDD_ORCHESTRATOR_SUBMIT_TOKEN")
+    assert len(roles) == 8
+    start = call(O, "/v1/runs", "SDD_ORCHESTRATOR_SUBMIT_TOKEN", dict(storyId="US-" + suffix,
+        service="certificate-validation", story="Учебный сценарий: различить отсутствие сведений и доказанный отзыв.",
+        query=marker, externalApprovalRequired=True), 201)
+    path = "/v1/runs/" + start["id"]
+    gate = wait_gate(path, "DESIGN")
+    assert len(gate["history"]) == 5
+    body = dict(expectedVersion=gate["version"], snapshotSha256=gate["snapshotSha256"],
+                decision="APPROVE", evidenceRef="SYNTHETIC-ONLY", externalRef="SYNTHETIC-ONLY")
+    call(O, path + "/decision", "SDD_ORCHESTRATOR_SUBMIT_TOKEN", body, 403)
+    call(O, path + "/decision", "SDD_ORCHESTRATOR_DESIGN_TOKEN",
+         dict(body, snapshotSha256="0" * 64), 409)
+    missing = dict(body)
+    del missing["externalRef"]
+    call(O, path + "/decision", "SDD_ORCHESTRATOR_DESIGN_TOKEN", missing, 409)
+    decision(path, "SDD_ORCHESTRATOR_DESIGN_TOKEN", gate, "REWORK", feedback="Учебная доработка")
+    gate2 = wait_gate(path, "DESIGN")
+    assert len(gate2["history"]) == 10 and gate2["snapshotSha256"] != gate["snapshotSha256"]
+    decision(path, "SDD_ORCHESTRATOR_DESIGN_TOKEN", gate2, "APPROVE", externalRef="SYNTHETIC-ONLY")
+    quality = wait_gate(path, "IMPLEMENT")
+    decision(path, "SDD_ORCHESTRATOR_QUALITY_TOKEN", quality, "APPROVE")
+    release = wait_gate(path, "RELEASE")
+    final = decision(path, "SDD_ORCHESTRATOR_RELEASE_TOKEN", release, "APPROVE")
+    assert final["status"] == "COMPLETE" and len(final["history"]) == 17
+    drafts = call(O, path + "/drafts", "SDD_ORCHESTRATOR_SUBMIT_TOKEN")
+    assert len(drafts) == 12 and len({d["role"] for d in drafts}) == 8
+    assert all(d["content"] == "fixture-only" for d in drafts)
+    call(K, doc + "/revoke", "SDD_KNOWLEDGE_APPROVE_TOKEN",
+         dict(expectedCurrentRevision="1", reasonRef="SYNTHETIC-ONLY"))
+    try:
+        call(O, path + "/drafts", "SDD_ORCHESTRATOR_SUBMIT_TOKEN", expected=502)
+    except AssertionError:
+        # Несовпадение статуса считается дефектом, не успешным отказом.
+        raise
+    print(f"PASS: {COUNT} HTTP-проверок; только синтетический стенд")
+
+
+if __name__ == "__main__":
+    main()

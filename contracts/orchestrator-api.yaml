@@ -162,6 +162,7 @@ components:
         snapshotSha256: {type: string}
         workflowSha256: {type: string}
         failure: {type: string, nullable: true}
+        contextPackageId: {type: string, format: uuid, nullable: true}
         history: {type: array, items: {type: object}}
         decisions: {type: array, items: {type: object}}
     Draft:

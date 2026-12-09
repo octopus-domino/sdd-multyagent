@@ -177,6 +177,7 @@ public class OrchestratorController {
         result.put("failure",run.failure());
         result.put("snapshotSha256",run.snapshotSha256());
         result.put("workflowSha256",run.workflowSha256());
+        result.put("contextPackageId",run.contextPackageId());
         result.put("history",run.history().stream().map(d->Map.of("stepId",d.stepId(),"role",d.role(),
                 "attempt",d.attempt(),"sha256",d.sha256(),"modelRevision",d.modelRevision(),
                 "modelSha256",d.modelSha256(),"contractSha256",d.contractSha256())).toList());
