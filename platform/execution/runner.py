@@ -23,6 +23,11 @@ def main():
     if len(raw) > MAX_BODY:
         return 2
     job = execution(decode(raw))
+    if job["profile"] == "artifact-verify":
+        # Отдельный доверенный образ. Передаём только JSON; никогда не исполняем его исходники.
+        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(WORK), "LANG": "C.UTF-8", "TMPDIR": "/tmp"}
+        return subprocess.run(["/usr/bin/python3", "/opt/sdd/validation/validator.py"], cwd=WORK,
+                              input=job["files"]["bundle.json"].encode("utf-8"), env=env, check=False).returncode
     for relative, content in sorted(job["files"].items()):
         path = WORK / relative
         path.parent.mkdir(parents=True, exist_ok=True)

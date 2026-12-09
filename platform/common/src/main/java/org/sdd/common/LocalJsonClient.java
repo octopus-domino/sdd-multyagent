@@ -32,7 +32,7 @@ public final class LocalJsonClient {
     /** Возвращает JSON и заголовки только успешного ответа, с ограниченным временем ожидания. */
     public HttpResponse<JsonNode> post(String endpoint, String path, JsonNode body, String token, int seconds) {
         URI base = LocalEndpoint.validate(endpoint);
-        if (!List.of("/v1/chat/completions", "/v1/embeddings", "/v1/context-packages", "/v1/tools/evidence").contains(path)) {
+        if (!List.of("/v1/chat/completions", "/v1/embeddings", "/v1/context-packages", "/v1/tools/evidence", "/v1/tools/validate").contains(path)) {
             throw new IllegalArgumentException("Unsupported internal path");
         }
         HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path))

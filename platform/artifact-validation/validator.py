@@ -324,6 +324,10 @@ def validate(raw):
     report = Report(raw)
     try:
         bundle = strict_load(raw.decode("utf-8"))
+        # JSON-экранирование не должно обходить проверку очевидных закрытых ключей.
+        if re.search(r"-----BEGIN [^-\\r\\n]*PRIVATE KEY-----", json.dumps(bundle, ensure_ascii=False)) or "\\u0000" in json.dumps(bundle):
+            report.add("SECRET-MATERIAL", "sdd", "FAIL", "bundle", "Обнаружен запрещённый материал.")
+            return report.finish()
         policy = strict_load((ROOT / "policy.json").read_text(encoding="utf-8"))
         if not schema_check(bundle, "artifact-bundle.schema.json", report, "bundle"):
             return report.finish()

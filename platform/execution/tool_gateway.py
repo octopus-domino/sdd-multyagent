@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import urllib.request
 from urllib.error import HTTPError, URLError
-from protocol import Handler, LocalServer, Rejected, PROFILES, canonical, decode, digest, exact, execution, secret, sha, uuid_text
+from protocol import Handler, LocalServer, Rejected, PROFILES, canonical, decode, digest, exact, execution, secret, sha, uuid_text, validation_report
 
 MAX_RECEIPTS = 10000
 
@@ -23,25 +23,38 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
-def sandbox_call(payload, token):
+def sandbox_call(payload, token, policy_sha=None):
     """Вызывает только фиксированный адрес; ответ ограничен и проверен."""
     request = urllib.request.Request("http://127.0.0.1:8093/internal/v1/execute",
                                      data=canonical(payload), headers={"Content-Type": "application/json",
                                      "Authorization": "Bearer " + token})
     try:
-        with OPENER.open(request, timeout=105) as response:
-            raw = response.read(8193)
-            if len(raw) > 8192:
+        with OPENER.open(request, timeout=225 if payload["profile"] == "artifact-verify" else 105) as response:
+            raw = response.read(131073)
+            if len(raw) > 131072:
                 raise ValueError()
         result = decode(raw)
-        exact(result, ("status", "exitCode", "reason", "outputSha256", "outputBytes", "imageId", "inputSha256", "durationMs"))
+        keys = ("status", "exitCode", "reason", "outputSha256", "outputBytes", "imageId", "inputSha256", "durationMs")
+        validation = payload["profile"] == "artifact-verify"
+        exact(result, keys + ("validationReport",) if validation else keys)
         sha(result["outputSha256"])
         if result["inputSha256"] != digest(payload) or result["status"] not in ("PASS", "FAIL", "ERROR"):
             raise ValueError()
         if result["status"] == "PASS" and (type(result["exitCode"]) is not int or result["exitCode"] != 0 or result["reason"] is not None):
             raise ValueError()
+        if validation:
+            report = result["validationReport"]
+            if report is None:
+                if result["status"] != "ERROR":
+                    raise ValueError()
+            else:
+                validation_report(report, payload)
+                if report["policySha256"] != policy_sha or report["status"] != result["status"]:
+                    raise ValueError()
+                if result["exitCode"] != {"PASS": 0, "FAIL": 1, "ERROR": 2}[report["status"]]:
+                    raise ValueError()
         return result
-    except (OSError, HTTPError, URLError, ValueError, Rejected):
+    except (OSError, HTTPError, URLError, ValueError, Rejected, TypeError, KeyError):
         return {"status": "ERROR", "reason": "sandbox-result-unconfirmed"}
 
 
@@ -117,7 +130,9 @@ def main():
     execute_token = secret("SDD_TOOL_EXEC_TOKEN")
     evidence_token = secret("SDD_TOOL_EVIDENCE_TOKEN")
     sandbox_token = secret("SDD_SANDBOX_TOKEN")
-    if len({execute_token, evidence_token, sandbox_token}) != 3:
+    validation_token = secret("SDD_ARTIFACT_VALIDATE_TOKEN")
+    policy_sha = sha(os.environ["SDD_VALIDATION_POLICY_SHA256"])
+    if len({execute_token, evidence_token, sandbox_token, validation_token}) != 4:
         raise RuntimeError("Distinct service credentials required")
     receipts = Receipts(os.environ["SDD_TOOL_RECEIPTS_DB"])
 
@@ -128,9 +143,19 @@ def main():
             if self.path == "/v1/tools/execute":
                 self.authorize(execute_token)
                 payload = execution(self.read_body())
+                if payload["profile"] == "artifact-verify":
+                    raise Rejected(403, "validation-profile-forbidden")
                 if receipts.start(payload):
                     result = sandbox_call(payload, sandbox_token)
                     receipts.finish(payload["requestId"], result)
+                return 200, receipts.get(payload["requestId"])
+            if self.path == "/v1/tools/validate":
+                self.authorize(validation_token)
+                payload = execution(self.read_body())
+                if payload["profile"] != "artifact-verify":
+                    raise Rejected(403, "execution-profile-forbidden")
+                if receipts.start(payload):
+                    receipts.finish(payload["requestId"], sandbox_call(payload, sandbox_token, policy_sha))
                 return 200, receipts.get(payload["requestId"])
             if self.path == "/v1/tools/evidence":
                 self.authorize(evidence_token)
