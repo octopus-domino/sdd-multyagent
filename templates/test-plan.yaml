@@ -1,0 +1,11 @@
+status: DRAFT
+storyId: null
+cases:
+  - id: TC-001
+    requirementIds: []
+    preconditions: []
+    steps: []
+    expected: null
+    oracleRef: null
+    fixtureRef: null
+    verdict: NOT_RUN

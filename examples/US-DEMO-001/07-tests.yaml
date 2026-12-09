@@ -1,0 +1,6 @@
+status: DRAFT
+cases:
+  - {id: TC-01, requirement: REQ-01, input: all_checks_pass, expected: VALID, oracleRef: approved_synthetic_vector_01, verdict: NOT_RUN}
+  - {id: TC-02, requirement: REQ-02, input: proven_revocation, expected: INVALID, oracleRef: approved_synthetic_vector_02, verdict: NOT_RUN}
+  - {id: TC-03, requirement: REQ-03, input: insufficient_evidence, expected: INDETERMINATE, oracleRef: approved_synthetic_vector_03, verdict: NOT_RUN}
+# Контрольные данные ещё не созданы и не утверждены.
