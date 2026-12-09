@@ -42,7 +42,7 @@ def main():
             return code
         return invoke([JAVA, "-ea", "-cp", str(classes), "PilotTest"])
     # Кеш зависимостей подготовлен в утверждённом образе. Сеть и загрузка запрещены.
-    return invoke([MAVEN, "-o", "-B", "-ntp", "-Dmaven.repo.local=/opt/maven-repo", "verify"])
+    return invoke([MAVEN, "-o", "-B", "-ntp", "-Dmaven.repo.local=/opt/maven-repo", "-DfailIfNoTests=true", "-DskipTests=false", "-Dmaven.test.skip=false", "verify"])
 
 
 if __name__ == "__main__":

@@ -2,7 +2,20 @@
 """Синтетический HTTP-исполнитель для проверки транспорта; не является языковой моделью."""
 import hashlib
 import json
+from pathlib import Path
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def fixture_reply(body):
+    """Только для синтетического теста: консультация и транспорт остаются прежними."""
+    prompt = body.get("messages", [{}])[0].get("content", "")
+    match = re.search(r'stepId:"([a-z-]+)"', prompt)
+    if not match:
+        return "fixture-only"
+    path = Path(__file__).resolve().parents[2] / "examples/US-DEMO-001/typed/bundle.json"
+    artifacts = json.loads(path.read_text(encoding="utf-8"))["artifacts"]
+    return json.dumps(next(a for a in artifacts if a["stepId"] == match.group(1)), ensure_ascii=False)
 
 
 def vector(text):
@@ -36,7 +49,7 @@ class Runtime(BaseHTTPRequestHandler):
                 return
             body = json.loads(self.rfile.read(length))
             if self.path == "/v1/chat/completions":
-                self.reply(200, {"choices": [{"message": {"content": "fixture-only"}, "finish_reason": "stop"}]})
+                self.reply(200, {"choices": [{"message": {"content": fixture_reply(body)}, "finish_reason": "stop"}]})
             elif self.path == "/v1/embeddings":
                 self.reply(200, {"data": [{"index": i, "embedding": vector(text)}
                                           for i, text in enumerate(body["input"])]})

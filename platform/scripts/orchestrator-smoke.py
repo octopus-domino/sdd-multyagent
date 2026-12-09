@@ -4,6 +4,7 @@ import json
 import os
 import time
 import uuid
+from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.error import HTTPError
 
@@ -39,7 +40,7 @@ def call(base, path, token_name, body=None, expected=200):
 
 def wait_gate(path, stage):
     """Ждёт конкретную контрольную точку с ограничением времени; не проходит её."""
-    deadline = time.monotonic() + 180
+    deadline = time.monotonic() + 1800
     while time.monotonic() < deadline:
         state = call(O, path, "SDD_ORCHESTRATOR_SUBMIT_TOKEN")
         assert state["status"] not in ("BLOCKED", "COMPLETE"), state["status"]
@@ -87,11 +88,16 @@ def main():
     assert len(gate2["history"]) == 10 and gate2["snapshotSha256"] != gate["snapshotSha256"]
     decision(path, "SDD_ORCHESTRATOR_DESIGN_TOKEN", gate2, "APPROVE", externalRef="SYNTHETIC-ONLY")
     quality = wait_gate(path, "IMPLEMENT")
-    # Реальный запуск синтетического Java-примера в допущенном контейнере.
+    # Выполняем именно проверенные Java-исходники и тесты.
+    drafts = call(O, path + "/drafts", "SDD_ORCHESTRATOR_SUBMIT_TOKEN")
+    submitted = {p: text for d in drafts if d["stepId"] in ("code", "automated-tests")
+                 for p, text in json.loads(d["content"])["files"].items()}
+    assert submitted and all(d["validation"]["status"] == "PASS" for d in drafts)
+    submitted["pom.xml"] = (Path(__file__).resolve().parents[2] /
+                            "examples/US-DEMO-001/typed/pom.xml").read_text(encoding="utf-8")
     receipt = call("http://127.0.0.1:8089", "/v1/tools/execute", "SDD_TOOL_EXEC_TOKEN",
                    dict(requestId=str(uuid.uuid4()), runId=start["id"], snapshotSha256=quality["snapshotSha256"],
-                        profile="java-verify", files={"PilotTest.java":
-                        "public class PilotTest { public static void main(String[] args) { if (2+2 != 4) throw new AssertionError(); } }"}))
+                        profile="maven-verify", files=submitted))
     assert receipt["status"] == "PASS"
     quality = decision(path, "SDD_ORCHESTRATOR_QUALITY_TOKEN", quality, "QA_PASS", evidenceRef=receipt["receiptId"])
     decision(path, "SDD_ORCHESTRATOR_LEAD_TOKEN", quality, "APPROVE", evidenceRef=receipt["receiptId"])
@@ -100,7 +106,7 @@ def main():
     assert final["status"] == "COMPLETE" and len(final["history"]) == 19
     drafts = call(O, path + "/drafts", "SDD_ORCHESTRATOR_SUBMIT_TOKEN")
     assert len(drafts) == 14 and len({d["role"] for d in drafts}) == 8
-    assert all(d["content"] == "fixture-only" for d in drafts)
+    assert all(d["validation"]["status"] == "PASS" and json.loads(d["content"])["stepId"] == d["stepId"] for d in drafts)
     call(K, doc + "/revoke", "SDD_KNOWLEDGE_APPROVE_TOKEN",
          dict(expectedCurrentRevision="1", reasonRef="SYNTHETIC-ONLY"))
     try:
