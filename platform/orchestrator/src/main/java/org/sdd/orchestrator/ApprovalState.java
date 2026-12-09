@@ -26,16 +26,17 @@ public final class ApprovalState {
         public Round rebind(ApprovalGraph.Revision value) {return new Round(id,policyId,value,route,processId,status,slots,createdAt,externalRef);}
     }
     /** Состояние истории; activeKeys — актуальные раунды, в том числе завершённые. */
-    public record State(UUID policyId,List<Round> rounds,Map<String,UUID> activeKeys) {
+    public record State(UUID policyId,List<Round> rounds,Map<String,UUID> activeKeys,boolean securityImpact) {
         public Round round(UUID id) {return rounds.stream().filter(r->r.id().equals(id)).findFirst().orElseThrow();}
         public State replace(Round value) {
             List<Round> next=new ArrayList<>(rounds);
             int i=0;while(i<next.size()&&!next.get(i).id().equals(value.id()))i++;
             if(i==next.size())next.add(value);else next.set(i,value);
-            return new State(policyId,List.copyOf(next),activeKeys);
+            return new State(policyId,List.copyOf(next),activeKeys,securityImpact);
         }
-        public State active(Map<String,UUID> keys) {return new State(policyId,rounds,Map.copyOf(keys));}
-        public State policy(UUID id) {return new State(id,rounds,Map.of());}
+        public State active(Map<String,UUID> keys) {return new State(policyId,rounds,Map.copyOf(keys),securityImpact);}
+        public State security(boolean impact) {return new State(policyId,rounds,activeKeys,impact);}
+        public State policy(UUID id) {return new State(id,rounds,Map.of(),securityImpact);}
     }
     /** Версия строки, согласованная с версией инженерного процесса. */
     public record Stored(int version,int syncedRunVersion,State state) {}

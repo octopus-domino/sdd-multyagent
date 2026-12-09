@@ -69,6 +69,24 @@ paths:
                 reason: {type: string, maxLength: 1000}
       responses:
         '200': {description: Явная смена политики с отзывом текущих задач}
+  /v1/approvals/runs/{id}/classify:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: classifySecurityImpact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedVersion, securityImpact, reason]
+              properties:
+                expectedVersion: {type: integer}
+                securityImpact: {type: boolean}
+                reason: {type: string, maxLength: 1000}
+      responses:
+        '200': {description: Пересчитаны затронутые раунды по решению архитектора или ИБ}
   /v1/approvals/runs/{id}/tasks/{taskId}/decision:
     parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/TaskId'}]
     post:
@@ -126,12 +144,13 @@ components:
     Rule:
       type: object
       additionalProperties: false
-      required: [owner, reviewers, architectureReviewer, externalReviewer, mode, dueHours, reminderMinutes, escalationHours, escalationRole, delegation]
+      required: [owner, reviewers, architectureReviewer, externalReviewer, securityReviewer, mode, dueHours, reminderMinutes, escalationHours, escalationRole, delegation]
       properties:
         owner: {type: string}
         reviewers: {type: array, items: {type: string}, uniqueItems: true}
         architectureReviewer: {type: boolean}
         externalReviewer: {type: boolean}
+        securityReviewer: {type: boolean}
         mode: {type: string, enum: [PARALLEL, SEQUENTIAL]}
         dueHours: {type: integer, minimum: 1, maximum: 720}
         reminderMinutes: {type: integer, minimum: 0, maximum: 43200}

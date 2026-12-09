@@ -94,15 +94,15 @@ public class ApprovalEngine {
         String sha=Workflow.hash(dmn+"|"+parallel+"|"+sequential+"|"+store.json(new TreeMap<>(config.assignees())));
         Policy policy=new Policy(id,version,sha,config,actor.id(),Instant.now().toString());
         // Каждая ветвь DMN реально исполняется перед публикацией.
-        for(String type:ApprovalPolicy.defaults().keySet())for(boolean arch:List.of(false,true))for(boolean external:List.of(false,true))
-            route(policy,type,arch,external);
+        for(String type:ApprovalPolicy.defaults().keySet())for(boolean arch:List.of(false,true))for(boolean external:List.of(false,true))for(boolean security:List.of(false,true))
+            route(policy,type,arch,external,security);
         store.publish(actor.scope(),policy);return policy;
     }
     /** Результат Flowable DMN должен совпадать с ожидаемой ветвью проверенной политики. */
-    private ApprovalPolicy.Route route(Policy policy,String type,boolean arch,boolean external) {
-        ApprovalPolicy.Route expected=ApprovalPolicy.route(type,policy.config().rules().get(type),arch,external);
+    private ApprovalPolicy.Route route(Policy policy,String type,boolean arch,boolean external,boolean security) {
+        ApprovalPolicy.Route expected=ApprovalPolicy.route(type,policy.config().rules().get(type),arch,external,security);
         Map<String,Object> result=decisions.createExecuteDecisionBuilder().decisionKey(ApprovalPolicy.key(policy.id()))
-            .variables(Map.of("artifactType",type,"architectureImpact",Boolean.toString(arch),"externalApproval",Boolean.toString(external)))
+            .variables(Map.of("artifactType",type,"architectureImpact",Boolean.toString(arch),"externalApproval",Boolean.toString(external),"securityImpact",Boolean.toString(security)))
             .executeDecisionWithSingleResult();
         if(result==null||!ApprovalPolicy.routeKey(expected).equals(result.get("routeKey")))
             throw ApiError.unavailable("approval-dmn-mismatch");
@@ -114,7 +114,7 @@ public class ApprovalEngine {
         store.scope(scope);UUID policy=store.active(scope);
         if(policy==null)throw ApiError.unavailable("approval-policy-required");
         if(store.state(scope,run.id())!=null)throw new IllegalStateException("approval-binding-exists");
-        store.save(scope,run.id(),null,new State(policy,List.of(),Map.of()),run.version());
+        store.save(scope,run.id(),null,new State(policy,List.of(),Map.of(),true),run.version());
         store.event(scope,run.id(),null,"BOUND","system",null,Map.of("policyId",policy));
     }
     /** Автоматическая и ручная синхронизация используют тот же путь. */
@@ -127,7 +127,7 @@ public class ApprovalEngine {
             UUID active=store.active(scope);
             if(active==null)throw ApiError.unavailable("approval-policy-required");
             old=null;
-            State state=new State(active,List.of(),Map.of());
+            State state=new State(active,List.of(),Map.of(),true);
             store.event(scope,id,null,"BOUND","system",null,Map.of("policyId",active,"legacyEnrollment",true));
             store.save(scope,id,null,reconcile(scope,run,state),run.version());
         } else store.save(scope,id,old,reconcile(scope,run,old.state()),run.version());
@@ -147,6 +147,21 @@ public class ApprovalEngine {
         store.event(actor.scope(),id,null,"REBOUND",actor.id(),null,Map.of("from",old.state().policyId(),"to",policyId,"reason",reason));
         store.save(actor.scope(),id,old,reconcile(actor.scope(),run,next),run.version());
     }
+    /** Классификацию ИБ может изменить только человек с архитектурной или ИБ-компетенцией на G-DESIGN.
+     * Без явного решения исходно считается, что влияние есть.
+     */
+    @Transactional
+    public void classify(Access.Identity actor,UUID id,int version,boolean security,String reason) {
+        if(!actor.permissions().contains("approve:architect")&&!actor.permissions().contains("approve:security"))
+            throw new ApiError(HttpStatus.FORBIDDEN,"approval-classification-forbidden");
+        Workflow.Run run=runs.lock(actor.scope(),id);store.scope(actor.scope());
+        require(run.version()==version&&run.status()==Workflow.Status.WAITING_HUMAN&&run.stage()==Workflow.Stage.DESIGN,"approval-run-conflict");
+        Stored old=store.state(actor.scope(),id);
+        require(old!=null&&old.state().securityImpact()!=security,"approval-classification-conflict");
+        store.event(actor.scope(),id,null,"CLASSIFIED",actor.id(),null,Map.of("securityImpact",security,"reason",reason));
+        store.save(actor.scope(),id,old,reconcile(actor.scope(),run,old.state().security(security)),run.version());
+    }
+
     /** Сверяет отпечатки, отзывает устаревшие задачи и создаёт только недостающие. */
     private State reconcile(String scope,Workflow.Run run,State state) {
         Policy policy=store.policy(scope,state.policyId());
@@ -155,7 +170,7 @@ public class ApprovalEngine {
             try{ApprovalPolicy.validate(policy.config(),directory(scope));}
             catch(IllegalArgumentException|NullPointerException e){throw ApiError.unavailable("approval-policy-assignees-unavailable");}
         }
-        var revisions=artifacts.revisions(run,policy);
+        var revisions=artifacts.revisions(run,policy,state.securityImpact());
         Map<String,ApprovalGraph.Revision> current=new LinkedHashMap<>();
         revisions.forEach(r->current.put(r.unit().key(),r));
         Map<String,UUID> keys=new LinkedHashMap<>();
@@ -195,13 +210,14 @@ public class ApprovalEngine {
                 continue;
             }
             if(state.rounds().size()>=600)throw ApiError.unavailable("approval-round-limit");
-            Round opened=start(scope,run,policy,revision);state=state.replace(opened);keys.put(key,opened.id());
+            Round opened=start(scope,run,policy,revision,state.securityImpact());state=state.replace(opened);keys.put(key,opened.id());
         }
         return state.active(keys);
     }
     /** Создаёт реальный BPMN экземпляр с фиксированными людьми. */
-    private Round start(String scope,Workflow.Run run,Policy policy,ApprovalGraph.Revision revision) {
-        var route=route(policy,revision.unit().type(),artifacts.architectureImpact(run,revision.unit()),run.externalApprovalRequired());
+    private Round start(String scope,Workflow.Run run,Policy policy,ApprovalGraph.Revision revision,boolean security) {
+        var route=route(policy,revision.unit().type(),artifacts.architectureImpact(run,revision.unit()),run.externalApprovalRequired(),security);
+        require(ApprovalPolicy.routeKey(route).equals(revision.unit().routeSha256()),"approval-route-conflict");
         String producer=artifacts.producer(revision.unit());
         String author="story".equals(producer)?run.creator():policy.config().assignees().get(producer);
         List<Slot> slots=new ArrayList<>();List<String> reviewers=new ArrayList<>();
@@ -294,7 +310,7 @@ public class ApprovalEngine {
         Stored old=store.state(actor.scope(),id);require(old!=null&&old.syncedRunVersion()==run.version(),"approval-sync-required");
         State state=old.state();Round round=taskRound(state,task,revision,actor,false);Slot slot=slot(round,task);
         Policy policy=store.policy(actor.scope(),state.policyId());
-        require(artifacts.revisions(run,policy).stream().anyMatch(r->r.revisionSha256().equals(revision)&&r.unit().key().equals(round.revision().unit().key())),"approval-revision-conflict");
+        require(artifacts.revisions(run,policy,state.securityImpact()).stream().anyMatch(r->r.revisionSha256().equals(revision)&&r.unit().key().equals(round.revision().unit().key())),"approval-revision-conflict");
         require(List.of("APPROVE","REWORK","REJECT").contains(decision),"approval-decision-invalid");
         require(!comment.isBlank()||"APPROVE".equals(decision),"approval-comment-required");
         boolean owner=slot.role().equals(round.route().owner());
@@ -343,7 +359,7 @@ public class ApprovalEngine {
         store.scope(scope);Stored saved=store.state(scope,run.id());
         require(saved!=null&&saved.syncedRunVersion()==run.version(),"approval-sync-required");
         State state=saved.state();Policy policy=store.policy(scope,state.policyId());
-        var revisions=artifacts.revisions(run,policy);
+        var revisions=artifacts.revisions(run,policy,state.securityImpact());
         require(state.activeKeys().size()==revisions.size(),"artifact-approvals-required");
         for(var revision:revisions) {
             UUID id=state.activeKeys().get(revision.unit().key());

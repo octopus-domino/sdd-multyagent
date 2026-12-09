@@ -47,9 +47,9 @@ public final class ApprovalController {
         if(!object.path("rules").isObject()||!object.path("assignees").isObject())throw ApiError.invalid("approval-config-required");
         for(JsonNode rule:object.path("rules")) {
             if(!(rule instanceof ObjectNode r))throw ApiError.invalid("approval-rule-invalid");
-            Input.only(r,"owner","reviewers","architectureReviewer","externalReviewer","mode","dueHours","reminderMinutes","escalationHours","escalationRole","delegation");
-            if(r.size()!=10||!r.path("owner").isTextual()||!r.path("reviewers").isArray()||
-                !r.path("architectureReviewer").isBoolean()||!r.path("externalReviewer").isBoolean()||
+            Input.only(r,"owner","reviewers","architectureReviewer","externalReviewer","securityReviewer","mode","dueHours","reminderMinutes","escalationHours","escalationRole","delegation");
+            if(r.size()!=11||!r.path("owner").isTextual()||!r.path("reviewers").isArray()||
+                !r.path("architectureReviewer").isBoolean()||!r.path("externalReviewer").isBoolean()||!r.path("securityReviewer").isBoolean()||
                 !r.path("mode").isTextual()||!r.path("dueHours").isIntegralNumber()||!r.path("dueHours").canConvertToInt()||
                 !r.path("reminderMinutes").isIntegralNumber()||!r.path("reminderMinutes").canConvertToInt()||
                 !r.path("escalationHours").isIntegralNumber()||!r.path("escalationHours").canConvertToInt()||
@@ -85,6 +85,16 @@ public final class ApprovalController {
         ObjectNode body=Input.read(request,mapper);Input.only(body,"expectedVersion","policyId","reason");
         String reason=Input.text(body,"reason",1000);Input.rejectKeyMaterial(reason);
         engine.rebind(actor,id,Input.integer(body,"expectedVersion",-1,0,Integer.MAX_VALUE),uuid(Input.text(body,"policyId",36)),reason);
+        return engine.view(actor.scope(),id,0);
+    }
+    /** Явная классификация влияния на безопасность. */
+    @PostMapping("/runs/{id}/classify")
+    public Map<String,Object> classify(@PathVariable UUID id,HttpServletRequest request) {
+        Access.Identity actor=identity(request);ObjectNode body=Input.read(request,mapper);
+        Input.only(body,"expectedVersion","securityImpact","reason");
+        if(!body.path("securityImpact").isBoolean())throw ApiError.invalid("security-impact-required");
+        String reason=Input.text(body,"reason",1000);Input.rejectKeyMaterial(reason);
+        engine.classify(actor,id,Input.integer(body,"expectedVersion",-1,0,Integer.MAX_VALUE),body.path("securityImpact").booleanValue(),reason);
         return engine.view(actor.scope(),id,0);
     }
     /** Принятие человеческого решения, а не утверждение со стороны модели. */

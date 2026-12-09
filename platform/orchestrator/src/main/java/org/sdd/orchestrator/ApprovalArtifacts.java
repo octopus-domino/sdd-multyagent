@@ -27,7 +27,7 @@ public final class ApprovalArtifacts {
         };
     }
     /** Получает только принятые формально проверенные результаты. */
-    public List<ApprovalGraph.Revision> revisions(Workflow.Run run,ApprovalState.Policy policy) {
+    public List<ApprovalGraph.Revision> revisions(Workflow.Run run,ApprovalState.Policy policy,boolean security) {
         try {
             List<Part> parts=new ArrayList<>();
             parts.add(new Part("story","STORY","story",0,Workflow.hash(mapper.writeValueAsString(List.of(
@@ -81,7 +81,10 @@ public final class ApprovalArtifacts {
                     }
                 });
                 deps.remove(part.key());
-                units.add(new ApprovalGraph.Unit(part.key(),part.type(),part.step(),part.attempt(),part.digest(),List.copyOf(deps)));
+                ApprovalGraph.Unit unit=new ApprovalGraph.Unit(part.key(),part.type(),part.step(),part.attempt(),part.digest(),"0".repeat(64),List.copyOf(deps));
+                String route=ApprovalPolicy.routeKey(ApprovalPolicy.route(part.type(),policy.config().rules().get(part.type()),
+                    architectureImpact(run,unit),run.externalApprovalRequired(),security));
+                units.add(new ApprovalGraph.Unit(part.key(),part.type(),part.step(),part.attempt(),part.digest(),route,List.copyOf(deps)));
             }
             return ApprovalGraph.revisions(units,policy.id()+"|"+policy.sha256()+"|"+run.workflowSha256()+"|"+run.contextPackageId());
         }catch(Exception e){throw ApiError.unavailable("approval-artifact-graph-invalid");}
