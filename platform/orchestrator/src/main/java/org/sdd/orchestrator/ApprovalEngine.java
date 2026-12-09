@@ -268,12 +268,13 @@ public class ApprovalEngine {
             }
             require("PENDING".equals(slot.status())&&task.getId().equals(slot.taskId())&&slot.assignee().equals(task.getAssignee())&&seen.add(slot.taskId()),
                 "approval-engine-task-mismatch");
-            Instant due=Instant.parse(slot.dueAt());boolean reminded=slot.reminded(),escalated=slot.escalated();
-            if(!reminded&&!now.isBefore(due.minus(Duration.ofMinutes(round.route().reminderMinutes())))) {
+            boolean reminded=slot.reminded(),escalated=slot.escalated();
+            var notifications=ApprovalTiming.due(slot,round.route(),now);
+            if(notifications.reminder()) {
                 store.event(scope,run,round.id(),"REMINDER","system",slot.assignee(),Map.of("role",slot.role(),"dueAt",slot.dueAt(),"taskId",task.getId()));
                 reminded=true;
             }
-            if(!escalated&&!now.isBefore(due.plus(Duration.ofHours(round.route().escalationHours())))) {
+            if(notifications.escalation()) {
                 String recipient=policy.config().assignees().get(round.route().escalationRole());
                 store.event(scope,run,round.id(),"ESCALATED","system",recipient,Map.of("role",slot.role(),"assignee",slot.assignee(),"dueAt",slot.dueAt(),"taskId",task.getId()));
                 escalated=true;
