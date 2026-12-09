@@ -1,0 +1,57 @@
+server:
+  address: 127.0.0.1
+  port: 8087
+  error:
+    include-message: never
+    include-stacktrace: never
+  tomcat:
+    threads:
+      max: 24
+spring:
+  datasource:
+    url: ${SDD_KNOWLEDGE_JDBC_URL}
+    username: ${SDD_KNOWLEDGE_DB_USER}
+    password: ${SDD_KNOWLEDGE_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 8
+      connection-timeout: 3000
+  sql:
+    init:
+      mode: never
+management:
+  server:
+    address: 127.0.0.1
+    port: 8187
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+knowledge:
+  semantic-enabled: ${SDD_SEMANTIC_ENABLED:false}
+  gateway-endpoint: ${SDD_GATEWAY_ENDPOINT:http://127.0.0.1:8088}
+  gateway-token: ${SDD_GATEWAY_EMBED_TOKEN:}
+  embedding-profile: embedding
+  embedding-digest: ${SDD_EMBED_SHA256:}
+  dimensions: ${SDD_EMBED_DIMENSIONS:0}
+pilot:
+  access:
+    clients:
+      - id: reader
+        token: ${SDD_KNOWLEDGE_READ_TOKEN}
+        scope: demo
+        permissions: ["read"]
+      - id: editor
+        token: ${SDD_KNOWLEDGE_WRITE_TOKEN}
+        scope: demo
+        permissions: ["read", "write"]
+      - id: approver
+        token: ${SDD_KNOWLEDGE_APPROVE_TOKEN}
+        scope: demo
+        permissions: ["read", "activate"]
+      - id: other-reader
+        token: ${SDD_KNOWLEDGE_OTHER_TOKEN}
+        scope: other
+        permissions: ["read"]
