@@ -163,8 +163,9 @@ public final class AgentRuntime {
         Workflow.Validation checked=validation.validate(run,content.asText());
         // Повторно проверяем источник после работы валидатора.
         readContext(context.id(),run.storyId());
-        Workflow.Draft draft=new Workflow.Draft(step.id(),step.role(),step.stage(),run.attempts(),content.asText(),
-                Workflow.hash(content.asText()),modelRevision,modelSha,role.contractSha256(),checked);
+        String stored="PASS".equals(checked.status())?content.asText():"Отклонённый ответ. Содержимое не сохранено; см. отчёт проверки.";
+        Workflow.Draft draft=new Workflow.Draft(step.id(),step.role(),step.stage(),run.attempts(),stored,
+                Workflow.hash(stored),modelRevision,modelSha,role.contractSha256(),checked);
         return new Result(context.id(),draft);
     }
 

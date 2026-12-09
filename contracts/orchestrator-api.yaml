@@ -24,6 +24,16 @@ paths:
                   properties:
                     role: {type: string}
                     contractSha256: {type: string}
+        validation:
+          type: object
+          nullable: true
+          properties:
+            receiptId: {type: string, nullable: true}
+            snapshotSha256: {type: string}
+            policySha256: {type: string}
+            bundleSha256: {type: string, nullable: true}
+            status: {type: string, enum: [PASS, FAIL, ERROR]}
+            checks: {type: array, items: {type: object}}
                     profile: {type: string}
         default: {$ref: '#/components/responses/Error'}
   /v1/runs:

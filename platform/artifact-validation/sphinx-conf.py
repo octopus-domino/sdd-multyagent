@@ -30,7 +30,7 @@ order = list(policy["steps"])
 for rule in policy["coverage"]:
     if order.index(rule["at"]) <= order.index(step):
         needs_schema_definitions["schemas"].append({
-            "id": "coverage-" + rule["target"].lower(),
+            "id": "coverage-" + rule["target"].lower() + "-" + rule["source"].lower(),
             "select": {"properties": {"type": {"const": rule["target"].lower()}}},
             "validate": {"network_back": {"links": {"contains": {"local": {"properties": {
                 "type": {"const": rule["source"].lower()}}}}, "minContains": 1}}}
