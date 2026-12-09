@@ -1,0 +1,28 @@
+# Только синтетическая проверка. Хеши обозначают тестовые профили, а не веса реальных моделей.
+gateway:
+  max-parallel: 4
+  models:
+    reasoning:
+      endpoint: http://127.0.0.1:8090
+      upstream-model: fixture-chat
+      revision: test-1
+      sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+      approval-ref: SYNTHETIC-TRANSPORT-ONLY
+      capability: CHAT
+      max-parallel: 2
+      max-input-bytes: 65536
+      max-output-tokens: 1024
+      embedding-dimensions: 0
+      timeout-seconds: 10
+    embedding:
+      endpoint: http://127.0.0.1:8090
+      upstream-model: fixture-embedding
+      revision: test-1
+      sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+      approval-ref: SYNTHETIC-TRANSPORT-ONLY
+      capability: EMBEDDING
+      max-parallel: 2
+      max-input-bytes: 65536
+      max-output-tokens: 0
+      embedding-dimensions: 4
+      timeout-seconds: 10

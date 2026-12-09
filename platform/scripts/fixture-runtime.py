@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Синтетический HTTP-исполнитель для проверки транспорта; не является языковой моделью."""
+import hashlib
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def vector(text):
+    """Фиксированный ненулевой четырёхмерный вектор для транспортного теста."""
+    digest = hashlib.sha256(text.encode("utf-8")).digest()
+    return [1.0 + digest[i] / 255.0 for i in range(4)]
+
+
+class Runtime(BaseHTTPRequestHandler):
+    """Разрешает только два тестовых метода; не пишет тела и секреты в журнал."""
+
+    def log_message(self, fmt, *args):
+        """Не выводить запросы и заголовки тестового транспорта."""
+        return
+
+    def reply(self, status, payload):
+        """Отправить ограниченный JSON-ответ."""
+        data = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        """Эмулирует только текстовый ответ и векторизацию синтетических данных."""
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 262144:
+                self.reply(413, {"code": "invalid-length"})
+                return
+            body = json.loads(self.rfile.read(length))
+            if self.path == "/v1/chat/completions":
+                self.reply(200, {"choices": [{"message": {"content": "fixture-only"}, "finish_reason": "stop"}]})
+            elif self.path == "/v1/embeddings":
+                self.reply(200, {"data": [{"index": i, "embedding": vector(text)}
+                                          for i, text in enumerate(body["input"])]})
+            else:
+                self.reply(404, {"code": "not-found"})
+        except (ValueError, KeyError, TypeError):
+            self.reply(400, {"code": "invalid-request"})
+
+
+if __name__ == "__main__":
+    # Только loopback; не размещать в промышленной среде.
+    ThreadingHTTPServer(("127.0.0.1", 8090), Runtime).serve_forever()
