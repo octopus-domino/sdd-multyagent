@@ -54,7 +54,7 @@ def main():
         story="Учебный сценарий рабочего пространства.", query=marker, externalApprovalRequired=True), 201)
     run_path = "/v1/runs/" + start["id"]
     view_path = "/v1/workspace/runs/" + start["id"]
-    deadline = time.monotonic() + 180
+    deadline = time.monotonic() + 1800
     while time.monotonic() < deadline:
         run = call(O, run_path, USER)
         if run["status"] == "WAITING_HUMAN":

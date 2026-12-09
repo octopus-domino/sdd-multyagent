@@ -2,6 +2,7 @@ import {useState,type FormEvent} from "react";
 import {api,errorText} from "./api";
 import {allowedActions,currentQA,stageNames} from "./view-model";
 import type {Action,Details,Identity,Receipt} from "./types";
+import {ValidationReport} from "./ValidationReport";
 
 const actionNames:Record<Action,string>={APPROVE:"Утвердить этап",REWORK:"Вернуть на доработку",QA_PASS:"Подтвердить проверки QA",QA_FAIL:"Зафиксировать отрицательную оценку QA"};
 /** Показывает только реальные данные квитанции, не вычисляет успешность из текста агента. */
@@ -18,7 +19,8 @@ export function Evidence({token,details}:{token:string;details:Details}){
       {receiptId:id.trim(),snapshotSha256:snapshot,expectedVersion:details.summary.version}));
   }catch(e){setError(errorText(e));}finally{setBusy(false);}}
   const known=details.decisions.filter(d=>d.stage==="IMPLEMENT"&&["QA_PASS","APPROVE"].includes(d.decision)&&d.evidenceRef);
-  return <section className="panel"><div className="panel-heading"><div><h2>Фактические проверки</h2><p className="muted">Квитанции из Tool Gateway. Запуск Sandbox выполняется отдельно уполномоченным клиентом.</p></div></div>
+  return <section className="panel"><div className="panel-heading"><div><h2>Проверки и квитанции</h2><p className="muted">Квитанции из Tool Gateway. Запуск Sandbox выполняется отдельно уполномоченным клиентом.</p></div></div>
+    {details.history.filter(d=>d.validation).map(d=><details className="source-item" key={d.stepId+d.attempt}><summary>{d.stepId} · попытка {d.attempt} · {d.validation?.status}</summary><ValidationReport report={d.validation}/></details>)}
     {known.length>0&&<div className="receipt-links">{known.map((d,i)=><button key={i} onClick={()=>{setId(d.evidenceRef!);setSnapshot(d.snapshotSha256);setReceipt(null);}}>{d.decision} · {d.actor} · {d.evidenceRef?.slice(0,8)}</button>)}</div>}
     <form className="form-grid" onSubmit={inspect}><label>UUID квитанции<input required value={id} maxLength={36} onChange={e=>{setId(e.target.value);setReceipt(null);}} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/></label><label>Снимок материалов<input required value={snapshot} onChange={e=>{setSnapshot(e.target.value);setReceipt(null);}} maxLength={64}/></label><button className="primary" disabled={busy}>{busy?"Получение…":"Проверить квитанцию"}</button></form>
     {error&&<p role="alert" className="notice error">{error}</p>}{receipt&&<ReceiptCard receipt={receipt}/>}
@@ -28,7 +30,8 @@ export function Evidence({token,details}:{token:string;details:Details}){
 /** Только отдельный человек с нужным разрешением может принять решение о конкретном снимке. */
 export function Approval({token,me,details,onChanged}:{token:string;me:Identity;details:Details;onChanged:()=>void}){
   const s=details.summary;
-  const actions=allowedActions(me,s,details.creator);
+  const allValidated=details.drafts.length>0&&details.drafts.every(d=>d.validation?.status==="PASS"&&!!d.validation.receiptId);
+  const actions=allowedActions(me,s,details.creator).filter(a=>allValidated||a==="REWORK"||a==="QA_FAIL");
   const qa=currentQA(s);
   const [action,setAction]=useState<Action>(actions[0]??"REWORK");
   const [evidence,setEvidence]=useState(""),[external,setExternal]=useState(""),[feedback,setFeedback]=useState("");
@@ -59,6 +62,7 @@ export function Approval({token,me,details,onChanged}:{token:string;me:Identity;
   return <section className="panel approval-panel"><span className="eyebrow">Контрольная точка · {s.stage==="DESIGN"?"G-DESIGN":s.stage==="IMPLEMENT"?"G-IMPLEMENT":"G-RELEASE"}</span>
     <h2>{stageNames[s.stage]}</h2><p className="muted">Редакция процесса {s.version} · снимок <span className="mono wrap">{s.snapshotSha256}</span></p>
     {s.stage==="IMPLEMENT"&&<div className="notice"><strong>Владелец технической готовности — ИТ-лид.</strong><p>QA подтверждает проверки отдельно. ИТ-лид не может утвердить этап без независимого QA_PASS по той же квитанции. Архитектор участвует по применимости.</p><p>Оценка QA: <strong>{qa?qa.decision+" · "+qa.actor:"Не зафиксирована"}</strong></p></div>}
+    {!allValidated&&<p className="notice error">Не подтверждены обязательные проверки формата текущих артефактов. Положительные решения недоступны.</p>}
     {!actions.length?<p className="muted">Для текущего состояния и вашей учётной записи нет доступных решений.</p>:<form className="form-grid" onSubmit={submit}>
       <label>Решение<select value={action} onChange={e=>{setAction(e.target.value as Action);setError("");}}>{actions.map(a=><option key={a} value={a}>{actionNames[a]}</option>)}</select></label>
       {requiresReceipt?<><label>UUID успешной квитанции<input required maxLength={36} value={receiptId} readOnly={action==="APPROVE"} onChange={e=>{setReceiptId(e.target.value);setReceipt(null);}}/></label><button type="button" disabled={busy||!receiptId.trim()} onClick={()=>void inspect()}>Получить фактический результат</button>{receipt&&<ReceiptCard receipt={receipt}/>}</>:

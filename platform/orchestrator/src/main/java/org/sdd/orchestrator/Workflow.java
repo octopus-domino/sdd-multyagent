@@ -23,7 +23,18 @@ public final class Workflow {
     public record Step(String id, String role, Stage stage, String instruction, List<String> inputs) {}
     /** Результат модели: всегда проект, даже если в тексте есть утверждение об успехе. */
     public record Draft(String stepId, String role, Stage stage, int attempt, String content, String sha256,
-                        String modelRevision, String modelSha256, String contractSha256) {}
+                        String modelRevision, String modelSha256, String contractSha256, Validation validation) {
+        /** Конструктор прежних синтетических тестов автомата; не используется исполнителем агента. */
+        public Draft(String stepId,String role,Stage stage,int attempt,String content,String sha256,
+                     String modelRevision,String modelSha256,String contractSha256) {
+            this(stepId,role,stage,attempt,content,sha256,modelRevision,modelSha256,contractSha256,null);
+        }
+    }
+    /** Доверенный результат автоматизированных проверок, не поле ответа модели. */
+    public record Validation(String receiptId,String snapshotSha256,String policySha256,String bundleSha256,
+                             String status,List<ValidationCheck> checks) {}
+    /** Нормализованное замечание валидатора. */
+    public record ValidationCheck(String ruleId,String validator,String status,String location,String message) {}
     /** Зафиксированное решение человека по точному набору результатов. */
     public record Decision(Stage stage, String decision, String actor, String snapshotSha256,
                            String evidenceRef, String externalRef, String feedback, Boolean architectureReviewRequired) {}
@@ -45,7 +56,8 @@ public final class Workflow {
                     .append('|').append(hash(story)).append('|').append(contextPackageId).append('|').append(stage());
             for (Draft draft : current) value.append('|').append(draft.stepId()).append(':')
                     .append(draft.attempt()).append(':').append(draft.sha256()).append(':')
-                    .append(draft.modelSha256()).append(':').append(draft.contractSha256());
+                    .append(draft.modelSha256()).append(':').append(draft.contractSha256())
+                    .append(':').append(draft.validation()==null?"legacy":draft.validation().policySha256()+":"+draft.validation().bundleSha256()+":"+draft.validation().receiptId());
             return hash(value.toString());
         }
     }
@@ -116,6 +128,25 @@ public final class Workflow {
         boolean exhausted=!gate && run.attempts()>=MAX_ATTEMPTS;
         return copy(run,gate ? Status.WAITING_HUMAN : exhausted ? Status.BLOCKED : Status.READY,gate ? run.step() : next,
                 run.attempts(),exhausted?"attempt-budget-exhausted":null,packageId,current,history,run.decisions());
+    }
+
+    /** Только проверенный пакет передаётся следующему агенту. */
+    public static Run validatedSuccess(Run run, UUID packageId,Draft draft) {
+        require(draft.validation()!=null && "PASS".equals(draft.validation().status())
+                && draft.validation().receiptId()!=null && draft.validation().snapshotSha256().equals(run.snapshotSha256()),
+                "artifact-validation-required");
+        return succeed(run,packageId,draft);
+    }
+
+    /** Отклонённый результат сохраняется в истории, но не становится входом других ролей. */
+    public static Run validationFailed(Run run, UUID packageId,Draft draft) {
+        require(run.status()==Status.RUNNING && draft.validation()!=null && !"PASS".equals(draft.validation().status()),"invalid-validation-failure");
+        Step step=STEPS.get(run.step());
+        require(step.id().equals(draft.stepId()) && step.role().equals(draft.role()) && step.stage()==draft.stage()
+                && draft.attempt()==run.attempts() && hash(draft.content()).equals(draft.sha256()),"invalid-draft");
+        require(packageId!=null && (run.contextPackageId()==null || run.contextPackageId().equals(packageId)), "context-changed");
+        return copy(run,Status.BLOCKED,run.step(),run.attempts(),"artifact-validation-failed",packageId,
+                run.current(),append(run.history(),draft),run.decisions());
     }
 
     /** Блокирует выполнение без автоматического повтора. */

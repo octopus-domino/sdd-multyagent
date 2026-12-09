@@ -1,0 +1,73 @@
+{
+  "schemaVersion": "1.0",
+  "storyId": "US-DEMO-001",
+  "service": "certificate-validation",
+  "expectedStep": "test-plan",
+  "architectureReviewRequired": true,
+  "artifacts": [
+    {
+      "schemaVersion": "1.0",
+      "stepId": "requirements",
+      "title": "requirements",
+      "summary": "Синтетический пример.",
+      "nodes": [
+        {
+          "id": "REQ_001",
+          "kind": "REQUIREMENT",
+          "title": "REQ_001",
+          "statement": "Учебный объект; не утверждённая политика PKI.",
+          "links": []
+        },
+        {
+          "id": "AC_001",
+          "kind": "CRITERION",
+          "title": "AC_001",
+          "statement": "Учебный объект; не утверждённая политика PKI.",
+          "links": [
+            "REQ_001"
+          ]
+        }
+      ],
+      "files": {},
+      "apiChange": "NONE"
+    },
+    {
+      "schemaVersion": "1.0",
+      "stepId": "architecture",
+      "title": "architecture",
+      "summary": "Синтетический пример.",
+      "nodes": [
+        {
+          "id": "ADR_001",
+          "kind": "ADR",
+          "title": "ADR_001",
+          "statement": "Учебный объект; не утверждённая политика PKI.",
+          "links": [
+            "REQ_001"
+          ]
+        }
+      ],
+      "files": {},
+      "apiChange": "NONE"
+    },
+    {
+      "schemaVersion": "1.0",
+      "stepId": "test-plan",
+      "title": "test-plan",
+      "summary": "Синтетический пример.",
+      "nodes": [
+        {
+          "id": "TC_001",
+          "kind": "SCENARIO",
+          "title": "TC_001",
+          "statement": "Учебный объект; не утверждённая политика PKI.",
+          "links": [
+            "AC_UNKNOWN"
+          ]
+        }
+      ],
+      "files": {},
+      "apiChange": "NONE"
+    }
+  ]
+}

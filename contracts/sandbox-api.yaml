@@ -14,7 +14,10 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: './tool-gateway-api.yaml#/components/schemas/Execution'}
+            schema:
+              oneOf:
+                - {$ref: './tool-gateway-api.yaml#/components/schemas/Execution'}
+                - {$ref: './tool-gateway-api.yaml#/components/schemas/ValidationExecution'}
       responses:
         '200':
           description: Фактический результат ограниченного процесса
@@ -32,6 +35,9 @@ paths:
                   imageId: {type: string}
                   inputSha256: {$ref: './tool-gateway-api.yaml#/components/schemas/Digest'}
                   durationMs: {type: integer}
+                  validationReport:
+                    nullable: true
+                    allOf: [{$ref: './tool-gateway-api.yaml#/components/schemas/ValidationReport'}]
         default: {$ref: './tool-gateway-api.yaml#/components/responses/Error'}
 components:
   securitySchemes:

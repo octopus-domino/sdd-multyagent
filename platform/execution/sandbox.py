@@ -7,7 +7,7 @@ import selectors
 import subprocess
 import sys
 import time
-from protocol import Handler, LocalServer, Rejected, canonical, digest, execution, secret
+from protocol import Handler, LocalServer, Rejected, canonical, decode, digest, execution, secret, validation_report
 
 PODMAN = "/usr/bin/podman"
 OUTPUT_LIMIT = 65536
@@ -22,7 +22,7 @@ def environment():
             **{name: os.environ[name] for name in allowed if name in os.environ}}
 
 
-def command(image, name):
+def command(image, name, validation=False):
     """Фиксированная команда. Нет bind mounts, устройств, сокетов и сети."""
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", image) or not re.fullmatch(r"sdd-[0-9a-f]{32}", name):
         raise ValueError("Invalid trusted configuration")
@@ -31,8 +31,9 @@ def command(image, name):
             "--user=10001:10001", "--cap-drop=ALL", "--security-opt=no-new-privileges",
             "--read-only", "--read-only-tmpfs=false", "--image-volume=ignore", "--unsetenv-all", "--tmpfs=/work:rw,nosuid,nodev,size=256m,mode=1777",
             "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777", "--workdir=/work",
-            "--env=HOME=/work", "--http-proxy=false", "--memory=768m", "--memory-swap=768m",
-            "--cpus=1", "--pids-limit=128", "--ulimit=nofile=256:256", "--timeout=60",
+            "--env=HOME=/work", "--http-proxy=false", "--memory=1536m" if validation else "--memory=768m",
+            "--memory-swap=1536m" if validation else "--memory-swap=768m",
+            "--cpus=1", "--pids-limit=128", "--ulimit=nofile=256:256", "--timeout=180" if validation else "--timeout=60",
             "--log-driver=none", "--entrypoint=/usr/bin/python3", "-i", image, "/opt/sdd/runner.py"]
 
 
@@ -57,11 +58,11 @@ def check_host(image):
         raise RuntimeError("Image identity mismatch")
 
 
-def bounded_process(args, payload):
+def bounded_process(args, payload, seconds=HOST_SECONDS):
     """Читает и пишет неблокирующие каналы; ограничивает память, вывод и время.
     При неопределённом исходе результат не считается успешным.
     """
-    deadline = time.monotonic() + HOST_SECONDS
+    deadline = time.monotonic() + seconds
     process = subprocess.Popen(args, env=environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, close_fds=True)
     output = bytearray()
@@ -108,7 +109,7 @@ def bounded_process(args, payload):
                 reason, code = "timeout", None
         else:
             code = None
-        return code, reason, hashlib.sha256(output).hexdigest(), len(output)
+        return code, reason, bytes(output)
     finally:
         if process.poll() is None:
             process.kill()
@@ -121,9 +122,13 @@ def bounded_process(args, payload):
 class Sandbox:
     """Изолированный исполнитель с отказом при неизвестном состоянии очистки."""
 
-    def __init__(self, image):
+    def __init__(self, image, validation_image):
         check_host(image)
+        check_host(validation_image)
+        if image == validation_image:
+            raise RuntimeError("Separate validation image required")
         self.image = image
+        self.validation_image = validation_image
         self.healthy = True
 
     def execute(self, payload):
@@ -131,13 +136,16 @@ class Sandbox:
         if not self.healthy:
             raise Rejected(503, "sandbox-quarantined")
         execution(payload)
+        validation = payload["profile"] == "artifact-verify"
+        image = self.validation_image if validation else self.image
         name = "sdd-" + payload["requestId"].replace("-", "")
         # Уникальное имя и отсутствие повторов предотвращают параллельное исполнение той же попытки.
         self.healthy = False
         started = time.monotonic()
         result = None
         try:
-            code, reason, output_hash, output_bytes = bounded_process(command(self.image, name), canonical(payload))
+            code, reason, output = bounded_process(command(image, name, validation), canonical(payload), 195 if validation else HOST_SECONDS)
+            output_hash, output_bytes = hashlib.sha256(output).hexdigest(), len(output)
             if reason:
                 status = "ERROR"
             elif code == 0:
@@ -147,8 +155,23 @@ class Sandbox:
             else:
                 status, reason = "FAIL", "command-failed"
             result = dict(status=status, exitCode=code, reason=reason, outputSha256=output_hash,
-                          outputBytes=output_bytes, imageId=self.image, inputSha256=digest(payload),
+                          outputBytes=output_bytes, imageId=image, inputSha256=digest(payload),
                           durationMs=int((time.monotonic() - started) * 1000))
+            if validation:
+                # Только доверенный профиль валидации может вернуть структурированный отчёт.
+                result["validationReport"] = None
+                if reason in (None, "command-failed") and code in (0, 1, 2):
+                    try:
+                        report = validation_report(decode(output), payload)
+                        if code != {"PASS": 0, "FAIL": 1, "ERROR": 2}[report["status"]]:
+                            raise ValueError()
+                        result["validationReport"] = report
+                        result["status"] = report["status"]
+                        result["reason"] = None if code == 0 else "validation-failed"
+                    except (Rejected, ValueError, TypeError):
+                        result["status"], result["reason"] = "ERROR", "validation-report-invalid"
+                else:
+                    result["status"], result["reason"] = "ERROR", "validation-report-unconfirmed"
         finally:
             # При таймауте клиент Podman может завершиться раньше контейнера.
             # Даже после успешного --rm выполняем явную проверяемую очистку.
@@ -167,7 +190,7 @@ class Sandbox:
 def main():
     """Запускает один исполнитель; прямые клиентские и агентные вызовы запрещены."""
     token = secret("SDD_SANDBOX_TOKEN")
-    sandbox = Sandbox(os.environ["SDD_SANDBOX_IMAGE_ID"])
+    sandbox = Sandbox(os.environ["SDD_SANDBOX_IMAGE_ID"], os.environ["SDD_ARTIFACT_VALIDATION_IMAGE_ID"])
 
     class Api(Handler):
         """Разрешён единственный внутренний метод."""

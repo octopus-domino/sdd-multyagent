@@ -23,6 +23,11 @@ def main():
     if len(raw) > MAX_BODY:
         return 2
     job = execution(decode(raw))
+    if job["profile"] == "artifact-verify":
+        # Отдельный доверенный образ. Передаём только JSON; никогда не исполняем его исходники.
+        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(WORK), "LANG": "C.UTF-8", "TMPDIR": "/tmp"}
+        return subprocess.run(["/usr/bin/python3", "/opt/sdd/validation/validator.py"], cwd=WORK,
+                              input=job["files"]["bundle.json"].encode("utf-8"), env=env, check=False).returncode
     for relative, content in sorted(job["files"].items()):
         path = WORK / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -37,7 +42,7 @@ def main():
             return code
         return invoke([JAVA, "-ea", "-cp", str(classes), "PilotTest"])
     # Кеш зависимостей подготовлен в утверждённом образе. Сеть и загрузка запрещены.
-    return invoke([MAVEN, "-o", "-B", "-ntp", "-Dmaven.repo.local=/opt/maven-repo", "verify"])
+    return invoke([MAVEN, "-o", "-B", "-ntp", "-Dmaven.repo.local=/opt/maven-repo", "-DfailIfNoTests=true", "-DskipTests=false", "-Dmaven.test.skip=false", "verify"])
 
 
 if __name__ == "__main__":

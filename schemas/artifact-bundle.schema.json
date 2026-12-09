@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "storyId",
+    "service",
+    "expectedStep",
+    "architectureReviewRequired",
+    "artifacts"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "storyId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "service": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "expectedStep": {
+      "enum": [
+        "requirements",
+        "architecture",
+        "test-plan",
+        "contract-tests",
+        "implementation-plan",
+        "code",
+        "automated-tests",
+        "quality-review",
+        "developer-review",
+        "architecture-review",
+        "pr-review",
+        "deployment",
+        "runbook",
+        "release-review"
+      ]
+    },
+    "architectureReviewRequired": {
+      "type": "boolean"
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 14,
+      "items": {
+        "type": "object"
+      }
+    }
+  }
+}

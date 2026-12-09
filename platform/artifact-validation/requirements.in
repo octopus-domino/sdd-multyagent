@@ -1,0 +1,4 @@
+# Кандидаты, не допущенные версии. Сформировать lock с hashes и wheelhouse на разрешённом стенде.
+jsonschema==4.25.1
+Sphinx==8.2.3
+sphinx-needs==9.4.0

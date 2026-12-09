@@ -4,6 +4,8 @@ import remarkGfm from "remark-gfm";
 import {api,errorText} from "./api";
 import {can,lineDiff,previousDraft,roleNames,stepNames} from "./view-model";
 import type {Details,Draft,Identity} from "./types";
+import {TypedArtifact} from "./TypedArtifact";
+import {ValidationReport} from "./ValidationReport";
 
 /** Модельный Markdown рассматривается как данные: нет raw HTML, внешних ссылок и загрузки изображений. */
 export function SafeMarkdown({content}:{content:string}){
@@ -16,7 +18,7 @@ function download(draft:Draft){
   const blob=new Blob([draft.content],{type:"text/plain;charset=utf-8"});
   const url=URL.createObjectURL(blob);
   const a=document.createElement("a");
-  a.href=url;a.download=draft.stepId.replace(/[^a-z0-9-]/gi,"_")+"-v"+draft.attempt+".md";
+  a.href=url;a.download=draft.stepId.replace(/[^a-z0-9-]/gi,"_")+"-v"+draft.attempt+(draft.validation?.status==="PASS"?".json":draft.validation?".txt":".md");
   a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function NoteForm({token,details,draft,onChanged}:{token:string;details:Details;draft:Draft;onChanged:()=>void}){
@@ -58,13 +60,13 @@ export function Artifacts({token,me,details,onChanged}:{token:string;me:Identity
         <span className="file-mark">▤</span><span><strong>{stepNames[id]??id}</strong><small>{d?roleNames[d.role]+" · попытка "+d.attempt:"Только предыдущие редакции"}</small></span></button>;})}
     </aside>
     <section className="panel artifact-document">
-      <div className="panel-heading"><div><span className="eyebrow">{roleNames[chosen.role]} · {isCurrent?"Текущая редакция":"Предыдущая редакция"}</span><h2>{stepNames[chosen.stepId]??chosen.stepId}</h2></div><button onClick={()=>download(chosen)}>Скачать .md</button></div>
+      <div className="panel-heading"><div><span className="eyebrow">{roleNames[chosen.role]} · {isCurrent?"Текущая редакция":"Предыдущая редакция"}</span><h2>{stepNames[chosen.stepId]??chosen.stepId}</h2></div><button onClick={()=>download(chosen)}>Скачать оригинал</button></div>
       <div className="toolbar">
         <label>Редакция<select value={revision==="current"?"current":String(chosen.attempt)} onChange={e=>setRevision(e.target.value)}><option value="current">{current?"Текущая":"Последняя из истории"}</option>{versions.map(d=><option key={d.attempt} value={d.attempt}>Попытка {d.attempt}</option>)}</select></label>
-        <div className="segmented" aria-label="Режим просмотра">{[["read","Документ"],["raw","Исходник"],["diff","Сравнение"]].map(([key,title])=><button key={key} className={mode===key?"selected":""} onClick={()=>setMode(key)} aria-pressed={mode===key}>{title}</button>)}</div>
+        <div className="segmented" aria-label="Режим просмотра">{[["read","Документ"],["raw","Исходник"],["diff","Сравнение"],["validation","Проверки"]].map(([key,title])=><button key={key} className={mode===key?"selected":""} onClick={()=>setMode(key)} aria-pressed={mode===key}>{title}</button>)}</div>
       </div>
-      <div className="notice">Проект агента. Утверждение этапа не означает, что этот текст был выполнен как код или прошёл проверки.</div>
-      {mode==="read"?<SafeMarkdown content={chosen.content}/>:mode==="raw"?<pre className="code-lines">{chosen.content.split(/\r?\n/).map((line,i)=><span className="code-line" key={i}><span className="line-no">{i+1}</span><span>{line||" "}</span></span>)}</pre>:
+      <div className="notice">Проект агента. {chosen.validation?.status==="PASS"?"Формальная проверка пройдена.":chosen.validation?"Проверка заблокирована; результат не передан следующей роли.":"Проверка формата не зарегистрирована."} Сборка и тестирование подтверждаются отдельно.</div>
+      {mode==="validation"?<ValidationReport report={chosen.validation}/>:mode==="read"?(chosen.validation?<TypedArtifact draft={chosen}/>:<SafeMarkdown content={chosen.content}/>):mode==="raw"?<pre className="code-lines">{chosen.content.split(/\r?\n/).map((line,i)=><span className="code-line" key={i}><span className="line-no">{i+1}</span><span>{line||" "}</span></span>)}</pre>:
         !previous?<div className="empty">Предыдущей редакции ещё нет.</div>:<><p className="muted">Сравнение попыток {previous.attempt} → {chosen.attempt}</p>{diff?<pre className="diff">{diff.map((line,i)=><span className={"diff-line "+line.kind} key={i}>{line.kind==="add"?"+ ":line.kind==="remove"?"− ":"  "}{line.text||" "}</span>)}</pre>:<div className="split"><pre>{previous.content}</pre><pre>{chosen.content}</pre></div>}</>}
       <details className="provenance"><summary>Происхождение и контрольные суммы</summary><dl><dt>Попытка</dt><dd>{chosen.attempt}</dd><dt>Хеш результата</dt><dd className="mono wrap">{chosen.sha256}</dd><dt>Модель</dt><dd>{chosen.modelRevision}</dd><dt>Хеш модели</dt><dd className="mono wrap">{chosen.modelSha256}</dd><dt>Паспорт роли</dt><dd className="mono wrap">{chosen.contractSha256}</dd></dl></details>
       <section className="notes"><h3>Замечания к этой редакции ({notes.length})</h3>{notes.length===0&&<p className="muted">Замечаний нет.</p>}

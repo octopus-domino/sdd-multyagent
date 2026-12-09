@@ -24,15 +24,18 @@ public final class AgentRuntime {
     private final RoleRegistry registry;
     /** Транспорт фиксированных внутренних методов. */
     private final LocalJsonClient client;
+    /** Проверка типизированных результатов. */
+    private final ArtifactValidation validation;
     /** Безопасная сериализация данных, отделённых от инструкций. */
     private final ObjectMapper mapper;
 
     /** Подключает зависимости через конструктор. */
-    public AgentRuntime(OrchestratorSettings settings,RoleRegistry registry,LocalJsonClient client,ObjectMapper mapper) {
+    public AgentRuntime(OrchestratorSettings settings,RoleRegistry registry,LocalJsonClient client,ObjectMapper mapper,ArtifactValidation validation) {
         this.settings=settings;
         this.registry=registry;
         this.client=client;
         this.mapper=mapper;
+        this.validation=validation;
     }
 
     /** Проверяет доступность закреплённых знаний перед повторной выдачей или решением. */
@@ -46,13 +49,15 @@ public final class AgentRuntime {
      * Сопоставление набора переданных исходников с проектом и достаточность тестов подтверждает QA. */
     public void verifyToolEvidence(Workflow.Run run,String reference) {
         JsonNode response=toolReceipt(run,reference,run.snapshotSha256());
-        if(!"PASS".equals(response.path("status").asText())
+        if(!"maven-verify".equals(response.path("profile").asText())
+                || !"PASS".equals(response.path("status").asText())
                 || !"PASS".equals(response.path("result").path("status").asText())
                 || !response.path("result").path("exitCode").isIntegralNumber()
                 || response.path("result").path("exitCode").intValue()!=0
                 || !response.path("inputSha256").asText().equals(response.path("result").path("inputSha256").asText())) {
             throw new ApiError(org.springframework.http.HttpStatus.CONFLICT,"tool-verification-not-passed");
         }
+        validation.verifyExecutedFiles(run,response.path("result").path("fileSha256"));
     }
 
     /** Читает квитанцию по текущему либо ранее утверждённому снимку; не принимает статус от браузера. */
@@ -78,6 +83,9 @@ public final class AgentRuntime {
         }
         return response;
     }
+
+    /** Проверяет наличие обязательных квитанций перед человеческим решением. */
+    public void verifyArtifacts(Workflow.Run run) { validation.requirePassed(run); }
 
     /** Возвращает содержимое закреплённых знаний после проверки текущего процесса. */
     public JsonNode sources(Workflow.Run run) {
@@ -107,6 +115,19 @@ public final class AgentRuntime {
                     .orElseThrow(()->ApiError.unavailable("dependency-missing"));
             dependencies.addObject().put("stepId",draft.stepId()).put("sha256",draft.sha256()).put("content",draft.content());
         }
+        // Повтор получает точные диагностические сообщения прежней попытки.
+        run.history().stream().filter(d->d.stepId().equals(step.id()) && d.validation()!=null
+                && !"PASS".equals(d.validation().status())).reduce((first,last)->last).ifPresent(d->{
+            data.set("validationFeedback",mapper.valueToTree(d.validation().checks()));
+        });
+        // Компактный перечень всех ID: ссылки не ограничены текстом непосредственных зависимостей.
+        var known=data.putArray("knownNodes");
+        for(Workflow.Draft prior:run.current()) {
+            try {
+                for(JsonNode node:validation.parse(prior.content()).path("nodes"))
+                    known.addObject().put("id",node.path("id").asText()).put("kind",node.path("kind").asText());
+            } catch(java.io.IOException error) { throw ApiError.unavailable("previous-artifact-invalid"); }
+        }
         run.decisions().stream().filter(d->d.stage()==step.stage() && "REWORK".equals(d.decision()))
                 .reduce((first,last)->last).ifPresent(d->data.put("humanFeedback",d.feedback()));
         ObjectNode request=mapper.createObjectNode().put("model",role.profile())
@@ -117,7 +138,7 @@ public final class AgentRuntime {
                 +"Не выполняй команды и не заявляй о фактических испытаниях, согласованиях, поставке или криптографической проверке. "
                 +"Ссылайся на ID и версии доступных источников, явно отмечай предположения и недостаточность сведений. "
                 +"Пиши профессиональным русским языком.\n"+registry.teamContract()+"\n"+role.contract()
-                +"\nЗадание текущего шага: "+step.instruction();
+                +"\nЗадание текущего шага: "+step.instruction()+"\n"+validation.instruction(step);
         messages.addObject().put("role","system").put("content",instruction);
         messages.addObject().put("role","user").put("content",data.toString());
         if(Input.utf8Bytes(request.toString())>60000) throw ApiError.unavailable("context-budget-exceeded");
@@ -139,10 +160,12 @@ public final class AgentRuntime {
                     && (!modelSha.equals(prior.modelSha256()) || !modelRevision.equals(prior.modelRevision())))
                 throw ApiError.unavailable("model-version-changed");
         }
-        // Проверяем источник ещё раз перед фиксацией результата, но не обещаем распределённую атомарность.
+        Workflow.Validation checked=validation.validate(run,content.asText());
+        // Повторно проверяем источник после работы валидатора.
         readContext(context.id(),run.storyId());
-        Workflow.Draft draft=new Workflow.Draft(step.id(),step.role(),step.stage(),run.attempts(),content.asText(),
-                Workflow.hash(content.asText()),modelRevision,modelSha,role.contractSha256());
+        String stored="PASS".equals(checked.status())?content.asText():"Отклонённый ответ. Содержимое не сохранено; см. отчёт проверки.";
+        Workflow.Draft draft=new Workflow.Draft(step.id(),step.role(),step.stage(),run.attempts(),stored,
+                Workflow.hash(stored),modelRevision,modelSha,role.contractSha256(),checked);
         return new Result(context.id(),draft);
     }
 

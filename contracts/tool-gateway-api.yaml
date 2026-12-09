@@ -22,6 +22,22 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Receipt'}
         default: {$ref: '#/components/responses/Error'}
+  /v1/tools/validate:
+    post:
+      operationId: validateArtifacts
+      security: [{validationToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ValidationExecution'}
+      responses:
+        '200':
+          description: Квитанция проверки и нормализованный отчёт
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        default: {$ref: '#/components/responses/Error'}
   /v1/tools/evidence:
     post:
       operationId: verifyEvidence
@@ -49,6 +65,7 @@ components:
   securitySchemes:
     executeToken: {type: http, scheme: bearer}
     evidenceToken: {type: http, scheme: bearer}
+    validationToken: {type: http, scheme: bearer}
   schemas:
     Digest: {type: string, pattern: '^[a-f0-9]{64}$'}
     Execution:
@@ -66,6 +83,41 @@ components:
           minProperties: 1
           maxProperties: 32
           additionalProperties: {type: string}
+    ValidationExecution:
+      type: object
+      additionalProperties: false
+      required: [requestId, runId, snapshotSha256, profile, files]
+      properties:
+        requestId: {type: string, format: uuid}
+        runId: {type: string, format: uuid}
+        snapshotSha256: {$ref: '#/components/schemas/Digest'}
+        profile: {type: string, enum: [artifact-verify]}
+        files:
+          type: object
+          additionalProperties: false
+          required: [bundle.json]
+          properties:
+            bundle.json: {type: string, description: JSON-пакет UTF-8 не более 160000 байт}
+    ValidationReport:
+      type: object
+      required: [schemaVersion, policySha256, bundleSha256, status, checks]
+      properties:
+        schemaVersion: {type: string, enum: ['1.0']}
+        policySha256: {$ref: '#/components/schemas/Digest'}
+        bundleSha256: {$ref: '#/components/schemas/Digest'}
+        status: {type: string, enum: [PASS, FAIL, ERROR]}
+        checks:
+          type: array
+          maxItems: 80
+          items:
+            type: object
+            required: [ruleId, validator, status, location, message]
+            properties:
+              ruleId: {type: string}
+              validator: {type: string}
+              status: {type: string, enum: [PASS, FAIL, ERROR, NOT_RUN, NOT_APPLICABLE, WARN]}
+              location: {type: string}
+              message: {type: string}
     Receipt:
       type: object
       required: [receiptId, runId, snapshotSha256, profile, inputSha256, bundleSha256, status, result]
@@ -73,7 +125,7 @@ components:
         receiptId: {type: string, format: uuid}
         runId: {type: string, format: uuid}
         snapshotSha256: {$ref: '#/components/schemas/Digest'}
-        profile: {type: string, enum: [java-verify, maven-verify]}
+        profile: {type: string, enum: [java-verify, maven-verify, artifact-verify]}
         inputSha256: {$ref: '#/components/schemas/Digest'}
         bundleSha256: {$ref: '#/components/schemas/Digest'}
         status: {type: string, enum: [RUNNING, PASS, FAIL, ERROR]}
@@ -89,6 +141,12 @@ components:
             imageId: {type: string}
             inputSha256: {$ref: '#/components/schemas/Digest'}
             durationMs: {type: integer}
+            validationReport:
+              nullable: true
+              allOf: [{$ref: '#/components/schemas/ValidationReport'}]
+            fileSha256:
+              type: object
+              additionalProperties: {$ref: '#/components/schemas/Digest'}
   responses:
     Error:
       description: 400 вход; 401 доступ; 404 несовпадение квитанции; 409 повтор ID с другим содержимым; 413/415 тело; 503 исполнитель или предел хранения.

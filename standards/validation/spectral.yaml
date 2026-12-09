@@ -1,0 +1,17 @@
+extends: [spectral:oas]
+rules:
+  operation-operationId: error
+  operation-description: error
+  operation-success-response: error
+  operation-operationId-unique: error
+  operation-tags: warn
+  info-contact: off
+  info-license: off
+  oas3-api-servers: error
+  sdd-error-response:
+    description: Каждая операция должна иметь хотя бы стандартный ответ об ошибке.
+    given: "$.paths[*][get,put,post,delete,options,head,patch,trace].responses"
+    severity: error
+    then:
+      field: default
+      function: truthy

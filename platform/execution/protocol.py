@@ -12,7 +12,7 @@ MAX_BODY = 262144
 MAX_FILES = 32
 MAX_FILE_BYTES = 32768
 MAX_TOTAL_BYTES = 160000
-PROFILES = ("java-verify", "maven-verify")
+PROFILES = ("java-verify", "maven-verify", "artifact-verify")
 HEX = re.compile(r"[0-9a-f]{64}")
 SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
 PRIVATE_KEY = re.compile(r"-----BEGIN [^-\r\n]*PRIVATE KEY-----")
@@ -86,6 +86,8 @@ def validate_files(profile, files):
     """Проверяет текстовые файлы без архивов, ссылок, скрытых путей и специальных имён."""
     if not isinstance(profile, str) or profile not in PROFILES or not isinstance(files, dict) or not 1 <= len(files) <= MAX_FILES:
         raise Rejected(400, "invalid-profile-or-files")
+    if profile == "artifact-verify" and set(files) != {"bundle.json"}:
+        raise Rejected(400, "validation-bundle-required")
     total = 0
     folded = set()
     for path, content in files.items():
@@ -99,8 +101,10 @@ def validate_files(profile, files):
         except UnicodeError:
             raise Rejected(400, "invalid-text") from None
         total += size
-        if size > MAX_FILE_BYTES or total > MAX_TOTAL_BYTES or PRIVATE_KEY.search(content):
+        if size > (MAX_TOTAL_BYTES if profile == "artifact-verify" else MAX_FILE_BYTES) or total > MAX_TOTAL_BYTES or PRIVATE_KEY.search(content):
             raise Rejected(400, "file-limit-or-key-material")
+        if profile == "artifact-verify":
+            continue
         if profile == "java-verify":
             if "/" in path or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*\.java", path):
                 raise Rejected(400, "java-source-required")
@@ -121,6 +125,33 @@ def execution(value):
     uuid_text(value["runId"])
     sha(value["snapshotSha256"])
     validate_files(value["profile"], value["files"])
+    return value
+
+
+def validation_report(value, payload):
+    """Проверяет границы отчёта и привязку к точным байтам пакета."""
+    exact(value, ("schemaVersion", "policySha256", "bundleSha256", "status", "checks"))
+    sha(value["policySha256"])
+    sha(value["bundleSha256"])
+    if value["schemaVersion"] != "1.0" or value["bundleSha256"] != hashlib.sha256(
+            payload["files"]["bundle.json"].encode("utf-8")).hexdigest():
+        raise Rejected(400, "report-binding-invalid")
+    if not isinstance(value["checks"], list) or not 1 <= len(value["checks"]) <= 80:
+        raise Rejected(400, "report-check-count")
+    states = set()
+    for check in value["checks"]:
+        exact(check, ("ruleId", "validator", "status", "location", "message"))
+        for key, limit in (("ruleId", 80), ("validator", 40), ("location", 200), ("message", 240)):
+            if not isinstance(check[key], str) or not 1 <= len(check[key]) <= limit:
+                raise Rejected(400, "report-field-invalid")
+        if check["status"] not in ("PASS", "FAIL", "ERROR", "NOT_APPLICABLE", "NOT_RUN", "WARN"):
+            raise Rejected(400, "report-status-invalid")
+        states.add(check["status"])
+    expected = "ERROR" if states & {"ERROR", "NOT_RUN"} else "FAIL" if "FAIL" in states else "PASS"
+    if value["status"] != expected or expected == "PASS" and "PASS" not in states:
+        raise Rejected(400, "report-status-mismatch")
+    if expected == "PASS" and not any(c["ruleId"] == "TRC-SPHINX" and c["status"] == "PASS" for c in value["checks"]):
+        raise Rejected(400, "missing-required-validation")
     return value
 
 

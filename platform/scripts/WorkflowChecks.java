@@ -30,14 +30,16 @@ public final class WorkflowChecks {
         var step=Workflow.STEPS.get(run.step());
         String content="draft "+step.id()+" "+run.attempts();
         return new Workflow.Draft(step.id(),step.role(),step.stage(),run.attempts(),content,
-                Workflow.hash(content),"fixture","a".repeat(64),"b".repeat(64));
+                Workflow.hash(content),"fixture","a".repeat(64),"b".repeat(64),
+                new Workflow.Validation("fixture-receipt",run.snapshotSha256(),"c".repeat(64),"d".repeat(64),"PASS",
+                        java.util.List.of(new Workflow.ValidationCheck("FIXTURE","test","PASS","bundle","Synthetic transition only"))));
     }
     /** Выполняет только чистые переходы до человеческой контрольной точки. */
     private static Workflow.Run toGate(Workflow.Run run) {
         while(run.status()==Workflow.Status.READY) {
             var claimed=Workflow.claim(run);
             check(claimed.version()==run.version()+1);
-            run=Workflow.succeed(claimed,PACKAGE,draft(claimed));
+            run=Workflow.validatedSuccess(claimed,PACKAGE,draft(claimed));
             check(run.version()==claimed.version()+1);
         }
         check(run.status()==Workflow.Status.WAITING_HUMAN);
@@ -63,6 +65,15 @@ public final class WorkflowChecks {
         rejects(()->Workflow.decide(start,"human",start.snapshotSha256(),"APPROVE","x","y",null));
         var claimed=Workflow.claim(start);
         rejects(()->Workflow.claim(claimed));
+        var acceptedDraft=draft(claimed);
+        var rejectedDraft=new Workflow.Draft(acceptedDraft.stepId(),acceptedDraft.role(),acceptedDraft.stage(),
+                acceptedDraft.attempt(),acceptedDraft.content(),acceptedDraft.sha256(),acceptedDraft.modelRevision(),
+                acceptedDraft.modelSha256(),acceptedDraft.contractSha256(),
+                new Workflow.Validation(null,claimed.snapshotSha256(),"c".repeat(64),null,"ERROR",java.util.List.of()));
+        rejects(()->Workflow.validatedSuccess(claimed,PACKAGE,rejectedDraft));
+        var invalid=Workflow.validationFailed(claimed,PACKAGE,rejectedDraft);
+        check(invalid.status()==Workflow.Status.BLOCKED && invalid.current().isEmpty() && invalid.history().size()==1);
+        check(Workflow.retry(invalid).contextPackageId().equals(PACKAGE));
         var blocked=Workflow.block(claimed,"fixture-failure");
         check(blocked.status()==Workflow.Status.BLOCKED && blocked.attempts()==1);
         var retry=Workflow.retry(blocked);
