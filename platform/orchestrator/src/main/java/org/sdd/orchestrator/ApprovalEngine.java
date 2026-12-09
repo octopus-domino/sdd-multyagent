@@ -142,6 +142,7 @@ public class ApprovalEngine {
         require(old!=null&&!old.state().policyId().equals(policyId),"approval-policy-conflict");
         State next=old.state();
         for(Round r:next.rounds())if("PENDING".equals(r.status()))next=next.replace(cancel(actor.scope(),id,r,"SUPERSEDED",actor.id()));
+        for(UUID round:next.activeKeys().values())store.event(actor.scope(),id,round,"INVALIDATED",actor.id(),null,Map.of("reason","policy-rebound"));
         next=next.policy(policyId);
         store.event(actor.scope(),id,null,"REBOUND",actor.id(),null,Map.of("from",old.state().policyId(),"to",policyId,"reason",reason));
         store.save(actor.scope(),id,old,reconcile(actor.scope(),run,next),run.version());
@@ -216,7 +217,7 @@ public class ApprovalEngine {
             ("SEQUENTIAL".equals(route.mode())?"_sequential":"_parallel"),id.toString(),
             Map.of("reviewers",new ArrayList<>(reviewers),"owner",policy.config().assignees().get(route.owner()))).getId();
         Round round=new Round(id,policy.id(),revision,route,process,"PENDING",List.copyOf(slots),Instant.now().toString(),null);
-        store.event(scope,run.id(),id,"CREATED","system",null,Map.of("artifact",revision.unit().key(),"revision",revision.revisionSha256()));
+        store.event(scope,run.id(),id,"CREATED","system",null,Map.of("artifact",revision.unit().key(),"revision",revision.revisionSha256(),"attempt",revision.unit().attempt(),"policyId",policy.id()));
         return refresh(scope,run.id(),round,policy);
     }
     /** Сопоставляет реальные задачи Flowable с ролевыми слотами и применяет сроки/уведомления. */
@@ -267,16 +268,19 @@ public class ApprovalEngine {
         return round.withSlots(slots).finish(status,null);
     }
     /** Проверяет действительность задачи, версии и полномочий непосредственно перед действием. */
-    private Round taskRound(State state,String task,String revision,Access.Identity actor) {
+    private Round taskRound(State state,String task,String revision,Access.Identity actor,boolean delegation) {
         Round round=state.rounds().stream().filter(r->"PENDING".equals(r.status())&&state.activeKeys().containsValue(r.id())
             &&r.slots().stream().anyMatch(s->task.equals(s.taskId())&&"PENDING".equals(s.status()))).findFirst()
             .orElseThrow(()->new ApiError(HttpStatus.CONFLICT,"approval-task-not-current"));
         require(round.revision().revisionSha256().equals(revision),"approval-revision-conflict");
         Slot slot=slot(round,task);
-        actor.require("approve:"+slot.role());
-        if(!actor.id().equals(slot.assignee()))throw new ApiError(HttpStatus.FORBIDDEN,"approval-task-assignee");
+        boolean assigned=actor.id().equals(slot.assignee())&&actor.permissions().contains("approve:"+slot.role());
+        boolean admin=delegation&&actor.permissions().contains("approval:admin");
+        boolean escalation=delegation&&slot.escalated()&&actor.id().equals(store.policy(actor.scope(),state.policyId()).config().assignees().get(round.route().escalationRole()))
+                &&actor.permissions().contains("approve:"+round.route().escalationRole());
+        if(!assigned&&!admin&&!escalation)throw new ApiError(HttpStatus.FORBIDDEN,"approval-task-assignee");
         Task live=tasks.createTaskQuery().taskId(task).singleResult();
-        require(live!=null&&round.processId().equals(live.getProcessInstanceId())&&actor.id().equals(live.getAssignee()),"approval-engine-task-mismatch");
+        require(live!=null&&round.processId().equals(live.getProcessInstanceId())&&slot.assignee().equals(live.getAssignee()),"approval-engine-task-mismatch");
         return round;
     }
     private Slot slot(Round round,String task) {return round.slots().stream().filter(s->task.equals(s.taskId())).findFirst().orElseThrow();}
@@ -288,7 +292,7 @@ public class ApprovalEngine {
         require(run.status()==Workflow.Status.WAITING_HUMAN,"approval-run-conflict");
         runtime.verifyContext(run);runtime.verifyArtifacts(run);
         Stored old=store.state(actor.scope(),id);require(old!=null&&old.syncedRunVersion()==run.version(),"approval-sync-required");
-        State state=old.state();Round round=taskRound(state,task,revision,actor);Slot slot=slot(round,task);
+        State state=old.state();Round round=taskRound(state,task,revision,actor,false);Slot slot=slot(round,task);
         Policy policy=store.policy(actor.scope(),state.policyId());
         require(artifacts.revisions(run,policy).stream().anyMatch(r->r.revisionSha256().equals(revision)&&r.unit().key().equals(round.revision().unit().key())),"approval-revision-conflict");
         require(List.of("APPROVE","REWORK","REJECT").contains(decision),"approval-decision-invalid");
@@ -320,9 +324,9 @@ public class ApprovalEngine {
         require(run.status()==Workflow.Status.WAITING_HUMAN,"approval-run-conflict");
         runtime.verifyContext(run);runtime.verifyArtifacts(run);
         Stored old=store.state(actor.scope(),id);require(old!=null&&old.syncedRunVersion()==run.version(),"approval-sync-required");
-        State state=old.state();Round round=taskRound(state,task,revision,actor);Slot slot=slot(round,task);
+        State state=old.state();Round round=taskRound(state,task,revision,actor,true);Slot slot=slot(round,task);
         Policy policy=store.policy(actor.scope(),state.policyId());
-        require(round.route().delegation()&&!actor.id().equals(assignee)&&directory(actor.scope()).getOrDefault(assignee,Set.of()).contains(slot.role()),
+        require(round.route().delegation()&&!slot.assignee().equals(assignee)&&directory(actor.scope()).getOrDefault(assignee,Set.of()).contains(slot.role()),
             "approval-delegation-forbidden");
         require(round.slots().stream().filter(s->!s.role().equals(slot.role())).noneMatch(s->assignee.equals(s.assignee())||assignee.equals(s.original())),
             "approval-independent-assignee-required");
@@ -330,7 +334,7 @@ public class ApprovalEngine {
         String author="story".equals(producer)?run.creator():policy.config().assignees().get(producer);
         require(!Objects.equals(assignee,author)||slot.role().equals(round.route().owner())&&slot.role().equals(producer),"approval-self-review");
         tasks.setAssignee(task,assignee);
-        store.event(actor.scope(),id,round.id(),"DELEGATED",actor.id(),assignee,Map.of("role",slot.role(),"taskId",task,"from",actor.id(),"reason",reason));
+        store.event(actor.scope(),id,round.id(),"DELEGATED",actor.id(),assignee,Map.of("role",slot.role(),"taskId",task,"from",slot.assignee(),"reason",reason));
         store.save(actor.scope(),id,old,state.replace(updateSlot(round,slot.delegated(assignee))),run.version());
     }
     /** Обязательное условие G-DESIGN, QA_PASS, G-IMPLEMENT и G-RELEASE. */
@@ -346,7 +350,7 @@ public class ApprovalEngine {
             require(id!=null,"artifact-approvals-required");
             Round r=state.round(id);
             require("APPROVED".equals(r.status())&&r.policyId().equals(policy.id())&&r.revision().revisionSha256().equals(revision.revisionSha256())
-                &&r.slots().stream().allMatch(s->"APPROVE".equals(s.status())),"artifact-approvals-required");
+                &&r.slots().stream().allMatch(s->"APPROVE".equals(s.status())&&directory(scope).getOrDefault(s.assignee(),Set.of()).contains(s.role())),"artifact-approvals-required");
             var ended=history.createHistoricProcessInstanceQuery().processInstanceId(r.processId()).finished().singleResult();
             require(ended!=null&&ended.getDeleteReason()==null,"approval-engine-completion-unconfirmed");
         }
@@ -358,6 +362,7 @@ public class ApprovalEngine {
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("runVersion",run.version());out.put("runStatus",run.status().name());out.put("stored",stored);
         out.put("synchronized",stored!=null&&stored.syncedRunVersion()==run.version());
+        out.put("pinnedPolicy",stored==null?null:store.policy(scope,stored.state().policyId()));
         out.put("events",store.events(scope,id,null,offset));
         out.put("activePolicyId",store.active(scope));out.put("directory",directory(scope));
         return out;
@@ -378,6 +383,6 @@ public class ApprovalEngine {
     }
     /** Планировщик получает ограниченную выборку. */
     @Transactional(readOnly=true)
-    public List<UUID> dueRuns(String scope) {store.scope(scope);return store.dueRuns(scope);}
+    public List<UUID> dueRuns(String scope,UUID after) {store.scope(scope);return store.dueRuns(scope,after);}
     private static void require(boolean valid,String code) {if(!valid)throw new ApiError(HttpStatus.CONFLICT,code);}
 }

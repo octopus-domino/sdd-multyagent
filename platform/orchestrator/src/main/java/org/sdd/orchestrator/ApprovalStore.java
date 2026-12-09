@@ -112,12 +112,13 @@ public class ApprovalStore {
             """,(r,i)->r.getObject(1,UUID.class),scope,actor,offset);
     }
     /** Очередь восстановления/таймеров; старые проверенные записи постепенно сдвигаются. */
-    public List<UUID> dueRuns(String scope) {
+    public List<UUID> dueRuns(String scope,UUID after) {
         return jdbc.query("""
             SELECT r.id FROM orchestration.run r LEFT JOIN orchestration.approval_state a ON a.scope=r.scope AND a.run_id=r.id
             WHERE r.scope=? AND (r.status='WAITING_HUMAN' OR (a.run_id IS NOT NULL AND a.synced_run_version<>r.version))
-            ORDER BY (a.synced_run_version IS DISTINCT FROM r.version) DESC,a.checked_at NULLS FIRST,r.id LIMIT 30
-            """,(r,i)->r.getObject(1,UUID.class),scope);
+              AND (CAST(? AS uuid) IS NULL OR r.id>?)
+            ORDER BY r.id LIMIT 30
+            """,(r,i)->r.getObject(1,UUID.class),scope,after,after);
     }
     /** Стабильная сериализация. */
     public String json(Object value) {

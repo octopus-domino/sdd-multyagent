@@ -15,6 +15,10 @@ spring:
     hikari:
       maximum-pool-size: 4
       connection-timeout: 3000
+  task:
+    scheduling:
+      pool:
+        size: 3
   liquibase:
     enabled: false
   sql:
@@ -69,20 +73,20 @@ pilot:
       - id: design-approver
         token: ${SDD_ORCHESTRATOR_DESIGN_TOKEN}
         scope: demo
-        permissions: ["read", "gate:DESIGN", "note", "consult:architect"]
+        permissions: ["read", "gate:DESIGN", "approve:architect", "note", "consult:architect"]
       - id: quality-approver
         token: ${SDD_ORCHESTRATOR_QUALITY_TOKEN}
         scope: demo
-        permissions: ["read", "qa:IMPLEMENT", "note", "consult:qa"]
+        permissions: ["read", "qa:IMPLEMENT", "approve:qa", "note", "consult:qa"]
       - id: it-lead
         token: ${SDD_ORCHESTRATOR_LEAD_TOKEN}
         scope: demo
-        permissions: ["read", "gate:IMPLEMENT", "note", "consult:lead"]
+        permissions: ["read", "gate:IMPLEMENT", "approve:lead", "note", "consult:lead"]
       - id: release-approver
         token: ${SDD_ORCHESTRATOR_RELEASE_TOKEN}
         scope: demo
-        permissions: ["read", "gate:RELEASE", "note", "consult:operations"]
+        permissions: ["read", "gate:RELEASE", "approve:operations", "note", "consult:operations"]
       - id: operator
         token: ${SDD_ORCHESTRATOR_OPERATE_TOKEN}
         scope: demo
-        permissions: ["read", "operate", "note"]
+        permissions: ["read", "operate", "approval:admin", "note"]

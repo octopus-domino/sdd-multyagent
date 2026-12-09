@@ -20,14 +20,17 @@ public final class WorkflowWorker {
     private final OrchestratorSettings settings;
     /** Хранилище с оптимистическим контролем редакций. */
     private final RunStore store;
+    /** Синхронизация задач согласования после перехода. */
+    private final ApprovalEngine approvals;
     /** Исполнитель цифровых ролей. */
     private final AgentRuntime runtime;
 
     /** Подключает зависимости через конструктор. */
-    public WorkflowWorker(OrchestratorSettings settings,RunStore store,AgentRuntime runtime) {
+    public WorkflowWorker(OrchestratorSettings settings,RunStore store,AgentRuntime runtime,ApprovalEngine approvals) {
         this.settings=settings;
         this.store=store;
         this.runtime=runtime;
+        this.approvals=approvals;
     }
 
     /** Один шаг на цикл; все сетевые действия выполняются вне транзакции. */
@@ -53,6 +56,9 @@ public final class WorkflowWorker {
             }
             boolean saved=store.replace(settings.scope(),claimed,result);
             LOG.info("workflow run={} step={} status={} persisted={}",claimed.id(),claimed.step(),result.status(),saved);
+            if(saved&&result.status()==Workflow.Status.WAITING_HUMAN) {
+                try{approvals.synchronize(settings.scope(),result.id());}catch(RuntimeException error){LOG.warn("Approval synchronization pending run={}",result.id());}
+            }
         } catch(RuntimeException error) {
             LOG.warn("workflow polling failed; operator inspection required");
         } finally { lock.unlock(); }
