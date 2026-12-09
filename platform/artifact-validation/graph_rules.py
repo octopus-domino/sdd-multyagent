@@ -28,7 +28,7 @@ def graph(bundle, policy, report):
         if step != "architecture" and artifact["apiChange"] != "NONE":
             report.add("API-SCOPE", "sdd", "FAIL", step, "Классификация API допустима только у архитектора.")
         for path, content in artifact["files"].items():
-            allowed = (step == "architecture" and path == "openapi.json"
+            allowed = (step == "architecture" and path in ("openapi.json", "architecture-model.json")
                        or step == "code" and path.startswith("src/main/java/") and path.endswith(".java")
                        or step == "automated-tests" and path.startswith("src/test/java/") and path.endswith(".java")
                        or step == "deployment" and path.startswith("deploy/") and path.endswith(".sh"))
@@ -44,6 +44,8 @@ def graph(bundle, policy, report):
             if node["kind"] in ("IMPLEMENTATION", "AUTOTEST", "DEPLOYMENT"):
                 if node.get("file") not in artifact["files"]:
                     report.add("TRC-FILE", "sdd", "FAIL", node["id"], "Нет собственного файла для узла.")
+            if node["kind"] == "ARCH_MODEL" and (node.get("file")!="architecture-model.json" or "architecture-model.json" not in artifact["files"]):
+                report.add("ARCH-MODEL-FILE","sdd","FAIL",node["id"],"Не указан самостоятельный файл архитектурной модели.")
             if node["kind"] == "INTERFACE" and not node.get("operationId"):
                 report.add("API-OPERATION", "sdd", "FAIL", node["id"], "Не указан operationId.")
         if step in ("code", "automated-tests", "deployment") and not artifact["files"]:

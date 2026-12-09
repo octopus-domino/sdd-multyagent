@@ -10,7 +10,7 @@ needs_report_dead_links = True
 needs_build_json = True
 needs_types = [
     dict(directive=kind.lower(), title=kind, prefix=kind + "_", color="#E5E9ED", style="node")
-    for kind in ("REQUIREMENT", "CRITERION", "ADR", "INTERFACE", "SCENARIO",
+    for kind in ("REQUIREMENT", "CRITERION", "ADR", "ARCH_MODEL", "INTERFACE", "SCENARIO",
                  "CONTRACT_TEST", "TASK", "IMPLEMENTATION", "AUTOTEST", "REVIEW", "DEPLOYMENT", "RUNBOOK")
 ]
 needs_links = {"links": {"allow_dead_links": False}}

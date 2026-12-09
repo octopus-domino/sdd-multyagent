@@ -44,13 +44,19 @@ public final class ApprovalArtifacts {
                 if("architecture".equals(step)) {
                     var design=mapper.createArrayNode();
                     var interfaces=mapper.createArrayNode();
+                    var model=mapper.createArrayNode();
                     for(JsonNode node:doc.path("nodes")) {
-                        if("INTERFACE".equals(node.path("kind").asText()))interfaces.add(node);else design.add(node);
+                        if("INTERFACE".equals(node.path("kind").asText()))interfaces.add(node);
+                        else if("ARCH_MODEL".equals(node.path("kind").asText()))model.add(node);else design.add(node);
                     }
                     ObjectNode onlyDesign=doc.deepCopy();onlyDesign.set("nodes",design);onlyDesign.set("files",mapper.createObjectNode());
                     parts.add(new Part(step,"ARCHITECTURE",step,draft.attempt(),Workflow.hash(mapper.writeValueAsString(onlyDesign)),design));
-                    if(!interfaces.isEmpty()||!doc.path("files").isEmpty()) {
-                        ObjectNode api=mapper.createObjectNode();api.set("nodes",interfaces);api.set("files",doc.path("files"));
+                    if(model.isEmpty()||!doc.path("files").has("architecture-model.json"))throw new IllegalArgumentException("architecture-model-required");
+                    ObjectNode modelDoc=mapper.createObjectNode();modelDoc.set("nodes",model);
+                    modelDoc.set("file",doc.path("files").path("architecture-model.json"));keys.add("architecture-model");
+                    parts.add(new Part("architecture-model","ARCHITECTURE_MODEL",step,draft.attempt(),Workflow.hash(mapper.writeValueAsString(modelDoc)),model));
+                    if(!interfaces.isEmpty()||doc.path("files").has("openapi.json")) {
+                        ObjectNode api=mapper.createObjectNode();api.set("nodes",interfaces);api.set("file",doc.path("files").path("openapi.json"));
                         api.set("apiChange",doc.path("apiChange"));keys.add("api");
                         parts.add(new Part("api","API",step,draft.attempt(),Workflow.hash(mapper.writeValueAsString(api)),interfaces));
                     }
@@ -65,7 +71,8 @@ public final class ApprovalArtifacts {
                 if(!policy.config().rules().containsKey(part.type()))throw new IllegalArgumentException("unknown-artifact-type");
                 LinkedHashSet<String> deps=new LinkedHashSet<>();
                 if("requirements".equals(part.step()))deps.add("story");
-                if("api".equals(part.key()))deps.add("architecture");
+                if("architecture-model".equals(part.key()))deps.add("architecture");
+                if("api".equals(part.key())){deps.add("architecture");deps.add("architecture-model");}
                 // Явные ссылки обязательны. Дополнительно учитываем фактически переданные входы роли.
                 for(JsonNode node:part.nodes())for(JsonNode link:node.path("links")) {
                     String target=nodeKeys.get(link.asText());

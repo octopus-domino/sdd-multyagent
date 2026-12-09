@@ -82,7 +82,8 @@
               "AUTOTEST",
               "REVIEW",
               "DEPLOYMENT",
-              "RUNBOOK"
+              "RUNBOOK",
+              "ARCH_MODEL"
             ]
           },
           "title": {

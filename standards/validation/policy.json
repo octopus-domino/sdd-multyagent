@@ -1,5 +1,5 @@
 {
-  "version": "1.0",
+  "version": "1.1",
   "steps": {
     "requirements": [
       "REQUIREMENT",
@@ -7,7 +7,8 @@
     ],
     "architecture": [
       "ADR",
-      "INTERFACE"
+      "INTERFACE",
+      "ARCH_MODEL"
     ],
     "test-plan": [
       "SCENARIO"
@@ -52,7 +53,8 @@
       "CRITERION"
     ],
     "architecture": [
-      "ADR"
+      "ADR",
+      "ARCH_MODEL"
     ],
     "test-plan": [
       "SCENARIO"
@@ -100,7 +102,8 @@
     ],
     "INTERFACE": [
       "ADR",
-      "REQUIREMENT"
+      "REQUIREMENT",
+      "ARCH_MODEL"
     ],
     "SCENARIO": [
       "CRITERION"
@@ -123,6 +126,9 @@
     ],
     "RUNBOOK": [
       "DEPLOYMENT"
+    ],
+    "ARCH_MODEL": [
+      "ADR"
     ]
   },
   "coverage": [

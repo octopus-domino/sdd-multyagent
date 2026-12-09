@@ -33,6 +33,7 @@ public final class ApprovalPolicy {
         rules.put("STORY",floor("product","analyst"));
         rules.put("REQUIREMENTS",floor("analyst","architect","qa"));
         rules.put("ARCHITECTURE",securityFloor("architect","lead"));
+        rules.put("ARCHITECTURE_MODEL",securityFloor("architect","lead"));
         rules.put("API",securityFloor("architect","analyst","developer","qa","sdet"));
         rules.put("TEST_PLAN",floor("qa","analyst"));
         rules.put("CONTRACT_TESTS",floor("sdet","qa"));
@@ -84,7 +85,7 @@ public final class ApprovalPolicy {
         List<String> reviewers=new ArrayList<>(rule.reviewers());
         if(arch&&rule.architectureReviewer()&&!reviewers.contains("architect")) reviewers.add("architect");
         if((external&&rule.externalReviewer()||security&&rule.securityReviewer())&&!reviewers.contains("security")&&!"security".equals(rule.owner())) reviewers.add("security");
-        boolean manual=external&&List.of("ARCHITECTURE","API").contains(type);
+        boolean manual=external&&List.of("ARCHITECTURE","ARCHITECTURE_MODEL","API").contains(type);
         return new Route(type,rule.owner(),List.copyOf(reviewers),rule.mode(),rule.dueHours(),rule.reminderMinutes(),
                 rule.escalationHours(),rule.escalationRole(),rule.delegation(),manual);
     }

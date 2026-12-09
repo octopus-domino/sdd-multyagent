@@ -45,9 +45,21 @@
           "links": [
             "REQ_001"
           ]
+        },
+        {
+          "id": "MODEL_001",
+          "kind": "ARCH_MODEL",
+          "title": "Учебная модель",
+          "statement": "Системы, сервис и интерфейсы учебного примера.",
+          "links": [
+            "ADR_001"
+          ],
+          "file": "architecture-model.json"
         }
       ],
-      "files": {},
+      "files": {
+        "architecture-model.json": "{\"schemaVersion\":\"1.0\",\"views\":[\"conceptual\",\"system_interfaces\",\"application\"],\"systems\":[{\"id\":\"DEMO_PKI\",\"name\":\"Учебная PKI\"},{\"id\":\"DEMO_CONSUMER\",\"name\":\"Учебный потребитель\"}],\"services\":[{\"id\":\"DEMO_VALIDATOR\",\"name\":\"Учебная проверка\",\"system\":\"DEMO_PKI\"}],\"interfaces\":[],\"relationships\":[]}"
+      },
       "apiChange": "NONE"
     },
     {
