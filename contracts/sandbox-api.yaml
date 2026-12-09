@@ -1,0 +1,38 @@
+openapi: 3.0.3
+info:
+  title: Внутренний интерфейс Sandbox
+  version: 0.1.0
+  description: Только доверенный Tool Gateway; результат содержит метаданные, а не произвольный вывод процесса.
+servers:
+  - url: http://127.0.0.1:8093
+security: [{serviceToken: []}]
+paths:
+  /internal/v1/execute:
+    post:
+      operationId: executeIsolated
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: './tool-gateway-api.yaml#/components/schemas/Execution'}
+      responses:
+        '200':
+          description: Фактический результат ограниченного процесса
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, exitCode, reason, outputSha256, outputBytes, imageId, inputSha256, durationMs]
+                properties:
+                  status: {type: string, enum: [PASS, FAIL, ERROR]}
+                  exitCode: {type: integer, nullable: true}
+                  reason: {type: string, nullable: true}
+                  outputSha256: {$ref: './tool-gateway-api.yaml#/components/schemas/Digest'}
+                  outputBytes: {type: integer}
+                  imageId: {type: string}
+                  inputSha256: {$ref: './tool-gateway-api.yaml#/components/schemas/Digest'}
+                  durationMs: {type: integer}
+        default: {$ref: './tool-gateway-api.yaml#/components/responses/Error'}
+components:
+  securitySchemes:
+    serviceToken: {type: http, scheme: bearer}

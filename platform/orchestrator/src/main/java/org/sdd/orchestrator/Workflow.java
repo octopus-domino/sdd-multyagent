@@ -153,13 +153,15 @@ public final class Workflow {
         if ("QA_PASS".equals(decision) || "QA_FAIL".equals(decision)) {
             require(stage==Stage.IMPLEMENT && run.decisions().stream().filter(d->d.stage()==Stage.IMPLEMENT
                     && d.snapshotSha256().equals(snapshot) && d.decision().startsWith("QA_")).count()<8,"qa-transition-rejected");
+            require(!"QA_PASS".equals(decision) || run.decisions().stream().noneMatch(d->d.stage()==Stage.IMPLEMENT
+                    && d.snapshotSha256().equals(snapshot) && "QA_FAIL".equals(d.decision())),"qa-failure-requires-rework");
             return copy(run,Status.WAITING_HUMAN,run.step(),run.attempts(),null,run.contextPackageId(),run.current(),run.history(),decisions);
         }
         if ("APPROVE".equals(decision)) {
             if(stage==Stage.IMPLEMENT) {
                 Decision qa=run.decisions().stream().filter(d->d.stage()==Stage.IMPLEMENT && d.snapshotSha256().equals(snapshot)
                         && d.decision().startsWith("QA_")).reduce((first,last)->last).orElse(null);
-                require(qa!=null && "QA_PASS".equals(qa.decision()) && !actor.equals(qa.actor()),"independent-qa-pass-required");
+                require(qa!=null && "QA_PASS".equals(qa.decision()) && !actor.equals(qa.actor()) && evidence.equals(qa.evidenceRef()),"independent-qa-pass-required");
             }
             require(stage!=Stage.DESIGN || !run.externalApprovalRequired()
                     || (external!=null && !external.isBlank()), "external-approval-required");

@@ -42,6 +42,32 @@ public final class AgentRuntime {
         readContext(run.contextPackageId(),run.storyId());
     }
 
+    /** Проверяет квитанцию исполнения через отдельный токен только для чтения.
+     * Сопоставление набора переданных исходников с проектом и достаточность тестов подтверждает QA. */
+    public void verifyToolEvidence(Workflow.Run run,String reference) {
+        UUID receipt;
+        try {
+            receipt=UUID.fromString(reference);
+            if(!receipt.toString().equals(reference)) throw new IllegalArgumentException();
+        } catch(IllegalArgumentException error) { throw ApiError.invalid("tool-receipt-id-required"); }
+        ObjectNode query=mapper.createObjectNode().put("receiptId",receipt.toString())
+                .put("runId",run.id().toString()).put("snapshotSha256",run.snapshotSha256());
+        JsonNode response=client.post(settings.toolEndpoint(),"/v1/tools/evidence",query,settings.toolEvidenceToken(),30).body();
+        if(!reference.equals(response.path("receiptId").asText())
+                || !run.id().toString().equals(response.path("runId").asText())
+                || !run.snapshotSha256().equals(response.path("snapshotSha256").asText())
+                || !"PASS".equals(response.path("status").asText())
+                || !List.of("java-verify","maven-verify").contains(response.path("profile").asText())
+                || !response.path("bundleSha256").asText().matches("[a-f0-9]{64}")
+                || !response.path("inputSha256").asText().matches("[a-f0-9]{64}")
+                || !"PASS".equals(response.path("result").path("status").asText())
+                || !response.path("result").path("exitCode").isIntegralNumber()
+                || response.path("result").path("exitCode").intValue()!=0
+                || !response.path("inputSha256").asText().equals(response.path("result").path("inputSha256").asText())) {
+            throw new ApiError(org.springframework.http.HttpStatus.CONFLICT,"tool-verification-not-passed");
+        }
+    }
+
     /** Проверяет, что после обновления сборки процесс не продолжен по другим правилам. */
     public void requireWorkflow(Workflow.Run run) {
         if(!registry.digest().equals(run.workflowSha256())) throw ApiError.unavailable("workflow-version-changed");

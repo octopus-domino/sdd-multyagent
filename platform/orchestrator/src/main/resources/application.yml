@@ -32,6 +32,8 @@ orchestrator:
   knowledge-token: ${SDD_KNOWLEDGE_READ_TOKEN}
   gateway-endpoint: http://127.0.0.1:8088
   gateway-token: ${SDD_GATEWAY_CHAT_TOKEN}
+  tool-endpoint: http://127.0.0.1:8089
+  tool-evidence-token: ${SDD_TOOL_EVIDENCE_TOKEN}
   search-mode: lexical
   max-output-tokens: 1024
   timeout-seconds: 150

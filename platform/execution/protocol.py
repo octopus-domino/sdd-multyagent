@@ -1,0 +1,200 @@
+"""Общий ограниченный протокол локального шлюза и изолированного исполнителя.
+Никакие поля запроса не используются для выбора адреса, образа или команды хоста.
+"""
+import hashlib
+import hmac
+import json
+import re
+import uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+MAX_BODY = 262144
+MAX_FILES = 32
+MAX_FILE_BYTES = 32768
+MAX_TOTAL_BYTES = 160000
+PROFILES = ("java-verify", "maven-verify")
+HEX = re.compile(r"[0-9a-f]{64}")
+SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+PRIVATE_KEY = re.compile(r"-----BEGIN [^-\r\n]*PRIVATE KEY-----")
+
+
+class Rejected(Exception):
+    """Безопасная ошибка протокола с устойчивым кодом."""
+
+    def __init__(self, status, code):
+        super().__init__(code)
+        self.status = status
+        self.code = code
+
+
+def canonical(value):
+    """Стабильное представление JSON для вычисления контрольной суммы."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def digest(value):
+    """Хеш канонического JSON."""
+    return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def unique_object(pairs):
+    """Не допускает неоднозначных повторных ключей JSON."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise Rejected(400, "duplicate-key")
+        result[key] = value
+    return result
+
+
+def decode(raw):
+    """Разбирает только объект JSON, без нечисловых констант."""
+    try:
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                           parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+    except (UnicodeError, ValueError, RecursionError):
+        raise Rejected(400, "invalid-json") from None
+    if not isinstance(value, dict):
+        raise Rejected(400, "object-required")
+    return value
+
+
+def exact(value, fields):
+    """Проверяет полный набор полей."""
+    if not isinstance(value, dict) or set(value) != set(fields):
+        raise Rejected(400, "invalid-fields")
+
+
+def uuid_text(value):
+    """Принимает только каноническое строковое представление UUID."""
+    try:
+        if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+            raise ValueError()
+    except (ValueError, AttributeError):
+        raise Rejected(400, "invalid-id") from None
+    return value
+
+
+def sha(value):
+    """Проверяет формат SHA-256."""
+    if not isinstance(value, str) or HEX.fullmatch(value) is None:
+        raise Rejected(400, "invalid-sha256")
+    return value
+
+
+def validate_files(profile, files):
+    """Проверяет текстовые файлы без архивов, ссылок, скрытых путей и специальных имён."""
+    if not isinstance(profile, str) or profile not in PROFILES or not isinstance(files, dict) or not 1 <= len(files) <= MAX_FILES:
+        raise Rejected(400, "invalid-profile-or-files")
+    total = 0
+    folded = set()
+    for path, content in files.items():
+        if not isinstance(path, str) or len(path) > 240 or not all(SEGMENT.fullmatch(p) for p in path.split("/")):
+            raise Rejected(400, "invalid-file-path")
+        if path.casefold() in folded or not isinstance(content, str) or "\x00" in content:
+            raise Rejected(400, "invalid-file")
+        folded.add(path.casefold())
+        try:
+            size = len(content.encode("utf-8"))
+        except UnicodeError:
+            raise Rejected(400, "invalid-text") from None
+        total += size
+        if size > MAX_FILE_BYTES or total > MAX_TOTAL_BYTES or PRIVATE_KEY.search(content):
+            raise Rejected(400, "file-limit-or-key-material")
+        if profile == "java-verify":
+            if "/" in path or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*\.java", path):
+                raise Rejected(400, "java-source-required")
+        elif path != "pom.xml" and not (path.startswith(("src/main/", "src/test/"))
+                and path.endswith((".java", ".xml", ".properties", ".yaml", ".yml", ".json", ".txt", ".md"))):
+            raise Rejected(400, "maven-source-required")
+    if profile == "java-verify" and "PilotTest.java" not in files:
+        raise Rejected(400, "test-source-required")
+    if profile == "maven-verify" and ("pom.xml" not in files or not any(p.startswith("src/test/") and p.endswith(".java") for p in files)):
+        raise Rejected(400, "pom-and-test-required")
+    return files
+
+
+def execution(value):
+    """Проверяет привязку запроса к истории и снимку, а также неизменяемому набору файлов."""
+    exact(value, ("requestId", "runId", "snapshotSha256", "profile", "files"))
+    uuid_text(value["requestId"])
+    uuid_text(value["runId"])
+    sha(value["snapshotSha256"])
+    validate_files(value["profile"], value["files"])
+    return value
+
+
+def secret(name):
+    """Читает секрет только из окружения доверенного процесса."""
+    import os
+    value = os.environ.get(name, "")
+    if not 32 <= len(value) <= 1024 or any(ord(c) < 33 or ord(c) > 126 for c in value):
+        raise RuntimeError("Missing or invalid service credential: " + name)
+    return value
+
+
+class LocalServer(HTTPServer):
+    """Один запрос за раз; ограниченное ожидание чтения и конечная очередь соединений."""
+    request_queue_size = 8
+
+    def get_request(self):
+        connection, address = super().get_request()
+        connection.settimeout(10)
+        return connection, address
+
+
+class Handler(BaseHTTPRequestHandler):
+    """Базовый локальный HTTP-интерфейс с ограниченным телом и безопасными ошибками."""
+    server_version = "SDD/0.1"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        """Не журналирует тела, параметры URL и токены."""
+
+    def authorize(self, token):
+        """Проверяет заранее заданную учётную запись."""
+        presented = self.headers.get("Authorization", "")
+        if len(presented) > 1031 or not hmac.compare_digest(presented.encode(), ("Bearer " + token).encode()):
+            raise Rejected(401, "unauthorized")
+
+    def read_body(self):
+        """Не поддерживает chunked; размер проверяется до чтения."""
+        if self.headers.get("Transfer-Encoding") is not None:
+            raise Rejected(400, "transfer-encoding-forbidden")
+        if self.headers.get_content_type() != "application/json":
+            raise Rejected(415, "json-required")
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,6}", lengths[0]):
+            raise Rejected(400, "invalid-length")
+        length = int(lengths[0])
+        if not 0 < length <= MAX_BODY:
+            raise Rejected(413, "body-limit")
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            raise Rejected(400, "incomplete-body")
+        return decode(raw)
+
+    def send_json(self, status, value):
+        """Отправляет только структурированные метаданные."""
+        data = canonical(value)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        """Общий обработчик: не выдаёт ошибки зависимостей и необработанные данные."""
+        try:
+            self.send_json(*self.dispatch())
+        except Rejected as error:
+            self.send_json(error.status, {"code": error.code})
+        except (OSError, TimeoutError):
+            self.send_json(503, {"code": "io-unavailable"})
+        except Exception:
+            self.send_json(500, {"code": "internal-error"})
+
+    def dispatch(self):
+        """Реализуется конкретным сервисом."""
+        raise Rejected(404, "not-found")

@@ -53,7 +53,7 @@ def wait_gate(path, stage):
 def decision(path, token, state, action, **kwargs):
     """Передаёт решение только по точной редакции учебного набора."""
     return call(O, path + "/decision", token, dict(expectedVersion=state["version"],
-        snapshotSha256=state["snapshotSha256"], decision=action, evidenceRef="SYNTHETIC-ONLY", **kwargs))
+        snapshotSha256=state["snapshotSha256"], decision=action, evidenceRef=kwargs.pop("evidenceRef", "SYNTHETIC-ONLY"), **kwargs))
 
 
 def main():
@@ -87,8 +87,14 @@ def main():
     assert len(gate2["history"]) == 10 and gate2["snapshotSha256"] != gate["snapshotSha256"]
     decision(path, "SDD_ORCHESTRATOR_DESIGN_TOKEN", gate2, "APPROVE", externalRef="SYNTHETIC-ONLY")
     quality = wait_gate(path, "IMPLEMENT")
-    quality = decision(path, "SDD_ORCHESTRATOR_QUALITY_TOKEN", quality, "QA_PASS")
-    decision(path, "SDD_ORCHESTRATOR_LEAD_TOKEN", quality, "APPROVE")
+    # Реальный запуск синтетического Java-примера в допущенном контейнере.
+    receipt = call("http://127.0.0.1:8089", "/v1/tools/execute", "SDD_TOOL_EXEC_TOKEN",
+                   dict(requestId=str(uuid.uuid4()), runId=start["id"], snapshotSha256=quality["snapshotSha256"],
+                        profile="java-verify", files={"PilotTest.java":
+                        "public class PilotTest { public static void main(String[] args) { if (2+2 != 4) throw new AssertionError(); } }"}))
+    assert receipt["status"] == "PASS"
+    quality = decision(path, "SDD_ORCHESTRATOR_QUALITY_TOKEN", quality, "QA_PASS", evidenceRef=receipt["receiptId"])
+    decision(path, "SDD_ORCHESTRATOR_LEAD_TOKEN", quality, "APPROVE", evidenceRef=receipt["receiptId"])
     release = wait_gate(path, "RELEASE")
     final = decision(path, "SDD_ORCHESTRATOR_RELEASE_TOKEN", release, "APPROVE")
     assert final["status"] == "COMPLETE" and len(final["history"]) == 19

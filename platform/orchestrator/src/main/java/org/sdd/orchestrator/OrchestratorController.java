@@ -107,6 +107,9 @@ public class OrchestratorController {
         String snapshot=Input.text(body,"snapshotSha256",64);
         Input.rejectKeyMaterial(evidence);
         runtime.verifyContext(current);
+        if(current.stage()==Workflow.Stage.IMPLEMENT && List.of("QA_PASS","APPROVE").contains(decision)) {
+            runtime.verifyToolEvidence(current,evidence);
+        }
         Workflow.Run next;
         try { next=Workflow.decide(current,actor.id(),snapshot,decision,evidence,external,feedback,classification==null?null:classification.booleanValue()); }
         catch(IllegalStateException error) {
@@ -185,8 +188,14 @@ public class OrchestratorController {
         result.put("history",run.history().stream().map(d->Map.of("stepId",d.stepId(),"role",d.role(),
                 "attempt",d.attempt(),"sha256",d.sha256(),"modelRevision",d.modelRevision(),
                 "modelSha256",d.modelSha256(),"contractSha256",d.contractSha256())).toList());
-        result.put("decisions",run.decisions().stream().map(d->Map.of("stage",d.stage(),"decision",d.decision(),
-                "actor",d.actor(),"snapshotSha256",d.snapshotSha256())).toList());
+        result.put("decisions",run.decisions().stream().map(d->{
+            Map<String,Object> item=new LinkedHashMap<>();
+            item.put("stage",d.stage()); item.put("decision",d.decision());
+            item.put("actor",d.actor()); item.put("snapshotSha256",d.snapshotSha256());
+            if(d.stage()==Workflow.Stage.IMPLEMENT && List.of("QA_PASS","APPROVE").contains(d.decision()))
+                item.put("receiptId",d.evidenceRef());
+            return item;
+        }).toList());
         return result;
     }
 }

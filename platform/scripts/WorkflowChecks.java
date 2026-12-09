@@ -46,7 +46,7 @@ public final class WorkflowChecks {
     /** Применяет учебное решение отдельной идентичности. */
     private static Workflow.Run approve(Workflow.Run run) {
         if(run.stage()==Workflow.Stage.IMPLEMENT) {
-            run=Workflow.decide(run,"qa-human",run.snapshotSha256(),"QA_PASS","TEST-QA",null,null);
+            run=Workflow.decide(run,"qa-human",run.snapshotSha256(),"QA_PASS","TEST-EVIDENCE",null,null);
         }
         return Workflow.decide(run,"human",run.snapshotSha256(),"APPROVE","TEST-EVIDENCE","TEST-EXTERNAL",null);
     }
@@ -84,6 +84,10 @@ public final class WorkflowChecks {
         rejects(()->Workflow.decide(implementation,"human",implementation.snapshotSha256(),"APPROVE","x",null,null));
         var failed=Workflow.decide(implementation,"qa-human",implementation.snapshotSha256(),"QA_FAIL","x",null,null);
         rejects(()->Workflow.decide(failed,"human",failed.snapshotSha256(),"APPROVE","x",null,null));
+        rejects(()->Workflow.decide(failed,"qa-human",failed.snapshotSha256(),"QA_PASS","x",null,null));
+        var accepted=Workflow.decide(implementation,"qa-human",implementation.snapshotSha256(),"QA_PASS","receipt-a",null,null);
+        rejects(()->Workflow.decide(accepted,"human",accepted.snapshotSha256(),"APPROVE","receipt-b",null,null));
+        rejects(()->Workflow.decide(accepted,"qa-human",accepted.snapshotSha256(),"APPROVE","receipt-a",null,null));
         var release=toGate(approve(implementation));
         var local=toGate(Workflow.create(UUID.randomUUID(),"US","service","story","query",false,"author","workflow"));
         var localImpl=toGate(Workflow.decide(local,"human",local.snapshotSha256(),"APPROVE","x",null,"Локальное изменение",false));
