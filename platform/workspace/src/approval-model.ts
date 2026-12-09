@@ -4,10 +4,10 @@ export const artifactNames:Record<string,string>={STORY:"Пользовател�
 export const approvalStatus:Record<string,string>={PENDING:"Ожидает решения",WAITING:"Ожидает предыдущих согласующих",APPROVE:"Согласовано",APPROVED:"Утверждено",REWORK:"На доработку",REJECT:"Отклонено",SUPERSEDED:"Утратило актуальность",CANCELLED:"Отменено"};
 export const name=(key:string)=>approvalRoles[key]??key;
 /** Предпросмотр параметров; решение о маршруте всегда принимает серверный DMN. */
-export function previewRoute(type:string,rule:ApprovalRule,architecture:boolean,external:boolean):Route {
+export function previewRoute(type:string,rule:ApprovalRule,architecture:boolean,external:boolean,security:boolean):Route {
  const reviewers=[...rule.reviewers];
  if(architecture&&rule.architectureReviewer&&!reviewers.includes("architect"))reviewers.push("architect");
- if(external&&rule.externalReviewer&&!reviewers.includes("security")&&rule.owner!=="security")reviewers.push("security");
+ if((external&&rule.externalReviewer||security&&rule.securityReviewer)&&!reviewers.includes("security")&&rule.owner!=="security")reviewers.push("security");
  return {type,owner:rule.owner,reviewers,mode:rule.mode,dueHours:rule.dueHours,reminderMinutes:rule.reminderMinutes,escalationHours:rule.escalationHours,escalationRole:rule.escalationRole,delegation:rule.delegation,externalEvidence:external&&["ARCHITECTURE","API"].includes(type)};
 }
 /** Данные UI не являются допуском: сервер независимо проверяет Flowable, хеши и полномочия. */
