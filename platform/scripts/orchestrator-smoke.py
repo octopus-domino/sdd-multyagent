@@ -87,12 +87,13 @@ def main():
     assert len(gate2["history"]) == 10 and gate2["snapshotSha256"] != gate["snapshotSha256"]
     decision(path, "SDD_ORCHESTRATOR_DESIGN_TOKEN", gate2, "APPROVE", externalRef="SYNTHETIC-ONLY")
     quality = wait_gate(path, "IMPLEMENT")
-    decision(path, "SDD_ORCHESTRATOR_QUALITY_TOKEN", quality, "APPROVE")
+    quality = decision(path, "SDD_ORCHESTRATOR_QUALITY_TOKEN", quality, "QA_PASS")
+    decision(path, "SDD_ORCHESTRATOR_LEAD_TOKEN", quality, "APPROVE")
     release = wait_gate(path, "RELEASE")
     final = decision(path, "SDD_ORCHESTRATOR_RELEASE_TOKEN", release, "APPROVE")
-    assert final["status"] == "COMPLETE" and len(final["history"]) == 17
+    assert final["status"] == "COMPLETE" and len(final["history"]) == 19
     drafts = call(O, path + "/drafts", "SDD_ORCHESTRATOR_SUBMIT_TOKEN")
-    assert len(drafts) == 12 and len({d["role"] for d in drafts}) == 8
+    assert len(drafts) == 14 and len({d["role"] for d in drafts}) == 8
     assert all(d["content"] == "fixture-only" for d in drafts)
     call(K, doc + "/revoke", "SDD_KNOWLEDGE_APPROVE_TOKEN",
          dict(expectedCurrentRevision="1", reasonRef="SYNTHETIC-ONLY"))

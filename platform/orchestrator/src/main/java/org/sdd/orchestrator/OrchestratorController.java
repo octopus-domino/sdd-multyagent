@@ -92,12 +92,15 @@ public class OrchestratorController {
     public Map<String,Object> decision(@PathVariable UUID id,HttpServletRequest request) {
         Access.Identity actor=identity(request,"read");
         ObjectNode body=Input.read(request,mapper);
-        Input.only(body,"expectedVersion","snapshotSha256","decision","evidenceRef","externalRef","feedback");
+        Input.only(body,"expectedVersion","snapshotSha256","decision","evidenceRef","externalRef","feedback","architectureReviewRequired");
         Workflow.Run current=store.get(actor.scope(),id);
-        actor.require("gate:"+current.stage().name());
+        String action=Input.text(body,"decision",16);
+        actor.require(action.startsWith("QA_")?"qa:IMPLEMENT":"gate:"+current.stage().name());
         checkVersion(current,body);
         if(current.status()!=Workflow.Status.WAITING_HUMAN) throw new ApiError(HttpStatus.CONFLICT,"gate-conflict");
-        String decision=Input.text(body,"decision",16);
+        String decision=action;
+        JsonNode classification=body.get("architectureReviewRequired");
+        if(classification!=null && !classification.isBoolean()) throw ApiError.invalid("invalid-architecture-review-flag");
         String evidence=Input.text(body,"evidenceRef",300);
         String external=optional(body,"externalRef",300);
         String feedback=optional(body,"feedback",1500);
@@ -105,7 +108,7 @@ public class OrchestratorController {
         Input.rejectKeyMaterial(evidence);
         runtime.verifyContext(current);
         Workflow.Run next;
-        try { next=Workflow.decide(current,actor.id(),snapshot,decision,evidence,external,feedback); }
+        try { next=Workflow.decide(current,actor.id(),snapshot,decision,evidence,external,feedback,classification==null?null:classification.booleanValue()); }
         catch(IllegalStateException error) {
             throw new ApiError(HttpStatus.CONFLICT,"gate-transition-rejected");
         }
@@ -178,6 +181,7 @@ public class OrchestratorController {
         result.put("snapshotSha256",run.snapshotSha256());
         result.put("workflowSha256",run.workflowSha256());
         result.put("contextPackageId",run.contextPackageId());
+        result.put("architectureReviewRequired",run.requiresArchitectureReview());
         result.put("history",run.history().stream().map(d->Map.of("stepId",d.stepId(),"role",d.role(),
                 "attempt",d.attempt(),"sha256",d.sha256(),"modelRevision",d.modelRevision(),
                 "modelSha256",d.modelSha256(),"contractSha256",d.contractSha256())).toList());

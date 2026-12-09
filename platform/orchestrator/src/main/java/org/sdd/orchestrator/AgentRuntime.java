@@ -58,6 +58,7 @@ public final class AgentRuntime {
         data.set("knowledgeCandidates",context.items());
         var dependencies=data.putArray("previousDrafts");
         for(String dependency:step.inputs()) {
+            if("architecture-review".equals(dependency) && !run.requiresArchitectureReview()) continue;
             Workflow.Draft draft=run.current().stream().filter(d->d.stepId().equals(dependency)).findFirst()
                     .orElseThrow(()->ApiError.unavailable("dependency-missing"));
             dependencies.addObject().put("stepId",draft.stepId()).put("sha256",draft.sha256()).put("content",draft.content());

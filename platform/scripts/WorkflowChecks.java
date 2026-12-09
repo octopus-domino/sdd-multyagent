@@ -45,6 +45,9 @@ public final class WorkflowChecks {
     }
     /** Применяет учебное решение отдельной идентичности. */
     private static Workflow.Run approve(Workflow.Run run) {
+        if(run.stage()==Workflow.Stage.IMPLEMENT) {
+            run=Workflow.decide(run,"qa-human",run.snapshotSha256(),"QA_PASS","TEST-QA",null,null);
+        }
         return Workflow.decide(run,"human",run.snapshotSha256(),"APPROVE","TEST-EVIDENCE","TEST-EXTERNAL",null);
     }
     /** Проверяет граф, границы согласования, повтор, возврат на доработку и исчерпание бюджета. */
@@ -77,12 +80,18 @@ public final class WorkflowChecks {
         var gate2=toGate(rework);
         check(!gate2.snapshotSha256().equals(gate.snapshotSha256()) && gate2.history().size()==10);
         var implementation=toGate(approve(gate2));
-        check(implementation.stage()==Workflow.Stage.IMPLEMENT && implementation.current().size()==9);
+        check(implementation.stage()==Workflow.Stage.IMPLEMENT && implementation.current().size()==11);
+        rejects(()->Workflow.decide(implementation,"human",implementation.snapshotSha256(),"APPROVE","x",null,null));
+        var failed=Workflow.decide(implementation,"qa-human",implementation.snapshotSha256(),"QA_FAIL","x",null,null);
+        rejects(()->Workflow.decide(failed,"human",failed.snapshotSha256(),"APPROVE","x",null,null));
         var release=toGate(approve(implementation));
-        check(release.stage()==Workflow.Stage.RELEASE && release.current().size()==12);
+        var local=toGate(Workflow.create(UUID.randomUUID(),"US","service","story","query",false,"author","workflow"));
+        var localImpl=toGate(Workflow.decide(local,"human",local.snapshotSha256(),"APPROVE","x",null,"Локальное изменение",false));
+        check(localImpl.current().size()==10 && localImpl.current().stream().noneMatch(d->d.stepId().equals("architecture-review")));
+        check(release.stage()==Workflow.Stage.RELEASE && release.current().size()==14);
         var complete=approve(release);
-        check(complete.status()==Workflow.Status.COMPLETE && complete.history().size()==17);
-        check(complete.decisions().size()==4 && complete.attempts()==18);
+        check(complete.status()==Workflow.Status.COMPLETE && complete.history().size()==19);
+        check(complete.decisions().size()==5 && complete.attempts()==20);
         rejects(()->Workflow.claim(complete));
         var busy=Workflow.claim(initial());
         rejects(()->Workflow.succeed(busy,PACKAGE,new Workflow.Draft("bad","bad",Workflow.Stage.DESIGN,1,

@@ -59,6 +59,10 @@ pilot:
       - id: quality-approver
         token: ${SDD_ORCHESTRATOR_QUALITY_TOKEN}
         scope: demo
+        permissions: ["read", "qa:IMPLEMENT"]
+      - id: it-lead
+        token: ${SDD_ORCHESTRATOR_LEAD_TOKEN}
+        scope: demo
         permissions: ["read", "gate:IMPLEMENT"]
       - id: release-approver
         token: ${SDD_ORCHESTRATOR_RELEASE_TOKEN}

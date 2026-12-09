@@ -18,3 +18,6 @@
 На OpenJDK 21.0.12.1 скомпилированы Workflow.java (Git blob 4eecf9aa5687be6e980a97c186130ecc751437aa) и WorkflowChecks.java (Git blob 46830391484756f129e962968aeea1776e8ab759) из коммита 6384e5924bd0365ab3db132f3a02c4d716db2b2c. Локальные копии сверены командой git hash-object с GitHub. Команды: javac --release 21 -encoding UTF-8 -d classes Workflow.java WorkflowChecks.java; java -cp classes WorkflowChecks. Код выхода 0; PASS: 83 workflow assertions.
 
 Maven и PostgreSQL отсутствуют, GitHub из терминала не разрешается по DNS. Полная сборка, HTTP-сценарий, миграция, RLS, реальная модель и экспорт не запускались. Не подтверждены полное документирование кода, архитектурные проверки, безопасность и эксплуатационная готовность. Общий статус PARTIAL / NOT ACCEPTED.
+
+## Изменение процесса PR
+Ранее выполненные 83 проверки относятся к прежней версии автомата. После изменения графа, условного ревью архитектора, независимого решения QA и утверждения ИТ-лидом требуется повторить verify-workflow.sh и HTTP-проверки. Новая версия: NOT_RUN до фактического запуска.

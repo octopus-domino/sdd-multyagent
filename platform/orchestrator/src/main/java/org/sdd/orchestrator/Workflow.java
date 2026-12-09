@@ -26,7 +26,7 @@ public final class Workflow {
                         String modelRevision, String modelSha256, String contractSha256) {}
     /** Зафиксированное решение человека по точному набору результатов. */
     public record Decision(Stage stage, String decision, String actor, String snapshotSha256,
-                           String evidenceRef, String externalRef, String feedback) {}
+                           String evidenceRef, String externalRef, String feedback, Boolean architectureReviewRequired) {}
     /** Полное неизменяемое состояние процесса, сериализуемое в PostgreSQL. */
     public record Run(UUID id, String storyId, String service, String story, String query,
                       boolean externalApprovalRequired, String creator, String workflowSha256,
@@ -34,6 +34,11 @@ public final class Workflow {
                       String failure, List<Draft> current, List<Draft> history, List<Decision> decisions) {
         /** Текущий этап; завершённый процесс сохраняет последний этап для отображения. */
         public Stage stage() { return STEPS.get(Math.min(step, STEPS.size() - 1)).stage(); }
+        /** Архитектурное ревью по умолчанию обязательно; исключение утверждается человеком на этапе проектирования. */
+        public boolean requiresArchitectureReview() {
+            return decisions.stream().filter(d->d.stage()==Stage.DESIGN && "APPROVE".equals(d.decision()))
+                .reduce((first,last)->last).map(d->!Boolean.FALSE.equals(d.architectureReviewRequired())).orElse(true);
+        }
         /** Контрольная сумма содержания и редакций текущих результатов и источника знаний. */
         public String snapshotSha256() {
             StringBuilder value = new StringBuilder(workflowSha256).append('|').append(id)
@@ -64,14 +69,18 @@ public final class Workflow {
                     "Проект независимых автотестов по утверждённым сценариям и контракту; не изменяй ожидаемые результаты.",List.of("architecture","test-plan","contract-tests","code")),
             new Step("quality-review","qa",Stage.IMPLEMENT,
                     "Независимое ревью кода и автотестов: покрытие, отрицательные сценарии, замечания и недостающие доказательства.",List.of("requirements","test-plan","code","automated-tests")),
+            new Step("developer-review","developer",Stage.IMPLEMENT,
+                    "Отдельный сеанс технического ревью проекта кода: алгоритмы, читаемость, комментарии, модульные тесты. Это консультация, не независимое человеческое утверждение.",List.of("requirements","code","automated-tests")),
             new Step("architecture-review","architect",Stage.IMPLEMENT,
                     "Проверь проект реализации на соответствие ADR, API, требованиям безопасности и архитектурным ограничениям.",List.of("architecture","code","automated-tests","quality-review")),
+            new Step("pr-review","lead",Stage.IMPLEMENT,
+                    "ИТ-лид владеет ревью Pull Request: консолидация замечаний, проверка технической готовности и перечня обязательных доказательств. Не сливай изменения; отрицательная оценка QA блокирует готовность.",List.of("code","automated-tests","quality-review","developer-review","architecture-review")),
             new Step("deployment","devops",Stage.RELEASE,
-                    "Проект скриптов, плана поставки, проверок и отката; никаких действий в средах.",List.of("architecture","implementation-plan","code","quality-review")),
+                    "Проект скриптов, плана поставки, проверок и отката; никаких действий в средах.",List.of("architecture","implementation-plan","code","quality-review","pr-review")),
             new Step("runbook","operations",Stage.RELEASE,
                     "Проект руководства сопровождения, наблюдаемость, диагностика и отказоустойчивость.",List.of("requirements","architecture","deployment")),
             new Step("release-review","lead",Stage.RELEASE,
-                    "Сводное ревью готовности, риски, блокеры и необходимые фактические доказательства; не разрешай поставку.",List.of("quality-review","architecture-review","deployment","runbook"))
+                    "Сводное ревью готовности, риски, блокеры и необходимые фактические доказательства; не разрешай поставку.",List.of("quality-review","pr-review","deployment","runbook"))
     );
 
     /** Вспомогательный класс не имеет экземпляров. */
@@ -102,6 +111,7 @@ public final class Workflow {
         List<Draft> current = append(run.current(),draft);
         List<Draft> history = append(run.history(),draft);
         int next = run.step()+1;
+        if(next<STEPS.size() && "architecture-review".equals(STEPS.get(next).id()) && !run.requiresArchitectureReview()) next++;
         boolean gate = next == STEPS.size() || STEPS.get(next).stage() != step.stage();
         boolean exhausted=!gate && run.attempts()>=MAX_ATTEMPTS;
         return copy(run,gate ? Status.WAITING_HUMAN : exhausted ? Status.BLOCKED : Status.READY,gate ? run.step() : next,
@@ -125,13 +135,32 @@ public final class Workflow {
     /** Применяет только решение по текущей контрольной точке и точному набору материалов. */
     public static Run decide(Run run, String actor, String snapshot, String decision,
                              String evidence, String external, String feedback) {
+        return decide(run,actor,snapshot,decision,evidence,external,feedback,null);
+    }
+
+    /** Решение о проектировании фиксирует необходимость архитектурной проверки кода. */
+    public static Run decide(Run run, String actor, String snapshot, String decision,
+                             String evidence, String external, String feedback, Boolean architectureReviewRequired) {
         require(run.status()==Status.WAITING_HUMAN && run.snapshotSha256().equals(snapshot), "gate-conflict");
         require(!run.creator().equals(actor), "independent-approval-required");
         require(evidence != null && !evidence.isBlank(), "evidence-required");
         Stage stage = run.stage();
-        Decision item = new Decision(stage,decision,actor,snapshot,evidence,external,feedback);
+        require(architectureReviewRequired==null || (stage==Stage.DESIGN && "APPROVE".equals(decision)), "classification-not-allowed");
+        require(!Boolean.FALSE.equals(architectureReviewRequired) || (!run.externalApprovalRequired()
+                && feedback!=null && !feedback.isBlank()),"architecture-skip-requires-justification");
+        Decision item = new Decision(stage,decision,actor,snapshot,evidence,external,feedback,architectureReviewRequired);
         List<Decision> decisions = append(run.decisions(),item);
+        if ("QA_PASS".equals(decision) || "QA_FAIL".equals(decision)) {
+            require(stage==Stage.IMPLEMENT && run.decisions().stream().filter(d->d.stage()==Stage.IMPLEMENT
+                    && d.snapshotSha256().equals(snapshot) && d.decision().startsWith("QA_")).count()<8,"qa-transition-rejected");
+            return copy(run,Status.WAITING_HUMAN,run.step(),run.attempts(),null,run.contextPackageId(),run.current(),run.history(),decisions);
+        }
         if ("APPROVE".equals(decision)) {
+            if(stage==Stage.IMPLEMENT) {
+                Decision qa=run.decisions().stream().filter(d->d.stage()==Stage.IMPLEMENT && d.snapshotSha256().equals(snapshot)
+                        && d.decision().startsWith("QA_")).reduce((first,last)->last).orElse(null);
+                require(qa!=null && "QA_PASS".equals(qa.decision()) && !actor.equals(qa.actor()),"independent-qa-pass-required");
+            }
             require(stage!=Stage.DESIGN || !run.externalApprovalRequired()
                     || (external!=null && !external.isBlank()), "external-approval-required");
             int next = run.step()+1;
