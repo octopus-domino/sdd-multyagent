@@ -103,8 +103,9 @@ public final class Workflow {
         List<Draft> history = append(run.history(),draft);
         int next = run.step()+1;
         boolean gate = next == STEPS.size() || STEPS.get(next).stage() != step.stage();
-        return copy(run,gate ? Status.WAITING_HUMAN : Status.READY,gate ? run.step() : next,
-                run.attempts(),null,packageId,current,history,run.decisions());
+        boolean exhausted=!gate && run.attempts()>=MAX_ATTEMPTS;
+        return copy(run,gate ? Status.WAITING_HUMAN : exhausted ? Status.BLOCKED : Status.READY,gate ? run.step() : next,
+                run.attempts(),exhausted?"attempt-budget-exhausted":null,packageId,current,history,run.decisions());
     }
 
     /** Блокирует выполнение без автоматического повтора. */
@@ -134,8 +135,9 @@ public final class Workflow {
             require(stage!=Stage.DESIGN || !run.externalApprovalRequired()
                     || (external!=null && !external.isBlank()), "external-approval-required");
             int next = run.step()+1;
-            return copy(run,next==STEPS.size()?Status.COMPLETE:Status.READY,next,run.attempts(),
-                    null,run.contextPackageId(),run.current(),run.history(),decisions);
+            boolean exhausted=next<STEPS.size() && run.attempts()>=MAX_ATTEMPTS;
+            return copy(run,next==STEPS.size()?Status.COMPLETE:exhausted?Status.BLOCKED:Status.READY,next,run.attempts(),
+                    exhausted?"attempt-budget-exhausted":null,run.contextPackageId(),run.current(),run.history(),decisions);
         }
         require("REWORK".equals(decision) && feedback!=null && !feedback.isBlank(), "feedback-required");
         long count=run.decisions().stream().filter(d->d.stage()==stage && "REWORK".equals(d.decision())).count();

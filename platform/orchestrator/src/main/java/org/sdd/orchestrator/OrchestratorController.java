@@ -1,0 +1,187 @@
+package org.sdd.orchestrator;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.sdd.common.Access;
+import org.sdd.common.ApiError;
+import org.sdd.common.Input;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+/** API человека и трекера: запуск истории, наблюдение, получение черновиков и явные решения. */
+@RestController
+public class OrchestratorController {
+    /** Проверенные человеческие идентичности. */
+    private final Access access;
+    /** Единственная допустимая область пилота. */
+    private final OrchestratorSettings settings;
+    /** Реестр ролей и редакции графа. */
+    private final RoleRegistry roles;
+    /** Хранилище процессов. */
+    private final RunStore store;
+    /** Повторная проверка знаний перед выдачей и утверждением. */
+    private final AgentRuntime runtime;
+    /** Управляемое восстановление. */
+    private final WorkflowWorker worker;
+    /** Ограниченный разбор JSON. */
+    private final ObjectMapper mapper;
+
+    /** Подключает зависимости. */
+    public OrchestratorController(Access access,OrchestratorSettings settings,RoleRegistry roles,RunStore store,
+                                  AgentRuntime runtime,WorkflowWorker worker,ObjectMapper mapper) {
+        this.access=access;
+        this.settings=settings;
+        this.roles=roles;
+        this.store=store;
+        this.runtime=runtime;
+        this.worker=worker;
+        this.mapper=mapper;
+    }
+
+    /** Выдаёт метаданные восьми цифровых ролей. */
+    @GetMapping("/v1/agents")
+    public List<Map<String,String>> agents(HttpServletRequest request) {
+        identity(request,"read");
+        return roles.list();
+    }
+
+    /** Создаёт новую пользовательскую историю, готовую к автоматической обработке. */
+    @PostMapping("/v1/runs")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,Object> create(HttpServletRequest request) {
+        Access.Identity actor=identity(request,"create");
+        ObjectNode body=Input.read(request,mapper);
+        Input.only(body,"storyId","service","story","query","externalApprovalRequired");
+        JsonNode external=body.get("externalApprovalRequired");
+        if(external==null || !external.isBoolean()) throw ApiError.invalid("external-approval-flag-required");
+        String story=Input.text(body,"story",4000);
+        String query=Input.text(body,"query",1000);
+        Input.rejectKeyMaterial(story);
+        Input.rejectKeyMaterial(query);
+        Workflow.Run run=Workflow.create(UUID.randomUUID(),Input.id(body,"storyId"),Input.id(body,"service"),
+                story,query,external.booleanValue(),actor.id(),roles.digest());
+        store.insert(actor.scope(),run);
+        return summary(run);
+    }
+
+    /** Состояние доступно даже при недоступности модели или источника знаний. */
+    @GetMapping("/v1/runs/{id}")
+    public Map<String,Object> get(@PathVariable UUID id,HttpServletRequest request) {
+        Access.Identity actor=identity(request,"read");
+        return summary(store.get(actor.scope(),id));
+    }
+
+    /** Черновики не выдаются без актуального пакета знаний. */
+    @GetMapping("/v1/runs/{id}/drafts")
+    public List<Workflow.Draft> drafts(@PathVariable UUID id,HttpServletRequest request) {
+        Access.Identity actor=identity(request,"read");
+        Workflow.Run run=store.get(actor.scope(),id);
+        if(run.current().isEmpty()) return List.of();
+        runtime.verifyContext(run);
+        return run.current();
+    }
+
+    /** Утверждение или возврат: отдельные полномочия для каждой контрольной точки. */
+    @PostMapping("/v1/runs/{id}/decision")
+    public Map<String,Object> decision(@PathVariable UUID id,HttpServletRequest request) {
+        Access.Identity actor=identity(request,"read");
+        ObjectNode body=Input.read(request,mapper);
+        Input.only(body,"expectedVersion","snapshotSha256","decision","evidenceRef","externalRef","feedback");
+        Workflow.Run current=store.get(actor.scope(),id);
+        actor.require("gate:"+current.stage().name());
+        checkVersion(current,body);
+        if(current.status()!=Workflow.Status.WAITING_HUMAN) throw new ApiError(HttpStatus.CONFLICT,"gate-conflict");
+        String decision=Input.text(body,"decision",16);
+        String evidence=Input.text(body,"evidenceRef",300);
+        String external=optional(body,"externalRef",300);
+        String feedback=optional(body,"feedback",1500);
+        String snapshot=Input.text(body,"snapshotSha256",64);
+        Input.rejectKeyMaterial(evidence);
+        runtime.verifyContext(current);
+        Workflow.Run next;
+        try { next=Workflow.decide(current,actor.id(),snapshot,decision,evidence,external,feedback); }
+        catch(IllegalStateException error) {
+            throw new ApiError(HttpStatus.CONFLICT,"gate-transition-rejected");
+        }
+        return save(actor,current,next);
+    }
+
+    /** Повтор заблокированной задачи не изменяет историю и не сбрасывает лимиты. */
+    @PostMapping("/v1/runs/{id}/retry")
+    public Map<String,Object> retry(@PathVariable UUID id,HttpServletRequest request) {
+        Access.Identity actor=identity(request,"operate");
+        ObjectNode body=Input.read(request,mapper);
+        Input.only(body,"expectedVersion");
+        Workflow.Run current=store.get(actor.scope(),id);
+        checkVersion(current,body);
+        runtime.requireWorkflow(current);
+        Workflow.Run next;
+        try { next=Workflow.retry(current); }
+        catch(IllegalStateException error) { throw new ApiError(HttpStatus.CONFLICT,"retry-not-allowed"); }
+        return save(actor,current,next);
+    }
+
+    /** Оператор подтверждает восстановление вручную; повтор запускается отдельной операцией. */
+    @PostMapping("/v1/runs/{id}/recover")
+    public Map<String,Object> recover(@PathVariable UUID id,HttpServletRequest request) {
+        identity(request,"operate");
+        ObjectNode body=Input.read(request,mapper);
+        Input.only(body,"expectedVersion");
+        return summary(worker.recover(id,Input.integer(body,"expectedVersion",-1,0,Integer.MAX_VALUE)));
+    }
+
+    /** Привязка всех запросов к единственной области, обслуживаемой downstream-токенами. */
+    private Access.Identity identity(HttpServletRequest request,String permission) {
+        Access.Identity actor=access.authenticate(request);
+        actor.require(permission);
+        if(!settings.scope().equals(actor.scope())) throw new ApiError(HttpStatus.FORBIDDEN,"scope-not-served");
+        return actor;
+    }
+
+    /** Проверяет ожидаемую версию до обращения к зависимости. */
+    private void checkVersion(Workflow.Run run,ObjectNode body) {
+        if(run.version()!=Input.integer(body,"expectedVersion",-1,0,Integer.MAX_VALUE))
+            throw new ApiError(HttpStatus.CONFLICT,"version-conflict");
+    }
+
+    /** Проверяет необязательные человеческие замечания и ссылки. */
+    private String optional(ObjectNode body,String field,int limit) {
+        if(!body.has(field)) return null;
+        String value=Input.text(body,field,limit);
+        Input.rejectKeyMaterial(value);
+        return value;
+    }
+
+    /** Не перезаписывает конкурентное решение или результат. */
+    private Map<String,Object> save(Access.Identity actor,Workflow.Run old,Workflow.Run next) {
+        if(!store.replace(actor.scope(),old,next)) throw new ApiError(HttpStatus.CONFLICT,"version-conflict");
+        return summary(next);
+    }
+
+    /** Метаданные истории без текстов артефактов и замечаний, которые могут содержать отозванные знания. */
+    private Map<String,Object> summary(Workflow.Run run) {
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("id",run.id());
+        result.put("storyId",run.storyId());
+        result.put("version",run.version());
+        result.put("status",run.status());
+        result.put("step",run.step());
+        result.put("stage",run.stage());
+        result.put("attempts",run.attempts());
+        result.put("failure",run.failure());
+        result.put("snapshotSha256",run.snapshotSha256());
+        result.put("workflowSha256",run.workflowSha256());
+        result.put("history",run.history().stream().map(d->Map.of("stepId",d.stepId(),"role",d.role(),
+                "attempt",d.attempt(),"sha256",d.sha256(),"modelRevision",d.modelRevision(),
+                "modelSha256",d.modelSha256(),"contractSha256",d.contractSha256())).toList());
+        result.put("decisions",run.decisions().stream().map(d->Map.of("stage",d.stage(),"decision",d.decision(),
+                "actor",d.actor(),"snapshotSha256",d.snapshotSha256())).toList());
+        return result;
+    }
+}

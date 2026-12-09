@@ -18,6 +18,8 @@ public final class RoleRegistry {
     private final Map<String,Role> roles;
     /** Хеш графа, паспортов и политики формирования контекста. */
     private final String digest;
+    /** Общие правила, обязательные для каждой роли. */
+    private final String teamContract;
 
     /** Проверяет настройки; отсутствие профиля запрещает запуск, а не вызывает случайный выбор модели. */
     public RoleRegistry(OrchestratorSettings settings) {
@@ -42,7 +44,12 @@ public final class RoleRegistry {
             } catch(IOException error) { throw new IllegalStateException("Cannot read role contract"); }
         }
         roles=Map.copyOf(result);
-        StringBuilder manifest=new StringBuilder("workflow-0.1|").append(settings.searchMode()).append('|')
+        try(var stream=RoleRegistry.class.getResourceAsStream("/roles/team.md")) {
+            if(stream==null) throw new IllegalStateException("Team contract missing");
+            teamContract=new String(stream.readNBytes(16001),StandardCharsets.UTF_8);
+            if(teamContract.isBlank() || teamContract.length()>16000) throw new IllegalStateException("Invalid team contract");
+        } catch(IOException error) { throw new IllegalStateException("Cannot read team contract"); }
+        StringBuilder manifest=new StringBuilder("workflow-0.1|").append(Workflow.hash(teamContract)).append('|').append(settings.searchMode()).append('|')
                 .append(settings.maxOutputTokens()).append('|').append(Workflow.STEPS);
         result.forEach((key,value)->manifest.append('|').append(key).append(':')
                 .append(value.contractSha256()).append(':').append(value.profile()));
@@ -58,4 +65,6 @@ public final class RoleRegistry {
     }
     /** Закреплённая редакция графа и паспортов. */
     public String digest() { return digest; }
+    /** Общие правила цифровых двойников. */
+    public String teamContract() { return teamContract; }
 }

@@ -13,7 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** Сохраняет каждую принятую версию и историю; внешние вызовы не держат транзакцию. */
 @Repository
-public final class RunStore {
+public class RunStore {
     /** Клиент SQL. */
     private final JdbcTemplate jdbc;
     /** Транзакционная установка области доступа. */
@@ -32,10 +32,10 @@ public final class RunStore {
             """,Boolean.class);
         Integer table=jdbc.queryForObject("""
             SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-            WHERE n.nspname='orchestration' AND c.relname='run' AND c.relrowsecurity AND c.relforcerowsecurity
+            WHERE n.nspname='orchestration' AND c.relname IN ('run','transition') AND c.relrowsecurity AND c.relforcerowsecurity
               AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname=current_user)
             """,Integer.class);
-        if (!Boolean.TRUE.equals(safe) || !Integer.valueOf(1).equals(table))
+        if (!Boolean.TRUE.equals(safe) || !Integer.valueOf(2).equals(table))
             throw new IllegalStateException("Restricted orchestration schema required");
     }
 
@@ -52,6 +52,7 @@ public final class RunStore {
         scoped(scope,()->{
             jdbc.update("INSERT INTO orchestration.run(scope,id,version,status,state) VALUES (?,?,?,?,CAST(? AS jsonb))",
                     scope,run.id(),run.version(),run.status().name(),encode(run));
+            record(scope,run);
             return null;
         });
     }
@@ -81,10 +82,22 @@ public final class RunStore {
     public boolean replace(String scope,Workflow.Run old,Workflow.Run next) {
         if(!old.id().equals(next.id()) || next.version()!=old.version()+1)
             throw new IllegalArgumentException("Invalid transition revision");
-        return Boolean.TRUE.equals(scoped(scope,()->jdbc.update("""
+        return Boolean.TRUE.equals(scoped(scope,()->{
+            boolean changed=jdbc.update("""
              UPDATE orchestration.run SET version=?,status=?,state=CAST(? AS jsonb),updated_at=now()
              WHERE scope=? AND id=? AND version=? AND status=?
-             """,next.version(),next.status().name(),encode(next),scope,old.id(),old.version(),old.status().name())==1));
+             """,next.version(),next.status().name(),encode(next),scope,old.id(),old.version(),old.status().name())==1;
+            if(changed) record(scope,next);
+            return changed;
+        }));
+    }
+
+    /** Добавляет неизменяемую запись перехода в той же транзакции. */
+    private void record(String scope,Workflow.Run run) {
+        jdbc.update("""
+          INSERT INTO orchestration.transition(scope,run_id,version,status,step,attempts,reason)
+          VALUES (?,?,?,?,?,?,?)
+          """,scope,run.id(),run.version(),run.status().name(),run.step(),run.attempts(),run.failure());
     }
 
     /** Сериализует без записи содержимого в журнал. */
