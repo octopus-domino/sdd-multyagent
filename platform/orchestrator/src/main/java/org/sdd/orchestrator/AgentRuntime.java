@@ -49,13 +49,15 @@ public final class AgentRuntime {
      * Сопоставление набора переданных исходников с проектом и достаточность тестов подтверждает QA. */
     public void verifyToolEvidence(Workflow.Run run,String reference) {
         JsonNode response=toolReceipt(run,reference,run.snapshotSha256());
-        if(!"PASS".equals(response.path("status").asText())
+        if(!"maven-verify".equals(response.path("profile").asText())
+                || !"PASS".equals(response.path("status").asText())
                 || !"PASS".equals(response.path("result").path("status").asText())
                 || !response.path("result").path("exitCode").isIntegralNumber()
                 || response.path("result").path("exitCode").intValue()!=0
                 || !response.path("inputSha256").asText().equals(response.path("result").path("inputSha256").asText())) {
             throw new ApiError(org.springframework.http.HttpStatus.CONFLICT,"tool-verification-not-passed");
         }
+        validation.verifyExecutedFiles(run,response.path("result").path("fileSha256"));
     }
 
     /** Читает квитанцию по текущему либо ранее утверждённому снимку; не принимает статус от браузера. */

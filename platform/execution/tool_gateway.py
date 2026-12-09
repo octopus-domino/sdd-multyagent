@@ -147,6 +147,9 @@ def main():
                     raise Rejected(403, "validation-profile-forbidden")
                 if receipts.start(payload):
                     result = sandbox_call(payload, sandbox_token)
+                    # Хеш каждого реально переданного файла вычисляется доверенным шлюзом, не кодом в Sandbox.
+                    result["fileSha256"] = {name: hashlib.sha256(text.encode("utf-8")).hexdigest()
+                                            for name, text in payload["files"].items()}
                     receipts.finish(payload["requestId"], result)
                 return 200, receipts.get(payload["requestId"])
             if self.path == "/v1/tools/validate":

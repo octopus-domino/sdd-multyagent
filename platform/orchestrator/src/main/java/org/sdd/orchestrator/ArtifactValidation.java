@@ -106,7 +106,7 @@ public final class ArtifactValidation {
                 || !response.path("inputSha256").asText().matches("[a-f0-9]{64}")
                 || !response.path("inputSha256").asText().equals(result.path("inputSha256").asText())
                 || !result.path("exitCode").isIntegralNumber()
-                || result.path("exitCode").intValue()!=switch(status){case "PASS"->0;case "FAIL"->1;default->2;}
+                || result.path("exitCode").intValue()!=(switch(status){case "PASS"->0;case "FAIL"->1;default->2;})
                 || !report.path("checks").isArray() || report.path("checks").isEmpty() || report.path("checks").size()>80)
             return failed(run,"ARTIFACT-RECEIPT","Квитанция проверки не подтверждена.");
         List<Workflow.ValidationCheck> checks=new ArrayList<>();
@@ -137,11 +137,51 @@ public final class ArtifactValidation {
                 List.of(new Workflow.ValidationCheck(rule,"orchestrator","ERROR","bundle",message)));
     }
 
+    /** Проверяет, что сборка получила ровно проверенные Java-исходники и тесты.
+     * POM предоставляет оператор; проверка достаточности тестов и настроек Maven остаётся за QA.
+     */
+    public void verifyExecutedFiles(Workflow.Run run,JsonNode fileHashes) {
+        try {
+            Map<String,String> expected=new java.util.TreeMap<>();
+            for(Workflow.Draft draft:run.current()) {
+                if(!List.of("code","automated-tests").contains(draft.stepId())) continue;
+                parse(draft.content()).path("files").fields().forEachRemaining(entry->
+                    expected.put(entry.getKey(),Workflow.hash(entry.getValue().asText())));
+            }
+            if(expected.isEmpty() || !fileHashes.isObject() || fileHashes.size()!=expected.size()+1
+                    || !fileHashes.path("pom.xml").asText().matches("[a-f0-9]{64}")
+                    || expected.entrySet().stream().anyMatch(e->!e.getValue().equals(fileHashes.path(e.getKey()).asText())))
+                throw new ApiError(org.springframework.http.HttpStatus.CONFLICT,"execution-files-mismatch");
+        } catch(IOException error) { throw ApiError.unavailable("artifact-json-invalid"); }
+    }
+
     /** При положительном решении все текущие результаты обязаны иметь проверку этой политики. */
     public void requirePassed(Workflow.Run run) {
         if(run.current().isEmpty() || run.current().stream().anyMatch(d->d.validation()==null
                 || !"PASS".equals(d.validation().status()) || d.validation().receiptId()==null
-                || !settings.validationPolicySha256().equals(d.validation().policySha256())))
+                || !settings.validationPolicySha256().equals(d.validation().policySha256()) || !Workflow.hash(d.content()).equals(d.sha256())))
             throw ApiError.unavailable("artifact-validation-required");
+        // Последняя квитанция включает полный пакет текущей редакции. Проверяем её через read-only API.
+        Workflow.Validation last=run.current().getLast().validation();
+        try {
+            ObjectNode bundle=mapper.createObjectNode().put("schemaVersion","1.0").put("storyId",run.storyId())
+                    .put("service",run.service()).put("expectedStep",run.current().getLast().stepId())
+                    .put("architectureReviewRequired",run.current().getLast().stage()==Workflow.Stage.DESIGN || run.requiresArchitectureReview());
+            var artifacts=bundle.putArray("artifacts");
+            for(Workflow.Draft draft:run.current()) artifacts.add(parse(draft.content()));
+            if(!Workflow.hash(mapper.writeValueAsString(bundle)).equals(last.bundleSha256()))
+                throw ApiError.unavailable("artifact-bundle-changed");
+            ObjectNode query=mapper.createObjectNode().put("receiptId",last.receiptId())
+                    .put("runId",run.id().toString()).put("snapshotSha256",last.snapshotSha256());
+            JsonNode receipt=client.post(settings.toolEndpoint(),"/v1/tools/evidence",query,settings.toolEvidenceToken(),30).body();
+            JsonNode report=receipt.path("result").path("validationReport");
+            if(!last.receiptId().equals(receipt.path("receiptId").asText()) || !run.id().toString().equals(receipt.path("runId").asText())
+                    || !last.snapshotSha256().equals(receipt.path("snapshotSha256").asText())
+                    || !"artifact-verify".equals(receipt.path("profile").asText())
+                    || !"PASS".equals(receipt.path("status").asText()) || !"PASS".equals(report.path("status").asText())
+                    || !last.policySha256().equals(report.path("policySha256").asText())
+                    || !last.bundleSha256().equals(report.path("bundleSha256").asText()))
+                throw ApiError.unavailable("artifact-receipt-unconfirmed");
+        } catch(IOException error) { throw ApiError.unavailable("artifact-json-invalid"); }
     }
 }
