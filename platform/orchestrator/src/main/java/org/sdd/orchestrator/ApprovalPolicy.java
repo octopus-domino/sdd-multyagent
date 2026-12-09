@@ -74,11 +74,24 @@ public final class ApprovalPolicy {
                     String actor=config.assignees().get(role);
                     require(actor!=null&&directory.getOrDefault(actor,Set.of()).contains(role),"assignee-required");
                     require(!actors.contains(actor),"independent-assignees-required");
+                    String author=config.assignees().get(producer(type));
+                    require(!actor.equals(author)||role.equals(route.owner())&&role.equals(producer(type)),"approval-self-review");
                     actors.add(actor);
                 }
                 require(config.assignees().containsKey(r.escalationRole()),"escalation-assignee-required");
             }
         }
+    }
+    /** Роль цифрового автора; история создаётся отдельным человеком. */
+    public static String producer(String type) {
+        return switch(type) {
+            case "STORY"->"story"; case "REQUIREMENTS"->"analyst";
+            case "ARCHITECTURE","ARCHITECTURE_MODEL","API","ARCHITECTURE_REVIEW"->"architect";
+            case "TEST_PLAN","QUALITY_REVIEW"->"qa"; case "CONTRACT_TESTS","AUTOTESTS"->"sdet";
+            case "IMPLEMENTATION_PLAN","PR_REVIEW","RELEASE_REVIEW"->"lead";
+            case "CODE","DEVELOPER_REVIEW"->"developer"; case "DEPLOYMENT"->"devops"; case "RUNBOOK"->"operations";
+            default->throw new IllegalArgumentException("artifact-type");
+        };
     }
     /** Расчёт ожидаемой строки DMN; результат движка сравнивается с этой политикой. */
     public static Route route(String type,Rule rule,boolean arch,boolean external,boolean security) {
@@ -95,7 +108,7 @@ public final class ApprovalPolicy {
     }
     /** Детерминированная идентификация версии: допустимые значения не содержат XML/UEL. */
     public static String key(UUID id) {return "approval_"+id.toString().replace("-","");}
-    /** Генерирует стандартную таблицу DMN для трёх входов и выбранного маршрута. */
+    /** Генерирует стандартную таблицу DMN для четырёх входов и выбранного маршрута. */
     public static String dmn(UUID id,Config config) {
         String key=key(id);
         StringBuilder b=new StringBuilder("""

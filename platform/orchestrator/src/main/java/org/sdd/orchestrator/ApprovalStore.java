@@ -79,6 +79,10 @@ public class ApprovalStore {
     }
     /** CAS защищает от двойной записи даже при ошибочном повторе. */
     public void save(String scope,UUID run,Stored old,State next,int runVersion) {
+        if(old!=null&&old.syncedRunVersion()==runVersion&&old.state().equals(next)) {
+            jdbc.update("UPDATE orchestration.approval_state SET checked_at=now() WHERE scope=? AND run_id=? AND version=?",scope,run,old.version());
+            return;
+        }
         if(old==null) {
             jdbc.update("INSERT INTO orchestration.approval_state(scope,run_id,version,synced_run_version,state) VALUES (?,?,0,?,CAST(? AS jsonb))",
                 scope,run,runVersion,json(next));
