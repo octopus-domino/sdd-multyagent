@@ -29,3 +29,7 @@
 ## Team Workspace
 
 [Рабочее пространство людей и агентов](platform/workspace/README.md) · [API](contracts/workspace-api.yaml) · [ADR](architecture/ADR-platform-004.md) · [приёмка](evaluation/workspace-acceptance.md). React / TypeScript / assistant-ui, реальный локальный API, просмотр редакций и замечаний, решения QA и ИТ-лида. Требуется сборка и интеграционная проверка.
+
+## Artifact Validation
+
+[Форматы, адаптеры и офлайн-запуск](platform/artifact-validation/README.md) · [ADR](architecture/ADR-platform-005.md) · [учебный пакет](examples/US-DEMO-001/typed/) · [приёмка](evaluation/artifact-validation-acceptance.md). Типизированные JSON-артефакты, обязательная проверка каждого шага и привязка тестов к исходникам. Внешние валидаторы и полный стенд требуют интеграционной приёмки.
