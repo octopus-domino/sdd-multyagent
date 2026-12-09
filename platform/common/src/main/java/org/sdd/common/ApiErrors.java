@@ -15,6 +15,12 @@ public class ApiErrors {
         return ResponseEntity.status(error.status()).body(Map.of("code", error.code()));
     }
 
+    /** Ошибка формата параметра URL. */
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String,String>> parameter(Exception error) {
+        return ResponseEntity.badRequest().body(Map.of("code", "invalid-parameter"));
+    }
+
     /** Неизвестная ошибка требует диагностики в разрешённой среде, без выдачи её текста. */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String,String>> unexpected(Exception error) {

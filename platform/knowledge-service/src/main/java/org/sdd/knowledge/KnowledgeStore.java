@@ -23,15 +23,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class KnowledgeStore {
     /** Запрос на сохранение новой редакции. */
     public record Revision(String id, String revision, String title, String source,
-                           String sourceRevision, String content, String sha256) {}
+                           String sourceRevision, String service, String content, String sha256) {}
     /** Поисковый результат со ссылкой на точный первоисточник и редакцию. */
     public record Hit(String documentId, String revision, int chunkIndex, String title, String source,
-                      String sourceRevision, String sha256, String approvalRef, String content, double score) {
+                      String sourceRevision, String service, String sha256, String approvalRef, long activationVersion, String content, double score) {
         /** Устойчивый ключ фрагмента. */
         public RankFusion.HitKey key() { return new RankFusion.HitKey(documentId, revision, chunkIndex); }
         /** Присваивает оценку RRF, не изменяя исходный материал. */
         public Hit ranked(double value) {
-            return new Hit(documentId, revision, chunkIndex, title, source, sourceRevision, sha256, approvalRef, content, value);
+            return new Hit(documentId, revision, chunkIndex, title, source, sourceRevision, service, sha256, approvalRef, activationVersion, content, value);
         }
     }
     /** Пакет с закреплёнными ссылками. */
@@ -49,12 +49,12 @@ public class KnowledgeStore {
     /** Единое представление доказательного результата. */
     private static final String HIT_COLUMNS = """
             c.document_id, c.revision, c.chunk_index, r.title, r.source, r.source_revision,
-            r.sha256, d.approval_ref, c.content
+            r.service, r.sha256, d.approval_ref, d.activation_version, c.content
             """;
     /** Преобразование строки в типизированный результат. */
     private static final RowMapper<Hit> HIT = (rs, row) -> new Hit(rs.getString("document_id"), rs.getString("revision"),
             rs.getInt("chunk_index"), rs.getString("title"), rs.getString("source"), rs.getString("source_revision"),
-            rs.getString("sha256"), rs.getString("approval_ref"), rs.getString("content"), 0);
+            rs.getString("service"), rs.getString("sha256"), rs.getString("approval_ref"), rs.getLong("activation_version"), rs.getString("content"), 0);
 
     /** JDBC с параметризованными SQL-запросами. */
     private final JdbcTemplate jdbc;
@@ -62,6 +62,8 @@ public class KnowledgeStore {
     private final TransactionTemplate readTx;
     /** Транзакции записи атомарно обновляют метаданные и фрагменты. */
     private final TransactionTemplate writeTx;
+    /** Согласованный срез чтения и записи ссылок пакета. */
+    private final TransactionTemplate packageTx;
 
     /** Проверяет, что приложение не запущено под суперпользователем или ролью BYPASSRLS. */
     public KnowledgeStore(JdbcTemplate jdbc, PlatformTransactionManager manager) {
@@ -72,6 +74,9 @@ public class KnowledgeStore {
         readTx.setTimeout(15);
         this.writeTx = new TransactionTemplate(manager);
         writeTx.setTimeout(30);
+        this.packageTx = new TransactionTemplate(manager);
+        packageTx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        packageTx.setTimeout(30);
         Boolean bypass = jdbc.queryForObject("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user", Boolean.class);
         if (!Boolean.FALSE.equals(bypass)) throw new IllegalStateException("Restricted database role required");
         Integer protectedTables = jdbc.queryForObject("""
@@ -100,10 +105,10 @@ public class KnowledgeStore {
                 jdbc.update("INSERT INTO knowledge.document(scope,document_id) VALUES (?,?) ON CONFLICT DO NOTHING",
                         scope, revision.id());
                 jdbc.update("""
-                        INSERT INTO knowledge.revision(scope,document_id,revision,title,source,source_revision,content,sha256,embedding_digest,created_by)
-                        VALUES (?,?,?,?,?,?,?,?,?,?)
+                        INSERT INTO knowledge.revision(scope,document_id,revision,title,source,source_revision,service,content,sha256,embedding_digest,created_by)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?)
                         """, scope, revision.id(), revision.revision(), revision.title(), revision.source(),
-                        revision.sourceRevision(), revision.content(), revision.sha256(), digest, identity.id());
+                        revision.sourceRevision(), revision.service(), revision.content(), revision.sha256(), digest, identity.id());
                 for (int i = 0; i < chunks.size(); i++) {
                     jdbc.update("""
                             INSERT INTO knowledge.chunk(scope,document_id,revision,chunk_index,content,embedding)
@@ -132,7 +137,7 @@ public class KnowledgeStore {
                         Integer.class, identity.scope(), id, next);
                 if (!Integer.valueOf(1).equals(count)) throw new ApiError(HttpStatus.NOT_FOUND, "revision-not-found");
             }
-            jdbc.update("UPDATE knowledge.document SET active_revision=?,approval_ref=? WHERE scope=? AND document_id=?",
+            jdbc.update("UPDATE knowledge.document SET active_revision=?,approval_ref=?,activation_version=activation_version+1 WHERE scope=? AND document_id=?",
                     next, next == null ? null : evidence, identity.scope(), id);
             jdbc.update("""
                     INSERT INTO knowledge.activation(scope,document_id,previous_revision,next_revision,approval_ref,changed_by)
@@ -146,12 +151,12 @@ public class KnowledgeStore {
     public Map<String,Object> activeDocument(Access.Identity identity, String id) {
         return scoped(readTx, identity, () -> {
             List<Map<String,Object>> rows = jdbc.query("""
-                    SELECT r.document_id,r.revision,r.title,r.source,r.source_revision,r.sha256,d.approval_ref,r.content
+                    SELECT r.document_id,r.revision,r.title,r.source,r.source_revision,r.sha256,d.approval_ref,r.content,r.service
                     FROM knowledge.revision r JOIN knowledge.document d USING(scope,document_id)
                     WHERE r.scope=? AND r.document_id=? AND d.active_revision=r.revision
                     """, (rs, row) -> Map.of("documentId", rs.getString(1), "revision", rs.getString(2),
                     "title", rs.getString(3), "source", rs.getString(4), "sourceRevision", rs.getString(5),
-                    "sha256", rs.getString(6), "approvalRef", rs.getString(7), "content", rs.getString(8)),
+                    "sha256", rs.getString(6), "approvalRef", rs.getString(7), "content", rs.getString(8), "service", rs.getString(9)),
                     identity.scope(), id);
             if (rows.isEmpty()) throw new ApiError(HttpStatus.NOT_FOUND, "document-not-found");
             return rows.getFirst();
@@ -169,23 +174,31 @@ public class KnowledgeStore {
     }
 
     /** Выполняет независимые поисковые запросы на согласованном срезе. */
-    public List<Hit> search(Access.Identity identity, String query, String vector, String digest, int limit) {
-        return scoped(readTx, identity, () -> searchInTransaction(identity, query, vector, digest, limit));
+    public List<Hit> search(Access.Identity identity, String query, String service, String vector, String digest, int limit) {
+        return scoped(readTx, identity, () -> searchInTransaction(identity, query, service, vector, digest, limit));
     }
 
     /** Точный и полнотекстовый поиск объединяется с векторным поиском методом RRF. */
-    private List<Hit> searchInTransaction(Access.Identity identity, String query, String vector, String digest, int limit) {
+    private List<Hit> searchInTransaction(Access.Identity identity, String query, String service, String vector, String digest, int limit) {
+        if (vector != null) {
+            Integer missing = jdbc.queryForObject("""
+                    SELECT count(*)::int FROM knowledge.revision r JOIN knowledge.document d USING(scope,document_id)
+                    WHERE r.scope=? AND d.active_revision=r.revision AND r.service IN ('ALL',?)
+                    AND r.embedding_digest IS DISTINCT FROM ?
+                    """, Integer.class, identity.scope(), service, digest);
+            if (missing == null || missing > 0) throw ApiError.unavailable("embedding-index-incomplete");
+        }
         int candidates = Math.min(100, limit * 4);
         List<Hit> lexical = jdbc.query("SELECT " + HIT_COLUMNS + ACTIVE_CHUNKS + """
-                AND (c.search_text @@ plainto_tsquery('simple', ?) OR position(lower(?) in lower(c.content)) > 0)
+                AND r.service IN ('ALL',?) AND (c.search_text @@ plainto_tsquery('simple', ?) OR position(lower(?) in lower(c.content)) > 0)
                 ORDER BY (position(lower(?) in lower(c.content)) > 0) DESC,
                 ts_rank_cd(c.search_text, plainto_tsquery('simple', ?)) DESC,
                 c.document_id,c.revision,c.chunk_index LIMIT ?
-                """, HIT, identity.scope(), query, query, query, query, candidates);
+                """, HIT, identity.scope(), service, query, query, query, query, candidates);
         List<Hit> semantic = vector == null ? List.of() : jdbc.query("SELECT " + HIT_COLUMNS + ACTIVE_CHUNKS + """
-                AND r.embedding_digest=? AND c.embedding IS NOT NULL
+                AND r.service IN ('ALL',?) AND r.embedding_digest=? AND c.embedding IS NOT NULL
                 ORDER BY c.embedding <=> CAST(? AS vector),c.document_id,c.revision,c.chunk_index LIMIT ?
-                """, HIT, identity.scope(), digest, vector, candidates);
+                """, HIT, identity.scope(), service, digest, vector, candidates);
         Map<RankFusion.HitKey, Hit> hits = new HashMap<>();
         lexical.forEach(hit -> hits.put(hit.key(), hit));
         semantic.forEach(hit -> hits.put(hit.key(), hit));
@@ -195,10 +208,10 @@ public class KnowledgeStore {
 
     /** Сохраняет ссылки на активные редакции, ограничивает объём передаваемого текста. */
     public ContextPackage createPackage(Access.Identity identity, String storyId, String mode,
-                                        String query, String vector, String digest, int limit, int maxChars) {
-        return scoped(writeTx, identity, () -> {
+                                        String query, String service, String vector, String digest, int limit, int maxChars) {
+        return scoped(packageTx, identity, () -> {
             // Один SQL-срез на всю операцию: сначала поиск, затем запись ссылок на найденные версии.
-            List<Hit> ranked = searchInTransaction(identity, query, vector, digest, limit);
+            List<Hit> ranked = searchInTransaction(identity, query, service, vector, digest, limit);
             List<Hit> selected = new ArrayList<>();
             int chars = 0;
             for (Hit hit : ranked) {
@@ -215,9 +228,9 @@ public class KnowledgeStore {
             for (int i = 0; i < selected.size(); i++) {
                 Hit hit = selected.get(i);
                 jdbc.update("""
-                        INSERT INTO knowledge.package_item(scope,package_id,position,document_id,revision,chunk_index,score)
-                        VALUES (?,?,?,?,?,?,?)
-                        """, identity.scope(), packageId, i, hit.documentId(), hit.revision(), hit.chunkIndex(), hit.score());
+                        INSERT INTO knowledge.package_item(scope,package_id,position,document_id,revision,chunk_index,score,activation_version)
+                        VALUES (?,?,?,?,?,?,?,?)
+                        """, identity.scope(), packageId, i, hit.documentId(), hit.revision(), hit.chunkIndex(), hit.score(), hit.activationVersion());
             }
             return loadPackage(identity, packageId);
         });
@@ -242,7 +255,7 @@ public class KnowledgeStore {
                 JOIN knowledge.chunk c USING(scope,document_id,revision,chunk_index)
                 JOIN knowledge.revision r USING(scope,document_id,revision)
                 JOIN knowledge.document d USING(scope,document_id)
-                WHERE p.scope=? AND p.package_id=? AND d.active_revision=c.revision ORDER BY p.position
+                WHERE p.scope=? AND p.package_id=? AND d.active_revision=c.revision AND d.activation_version=p.activation_version ORDER BY p.position
                 """, (rs, row) -> HIT.mapRow(rs, row).ranked(rs.getDouble("score")), identity.scope(), id);
         if (items.size() != header.count()) throw new ApiError(HttpStatus.CONFLICT, "package-stale");
         return new ContextPackage(id, header.storyId(), header.mode(), header.truncated(), items);

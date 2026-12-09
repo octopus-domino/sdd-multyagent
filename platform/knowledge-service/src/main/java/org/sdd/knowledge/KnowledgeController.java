@@ -46,11 +46,12 @@ public class KnowledgeController {
         identity.require("write");
         Input.identifier(id);
         ObjectNode input = Input.read(request, mapper);
-        Input.only(input, "revision", "title", "source", "sourceRevision", "content");
+        Input.only(input, "revision", "title", "source", "sourceRevision", "service", "content");
         String revision = Input.id(input, "revision");
         String title = Input.text(input, "title", 300);
         String source = Input.text(input, "source", 1000);
         String sourceRevision = Input.text(input, "sourceRevision", 200);
+        String service = Input.id(input, "service");
         String content = Input.text(input, "content", 60000);
         for (String value : List.of(title, source, sourceRevision, content)) Input.rejectKeyMaterial(value);
         if (Input.utf8Bytes(content) > 180000) throw ApiError.invalid("document-too-large");
@@ -60,7 +61,7 @@ public class KnowledgeController {
         if (chunks.isEmpty()) throw ApiError.invalid("empty-document");
         List<String> vectors = embeddings.enabled() ? embeddings.vectors(chunks) : List.of();
         String sha256 = hash(content);
-        store.importRevision(identity, new KnowledgeStore.Revision(id, revision, title, source, sourceRevision, content, sha256),
+        store.importRevision(identity, new KnowledgeStore.Revision(id, revision, title, source, sourceRevision, service, content, sha256),
                 chunks, vectors, embeddings.digest());
         return Map.of("documentId", id, "revision", revision, "sha256", sha256, "active", false, "chunks", chunks.size());
     }
@@ -116,13 +117,13 @@ public class KnowledgeController {
         Access.Identity identity = access.authenticate(request);
         identity.require("read");
         ObjectNode input = Input.read(request, mapper);
-        Input.only(input, "query", "mode", "limit");
+        Input.only(input, "query", "service", "mode", "limit");
         String query = query(input);
         String mode = mode(input);
         String vector = vector(mode, query);
         int limit = Input.integer(input, "limit", 10, 1, 25);
-        var results = store.search(identity, query, vector, embeddings.digest(), limit);
-        return Map.of("mode", mode, "results", results, "status", results.isEmpty() ? "NO_EVIDENCE" : "FOUND");
+        var results = store.search(identity, query, Input.id(input, "service"), vector, embeddings.digest(), limit);
+        return Map.of("mode", mode, "results", results, "status", results.isEmpty() ? "NO_CANDIDATES" : "CANDIDATES");
     }
 
     /** Создаёт пакет ссылок с отдельным ограничением длины текста. */
@@ -132,14 +133,14 @@ public class KnowledgeController {
         Access.Identity identity = access.authenticate(request);
         identity.require("read");
         ObjectNode input = Input.read(request, mapper);
-        Input.only(input, "storyId", "query", "mode", "limit", "maxChars");
+        Input.only(input, "storyId", "query", "service", "mode", "limit", "maxChars");
         String storyId = Input.id(input, "storyId");
         String query = query(input);
         String mode = mode(input);
         String vector = vector(mode, query);
         int limit = Input.integer(input, "limit", 10, 1, 25);
         int maxChars = Input.integer(input, "maxChars", 12000, 1000, 40000);
-        return store.createPackage(identity, storyId, mode, query, vector, embeddings.digest(), limit, maxChars);
+        return store.createPackage(identity, storyId, mode, query, Input.id(input, "service"), vector, embeddings.digest(), limit, maxChars);
     }
 
     /** Повторная выдача выполняется только после проверки действующих версий. */

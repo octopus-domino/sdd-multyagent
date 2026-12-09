@@ -40,7 +40,8 @@ public final class LocalJsonClient {
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
         if (token != null && !token.isBlank()) request.header("Authorization", "Bearer " + token);
         CompletableFuture<HttpResponse<JsonNode>> pending = client.sendAsync(request.build(),
-                ignored -> HttpResponse.BodySubscribers.mapping(new LimitedBody(), bytes -> {
+                info -> HttpResponse.BodySubscribers.mapping(new LimitedBody(), bytes -> {
+                    if (info.statusCode() < 200 || info.statusCode() >= 300) return mapper.createObjectNode();
                     try {
                         JsonNode result = mapper.readTree(bytes);
                         if (result == null || !result.isObject()) throw new IllegalStateException("Invalid upstream JSON");
@@ -51,6 +52,8 @@ public final class LocalJsonClient {
                 }));
         try {
             HttpResponse<JsonNode> response = pending.get(seconds, TimeUnit.SECONDS);
+            if (response.statusCode() == 429) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, "runtime-busy");
+            if (response.statusCode() == 503) throw ApiError.unavailable("runtime-unavailable");
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new ApiError(HttpStatus.BAD_GATEWAY, "runtime-rejected");
             }

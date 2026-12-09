@@ -5,12 +5,12 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE SCHEMA knowledge;
 CREATE TABLE knowledge.document (
   scope text NOT NULL, document_id text NOT NULL, active_revision text,
-  approval_ref text, PRIMARY KEY(scope, document_id),
+  approval_ref text, activation_version bigint NOT NULL DEFAULT 0, PRIMARY KEY(scope, document_id),
   CHECK ((active_revision IS NULL) = (approval_ref IS NULL))
 );
 CREATE TABLE knowledge.revision (
   scope text NOT NULL, document_id text NOT NULL, revision text NOT NULL,
-  title text NOT NULL, source text NOT NULL, source_revision text NOT NULL,
+  title text NOT NULL, source text NOT NULL, source_revision text NOT NULL, service text NOT NULL,
   content text NOT NULL, sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   embedding_digest text CHECK (embedding_digest ~ '^[0-9a-f]{64}$'),
   created_at timestamptz NOT NULL DEFAULT now(), created_by text NOT NULL,
@@ -45,7 +45,7 @@ CREATE TABLE knowledge.context_package (
 CREATE TABLE knowledge.package_item (
   scope text NOT NULL, package_id uuid NOT NULL, position integer NOT NULL,
   document_id text NOT NULL, revision text NOT NULL, chunk_index integer NOT NULL,
-  score double precision NOT NULL,
+  score double precision NOT NULL, activation_version bigint NOT NULL,
   PRIMARY KEY(scope, package_id, position),
   FOREIGN KEY(scope, package_id) REFERENCES knowledge.context_package,
   FOREIGN KEY(scope, document_id, revision, chunk_index) REFERENCES knowledge.chunk
@@ -63,6 +63,6 @@ END $$;
 REVOKE ALL ON SCHEMA knowledge FROM PUBLIC;
 GRANT USAGE ON SCHEMA knowledge TO :"app_role";
 GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA knowledge TO :"app_role";
-GRANT UPDATE (active_revision, approval_ref) ON knowledge.document TO :"app_role";
+GRANT UPDATE (active_revision, approval_ref, activation_version) ON knowledge.document TO :"app_role";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA knowledge TO :"app_role";
 COMMIT;
