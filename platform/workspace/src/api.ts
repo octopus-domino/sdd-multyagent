@@ -1,0 +1,39 @@
+/** Один same-origin транспорт; токен находится только в памяти, не в URL или хранилищах браузера. */
+export class ApiFailure extends Error {
+  constructor(public readonly status: number, public readonly code: string) { super(code); }
+}
+const labels: Record<string,string> = {
+  unauthorized:"Неверный или отозванный токен.", forbidden:"Недостаточно полномочий.",
+  "version-conflict":"Версия истории изменилась. Обновите материалы и повторите решение.",
+  "gate-transition-rejected":"Переход запрещён: проверьте полномочия, оценку QA, квитанцию и основания согласования.",
+  "tool-verification-not-passed":"Успешная квитанция для этого снимка не подтверждена.",
+  "runtime-rejected":"Внутренний сервис отклонил запрос. Возможно, пакет знаний устарел или квитанция не найдена.",
+  "workflow-version-changed":"Редакция процесса изменилась. Старый процесс нельзя продолжить.",
+  "consultation-history-limit":"Достигнут предел диалога. Начните новую консультацию.",
+  "context-missing-or-invalid":"Не найден пригодный пакет знаний. Уточните вопрос или индекс источников.",
+  "consultation-busy":"Исполнитель консультаций занят. Повторите вручную.",
+  "runtime-busy":"Шлюз моделей занят.",
+  "draft-changed":"Черновик изменился. Откройте актуальную редакцию.",
+};
+export function errorText(error: unknown): string {
+  if(error instanceof ApiFailure) return labels[error.code] ?? "Запрос отклонён ("+error.status+": "+error.code+").";
+  return error instanceof Error && error.name==="AbortError" ? "Запрос отменён." : "Не удалось получить ответ локального сервиса.";
+}
+/** Запрещены произвольные адреса и переадресации; браузер никогда не обращается к модели напрямую. */
+export async function request(token:string,path:string,options:RequestInit={}):Promise<Response> {
+  if(!path.startsWith("/v1/") || path.startsWith("//")) throw new Error("Invalid API path");
+  const headers=new Headers(options.headers);
+  headers.set("Authorization","Bearer "+token);
+  if(options.body) headers.set("Content-Type","application/json");
+  const response=await fetch(path,{...options,headers,cache:"no-store",credentials:"omit",redirect:"error"});
+  if(!response.ok) {
+    let code="http-error";
+    try {const payload=await response.json(); if(typeof payload.code==="string" && /^[a-zA-Z0-9_-]{1,100}$/.test(payload.code)) code=payload.code;} catch { /* No trusted error body. */ }
+    throw new ApiFailure(response.status,code);
+  }
+  return response;
+}
+export async function api<T>(token:string,path:string,body?:unknown,signal?:AbortSignal):Promise<T> {
+  const response=await request(token,path,{method:body===undefined?"GET":"POST",body:body===undefined?undefined:JSON.stringify(body),signal,headers:{Accept:"application/json"}});
+  return await response.json() as T;
+}
