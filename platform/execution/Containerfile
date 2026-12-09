@@ -1,0 +1,10 @@
+# BASE_IMAGE — предварительно допущенный локальный образ по digest.
+# Он должен содержать /usr/bin/python3, /usr/bin/java, /usr/bin/javac,
+# а для maven-verify — /usr/bin/mvn и утверждённый офлайн-кеш /opt/maven-repo.
+# Никаких RUN с загрузкой из интернета.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY protocol.py runner.py /opt/sdd/
+WORKDIR /work
+USER 10001:10001
+ENTRYPOINT ["/usr/bin/python3", "/opt/sdd/runner.py"]
