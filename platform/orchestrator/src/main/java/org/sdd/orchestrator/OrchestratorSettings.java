@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("orchestrator")
 public record OrchestratorSettings(String scope, String knowledgeEndpoint, String knowledgeToken,
         String gatewayEndpoint, String gatewayToken, String searchMode, int maxOutputTokens,
-        int timeoutSeconds, Map<String,String> profiles, boolean workerEnabled) {
+        int timeoutSeconds, Map<String,String> profiles, boolean workerEnabled, String toolEndpoint, String toolEvidenceToken) {
     /** Не раскрывает секреты в диагностике конфигурации. */
     @Override public String toString() { return "OrchestratorSettings[scope="+scope+"]"; }
 }

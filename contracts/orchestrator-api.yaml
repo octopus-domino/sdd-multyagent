@@ -90,7 +90,7 @@ paths:
                 expectedVersion: {type: integer, minimum: 0}
                 snapshotSha256: {type: string, pattern: '^[a-f0-9]{64}$'}
                 decision: {type: string, enum: [APPROVE, REWORK, QA_PASS, QA_FAIL]}
-                evidenceRef: {type: string, maxLength: 300}
+                evidenceRef: {type: string, maxLength: 300, description: "Для QA_PASS и APPROVE на G-IMPLEMENT — один и тот же UUID успешной квитанции Tool Gateway."}
                 externalRef: {type: string, maxLength: 300}
                 feedback: {type: string, maxLength: 1500}
                 architectureReviewRequired: {type: boolean, description: "Только при G-DESIGN; false требует обоснования и отсутствия внешнего согласования."}
