@@ -133,9 +133,10 @@ public class KnowledgeStore {
                 throw new ApiError(HttpStatus.CONFLICT, "active-revision-changed");
             }
             if (next != null) {
-                Integer count = jdbc.queryForObject("SELECT count(*)::int FROM knowledge.revision WHERE scope=? AND document_id=? AND revision=?",
-                        Integer.class, identity.scope(), id, next);
-                if (!Integer.valueOf(1).equals(count)) throw new ApiError(HttpStatus.NOT_FOUND, "revision-not-found");
+                List<String> authors = jdbc.query("SELECT created_by FROM knowledge.revision WHERE scope=? AND document_id=? AND revision=?",
+                        (rs, row) -> rs.getString(1), identity.scope(), id, next);
+                if (authors.isEmpty()) throw new ApiError(HttpStatus.NOT_FOUND, "revision-not-found");
+                if (identity.id().equals(authors.getFirst())) throw new ApiError(HttpStatus.FORBIDDEN, "self-approval-forbidden");
             }
             jdbc.update("UPDATE knowledge.document SET active_revision=?,approval_ref=?,activation_version=activation_version+1 WHERE scope=? AND document_id=?",
                     next, next == null ? null : evidence, identity.scope(), id);

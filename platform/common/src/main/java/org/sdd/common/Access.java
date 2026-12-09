@@ -58,7 +58,9 @@ public final class Access {
         byte[] presented = auth.substring(7).getBytes(StandardCharsets.UTF_8);
         for (Client client : clients) {
             if (MessageDigest.isEqual(presented, client.token().getBytes(StandardCharsets.UTF_8))) {
-                return new Identity(client.id(), client.scope(), Set.copyOf(client.permissions()));
+                Identity identity = new Identity(client.id(), client.scope(), Set.copyOf(client.permissions()));
+                request.setAttribute("sdd.identity", identity);
+                return identity;
             }
         }
         throw new ApiError(HttpStatus.UNAUTHORIZED, "unauthorized");

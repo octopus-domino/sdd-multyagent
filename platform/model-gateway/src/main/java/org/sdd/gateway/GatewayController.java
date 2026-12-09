@@ -62,6 +62,7 @@ public class GatewayController {
         outbound.put("model", model.upstreamModel());
         outbound.put("stream", false);
         outbound.put("max_tokens", Input.integer(input, "max_tokens", Math.min(1024, model.maxOutputTokens()), 1, model.maxOutputTokens()));
+        if (Input.utf8Bytes(outbound.toString()) > model.maxInputBytes()) throw ApiError.invalid("model-input-limit");
         return invoke(identity, alias, model, "/v1/chat/completions", outbound, 0);
     }
 
