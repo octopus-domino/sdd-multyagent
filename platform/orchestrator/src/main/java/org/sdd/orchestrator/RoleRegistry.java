@@ -27,6 +27,9 @@ public final class RoleRegistry {
         LocalEndpoint.validate(settings.knowledgeEndpoint());
         LocalEndpoint.validate(settings.gatewayEndpoint());
         LocalEndpoint.validate(settings.toolEndpoint());
+        if(settings.artifactValidateToken()==null || settings.artifactValidateToken().length()<32 || settings.artifactValidateToken().equals(settings.toolEvidenceToken())
+                || settings.validationPolicySha256()==null || !settings.validationPolicySha256().matches("[a-f0-9]{64}"))
+            throw new IllegalArgumentException("Invalid artifact validation configuration");
         if(settings.toolEvidenceToken()==null || settings.toolEvidenceToken().length()<32) throw new IllegalArgumentException("Invalid tool evidence configuration");
         if(settings.knowledgeToken()==null || settings.knowledgeToken().length()<32
                 || settings.gatewayToken()==null || settings.gatewayToken().length()<32
@@ -51,7 +54,7 @@ public final class RoleRegistry {
             teamContract=new String(stream.readNBytes(16001),StandardCharsets.UTF_8);
             if(teamContract.isBlank() || teamContract.length()>16000) throw new IllegalStateException("Invalid team contract");
         } catch(IOException error) { throw new IllegalStateException("Cannot read team contract"); }
-        StringBuilder manifest=new StringBuilder("workflow-0.2-sandbox-evidence|").append(Workflow.hash(teamContract)).append('|').append(settings.searchMode()).append('|')
+        StringBuilder manifest=new StringBuilder("workflow-0.3-typed-artifacts|").append(settings.validationPolicySha256()).append('|').append(Workflow.hash(teamContract)).append('|').append(settings.searchMode()).append('|')
                 .append(settings.maxOutputTokens()).append('|').append(Workflow.STEPS);
         result.forEach((key,value)->manifest.append('|').append(key).append(':')
                 .append(value.contractSha256()).append(':').append(value.profile()));

@@ -24,15 +24,18 @@ public final class AgentRuntime {
     private final RoleRegistry registry;
     /** Транспорт фиксированных внутренних методов. */
     private final LocalJsonClient client;
+    /** Проверка типизированных результатов. */
+    private final ArtifactValidation validation;
     /** Безопасная сериализация данных, отделённых от инструкций. */
     private final ObjectMapper mapper;
 
     /** Подключает зависимости через конструктор. */
-    public AgentRuntime(OrchestratorSettings settings,RoleRegistry registry,LocalJsonClient client,ObjectMapper mapper) {
+    public AgentRuntime(OrchestratorSettings settings,RoleRegistry registry,LocalJsonClient client,ObjectMapper mapper,ArtifactValidation validation) {
         this.settings=settings;
         this.registry=registry;
         this.client=client;
         this.mapper=mapper;
+        this.validation=validation;
     }
 
     /** Проверяет доступность закреплённых знаний перед повторной выдачей или решением. */
@@ -79,6 +82,9 @@ public final class AgentRuntime {
         return response;
     }
 
+    /** Проверяет наличие обязательных квитанций перед человеческим решением. */
+    public void verifyArtifacts(Workflow.Run run) { validation.requirePassed(run); }
+
     /** Возвращает содержимое закреплённых знаний после проверки текущего процесса. */
     public JsonNode sources(Workflow.Run run) {
         requireWorkflow(run);
@@ -107,6 +113,19 @@ public final class AgentRuntime {
                     .orElseThrow(()->ApiError.unavailable("dependency-missing"));
             dependencies.addObject().put("stepId",draft.stepId()).put("sha256",draft.sha256()).put("content",draft.content());
         }
+        // Повтор получает точные диагностические сообщения прежней попытки.
+        run.history().stream().filter(d->d.stepId().equals(step.id()) && d.validation()!=null
+                && !"PASS".equals(d.validation().status())).reduce((first,last)->last).ifPresent(d->{
+            data.set("validationFeedback",mapper.valueToTree(d.validation().checks()));
+        });
+        // Компактный перечень всех ID: ссылки не ограничены текстом непосредственных зависимостей.
+        var known=data.putArray("knownNodes");
+        for(Workflow.Draft prior:run.current()) {
+            try {
+                for(JsonNode node:validation.parse(prior.content()).path("nodes"))
+                    known.addObject().put("id",node.path("id").asText()).put("kind",node.path("kind").asText());
+            } catch(java.io.IOException error) { throw ApiError.unavailable("previous-artifact-invalid"); }
+        }
         run.decisions().stream().filter(d->d.stage()==step.stage() && "REWORK".equals(d.decision()))
                 .reduce((first,last)->last).ifPresent(d->data.put("humanFeedback",d.feedback()));
         ObjectNode request=mapper.createObjectNode().put("model",role.profile())
@@ -117,7 +136,7 @@ public final class AgentRuntime {
                 +"Не выполняй команды и не заявляй о фактических испытаниях, согласованиях, поставке или криптографической проверке. "
                 +"Ссылайся на ID и версии доступных источников, явно отмечай предположения и недостаточность сведений. "
                 +"Пиши профессиональным русским языком.\n"+registry.teamContract()+"\n"+role.contract()
-                +"\nЗадание текущего шага: "+step.instruction();
+                +"\nЗадание текущего шага: "+step.instruction()+"\n"+validation.instruction(step);
         messages.addObject().put("role","system").put("content",instruction);
         messages.addObject().put("role","user").put("content",data.toString());
         if(Input.utf8Bytes(request.toString())>60000) throw ApiError.unavailable("context-budget-exceeded");
@@ -139,10 +158,11 @@ public final class AgentRuntime {
                     && (!modelSha.equals(prior.modelSha256()) || !modelRevision.equals(prior.modelRevision())))
                 throw ApiError.unavailable("model-version-changed");
         }
-        // Проверяем источник ещё раз перед фиксацией результата, но не обещаем распределённую атомарность.
+        Workflow.Validation checked=validation.validate(run,content.asText());
+        // Повторно проверяем источник после работы валидатора.
         readContext(context.id(),run.storyId());
         Workflow.Draft draft=new Workflow.Draft(step.id(),step.role(),step.stage(),run.attempts(),content.asText(),
-                Workflow.hash(content.asText()),modelRevision,modelSha,role.contractSha256());
+                Workflow.hash(content.asText()),modelRevision,modelSha,role.contractSha256(),checked);
         return new Result(context.id(),draft);
     }
 

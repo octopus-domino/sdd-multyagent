@@ -42,7 +42,9 @@ public final class WorkflowWorker {
             Workflow.Run result;
             try {
                 AgentRuntime.Result generated=runtime.execute(claimed);
-                result=Workflow.succeed(claimed,generated.packageId(),generated.draft());
+                result="PASS".equals(generated.draft().validation().status())
+                        ?Workflow.validatedSuccess(claimed,generated.packageId(),generated.draft())
+                        :Workflow.validationFailed(claimed,generated.packageId(),generated.draft());
             } catch(ApiError error) {
                 // Машинный код зависимости не сохраняется: только стабильная категория отказа.
                 result=Workflow.block(claimed,"dependency-or-validation-failed");

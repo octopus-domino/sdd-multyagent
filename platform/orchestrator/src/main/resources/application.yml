@@ -34,6 +34,8 @@ orchestrator:
   gateway-token: ${SDD_GATEWAY_CHAT_TOKEN}
   tool-endpoint: http://127.0.0.1:8089
   tool-evidence-token: ${SDD_TOOL_EVIDENCE_TOKEN}
+  artifact-validate-token: ${SDD_ARTIFACT_VALIDATE_TOKEN}
+  validation-policy-sha256: ${SDD_VALIDATION_POLICY_SHA256}
   search-mode: lexical
   max-output-tokens: 1024
   timeout-seconds: 150

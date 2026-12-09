@@ -107,6 +107,7 @@ public class OrchestratorController {
         String snapshot=Input.text(body,"snapshotSha256",64);
         Input.rejectKeyMaterial(evidence);
         runtime.verifyContext(current);
+        if(List.of("APPROVE","QA_PASS").contains(decision)) runtime.verifyArtifacts(current);
         if(current.stage()==Workflow.Stage.IMPLEMENT && List.of("QA_PASS","APPROVE").contains(decision)) {
             runtime.verifyToolEvidence(current,evidence);
         }
