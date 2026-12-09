@@ -53,24 +53,24 @@ pilot:
       - id: submitter
         token: ${SDD_ORCHESTRATOR_SUBMIT_TOKEN}
         scope: demo
-        permissions: ["read", "create"]
+        permissions: ["read", "create", "note", "consult:analyst"]
       - id: design-approver
         token: ${SDD_ORCHESTRATOR_DESIGN_TOKEN}
         scope: demo
-        permissions: ["read", "gate:DESIGN"]
+        permissions: ["read", "gate:DESIGN", "note", "consult:architect"]
       - id: quality-approver
         token: ${SDD_ORCHESTRATOR_QUALITY_TOKEN}
         scope: demo
-        permissions: ["read", "qa:IMPLEMENT"]
+        permissions: ["read", "qa:IMPLEMENT", "note", "consult:qa"]
       - id: it-lead
         token: ${SDD_ORCHESTRATOR_LEAD_TOKEN}
         scope: demo
-        permissions: ["read", "gate:IMPLEMENT"]
+        permissions: ["read", "gate:IMPLEMENT", "note", "consult:lead"]
       - id: release-approver
         token: ${SDD_ORCHESTRATOR_RELEASE_TOKEN}
         scope: demo
-        permissions: ["read", "gate:RELEASE"]
+        permissions: ["read", "gate:RELEASE", "note", "consult:operations"]
       - id: operator
         token: ${SDD_ORCHESTRATOR_OPERATE_TOKEN}
         scope: demo
-        permissions: ["read", "operate"]
+        permissions: ["read", "operate", "note"]
