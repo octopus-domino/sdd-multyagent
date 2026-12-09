@@ -17,3 +17,7 @@
 ## Программная реализация платформенных компонентов
 
 [Сервис знаний и шлюз моделей: запуск и ограничения](platform/README.md) · [архитектурное решение](architecture/ADR-platform-001.md) · [контракты API](contracts/) · [приёмочные проверки](evaluation/platform-acceptance.md). Первая версия предназначена для локальных испытаний, не допущена к промышленной эксплуатации.
+
+## Оркестратор и цифровые роли
+
+[Запуск и устройство](platform/orchestrator/README.md) · [процесс](workflows/agent-pilot.md) · [API](contracts/orchestrator-api.yaml) · [приёмка](evaluation/orchestrator-acceptance.md). Все компоненты остаются в закрытом контуре; выводы моделей — проекты на человеческое согласование.

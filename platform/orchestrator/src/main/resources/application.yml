@@ -1,0 +1,74 @@
+server:
+  address: 127.0.0.1
+  port: 8086
+  error:
+    include-message: never
+    include-stacktrace: never
+  tomcat:
+    threads:
+      max: 16
+spring:
+  datasource:
+    url: ${SDD_ORCHESTRATOR_JDBC_URL}
+    username: ${SDD_ORCHESTRATOR_DB_USER}
+    password: ${SDD_ORCHESTRATOR_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 4
+      connection-timeout: 3000
+  sql:
+    init:
+      mode: never
+management:
+  server:
+    address: 127.0.0.1
+    port: 8186
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+orchestrator:
+  scope: demo
+  knowledge-endpoint: http://127.0.0.1:8087
+  knowledge-token: ${SDD_KNOWLEDGE_READ_TOKEN}
+  gateway-endpoint: http://127.0.0.1:8088
+  gateway-token: ${SDD_GATEWAY_CHAT_TOKEN}
+  search-mode: lexical
+  max-output-tokens: 1024
+  timeout-seconds: 150
+  worker-enabled: ${SDD_ORCHESTRATOR_WORKER_ENABLED:false}
+  profiles:
+    architect: reasoning
+    analyst: reasoning
+    lead: reasoning
+    developer: reasoning
+    qa: reasoning
+    sdet: reasoning
+    devops: reasoning
+    operations: reasoning
+pilot:
+  access:
+    clients:
+      - id: submitter
+        token: ${SDD_ORCHESTRATOR_SUBMIT_TOKEN}
+        scope: demo
+        permissions: ["read", "create"]
+      - id: design-approver
+        token: ${SDD_ORCHESTRATOR_DESIGN_TOKEN}
+        scope: demo
+        permissions: ["read", "gate:DESIGN"]
+      - id: quality-approver
+        token: ${SDD_ORCHESTRATOR_QUALITY_TOKEN}
+        scope: demo
+        permissions: ["read", "qa:IMPLEMENT"]
+      - id: it-lead
+        token: ${SDD_ORCHESTRATOR_LEAD_TOKEN}
+        scope: demo
+        permissions: ["read", "gate:IMPLEMENT"]
+      - id: release-approver
+        token: ${SDD_ORCHESTRATOR_RELEASE_TOKEN}
+        scope: demo
+        permissions: ["read", "gate:RELEASE"]
+      - id: operator
+        token: ${SDD_ORCHESTRATOR_OPERATE_TOKEN}
+        scope: demo
+        permissions: ["read", "operate"]
