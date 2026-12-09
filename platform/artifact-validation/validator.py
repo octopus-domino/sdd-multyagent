@@ -9,10 +9,11 @@ import re
 import subprocess
 import sys
 import tempfile
+from graph_rules import graph, no_external_refs
 
 ROOT = Path(__file__).resolve().parent
 POLICY_FILES = ("typed-artifact.schema.json", "artifact-bundle.schema.json", "validation-report.schema.json",
-                "policy.json", "spectral.yaml", "checkstyle.xml", "pmd.xml", "api-baselines.json", "sphinx-conf.py", "validator.py")
+                "policy.json", "spectral.yaml", "checkstyle.xml", "pmd.xml", "api-baselines.json", "sphinx-conf.py", "graph_rules.py", "validator.py")
 METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 
@@ -89,91 +90,7 @@ def schema_check(value, name, report, location):
     return True
 
 
-def safe_path(name):
-    """Только обычные относительные пути; исключает конфиги валидаторов и скрытые имена."""
-    return len(name) <= 160 and all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", part)
-                                    for part in name.split("/"))
-
-
-def graph(bundle, policy, report):
-    """Проверяет принадлежность узлов заданию, существование ID, порядок, покрытие и файлы."""
-    steps = list(policy["steps"])
-    expected = bundle["expectedStep"]
-    order = steps[:steps.index(expected) + 1]
-    if not bundle["architectureReviewRequired"] and "architecture-review" in order:
-        order.remove("architecture-review")
-    artifacts = bundle["artifacts"]
-    if [a["stepId"] for a in artifacts] != order:
-        report.add("TRC-ORDER", "sdd", "FAIL", "bundle", "Набор и порядок заданий не совпадают с графом.")
-        return {}
-    nodes, files = {}, {}
-    for artifact in artifacts:
-        step = artifact["stepId"]
-        kinds = {n["kind"] for n in artifact["nodes"]}
-        if not kinds.issubset(policy["steps"][step]) or not set(policy["requiredKinds"][step]).issubset(kinds):
-            report.add("TRC-KIND", "sdd", "FAIL", step, "Не хватает обязательного типа или присутствует недопустимый тип.")
-        if step != "architecture" and artifact["apiChange"] != "NONE":
-            report.add("API-SCOPE", "sdd", "FAIL", step, "Классификация API допустима только у архитектора.")
-        for path, content in artifact["files"].items():
-            allowed = (step == "architecture" and path == "openapi.json"
-                       or step == "code" and path.startswith("src/main/java/") and path.endswith(".java")
-                       or step == "automated-tests" and path.startswith("src/test/java/") and path.endswith(".java")
-                       or step == "deployment" and path.startswith("deploy/") and path.endswith(".sh"))
-            if not safe_path(path) or not allowed or path.casefold() in {p.casefold() for p in files}:
-                report.add("FILE-POLICY", "sdd", "FAIL", step, "Недопустимый или повторный путь файла.")
-            else:
-                files[path] = content
-        for node in artifact["nodes"]:
-            if node["id"] in nodes:
-                report.add("TRC-DUPLICATE", "sdd", "FAIL", step, "Повтор идентификатора: " + node["id"])
-            nodes[node["id"]] = node
-            if node["kind"] in ("IMPLEMENTATION", "AUTOTEST", "DEPLOYMENT"):
-                if node.get("file") not in artifact["files"]:
-                    report.add("TRC-FILE", "sdd", "FAIL", node["id"], "Нет собственного файла для узла.")
-            if node["kind"] == "INTERFACE" and not node.get("operationId"):
-                report.add("API-OPERATION", "sdd", "FAIL", node["id"], "Не указан operationId.")
-        if step in ("code", "automated-tests", "deployment") and not artifact["files"]:
-            report.add("FILE-REQUIRED", "sdd", "FAIL", step, "Нет обязательных исходных файлов.")
-        for path in artifact["files"]:
-            if step in ("code", "automated-tests", "deployment") and not any(n.get("file") == path for n in artifact["nodes"]):
-                report.add("TRC-FILE", "sdd", "FAIL", step, "Файл не связан с инженерным объектом.")
-    for node in nodes.values():
-        linked = [nodes[x] for x in node["links"] if x in nodes]
-        if len(linked) != len(node["links"]) or node["id"] in node["links"]:
-            report.add("TRC-DANGLING", "sdd", "FAIL", node["id"], "Отсутствующая или циклическая ссылка на себя.")
-        required = policy["requiredTargetKinds"].get(node["kind"], [])
-        if any(not any(t["kind"] == kind for t in linked) for kind in required):
-            report.add("TRC-TARGET", "sdd", "FAIL", node["id"], "Отсутствует связь с обязательным типом.")
-        if node["kind"] == "REVIEW" and not linked:
-            report.add("TRC-REVIEW", "sdd", "FAIL", node["id"], "Ревью не связано с проверяемым объектом.")
-    for rule in policy["coverage"]:
-        if rule["at"] not in order:
-            continue
-        for target in nodes.values():
-            if target["kind"] == rule["target"] and not any(
-                    n["kind"] == rule["source"] and target["id"] in n["links"] for n in nodes.values()):
-                report.add("TRC-COVERAGE", "sdd", "FAIL", target["id"], "Нет покрытия объектом " + rule["source"])
-    if not report.failed():
-        report.add("TRC-GRAPH", "sdd", "PASS", "bundle", "Идентификаторы, ссылки и обязательное покрытие проверены.")
-    return files
-
-
-def no_external_refs(value):
-    """Запрещает внешние и файловые ссылки в спецификации; разрешены только локальные указатели."""
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if key in ("$ref", "$dynamicRef") and (not isinstance(item, str) or not item.startswith("#/")):
-                return False
-            if key in ("$id", "$schema", "$dynamicAnchor", "operationRef", "externalValue"):
-                return False
-            if not no_external_refs(item):
-                return False
-    if isinstance(value, list):
-        return all(no_external_refs(item) for item in value)
-    return True
-
-
-def run_tool(args, cwd, report, rule, tool, env=None, accept=(0,)):
+def run_tool(args, cwd, report, rule, tool, env=None, accept=(0,), fail_codes=(1,)):
     """Фиксированный argv, без shell; вывод не передаётся модели, время ограничено."""
     try:
         with tempfile.TemporaryFile(dir=cwd) as output:
@@ -183,7 +100,7 @@ def run_tool(args, cwd, report, rule, tool, env=None, accept=(0,)):
                 report.add(rule, tool, "ERROR", "bundle", "Вывод валидатора превышает предел.")
                 return False
         if result.returncode not in accept:
-            report.add(rule, tool, "FAIL" if result.returncode == 1 else "ERROR", "bundle",
+            report.add(rule, tool, "FAIL" if result.returncode in fail_codes else "ERROR", "bundle",
                        "Валидатор завершился с кодом " + str(result.returncode) + ".")
             return False
     except (OSError, subprocess.TimeoutExpired):
@@ -199,6 +116,7 @@ def sphinx_check(bundle, directory, report):
     src.mkdir()
     for source, target in (("sphinx-conf.py", "conf.py"), ("policy.json", "policy.json")):
         (src / target).write_bytes((ROOT / source).read_bytes())
+    (src / "stage.json").write_text(json.dumps({"step": bundle["expectedStep"]}), encoding="utf-8")
     lines = ["Traceability", "============", ""]
     for artifact in bundle["artifacts"]:
         for node in artifact["nodes"]:
@@ -209,8 +127,16 @@ def sphinx_check(bundle, directory, report):
     (src / "index.rst").write_text("\n".join(lines), encoding="utf-8")
     if run_tool([sys.executable, "-m", "sphinx", "-W", "-b", "html", str(src), str(directory / "needs-out")],
                 directory, report, "TRC-SPHINX", "sphinx-needs"):
-        if not (directory / "needs-out" / "needs.json").is_file():
-            report.add("TRC-SPHINX-EXPORT", "sphinx-needs", "ERROR", "bundle", "Нет ожидаемого экспорта графа.")
+        try:
+            exported = strict_load((directory / "needs-out" / "needs.json").read_text(encoding="utf-8"))
+            needs = exported["versions"]["1.0"]["needs"]
+            expected = {node["id"]: node for a in bundle["artifacts"] for node in a["nodes"]}
+            if set(needs) != set(expected) or any(
+                    needs[key]["type"] != node["kind"].lower() or set(needs[key].get("links", [])) != set(node["links"])
+                    for key, node in expected.items()):
+                raise ValueError()
+        except (OSError, ValueError, KeyError, TypeError):
+            report.add("TRC-SPHINX-EXPORT", "sphinx-needs", "ERROR", "bundle", "Экспорт графа не совпадает с исходными объектами.")
 
 
 def openapi_check(bundle, directory, report):
@@ -313,7 +239,7 @@ def lint_files(files, directory, report):
         run_tool(["/usr/local/bin/checkstyle", "-c", str(ROOT / "checkstyle.xml"), *java],
                  directory, report, "CODE-CHECKSTYLE", "checkstyle")
         run_tool(["/usr/local/bin/pmd", "check", "-R", str(ROOT / "pmd.xml"), "-d", str(workspace),
-                  "-f", "json", "--no-cache"], directory, report, "CODE-PMD", "pmd")
+                  "-f", "json", "--no-cache"], directory, report, "CODE-PMD", "pmd", fail_codes=(4,))
     if shell:
         run_tool(["/usr/local/bin/shellcheck", "--norc", "--format=json", *shell],
                  directory, report, "DEPLOY-SHELLCHECK", "shellcheck")
