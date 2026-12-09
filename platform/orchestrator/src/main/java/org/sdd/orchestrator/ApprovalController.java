@@ -82,19 +82,19 @@ public final class ApprovalController {
     @PostMapping("/runs/{id}/rebind")
     public Map<String,Object> rebind(@PathVariable UUID id,HttpServletRequest request) {
         Access.Identity actor=identity(request);actor.require("approval:admin");
-        ObjectNode body=Input.read(request,mapper);Input.only(body,"expectedVersion","policyId","reason");
+        ObjectNode body=Input.read(request,mapper);Input.only(body,"expectedVersion","expectedApprovalVersion","policyId","reason");
         String reason=Input.text(body,"reason",1000);Input.rejectKeyMaterial(reason);
-        engine.rebind(actor,id,Input.integer(body,"expectedVersion",-1,0,Integer.MAX_VALUE),uuid(Input.text(body,"policyId",36)),reason);
+        engine.rebind(actor,id,Input.integer(body,"expectedVersion",-1,0,Integer.MAX_VALUE),Input.integer(body,"expectedApprovalVersion",-1,0,Integer.MAX_VALUE),uuid(Input.text(body,"policyId",36)),reason);
         return engine.view(actor.scope(),id,0);
     }
     /** Явная классификация влияния на безопасность. */
     @PostMapping("/runs/{id}/classify")
     public Map<String,Object> classify(@PathVariable UUID id,HttpServletRequest request) {
         Access.Identity actor=identity(request);ObjectNode body=Input.read(request,mapper);
-        Input.only(body,"expectedVersion","securityImpact","reason");
+        Input.only(body,"expectedVersion","expectedApprovalVersion","securityImpact","reason");
         if(!body.path("securityImpact").isBoolean())throw ApiError.invalid("security-impact-required");
         String reason=Input.text(body,"reason",1000);Input.rejectKeyMaterial(reason);
-        engine.classify(actor,id,Input.integer(body,"expectedVersion",-1,0,Integer.MAX_VALUE),body.path("securityImpact").booleanValue(),reason);
+        engine.classify(actor,id,Input.integer(body,"expectedVersion",-1,0,Integer.MAX_VALUE),Input.integer(body,"expectedApprovalVersion",-1,0,Integer.MAX_VALUE),body.path("securityImpact").booleanValue(),reason);
         return engine.view(actor.scope(),id,0);
     }
     /** Принятие человеческого решения, а не утверждение со стороны модели. */

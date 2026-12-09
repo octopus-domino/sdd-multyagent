@@ -120,6 +120,7 @@ public class OrchestratorController {
         if(current.stage()==Workflow.Stage.IMPLEMENT && List.of("QA_PASS","APPROVE").contains(decision)) {
             runtime.verifyToolEvidence(current,evidence);
         }
+        if("REWORK".equals(decision))feedback=approvals.reworkFeedback(actor.scope(),current,feedback);
         Workflow.Run next;
         try { next=Workflow.decide(current,actor.id(),snapshot,decision,evidence,external,feedback,classification==null?null:classification.booleanValue()); }
         catch(IllegalStateException error) {

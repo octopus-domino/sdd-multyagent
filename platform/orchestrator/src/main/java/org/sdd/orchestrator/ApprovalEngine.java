@@ -143,12 +143,12 @@ public class ApprovalEngine {
     }
     /** Смена политики — явное действие администратора только у остановленной истории. */
     @Transactional
-    public void rebind(Access.Identity actor,UUID id,int version,UUID policyId,String reason) {
+    public void rebind(Access.Identity actor,UUID id,int version,int approvalVersion,UUID policyId,String reason) {
         actor.require("approval:admin");Workflow.Run run=runs.lock(actor.scope(),id);store.scope(actor.scope());
         require(run.version()==version&&run.status()==Workflow.Status.WAITING_HUMAN,"approval-run-conflict");
         require(policyId.equals(store.active(actor.scope())),"approval-policy-not-active");
         Stored old=store.state(actor.scope(),id);
-        require(old!=null&&!old.state().policyId().equals(policyId),"approval-policy-conflict");
+        require(old!=null&&old.version()==approvalVersion&&!old.state().policyId().equals(policyId),"approval-policy-conflict");
         State next=old.state();
         for(Round r:next.rounds())if("PENDING".equals(r.status()))next=next.replace(cancel(actor.scope(),id,r,"SUPERSEDED",actor.id()));
         for(UUID round:next.activeKeys().values())store.event(actor.scope(),id,round,"INVALIDATED",actor.id(),null,Map.of("reason","policy-rebound"));
@@ -160,13 +160,13 @@ public class ApprovalEngine {
      * Без явного решения исходно считается, что влияние есть.
      */
     @Transactional
-    public void classify(Access.Identity actor,UUID id,int version,boolean security,String reason) {
+    public void classify(Access.Identity actor,UUID id,int version,int approvalVersion,boolean security,String reason) {
         if(!actor.permissions().contains("approve:architect")&&!actor.permissions().contains("approve:security"))
             throw new ApiError(HttpStatus.FORBIDDEN,"approval-classification-forbidden");
         Workflow.Run run=runs.lock(actor.scope(),id);store.scope(actor.scope());
         require(run.version()==version&&run.status()==Workflow.Status.WAITING_HUMAN&&run.stage()==Workflow.Stage.DESIGN,"approval-run-conflict");
         Stored old=store.state(actor.scope(),id);
-        require(old!=null&&old.state().securityImpact()!=security,"approval-classification-conflict");
+        require(old!=null&&old.version()==approvalVersion&&old.state().securityImpact()!=security,"approval-classification-conflict");
         store.event(actor.scope(),id,null,"CLASSIFIED",actor.id(),null,Map.of("securityImpact",security,"reason",reason));
         store.save(actor.scope(),id,old,reconcile(actor.scope(),run,old.state().security(security)),run.version());
     }
@@ -361,6 +361,26 @@ public class ApprovalEngine {
         tasks.setAssignee(task,assignee);
         store.event(actor.scope(),id,round.id(),"DELEGATED",actor.id(),assignee,Map.of("role",slot.role(),"taskId",task,"from",slot.assignee(),"reason",reason));
         store.save(actor.scope(),id,old,state.replace(updateSlot(round,slot.delegated(assignee))),run.version());
+    }
+    /** Добавляет к возврату этапа реальные отрицательные решения специалистов. */
+    @Transactional(readOnly=true)
+    public String reworkFeedback(String scope,Workflow.Run run,String feedback) {
+        store.scope(scope);Stored saved=store.state(scope,run.id());
+        if(saved==null)return feedback;
+        StringBuilder text=new StringBuilder(feedback==null?"":feedback);
+        Set<UUID> rejected=new LinkedHashSet<>();
+        for(UUID id:saved.state().activeKeys().values()) {
+            Round r=saved.state().round(id);
+            if(List.of("REWORK","REJECT").contains(r.status()))rejected.add(id);
+        }
+        for(Event event:store.negativeDecisions(scope,run.id())) {
+            if(!rejected.contains(event.roundId()))continue;
+            String comment=String.valueOf(event.details().getOrDefault("comment",""));
+            if(comment.isBlank())continue;
+            String entry="\n"+event.actor()+" ["+saved.state().round(event.roundId()).revision().unit().key()+"]: "+comment;
+            if(text.length()<1500)text.append(entry,0,Math.min(entry.length(),1500-text.length()));
+        }
+        return text.toString();
     }
     /** Обязательное условие G-DESIGN, QA_PASS, G-IMPLEMENT и G-RELEASE. */
     @Transactional

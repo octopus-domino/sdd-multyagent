@@ -62,9 +62,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [expectedVersion, policyId, reason]
+              required: [expectedVersion, expectedApprovalVersion, policyId, reason]
               properties:
                 expectedVersion: {type: integer}
+                expectedApprovalVersion: {type: integer}
                 policyId: {type: string, format: uuid}
                 reason: {type: string, maxLength: 1000}
       responses:
@@ -80,9 +81,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [expectedVersion, securityImpact, reason]
+              required: [expectedVersion, expectedApprovalVersion, securityImpact, reason]
               properties:
                 expectedVersion: {type: integer}
+                expectedApprovalVersion: {type: integer}
                 securityImpact: {type: boolean}
                 reason: {type: string, maxLength: 1000}
       responses:

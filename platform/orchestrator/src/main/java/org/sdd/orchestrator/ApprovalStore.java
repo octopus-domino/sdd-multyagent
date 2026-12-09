@@ -105,6 +105,15 @@ public class ApprovalStore {
                 r.getString(4),r.getString(5),r.getString(6),parseMap(r.getString(7)),r.getTimestamp(8).toInstant().toString()),
             scope,run,run,recipient,recipient,offset);
     }
+    /** Отрицательные решения для обратной связи, максимум 100 записей. */
+    public List<Event> negativeDecisions(String scope,UUID run) {
+        return jdbc.query("""
+            SELECT id,run_id,round_id,kind,actor,recipient,details::text,created_at FROM orchestration.approval_event
+            WHERE scope=? AND run_id=? AND kind='DECISION' AND details->>'decision' IN ('REWORK','REJECT')
+            ORDER BY created_at DESC,id DESC LIMIT 100
+            """,(r,i)->new Event(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getObject(3,UUID.class),
+              r.getString(4),r.getString(5),r.getString(6),parseMap(r.getString(7)),r.getTimestamp(8).toInstant().toString()),scope,run);
+    }
     /** Только актуальные назначенные задачи; постранично по историям, без глобального доступа к Flowable. */
     public List<UUID> inboxRuns(String scope,String actor,int offset) {
         return jdbc.query("""
