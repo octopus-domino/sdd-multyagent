@@ -1,0 +1,187 @@
+openapi: 3.0.3
+info:
+  title: Оркестратор гибридной команды
+  version: 0.1.0
+  description: Изолированный пилот. Все результаты моделей являются черновиками. Утверждение и фактические доказательства предоставляют уполномоченные люди.
+servers:
+  - url: http://127.0.0.1:8086
+security:
+  - bearer: []
+paths:
+  /v1/agents:
+    get:
+      operationId: listAgents
+      responses:
+        '200':
+          description: Восемь ролевых паспортов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [role, contractSha256, profile]
+                  properties:
+                    role: {type: string}
+                    contractSha256: {type: string}
+                    profile: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/runs:
+    post:
+      operationId: createRun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [storyId, service, story, query, externalApprovalRequired]
+              properties:
+                storyId: {type: string}
+                service: {type: string}
+                story: {type: string, maxLength: 4000}
+                query: {type: string, maxLength: 1000}
+                externalApprovalRequired: {type: boolean}
+      responses:
+        '201':
+          description: Создан новый процесс, автоматически подбираемый локальным исполнителем
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/runs/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getRun
+      responses:
+        '200':
+          description: Состояние, версия и метаданные результатов без их текста
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/runs/{id}/drafts:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getDrafts
+      responses:
+        '200':
+          description: Текущие черновики после повторной проверки доступности пакета знаний
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Draft'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/runs/{id}/decision:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: decideGate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedVersion, snapshotSha256, decision, evidenceRef]
+              properties:
+                expectedVersion: {type: integer, minimum: 0}
+                snapshotSha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+                decision: {type: string, enum: [APPROVE, REWORK]}
+                evidenceRef: {type: string, maxLength: 300}
+                externalRef: {type: string, maxLength: 300}
+                feedback: {type: string, maxLength: 1500}
+      responses:
+        '200':
+          description: Решение конкретной контрольной точки, принятое человеком
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/runs/{id}/retry:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: retryBlocked
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VersionInput'}
+      responses:
+        '200':
+          description: Явно разрешена повторная попытка заблокированного шага
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/runs/{id}/recover:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: recoverInterrupted
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VersionInput'}
+      responses:
+        '200':
+          description: Оператор перевёл прерванный RUNNING в BLOCKED после проверки остановки старого исполнителя
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  schemas:
+    VersionInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion: {type: integer, minimum: 0}
+    Summary:
+      type: object
+      required: [id, storyId, version, status, step, stage, attempts, snapshotSha256, history, decisions, workflowSha256]
+      properties:
+        id: {type: string, format: uuid}
+        storyId: {type: string}
+        version: {type: integer}
+        status: {type: string, enum: [READY, RUNNING, WAITING_HUMAN, BLOCKED, COMPLETE]}
+        step: {type: integer}
+        stage: {type: string}
+        attempts: {type: integer}
+        snapshotSha256: {type: string}
+        workflowSha256: {type: string}
+        failure: {type: string, nullable: true}
+        history: {type: array, items: {type: object}}
+        decisions: {type: array, items: {type: object}}
+    Draft:
+      type: object
+      required: [stepId, role, content, sha256, modelRevision, modelSha256, contractSha256]
+      properties:
+        stepId: {type: string}
+        role: {type: string}
+        content: {type: string}
+        sha256: {type: string}
+        modelRevision: {type: string}
+        modelSha256: {type: string}
+        contractSha256: {type: string}
+  responses:
+    Error:
+      description: Некорректный запрос, отсутствие прав, конфликт версии, устаревшие знания или недоступность зависимости.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code: {type: string}
