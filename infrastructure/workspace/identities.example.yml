@@ -1,10 +1,32 @@
-# Пример дополнительной конфигурации. Spring заменяет список clients целиком:
-# при использовании воспроизвести ВСЕ существующие аккаунты из application.yml
-# и добавить следующие записи в тот же список; отдельный случайный токен каждой личности.
-# Не помещать секреты в Git. Совместное использование человеческого токена запрещено.
+# Полный пример списка учётных записей для восьми ролей. Передать отдельным файлом конфигурации.
+# Spring заменяет список clients целиком. Каждому человеку — собственный случайный токен.
 pilot:
   access:
     clients:
+      - id: submitter
+        token: ${SDD_ORCHESTRATOR_SUBMIT_TOKEN}
+        scope: demo
+        permissions: ["read", "create", "note", "consult:analyst"]
+      - id: design-approver
+        token: ${SDD_ORCHESTRATOR_DESIGN_TOKEN}
+        scope: demo
+        permissions: ["read", "gate:DESIGN", "note", "consult:architect"]
+      - id: quality-approver
+        token: ${SDD_ORCHESTRATOR_QUALITY_TOKEN}
+        scope: demo
+        permissions: ["read", "qa:IMPLEMENT", "note", "consult:qa"]
+      - id: it-lead
+        token: ${SDD_ORCHESTRATOR_LEAD_TOKEN}
+        scope: demo
+        permissions: ["read", "gate:IMPLEMENT", "note", "consult:lead"]
+      - id: release-approver
+        token: ${SDD_ORCHESTRATOR_RELEASE_TOKEN}
+        scope: demo
+        permissions: ["read", "gate:RELEASE", "note", "consult:operations"]
+      - id: operator
+        token: ${SDD_ORCHESTRATOR_OPERATE_TOKEN}
+        scope: demo
+        permissions: ["read", "operate", "note"]
       - id: developer
         token: ${SDD_WORKSPACE_DEVELOPER_TOKEN}
         scope: demo
