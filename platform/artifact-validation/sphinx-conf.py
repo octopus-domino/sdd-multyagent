@@ -1,0 +1,23 @@
+"""Доверенная конфигурация Sphinx. Генерируемые RST содержат только ID и типы."""
+extensions = ["sphinx_needs"]
+project = "SDD artifact validation"
+master_doc = "index"
+needs_id_regex = r"^[A-Z][A-Z0-9_]{2,63}$"
+needs_id_required = True
+needs_report_dead_links = True
+needs_build_json = True
+needs_types = [
+    dict(directive=kind.lower(), title=kind, prefix=kind + "_", color="#E5E9ED", style="node")
+    for kind in ("REQUIREMENT", "CRITERION", "ADR", "INTERFACE", "SCENARIO",
+                 "CONTRACT_TEST", "TASK", "IMPLEMENTATION", "AUTOTEST", "REVIEW", "DEPLOYMENT", "RUNBOOK")
+]
+needs_links = {"links": {"allow_dead_links": False}}
+# Порядок проверок и применимость задаются доверенным policy.json, не моделью.
+import json
+from pathlib import Path
+policy = json.loads((Path(__file__).parent / "policy.json").read_text(encoding="utf-8"))
+needs_schema_definitions = {"schemas": [
+    {"id": "link-" + kind.lower(), "select": {"properties": {"type": {"const": kind.lower()}}},
+     "validate": {"network": {"links": {"contains": {"local": {"properties": {"type": {"const": target.lower()}}}}, "minContains": 1}}}}
+    for kind, targets in policy["requiredTargetKinds"].items() for target in targets
+]}

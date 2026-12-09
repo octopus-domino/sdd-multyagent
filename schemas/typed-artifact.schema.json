@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "stepId",
+    "title",
+    "summary",
+    "nodes",
+    "files",
+    "apiChange"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "stepId": {
+      "enum": [
+        "requirements",
+        "architecture",
+        "test-plan",
+        "contract-tests",
+        "implementation-plan",
+        "code",
+        "automated-tests",
+        "quality-review",
+        "developer-review",
+        "architecture-review",
+        "pr-review",
+        "deployment",
+        "runbook",
+        "release-review"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 3000
+    },
+    "apiChange": {
+      "enum": [
+        "NONE",
+        "NEW",
+        "MODIFIED"
+      ]
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "statement",
+          "links"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{2,63}$"
+          },
+          "kind": {
+            "enum": [
+              "REQUIREMENT",
+              "CRITERION",
+              "ADR",
+              "INTERFACE",
+              "SCENARIO",
+              "CONTRACT_TEST",
+              "TASK",
+              "IMPLEMENTATION",
+              "AUTOTEST",
+              "REVIEW",
+              "DEPLOYMENT",
+              "RUNBOOK"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          },
+          "links": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{2,63}$"
+            }
+          },
+          "operationId": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,127}$"
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 160
+          }
+        }
+      }
+    },
+    "files": {
+      "type": "object",
+      "maxProperties": 12,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 12000
+      }
+    }
+  }
+}

@@ -1,0 +1,150 @@
+{
+  "version": "1.0",
+  "steps": {
+    "requirements": [
+      "REQUIREMENT",
+      "CRITERION"
+    ],
+    "architecture": [
+      "ADR",
+      "INTERFACE"
+    ],
+    "test-plan": [
+      "SCENARIO"
+    ],
+    "contract-tests": [
+      "CONTRACT_TEST"
+    ],
+    "implementation-plan": [
+      "TASK"
+    ],
+    "code": [
+      "IMPLEMENTATION"
+    ],
+    "automated-tests": [
+      "AUTOTEST"
+    ],
+    "quality-review": [
+      "REVIEW"
+    ],
+    "developer-review": [
+      "REVIEW"
+    ],
+    "architecture-review": [
+      "REVIEW"
+    ],
+    "pr-review": [
+      "REVIEW"
+    ],
+    "deployment": [
+      "DEPLOYMENT"
+    ],
+    "runbook": [
+      "RUNBOOK"
+    ],
+    "release-review": [
+      "REVIEW"
+    ]
+  },
+  "requiredKinds": {
+    "requirements": [
+      "REQUIREMENT",
+      "CRITERION"
+    ],
+    "architecture": [
+      "ADR"
+    ],
+    "test-plan": [
+      "SCENARIO"
+    ],
+    "contract-tests": [
+      "CONTRACT_TEST"
+    ],
+    "implementation-plan": [
+      "TASK"
+    ],
+    "code": [
+      "IMPLEMENTATION"
+    ],
+    "automated-tests": [
+      "AUTOTEST"
+    ],
+    "quality-review": [
+      "REVIEW"
+    ],
+    "developer-review": [
+      "REVIEW"
+    ],
+    "architecture-review": [
+      "REVIEW"
+    ],
+    "pr-review": [
+      "REVIEW"
+    ],
+    "deployment": [
+      "DEPLOYMENT"
+    ],
+    "runbook": [
+      "RUNBOOK"
+    ],
+    "release-review": [
+      "REVIEW"
+    ]
+  },
+  "requiredTargetKinds": {
+    "CRITERION": [
+      "REQUIREMENT"
+    ],
+    "ADR": [
+      "REQUIREMENT"
+    ],
+    "INTERFACE": [
+      "ADR",
+      "REQUIREMENT"
+    ],
+    "SCENARIO": [
+      "CRITERION"
+    ],
+    "CONTRACT_TEST": [
+      "SCENARIO"
+    ],
+    "TASK": [
+      "REQUIREMENT"
+    ],
+    "IMPLEMENTATION": [
+      "REQUIREMENT"
+    ],
+    "AUTOTEST": [
+      "SCENARIO"
+    ],
+    "REVIEW": [],
+    "DEPLOYMENT": [
+      "IMPLEMENTATION"
+    ],
+    "RUNBOOK": [
+      "DEPLOYMENT"
+    ]
+  },
+  "coverage": [
+    {
+      "at": "requirements",
+      "target": "REQUIREMENT",
+      "source": "CRITERION"
+    },
+    {
+      "at": "test-plan",
+      "target": "CRITERION",
+      "source": "SCENARIO"
+    },
+    {
+      "at": "code",
+      "target": "REQUIREMENT",
+      "source": "IMPLEMENTATION"
+    },
+    {
+      "at": "automated-tests",
+      "target": "SCENARIO",
+      "source": "AUTOTEST"
+    }
+  ]
+}
