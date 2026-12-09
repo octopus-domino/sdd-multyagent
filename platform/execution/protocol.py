@@ -84,7 +84,7 @@ def sha(value):
 
 def validate_files(profile, files):
     """Проверяет текстовые файлы без архивов, ссылок, скрытых путей и специальных имён."""
-    if profile not in PROFILES or not isinstance(files, dict) or not 1 <= len(files) <= MAX_FILES:
+    if not isinstance(profile, str) or profile not in PROFILES or not isinstance(files, dict) or not 1 <= len(files) <= MAX_FILES:
         raise Rejected(400, "invalid-profile-or-files")
     total = 0
     folded = set()

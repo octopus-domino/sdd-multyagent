@@ -5,6 +5,7 @@ import os
 import re
 import selectors
 import subprocess
+import sys
 import time
 from protocol import Handler, LocalServer, Rejected, canonical, digest, execution, secret
 
@@ -25,10 +26,10 @@ def command(image, name):
     """Фиксированная команда. Нет bind mounts, устройств, сокетов и сети."""
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", image) or not re.fullmatch(r"sdd-[0-9a-f]{32}", name):
         raise ValueError("Invalid trusted configuration")
-    return [PODMAN, "run", "--rm", "--name", name, "--pull=never", "--network=none",
+    return [PODMAN, "--remote=false", "run", "--rm", "--name", name, "--pull=never", "--network=none",
             "--pid=private", "--ipc=private", "--uts=private", "--userns=keep-id:uid=10001,gid=10001",
             "--user=10001:10001", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-            "--read-only", "--read-only-tmpfs=false", "--tmpfs=/work:rw,nosuid,nodev,size=256m,mode=1777",
+            "--read-only", "--read-only-tmpfs=false", "--image-volume=ignore", "--unsetenv-all", "--tmpfs=/work:rw,nosuid,nodev,size=256m,mode=1777",
             "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777", "--workdir=/work",
             "--env=HOME=/work", "--http-proxy=false", "--memory=768m", "--memory-swap=768m",
             "--cpus=1", "--pids-limit=128", "--ulimit=nofile=256:256", "--timeout=60",
@@ -37,10 +38,10 @@ def command(image, name):
 
 def check_host(image):
     """Отказывает при отсутствии rootless, cgroups v2, seccomp или локального образа."""
-    if os.name != "posix" or os.geteuid() == 0:
+    if sys.platform != "linux" or os.geteuid() == 0:
         raise RuntimeError("Dedicated non-root Linux account required")
     command(image, "sdd-" + "0" * 32)
-    info = subprocess.run([PODMAN, "info", "--format=json"], env=environment(),
+    info = subprocess.run([PODMAN, "--remote=false", "info", "--format=json"], env=environment(),
                           stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
     host = json.loads(info.stdout)["host"]
     security = host["security"]
@@ -48,7 +49,7 @@ def check_host(image):
         raise RuntimeError("Rootless Podman, seccomp and cgroups v2 required")
     if not {"cpu", "memory", "pids"}.issubset(set(host.get("cgroupControllers", []))):
         raise RuntimeError("Required delegated cgroup controllers missing")
-    result = subprocess.run([PODMAN, "image", "inspect", "--format={{.Id}}", image],
+    result = subprocess.run([PODMAN, "--remote=false", "image", "inspect", "--format={{.Id}}", image],
                             env=environment(), stdin=subprocess.DEVNULL, capture_output=True,
                             timeout=15, check=True)
     actual = result.stdout.decode().strip()
@@ -152,7 +153,7 @@ class Sandbox:
             # При таймауте клиент Podman может завершиться раньше контейнера.
             # Даже после успешного --rm выполняем явную проверяемую очистку.
             try:
-                cleanup = subprocess.run([PODMAN, "rm", "-f", "--ignore", name], env=environment(),
+                cleanup = subprocess.run([PODMAN, "--remote=false", "rm", "-f", "--ignore", name], env=environment(),
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL, timeout=15)
                 self.healthy = cleanup.returncode == 0

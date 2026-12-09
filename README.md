@@ -21,3 +21,7 @@
 ## Оркестратор и цифровые роли
 
 [Запуск и устройство](platform/orchestrator/README.md) · [процесс](workflows/agent-pilot.md) · [API](contracts/orchestrator-api.yaml) · [приёмка](evaluation/orchestrator-acceptance.md). Все компоненты остаются в закрытом контуре; выводы моделей — проекты на человеческое согласование.
+
+## Шлюз инструментов и изолированное исполнение
+
+[Tool Gateway и Sandbox](platform/execution/README.md) · [API](contracts/tool-gateway-api.yaml) · [ADR](architecture/ADR-platform-003.md) · [приёмка](evaluation/execution-acceptance.md). Пилот на синтетических данных. ИТ-лид владеет ревью PR, QA независимо подтверждает проверки; архитектор подключается по применимости.

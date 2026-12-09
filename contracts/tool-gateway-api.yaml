@@ -1,0 +1,101 @@
+openapi: 3.0.3
+info:
+  title: Локальный шлюз инженерных инструментов
+  version: 0.1.0
+  description: Проверки синтетических исходников в изолированной среде. Не принимает команды, URL, хостовые пути или параметры контейнера.
+servers:
+  - url: http://127.0.0.1:8089
+paths:
+  /v1/tools/execute:
+    post:
+      operationId: execute
+      security: [{executeToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Execution'}
+      responses:
+        '200':
+          description: Квитанция фактической попытки, включая неуспех или ранее зарегистрированную попытку
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/tools/evidence:
+    post:
+      operationId: verifyEvidence
+      security: [{evidenceToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [receiptId, runId, snapshotSha256]
+              properties:
+                receiptId: {type: string, format: uuid}
+                runId: {type: string, format: uuid}
+                snapshotSha256: {$ref: '#/components/schemas/Digest'}
+      responses:
+        '200':
+          description: Квитанция, связанная с конкретной историей и снимком
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    executeToken: {type: http, scheme: bearer}
+    evidenceToken: {type: http, scheme: bearer}
+  schemas:
+    Digest: {type: string, pattern: '^[a-f0-9]{64}$'}
+    Execution:
+      type: object
+      additionalProperties: false
+      required: [requestId, runId, snapshotSha256, profile, files]
+      properties:
+        requestId: {type: string, format: uuid}
+        runId: {type: string, format: uuid}
+        snapshotSha256: {$ref: '#/components/schemas/Digest'}
+        profile: {type: string, enum: [java-verify, maven-verify]}
+        files:
+          type: object
+          description: От 1 до 32 UTF-8 файлов, не более 32768 байт каждый и 160000 байт суммарно. Допустимые пути зависят от профиля. Нет архивов и ссылок.
+          minProperties: 1
+          maxProperties: 32
+          additionalProperties: {type: string}
+    Receipt:
+      type: object
+      required: [receiptId, runId, snapshotSha256, profile, inputSha256, bundleSha256, status, result]
+      properties:
+        receiptId: {type: string, format: uuid}
+        runId: {type: string, format: uuid}
+        snapshotSha256: {$ref: '#/components/schemas/Digest'}
+        profile: {type: string, enum: [java-verify, maven-verify]}
+        inputSha256: {$ref: '#/components/schemas/Digest'}
+        bundleSha256: {$ref: '#/components/schemas/Digest'}
+        status: {type: string, enum: [RUNNING, PASS, FAIL, ERROR]}
+        result:
+          type: object
+          nullable: true
+          properties:
+            status: {type: string, enum: [PASS, FAIL, ERROR]}
+            exitCode: {type: integer, nullable: true}
+            reason: {type: string, nullable: true}
+            outputSha256: {$ref: '#/components/schemas/Digest'}
+            outputBytes: {type: integer}
+            imageId: {type: string}
+            inputSha256: {$ref: '#/components/schemas/Digest'}
+            durationMs: {type: integer}
+  responses:
+    Error:
+      description: 400 вход; 401 доступ; 404 несовпадение квитанции; 409 повтор ID с другим содержимым; 413/415 тело; 503 исполнитель или предел хранения.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code: {type: string}
