@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 POLICY_FILES = ("typed-artifact.schema.json", "artifact-bundle.schema.json", "validation-report.schema.json",
-                "policy.json", "spectral.yaml", "checkstyle.xml", "sphinx-conf.py", "validator.py")
+                "policy.json", "spectral.yaml", "checkstyle.xml", "pmd.xml", "api-baselines.json", "sphinx-conf.py", "validator.py")
 METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 
@@ -33,6 +33,15 @@ def policy_digest():
     h = hashlib.sha256()
     for name in POLICY_FILES:
         h.update(name.encode() + b"\0" + hashlib.sha256((ROOT / name).read_bytes()).digest())
+    registry = strict_load((ROOT / "api-baselines.json").read_text(encoding="utf-8"))
+    for service, entry in sorted(registry["baselines"].items()):
+        name = entry["file"]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\\.json", name):
+            raise ValueError("Invalid trusted baseline path")
+        data = (ROOT / "baselines" / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            raise ValueError("Baseline hash mismatch")
+        h.update(service.encode() + b"\0" + hashlib.sha256(data).digest())
     return h.hexdigest()
 
 
@@ -236,12 +245,26 @@ def openapi_check(bundle, directory, report):
     spec.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     run_tool(["/usr/local/bin/spectral", "lint", "--ruleset", str(ROOT / "spectral.yaml"),
               "--fail-severity", "error", str(spec)], directory, report, "API-SPECTRAL", "spectral")
-    if change == "MODIFIED":
+    registry = strict_load((ROOT / "api-baselines.json").read_text(encoding="utf-8"))
+    entry = registry["baselines"].get(bundle["service"])
+    if change == "NEW":
+        if entry is not None or bundle["service"] not in registry["newServices"]:
+            report.add("API-BASELINE", "sdd", "ERROR", "openapi.json", "Создание нового API не разрешено реестром.")
+        else:
+            report.add("API-BASELINE", "sdd", "NOT_APPLICABLE", "openapi.json", "Новый API разрешён реестром.")
+    elif entry is None:
         report.add("API-BASELINE", "oasdiff", "NOT_RUN", "openapi.json",
-                   "Нужна независимо закреплённая базовая редакция. Изменение существующего API блокируется.")
+                   "Нет закреплённой базовой редакции существующего API.")
+    else:
+        baseline = ROOT / "baselines" / entry["file"]
+        if not no_external_refs(strict_load(baseline.read_text(encoding="utf-8"))):
+            report.add("API-BASELINE", "oasdiff", "ERROR", "openapi.json", "Базовая редакция содержит внешние ссылки.")
+        else:
+            run_tool(["/usr/local/bin/oasdiff", "breaking", "--fail-on", "ERR", "--format", "json",
+                      str(baseline), str(spec)], directory, report, "API-COMPATIBILITY", "oasdiff")
 
 
-def lint_files(files, directory, report):
+def megalinter_experiment(files, directory, report):
     """MegaLinter запускается на отдельном наборе исходников и доверенной конфигурации.
     В этом профиле не выполняются Java, shell, Maven или плагины из пользовательского пакета.
     """
@@ -270,6 +293,30 @@ def lint_files(files, directory, report):
         # Until exact report contract is accepted, exit 0 alone is insufficient to certify all required linters.
         report.add("CODE-LINTER-EVIDENCE", "megalinter", "NOT_RUN", "bundle",
                    "Требуется подтверждение состава и полноты фактически выполненных линтеров на допущенной версии.")
+
+
+def lint_files(files, directory, report):
+    """Обязательные линтеры вызываются явно, с доверенными конфигурациями.
+    MegaLinter проверяется отдельно: общий код 0 не подтверждает полноту набора.
+    """
+    workspace = directory / "sources"
+    workspace.mkdir()
+    java, shell = [], []
+    for name, content in sorted(files.items()):
+        if not name.endswith((".java", ".sh")):
+            continue
+        target = workspace / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        (java if name.endswith(".java") else shell).append(str(target))
+    if java:
+        run_tool(["/usr/local/bin/checkstyle", "-c", str(ROOT / "checkstyle.xml"), *java],
+                 directory, report, "CODE-CHECKSTYLE", "checkstyle")
+        run_tool(["/usr/local/bin/pmd", "check", "-R", str(ROOT / "pmd.xml"), "-d", str(workspace),
+                  "-f", "json", "--no-cache"], directory, report, "CODE-PMD", "pmd")
+    if shell:
+        run_tool(["/usr/local/bin/shellcheck", "--norc", "--format=json", *shell],
+                 directory, report, "DEPLOY-SHELLCHECK", "shellcheck")
 
 
 def validate(raw):
@@ -307,7 +354,19 @@ def main():
     raw = sys.stdin.buffer.read(160001)
     if len(raw) > 160000:
         return 125
-    report = validate(raw)
+    if len(sys.argv) == 2 and sys.argv[1] == "--megalinter-experiment":
+        report_obj = Report(raw)
+        bundle = strict_load(raw.decode("utf-8"))
+        policy = strict_load((ROOT / "policy.json").read_text(encoding="utf-8"))
+        if schema_check(bundle, "artifact-bundle.schema.json", report_obj, "bundle") and all(schema_check(a, "typed-artifact.schema.json", report_obj, "artifact") for a in bundle["artifacts"]):
+            files = graph(bundle, policy, report_obj)
+            if not report_obj.failed():
+                with tempfile.TemporaryDirectory() as temp:
+                    megalinter_experiment(files, Path(temp), report_obj)
+        report_obj.add("EXPERIMENT", "sdd", "NOT_RUN", "bundle", "Эксперимент не является обязательной приёмкой.")
+        report = report_obj.finish()
+    else:
+        report = validate(raw)
     print(json.dumps(report, ensure_ascii=False, separators=(",", ":")))
     return {"PASS": 0, "FAIL": 1, "ERROR": 2}[report["status"]]
 
