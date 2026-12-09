@@ -17,7 +17,7 @@ import json
 from pathlib import Path
 policy = json.loads((Path(__file__).parent / "policy.json").read_text(encoding="utf-8"))
 needs_schema_definitions = {"schemas": [
-    {"id": "link-" + kind.lower(), "select": {"properties": {"type": {"const": kind.lower()}}},
+    {"id": "link-" + kind.lower() + "-" + target.lower(), "select": {"properties": {"type": {"const": kind.lower()}}},
      "validate": {"network": {"links": {"contains": {"local": {"properties": {"type": {"const": target.lower()}}}}, "minContains": 1}}}}
     for kind, targets in policy["requiredTargetKinds"].items() for target in targets
 ]}
