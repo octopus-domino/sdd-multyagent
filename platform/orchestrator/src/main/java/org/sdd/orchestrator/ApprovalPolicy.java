@@ -95,20 +95,20 @@ public final class ApprovalPolicy {
         String key=key(id);
         StringBuilder b=new StringBuilder("""
             <?xml version="1.0" encoding="UTF-8"?>
-            <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="definitions" name="Approval matrix" namespace="urn:sdd:approval">
+            <definitions xmlns="http://www.omg.org/spec/DMN/20151101" id="definitions" name="Approval matrix" namespace="urn:sdd:approval">
             <decision id="%s" name="Artifact approval">
             <decisionTable id="table" hitPolicy="UNIQUE">
               <input id="type"><inputExpression typeRef="string"><text>artifactType</text></inputExpression></input>
-              <input id="arch"><inputExpression typeRef="boolean"><text>architectureImpact</text></inputExpression></input>
-              <input id="external"><inputExpression typeRef="boolean"><text>externalApproval</text></inputExpression></input>
+              <input id="arch"><inputExpression typeRef="string"><text>architectureImpact</text></inputExpression></input>
+              <input id="external"><inputExpression typeRef="string"><text>externalApproval</text></inputExpression></input>
               <output id="route" name="routeKey" typeRef="string"/>
             """.formatted(key));
         int index=0;
         for(String type:defaults().keySet()) for(boolean arch:List.of(false,true)) for(boolean external:List.of(false,true)) {
             b.append("<rule id=\"r").append(++index).append("\"><inputEntry><text>\"").append(type)
-                .append("\"</text></inputEntry><inputEntry><text>").append(arch)
-                .append("</text></inputEntry><inputEntry><text>").append(external)
-                .append("</text></inputEntry><outputEntry><text>\"").append(routeKey(route(type,config.rules().get(type),arch,external)))
+                .append("\"</text></inputEntry><inputEntry><text>\"").append(arch)
+                .append("\"</text></inputEntry><inputEntry><text>\"").append(external)
+                .append("\"</text></inputEntry><outputEntry><text>\"").append(routeKey(route(type,config.rules().get(type),arch,external)))
                 .append("\"</text></outputEntry></rule>\n");
         }
         return b.append("</decisionTable></decision></definitions>\n").toString();

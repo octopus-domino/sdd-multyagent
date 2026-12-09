@@ -15,6 +15,8 @@ spring:
     hikari:
       maximum-pool-size: 4
       connection-timeout: 3000
+  liquibase:
+    enabled: false
   sql:
     init:
       mode: never
@@ -26,6 +28,14 @@ management:
     web:
       exposure:
         include: health,prometheus
+flowable:
+  database-schema-update: 'false'
+  async-executor-activate: false
+  history-level: full
+  idm:
+    enabled: false
+  eventregistry:
+    enabled: false
 orchestrator:
   scope: demo
   knowledge-endpoint: http://127.0.0.1:8087
