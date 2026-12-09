@@ -2,6 +2,8 @@ package org.sdd.orchestrator;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.sdd.common.ApiError;
@@ -32,10 +34,10 @@ public class RunStore {
             """,Boolean.class);
         Integer table=jdbc.queryForObject("""
             SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-            WHERE n.nspname='orchestration' AND c.relname IN ('run','transition') AND c.relrowsecurity AND c.relforcerowsecurity
+            WHERE n.nspname='orchestration' AND c.relname IN ('run','transition','workspace_note') AND c.relrowsecurity AND c.relforcerowsecurity
               AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname=current_user)
             """,Integer.class);
-        if (!Boolean.TRUE.equals(safe) || !Integer.valueOf(2).equals(table))
+        if (!Boolean.TRUE.equals(safe) || !Integer.valueOf(3).equals(table))
             throw new IllegalStateException("Restricted orchestration schema required");
     }
 
@@ -64,6 +66,67 @@ public class RunStore {
                     (rs,i)->rs.getString(1),scope,id);
             if(rows.isEmpty()) throw new ApiError(HttpStatus.NOT_FOUND,"run-not-found");
             return decode(rows.getFirst());
+        });
+    }
+
+    /** Строка рабочего стола: только безопасные метаданные, без содержимого истории или результатов. */
+    public record Row(UUID id,String storyId,String service,int version,String status,int step,int attempts,String updatedAt) {}
+    /** Страница списка и фактические количества по всей разрешённой области. */
+    public record Page(List<Row> rows,Map<String,Long> counts,boolean hasNext,int offset) {}
+    /** Неизменяемое замечание по точному черновику; не является формальным согласованием. */
+    public record Note(UUID id,String stepId,int attempt,String sha256,Integer line,String author,String body,String createdAt) {}
+
+    /** Список последних историй без загрузки больших JSONB-материалов в память приложения. */
+    public Page page(String scope,int offset,int limit,String status) {
+        return scoped(scope,()->{
+            Map<String,Long> counts=new LinkedHashMap<>();
+            jdbc.query("SELECT status,count(*) FROM orchestration.run WHERE scope=? GROUP BY status",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs->counts.put(rs.getString(1),rs.getLong(2)),scope);
+            List<Row> rows=jdbc.query("""
+              SELECT id,state->>'storyId',state->>'service',version,status,(state->>'step')::int,
+                (state->>'attempts')::int,updated_at
+              FROM orchestration.run WHERE scope=? AND (?='ALL' OR status=?)
+              ORDER BY updated_at DESC,id LIMIT ? OFFSET ?
+              """,(rs,i)->new Row(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),
+                    rs.getInt(4),rs.getString(5),rs.getInt(6),rs.getInt(7),
+                    rs.getTimestamp(8).toInstant().toString()),scope,status,status,limit+1,offset);
+            return new Page(List.copyOf(rows.subList(0,Math.min(rows.size(),limit))),Map.copyOf(counts),rows.size()>limit,offset);
+        });
+    }
+
+    /** Возвращает замечания только для истории разрешённой области. */
+    public List<Note> notes(String scope,UUID runId) {
+        return scoped(scope,()->jdbc.query("""
+          SELECT id,step_id,attempt,draft_sha256,line_number,author,body,created_at
+          FROM orchestration.workspace_note WHERE scope=? AND run_id=? ORDER BY created_at,id
+          """,(rs,i)->new Note(rs.getObject(1,UUID.class),rs.getString(2),rs.getInt(3),rs.getString(4),
+            rs.getObject(5,Integer.class),rs.getString(6),rs.getString(7),rs.getTimestamp(8).toInstant().toString()),scope,runId));
+    }
+
+    /** Сохраняет замечание лишь к актуальному черновику в ожидаемой версии процесса.
+     * Блокировка строки сериализует запись с переходами и ограничивает количество замечаний.
+     */
+    public Note addNote(String scope,UUID runId,int expectedVersion,String step,int attempt,String sha,
+                        Integer line,String author,String body) {
+        return scoped(scope,()->{
+            List<String> rows=jdbc.query("SELECT state::text FROM orchestration.run WHERE scope=? AND id=? FOR UPDATE",
+                (rs,i)->rs.getString(1),scope,runId);
+            if(rows.isEmpty()) throw new ApiError(HttpStatus.NOT_FOUND,"run-not-found");
+            Workflow.Run run=decode(rows.getFirst());
+            if(run.version()!=expectedVersion) throw new ApiError(HttpStatus.CONFLICT,"version-conflict");
+            Workflow.Draft draft=run.current().stream().filter(d->d.stepId().equals(step) && d.attempt()==attempt
+                && d.sha256().equals(sha)).findFirst().orElseThrow(()->new ApiError(HttpStatus.CONFLICT,"draft-changed"));
+            if(line!=null && line>draft.content().split("\\R",-1).length) throw ApiError.invalid("invalid-line");
+            Long count=jdbc.queryForObject("SELECT count(*) FROM orchestration.workspace_note WHERE scope=? AND run_id=?",
+                Long.class,scope,runId);
+            if(count==null || count>=100) throw ApiError.unavailable("note-limit");
+            UUID id=UUID.randomUUID();
+            return jdbc.queryForObject("""
+              INSERT INTO orchestration.workspace_note(scope,run_id,id,step_id,attempt,draft_sha256,line_number,author,body)
+              VALUES (?,?,?,?,?,?,?,?,?) RETURNING id,step_id,attempt,draft_sha256,line_number,author,body,created_at
+              """,(rs,i)->new Note(rs.getObject(1,UUID.class),rs.getString(2),rs.getInt(3),rs.getString(4),
+                rs.getObject(5,Integer.class),rs.getString(6),rs.getString(7),rs.getTimestamp(8).toInstant().toString()),
+                scope,runId,id,step,attempt,sha,line,author,body);
         });
     }
 

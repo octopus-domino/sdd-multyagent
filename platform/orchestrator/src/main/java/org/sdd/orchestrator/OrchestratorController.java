@@ -171,7 +171,7 @@ public class OrchestratorController {
     }
 
     /** Метаданные истории без текстов артефактов и замечаний, которые могут содержать отозванные знания. */
-    private Map<String,Object> summary(Workflow.Run run) {
+    static Map<String,Object> summary(Workflow.Run run) {
         Map<String,Object> result=new LinkedHashMap<>();
         result.put("id",run.id());
         result.put("storyId",run.storyId());

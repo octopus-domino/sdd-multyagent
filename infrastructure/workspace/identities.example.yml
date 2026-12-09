@@ -1,0 +1,19 @@
+# Пример дополнительной конфигурации. Spring заменяет список clients целиком:
+# при использовании воспроизвести ВСЕ существующие аккаунты из application.yml
+# и добавить следующие записи в тот же список; отдельный случайный токен каждой личности.
+# Не помещать секреты в Git. Совместное использование человеческого токена запрещено.
+pilot:
+  access:
+    clients:
+      - id: developer
+        token: ${SDD_WORKSPACE_DEVELOPER_TOKEN}
+        scope: demo
+        permissions: ["read", "note", "consult:developer"]
+      - id: sdet
+        token: ${SDD_WORKSPACE_SDET_TOKEN}
+        scope: demo
+        permissions: ["read", "note", "consult:sdet"]
+      - id: devops
+        token: ${SDD_WORKSPACE_DEVOPS_TOKEN}
+        scope: demo
+        permissions: ["read", "note", "consult:devops"]
