@@ -50,3 +50,6 @@ python3 platform/scripts/export-drafts.py RUN-UUID ./approved-local-workdir
 
 ## Интеграция с инструментами
 Перед запуском оркестратора настроить SDD_TOOL_EVIDENCE_TOKEN и запустить [Tool Gateway и Sandbox](../execution/README.md). На G-IMPLEMENT QA_PASS и APPROVE ИТ-лида должны содержать один UUID успешной квитанции по конкретному снимку. Для orchestrator-smoke.py теперь требуется фактический синтетический Sandbox. Предыдущий тестовый текст SYNTHETIC-ONLY не допускается для этой контрольной точки. Результаты прежнего автомата не относятся к этой версии.
+
+## Team Workspace
+С этой редакции требуется также database/orchestrator/002-workspace.sql (таблица замечаний с RLS). Пользовательский интерфейс собирается отдельно и включается в JAR профилем workspace-ui. См. [инструкцию](../workspace/README.md).

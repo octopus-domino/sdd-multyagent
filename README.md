@@ -25,3 +25,7 @@
 ## Шлюз инструментов и изолированное исполнение
 
 [Tool Gateway и Sandbox](platform/execution/README.md) · [API](contracts/tool-gateway-api.yaml) · [ADR](architecture/ADR-platform-003.md) · [приёмка](evaluation/execution-acceptance.md). Пилот на синтетических данных. ИТ-лид владеет ревью PR, QA независимо подтверждает проверки; архитектор подключается по применимости.
+
+## Team Workspace
+
+[Рабочее пространство людей и агентов](platform/workspace/README.md) · [API](contracts/workspace-api.yaml) · [ADR](architecture/ADR-platform-004.md) · [приёмка](evaluation/workspace-acceptance.md). React / TypeScript / assistant-ui, реальный локальный API, просмотр редакций и замечаний, решения QA и ИТ-лида. Требуется сборка и интеграционная проверка.

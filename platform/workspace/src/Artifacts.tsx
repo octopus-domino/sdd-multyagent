@@ -1,12 +1,13 @@
 import {useState,type FormEvent} from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {api,errorText} from "./api";
 import {can,lineDiff,previousDraft,roleNames,stepNames} from "./view-model";
 import type {Details,Draft,Identity} from "./types";
 
 /** Модельный Markdown рассматривается как данные: нет raw HTML, внешних ссылок и загрузки изображений. */
 export function SafeMarkdown({content}:{content:string}){
-  return <div className="markdown"><ReactMarkdown skipHtml urlTransform={()=>""} components={{
+  return <div className="markdown"><ReactMarkdown skipHtml remarkPlugins={[remarkGfm]} urlTransform={()=>""} components={{
     a:({children})=><span>{children}</span>,
     img:({alt})=><span>[Изображение: {alt||"не отображается"}]</span>
   }}>{content}</ReactMarkdown></div>;
