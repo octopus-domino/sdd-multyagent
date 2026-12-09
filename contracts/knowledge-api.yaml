@@ -1,0 +1,262 @@
+openapi: 3.0.3
+info:
+  title: Сервис корпоративных знаний
+  version: 0.1.0
+  description: Импорт неизменяемых редакций, отдельное утверждение, поиск в области доступа и пакеты контекста. Поисковые результаты являются кандидатами, а не доказательством истинности.
+servers:
+  - url: http://127.0.0.1:8087
+security:
+  - bearer: []
+paths:
+  /v1/documents/{id}/revisions:
+    parameters: [{$ref: '#/components/parameters/DocumentId'}]
+    post:
+      operationId: importRevision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevisionInput'}
+            example:
+              revision: '1'
+              title: Учебная политика отзыва
+              source: git:demo/standards/revocation.md
+              sourceRevision: demo-commit
+              service: certificate-validation
+              content: 'При отсутствии достоверных сведений результат не подтверждён.'
+      responses:
+        '201':
+          description: Редакция сохранена, но не активна
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [documentId, revision, sha256, active, chunks]
+                properties:
+                  documentId: {type: string}
+                  revision: {type: string}
+                  sha256: {type: string}
+                  active: {type: boolean, enum: [false]}
+                  chunks: {type: integer}
+        default: {$ref: '#/components/responses/Error'}
+    get:
+      operationId: listRevisions
+      responses:
+        '200':
+          description: История редакций без содержимого
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [revision, sha256, sourceRevision, active]
+                  properties:
+                    revision: {type: string}
+                    sha256: {type: string}
+                    sourceRevision: {type: string}
+                    active: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/documents/{id}/activate:
+    parameters: [{$ref: '#/components/parameters/DocumentId'}]
+    post:
+      operationId: activateRevision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, expectedCurrentRevision, approvalRef]
+              properties:
+                revision: {type: string}
+                expectedCurrentRevision: {type: string, nullable: true}
+                approvalRef: {type: string, maxLength: 300}
+      responses:
+        '200':
+          description: Активная редакция изменена
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [documentId, activeRevision]
+                properties:
+                  documentId: {type: string}
+                  activeRevision: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/documents/{id}/revoke:
+    parameters: [{$ref: '#/components/parameters/DocumentId'}]
+    post:
+      operationId: revokeRevision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedCurrentRevision, reasonRef]
+              properties:
+                expectedCurrentRevision: {type: string, nullable: true}
+                reasonRef: {type: string, maxLength: 300}
+      responses:
+        '200':
+          description: Редакция больше не выдаётся
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [documentId, active]
+                properties:
+                  documentId: {type: string}
+                  active: {type: boolean, enum: [false]}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/documents/{id}:
+    parameters: [{$ref: '#/components/parameters/DocumentId'}]
+    get:
+      operationId: getActiveDocument
+      responses:
+        '200':
+          description: Точная активная редакция
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Document'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/knowledge/search:
+    post:
+      operationId: search
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SearchInput'}
+      responses:
+        '200':
+          description: Упорядоченные кандидаты с источниками
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode, results, status]
+                properties:
+                  mode: {type: string, enum: [lexical, hybrid]}
+                  status: {type: string, enum: [CANDIDATES, NO_CANDIDATES]}
+                  results:
+                    type: array
+                    items: {$ref: '#/components/schemas/Hit'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/context-packages:
+    post:
+      operationId: createContextPackage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [storyId, query, service]
+              properties:
+                storyId: {type: string}
+                query: {type: string, maxLength: 1000}
+                service: {type: string}
+                mode: {type: string, enum: [lexical, hybrid], default: lexical}
+                limit: {type: integer, minimum: 1, maximum: 25, default: 10}
+                maxChars: {type: integer, minimum: 1000, maximum: 40000, default: 12000}
+      responses:
+        '201':
+          description: Сохранённый пакет ссылок
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ContextPackage'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/context-packages/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getContextPackage
+      responses:
+        '200':
+          description: Пакет владельца, все источники ещё актуальны
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ContextPackage'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    DocumentId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}
+  schemas:
+    RevisionInput:
+      type: object
+      additionalProperties: false
+      required: [revision, title, source, sourceRevision, service, content]
+      properties:
+        revision: {type: string}
+        title: {type: string, maxLength: 300}
+        source: {type: string, maxLength: 1000}
+        sourceRevision: {type: string, maxLength: 200}
+        service: {type: string, description: 'ALL — общее правило области; иначе идентификатор сервиса'}
+        content: {type: string, minLength: 1, maxLength: 60000}
+    Document:
+      type: object
+      required: [documentId, revision, title, source, sourceRevision, service, sha256, approvalRef, content]
+      properties:
+        documentId: {type: string}
+        revision: {type: string}
+        title: {type: string}
+        source: {type: string}
+        sourceRevision: {type: string}
+        service: {type: string}
+        sha256: {type: string}
+        approvalRef: {type: string}
+        content: {type: string}
+    SearchInput:
+      type: object
+      additionalProperties: false
+      required: [query, service]
+      properties:
+        query: {type: string, minLength: 1, maxLength: 1000}
+        service: {type: string}
+        mode: {type: string, enum: [lexical, hybrid], default: lexical}
+        limit: {type: integer, minimum: 1, maximum: 25, default: 10}
+    Hit:
+      allOf:
+        - {$ref: '#/components/schemas/Document'}
+        - type: object
+          required: [chunkIndex, activationVersion, score]
+          properties:
+            chunkIndex: {type: integer, minimum: 0}
+            activationVersion: {type: integer, format: int64}
+            score: {type: number, format: double}
+    ContextPackage:
+      type: object
+      required: [id, storyId, mode, truncated, items]
+      properties:
+        id: {type: string, format: uuid}
+        storyId: {type: string}
+        mode: {type: string, enum: [lexical, hybrid]}
+        truncated: {type: boolean}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Hit'}
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code: {type: string}
+  responses:
+    Error:
+      description: 400 параметры; 401/403 доступ; 404 отсутствует или недоступно; 409 конфликт редакции/устаревший пакет; 413/415 тело; 429 перегрузка; 500 ошибка; 502/503/504 шлюз или неполный индекс.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}

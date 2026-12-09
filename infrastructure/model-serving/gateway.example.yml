@@ -1,0 +1,29 @@
+# Только пример внешней конфигурации. Не содержит допущенных моделей.
+# Заполнять после проверки происхождения, лицензии, хеша, версии и измерений.
+gateway:
+  max-parallel: 4
+  models:
+    reasoning:
+      endpoint: http://127.0.0.1:8090
+      upstream-model: ${SDD_CHAT_MODEL}
+      revision: ${SDD_CHAT_REVISION}
+      sha256: ${SDD_CHAT_SHA256}
+      approval-ref: ${SDD_CHAT_APPROVAL_REF}
+      capability: CHAT
+      max-parallel: 2
+      max-input-bytes: 65536
+      max-output-tokens: 4096
+      embedding-dimensions: 0
+      timeout-seconds: 120
+    embedding:
+      endpoint: http://127.0.0.1:8091
+      upstream-model: ${SDD_EMBED_MODEL}
+      revision: ${SDD_EMBED_REVISION}
+      sha256: ${SDD_EMBED_SHA256}
+      approval-ref: ${SDD_EMBED_APPROVAL_REF}
+      capability: EMBEDDING
+      max-parallel: 2
+      max-input-bytes: 65536
+      max-output-tokens: 0
+      embedding-dimensions: ${SDD_EMBED_DIMENSIONS}
+      timeout-seconds: 30
