@@ -1,2 +1,7 @@
 # Linux shell scripts must retain LF even in Git for Windows archives.
 *.sh text eol=lf
+# Policy digest must be identical across platforms.
+/standards/validation/** text eol=lf
+/schemas/*.json text eol=lf
+/platform/artifact-validation/*.py text eol=lf
+/platform/artifact-validation/requirements.in text eol=lf

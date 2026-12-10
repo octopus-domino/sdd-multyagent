@@ -1,4 +1,7 @@
 {
-  "newServices": ["demo-certificate-validation"],
+  "newServices": [
+    "demo-certificate-validation",
+    "calculator"
+  ],
   "baselines": {}
 }
