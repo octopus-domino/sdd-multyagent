@@ -1,0 +1,13 @@
+# LOCAL-PILOT — Java/Maven Sandbox
+
+10.12.2026 пользователь подтвердил Ubuntu 24.04, systemd, cgroup2fs, rootless Podman 4.9.3 с контроллерами cpu/memory/pids, успешный Alpine smoke (128 MiB / 32 PID / 1 CPU). Seccomp и точная команда Sandbox отдельно проверяются новым smoke. WSL не считается полноценной границей промышленной безопасности. Только синтетика, без корпоративных секретов.
+
+Из прежней сессии Windows PowerShell:
+```powershell
+cd C:\sandpr\sdd-multyagent
+git pull --ff-only
+& .\local-pilot\sandbox\build-java.ps1
+```
+Передача только выбранных закоммиченных файлов через tar/stdin, без подключения C:, без Maven settings.xml и токенов. Сборка доверенного публичного базового образа с сетью, затем финального образа без сети; все исполнения используют исходную неизменённую sandbox.command. Фиксируется действительный image ID, версия Maven и Java. Тег источника плавающий: это домашний кандидат, не воспроизводимый промышленный образ. Транзитивные зависимости и пакеты ещё не зафиксированы SBOM/lock. Maven кеш прогревается доверенным POM Spring Boot 3.5.8. Проверки Java (UID, seccomp, caps, no-new-privileges, read-only, сеть, CPU/RAM/PID), отрицательный Java, реальный Maven offline/JUnit, отрицательный JUnit. Не ослаблять ограничения ради прохождения.
+
+Статус: скрипты подготовлены, ещё не выполнены на стенде. Успех не означает допуск произвольных данных. Artifact Validation image, HTTP Sandbox/Tool Gateway, интеграции и отдельная учебная политика всё ещё не готовы. Worker должен оставаться выключенным.

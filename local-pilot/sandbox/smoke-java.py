@@ -1,0 +1,73 @@
+"""Direct synthetic acceptance of the exact Sandbox command, without HTTP."""
+from pathlib import Path
+import subprocess
+import sys
+import uuid
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "platform" / "execution"))
+from protocol import canonical
+from sandbox import check_host, command, bounded_process, environment
+
+JAVA_PROBE = r"""
+import java.nio.file.*;
+import java.net.*;
+import java.util.*;
+public class PilotTest {
+    public static void main(String[] args) throws Exception {
+        String status = Files.readString(Path.of("/proc/self/status"));
+        if (!status.matches("(?s).*\\nSeccomp:\\s+2\\s.*")) throw new AssertionError("seccomp");
+        if (!status.matches("(?s).*\\nNoNewPrivs:\\s+1\\s.*")) throw new AssertionError("no-new-privileges");
+        if (!status.matches("(?s).*\\nCapEff:\\s+0+\\s.*")) throw new AssertionError("capabilities");
+        if (!status.matches("(?s).*\\nUid:\\s+10001\\s+10001\\s+10001\\s+10001\\s.*")) throw new AssertionError("uid");
+        if (!Files.getFileStore(Path.of("/")).isReadOnly()) throw new AssertionError("root filesystem");
+        if (Collections.list(NetworkInterface.getNetworkInterfaces()).stream().anyMatch(i -> !i.getName().equals("lo")))
+            throw new AssertionError("network interface");
+        if (!Files.readString(Path.of("/sys/fs/cgroup/memory.max")).strip().equals("805306368")) throw new AssertionError("memory");
+        if (!Files.readString(Path.of("/sys/fs/cgroup/pids.max")).strip().equals("128")) throw new AssertionError("pids");
+        if (!Files.readString(Path.of("/sys/fs/cgroup/cpu.max")).strip().equals("100000 100000")) throw new AssertionError("cpu");
+        Files.writeString(Path.of("/work/probe.txt"), "synthetic");
+        System.out.println("JAVA_ISOLATION_PROBE_OK");
+    }
+}
+"""
+
+
+def run(image, profile, files, expected, label):
+    """Run one unique synthetic job and verify that cleanup has completed."""
+    job = dict(requestId=str(uuid.uuid4()), runId=str(uuid.uuid4()),
+               snapshotSha256="a" * 64, profile=profile, files=files)
+    name = "sdd-" + job["requestId"].replace("-", "")
+    try:
+        code, reason, output = bounded_process(command(image, name), canonical(job))
+        if code != expected or reason is not None:
+            # Only fixed synthetic inputs: no credentials or user-generated source are sent.
+            print(output.decode("utf-8", errors="replace")[-6000:])
+            raise RuntimeError(f"{label}: expected exit {expected}, got {code}, reason={reason}")
+    finally:
+        cleanup = subprocess.run(["/usr/bin/podman", "--remote=false", "rm", "-f", "--ignore", name],
+                                 env=environment(), capture_output=True, timeout=15)
+        if cleanup.returncode:
+            raise RuntimeError("Cleanup not confirmed; stop and inspect")
+    print("PASS:", label)
+
+
+def main():
+    image = sys.argv[1]
+    check_host(image)
+    print("PASS: rootless + seccomp + delegated cgroups + immutable image")
+    run(image, "java-verify", {"PilotTest.java": JAVA_PROBE}, 0, "Java execution and isolation probe")
+    run(image, "java-verify", {"PilotTest.java": "public class PilotTest { public static void main(String[] a) { throw new AssertionError(); } }"}, 1, "negative Java execution")
+    seed = HERE / "maven-seed"
+    files = {path.relative_to(seed).as_posix(): path.read_text(encoding="utf-8")
+             for path in seed.rglob("*") if path.is_file() and (path.name == "pom.xml" or path.suffix == ".java")}
+    run(image, "maven-verify", files, 0, "offline Maven + JUnit")
+    path = "src/test/java/org/sdd/pilot/ProbeTest.java"
+    files[path] = files[path].replace("assertEquals(7,", "assertEquals(8,")
+    run(image, "maven-verify", files, 1, "negative JUnit")
+    print("PASS: exact Sandbox Java/Maven container command; not a full security audit")
+
+
+if __name__ == "__main__":
+    main()
