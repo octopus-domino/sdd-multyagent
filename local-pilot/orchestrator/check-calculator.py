@@ -80,8 +80,10 @@ def main():
     parser.add_argument("--before-upgrade", action="store_true",
                         help="Check the old running orchestrator and require an empty workspace")
     parser.add_argument("--jar-only", action="store_true", help="Verify rebuilt JAR before starting")
+    parser.add_argument("--allow-staged", action="store_true",
+                        help="Also allow exactly one untouched staged Calculator pilot run")
     args = parser.parse_args()
-    require(not (args.before_upgrade and args.jar_only), "Conflicting modes")
+    require(sum((args.before_upgrade, args.jar_only, args.allow_staged)) <= 1, "Conflicting modes")
     if args.jar_only:
         for role, digest in role_hashes().items():
             print("JAR ROLE:", role, digest)
@@ -96,7 +98,14 @@ def main():
     require(len(roles) == 8 and {r["role"] for r in roles} == ROLES
             and all(r["profile"] == "reasoning" for r in roles), "Unexpected digital roles")
     page = request(O, "/v1/workspace/runs?status=ALL&offset=0", admin)
-    require(not page["rows"] and not page["hasNext"] and not any(page["counts"].values()),
+    empty = not page["rows"] and not page["hasNext"] and not any(page["counts"].values())
+    staged = (args.allow_staged and not page["hasNext"] and len(page["rows"]) == 1
+              and sum(page["counts"].values()) == 1
+              and page["rows"][0]["storyId"] == "CALC-PILOT-001"
+              and page["rows"][0]["service"] == "calculator"
+              and page["rows"][0]["status"] == "READY"
+              and page["rows"][0]["version"] == 0 and page["rows"][0]["attempts"] == 0)
+    require(empty or staged,
             "Existing stories require explicit compatibility review; no automatic role upgrade")
     active = request(O, "/v1/approvals/config", admin)["active"]
     require(active is not None and active["id"] == POLICY_ID and active["version"] == 1
@@ -116,7 +125,7 @@ def main():
     require(search["mode"] == "lexical"
             and set(DOCS).issubset({hit["documentId"] for hit in search["results"]}),
             "Calculator knowledge search incomplete")
-    print("PASS: three active calculator knowledge revisions, lexical retrieval, unchanged matrix, empty workspace")
+    print("PASS: three active calculator knowledge revisions, lexical retrieval, unchanged matrix, " + ("empty workspace" if empty else "one untouched staged run"))
     if not args.before_upgrade:
         expected = role_hashes()
         actual = {r["role"]: r["contractSha256"] for r in roles}
