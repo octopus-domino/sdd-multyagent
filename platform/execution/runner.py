@@ -42,7 +42,13 @@ def main():
             return code
         return invoke([JAVA, "-ea", "-cp", str(classes), "PilotTest"])
     # Кеш зависимостей подготовлен в утверждённом образе. Сеть и загрузка запрещены.
-    return invoke([MAVEN, "-o", "-B", "-ntp", "-Dmaven.repo.local=/opt/maven-repo", "-DfailIfNoTests=true", "-DskipTests=false", "-Dmaven.test.skip=false", "verify"])
+    # Maven Resolver creates file locks even offline. Keep the approved artifacts immutable;
+    # only lock files live in the per-container bounded tmpfs and disappear on cleanup.
+    locks = Path("/tmp/sdd-maven-locks")
+    locks.mkdir(mode=0o700, exist_ok=False)
+    return invoke([MAVEN, "-o", "-B", "-ntp", "-Dmaven.repo.local=/opt/maven-repo",
+                   "-Daether.syncContext.named.basedir.locksDir=" + str(locks),
+                   "-DfailIfNoTests=true", "-DskipTests=false", "-Dmaven.test.skip=false", "verify"])
 
 
 if __name__ == "__main__":

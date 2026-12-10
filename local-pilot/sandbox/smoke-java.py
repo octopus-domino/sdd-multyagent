@@ -34,16 +34,17 @@ public class PilotTest {
 """
 
 
-def run(image, profile, files, expected, label):
+def run(image, profile, files, expected, label, markers=()):
     """Run one unique synthetic job and verify that cleanup has completed."""
     job = dict(requestId=str(uuid.uuid4()), runId=str(uuid.uuid4()),
                snapshotSha256="a" * 64, profile=profile, files=files)
     name = "sdd-" + job["requestId"].replace("-", "")
     try:
         code, reason, output = bounded_process(command(image, name), canonical(job))
-        if code != expected or reason is not None:
+        log = output.decode('utf-8', errors='replace')
+        if code != expected or reason is not None or any(marker not in log for marker in markers):
             # Only fixed synthetic inputs: no credentials or user-generated source are sent.
-            print(output.decode("utf-8", errors="replace")[-6000:])
+            print(log[-6000:])
             raise RuntimeError(f"{label}: expected exit {expected}, got {code}, reason={reason}")
     finally:
         cleanup = subprocess.run(["/usr/bin/podman", "--remote=false", "rm", "-f", "--ignore", name],
@@ -57,15 +58,15 @@ def main():
     image = sys.argv[1]
     check_host(image)
     print("PASS: rootless + seccomp + delegated cgroups + immutable image")
-    run(image, "java-verify", {"PilotTest.java": JAVA_PROBE}, 0, "Java execution and isolation probe")
-    run(image, "java-verify", {"PilotTest.java": "public class PilotTest { public static void main(String[] a) { throw new AssertionError(); } }"}, 1, "negative Java execution")
+    run(image, "java-verify", {"PilotTest.java": JAVA_PROBE}, 0, "Java execution and isolation probe", ("JAVA_ISOLATION_PROBE_OK",))
+    run(image, "java-verify", {"PilotTest.java": "public class PilotTest { public static void main(String[] a) { throw new AssertionError(); } }"}, 1, "negative Java execution", ("java.lang.AssertionError",))
     seed = HERE / "maven-seed"
     files = {path.relative_to(seed).as_posix(): path.read_text(encoding="utf-8")
              for path in seed.rglob("*") if path.is_file() and (path.name == "pom.xml" or path.suffix == ".java")}
-    run(image, "maven-verify", files, 0, "offline Maven + JUnit")
+    run(image, "maven-verify", files, 0, "offline Maven + JUnit", ("BUILD SUCCESS", "Tests run: 1, Failures: 0, Errors: 0"))
     path = "src/test/java/org/sdd/pilot/ProbeTest.java"
     files[path] = files[path].replace("assertEquals(7,", "assertEquals(8,")
-    run(image, "maven-verify", files, 1, "negative JUnit")
+    run(image, "maven-verify", files, 1, "negative JUnit", ("BUILD FAILURE", "Tests run: 1, Failures: 1, Errors: 0", "expected: <8> but was: <7>"))
     print("PASS: exact Sandbox Java/Maven container command; not a full security audit")
 
 

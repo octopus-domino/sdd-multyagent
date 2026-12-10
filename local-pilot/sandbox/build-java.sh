@@ -11,12 +11,22 @@ if not security.get("rootless") or not security.get("seccompEnabled") or host.ge
     raise SystemExit("Required rootless/seccomp/cgroup checks failed")
 print("PASS: host prerequisites")
 PY
-tag=docker.io/library/maven:3-eclipse-temurin-21-noble
-podman pull "$tag"
-base=$(podman image inspect --format '{{.Id}}' "$tag")
-base="sha256:${base#sha256:}"
-echo "Public base image: $base"
-podman build --pull=never --http-proxy=false -f local-pilot/sandbox/Containerfile.java-base --build-arg "BASE_IMAGE=$base" -t localhost/sdd-java-base:pilot .
+case "${1:-}" in
+  --reuse-base)
+    # Reuse the previously built local base; never fetch or change dependencies in this mode.
+    podman image exists localhost/sdd-java-base:pilot || { echo "Existing Java base required"; exit 1; }
+    echo "Reusing existing local Java/Maven base; no downloads"
+    ;;
+  "")
+    tag=docker.io/library/maven:3-eclipse-temurin-21-noble
+    podman pull "$tag"
+    base=$(podman image inspect --format '{{.Id}}' "$tag")
+    base="sha256:${base#sha256:}"
+    echo "Public base image: $base"
+    podman build --pull=never --http-proxy=false -f local-pilot/sandbox/Containerfile.java-base --build-arg "BASE_IMAGE=$base" -t localhost/sdd-java-base:pilot .
+    ;;
+  *) echo "Unsupported build option"; exit 2 ;;
+esac
 java_base=$(podman image inspect --format '{{.Id}}' localhost/sdd-java-base:pilot)
 java_base="sha256:${java_base#sha256:}"
 podman build --network=none --pull=never -f platform/execution/Containerfile --build-arg "BASE_IMAGE=$java_base" -t localhost/sdd-sandbox-java:pilot platform/execution
