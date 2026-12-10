@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import time
 
 WSL = ["wsl.exe", "-d", "Ubuntu-24.04", "-u", "sddinfra",
@@ -23,6 +24,10 @@ CASES = (
      "docker.io/library/postgres:16-alpine", "kaneo", "kaneo"),
 )
 PGDATA = "/var/lib/postgresql/data"
+RETRY_IMAGES = {
+    "sdd-pilot-db_pilot_pgdata": "sha256:51bb91e83b774e6013490fca347232b89fbc0a90034c12be9508d3a8ac275482",
+    "sdd-kaneo_kaneo_data": "sha256:1041b4d17c2e92c48f1a882907c9a8adc558a9662addf35f351b22e4f629d3ab",
+}
 
 
 def run(*args, capture=False, stdin=None, timeout=180, allowed=(0,)):
@@ -64,6 +69,7 @@ def inspect_archive(path, volume, expected):
         for item in archive:
             name = item.name.removeprefix("./")
             parts = PurePosixPath(name).parts
+            require(PurePosixPath(name).as_posix() == name, "Noncanonical archive path")
             require(name == prefix or name.startswith(prefix + "/"), "Unexpected archive member")
             require(".." not in parts and name not in members and "\\" not in name, "Unsafe or duplicate archive member")
             require(item.isfile() or item.isdir(), "Special file requires review")
@@ -79,6 +85,28 @@ def inspect_archive(path, volume, expected):
         require(prefix + "/postmaster.pid" not in members, "Stale postmaster.pid requires review; do not remove automatically")
     print(f"PASS: {volume} checksum and archive structure; {total / 1024**2:.1f} MiB; owner {root.uid}:{root.gid}", flush=True)
     return root.uid, root.gid, root.mode & 0o777
+
+
+def normalize_archive(path, volume, destination):
+    """Emit relative PGDATA member names; do not rely on tar strip semantics."""
+    prefix = f"{PREFIX}/{volume}/_data"
+    seen = set()
+    with tarfile.open(path, "r:gz") as source, tarfile.open(
+            fileobj=destination, mode="w:gz", format=tarfile.PAX_FORMAT) as target:
+        for item in source:
+            name = item.name.removeprefix("./")
+            require(name == prefix or name.startswith(prefix + "/"), "Unexpected archive member")
+            relative = "." if name == prefix else name[len(prefix) + 1:]
+            require(PurePosixPath(relative).as_posix() == relative
+                    and not relative.startswith("/") and ".." not in PurePosixPath(relative).parts
+                    and "\\" not in relative and relative not in seen, "Unsafe relative member")
+            require(item.isfile() or item.isdir(), "Special file requires review")
+            seen.add(relative)
+            item.name = relative
+            # A PAX path override would undo the new member name.
+            item.pax_headers = {k: v for k, v in item.pax_headers.items() if k != "path"}
+            target.addfile(item, source.extractfile(item) if item.isfile() else None)
+    destination.seek(0)
 
 
 def sql(container, user, database, statement):
@@ -139,7 +167,11 @@ def verify(volume, image, user, database):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--backup", required=True, type=Path)
+    parser.add_argument("--retry-v2", action="store_true",
+                        help="Use fresh -v2 volumes and previously downloaded exact images")
     args = parser.parse_args()
+    cases = tuple((source, volume + ("-v2" if args.retry_v2 else ""), tag, user, database)
+                  for source, volume, tag, user, database in CASES)
     base = args.backup.resolve()
     require(shutil.disk_usage(base).free >= 10 * 1024**3, "Less than 10 GiB free before restore")
     manifest = {}
@@ -150,18 +182,24 @@ def main():
     require(set(manifest) == {case[0] + ".tar.gz" for case in CASES}, "Unexpected manifest contents")
     require(output("info", "--format", "{{.Host.Security.Rootless}}") == "true", "Rootless Podman required")
     metadata = {}
-    for source, volume, tag, user, database in CASES:
+    for source, volume, tag, user, database in cases:
         path = base / (source + ".tar.gz")
         metadata[volume] = inspect_archive(path, source, manifest[path.name])
         for kind, name in (("volume", volume), ("container", volume + "-check")):
             require(pod(kind, "exists", name, allowed=(0, 1)).returncode == 1,
                     f"Existing {kind} {name}; do not overwrite or retry blindly")
     images = {}
-    for source, volume, tag, user, database in CASES:
-        pod("pull", tag, timeout=1200)
-        image = output("image", "inspect", "--format", "{{.Id}}", tag)
+    for source, volume, tag, user, database in cases:
+        if args.retry_v2:
+            reference = RETRY_IMAGES[source]
+        else:
+            pod("pull", tag, timeout=1200)
+            reference = tag
+        image = output("image", "inspect", "--format", "{{.Id}}", reference)
         image = "sha256:" + image.removeprefix("sha256:")
         require(re.fullmatch(r"sha256:[a-f0-9]{64}", image) is not None, "Invalid image ID")
+        if args.retry_v2:
+            require(image == RETRY_IMAGES[source], "Previously downloaded image identity mismatch")
         uid, gid, mode = metadata[volume]
         for flag, expected in (("-u", uid), ("-g", gid)):
             actual = output("run", "--rm", "--network=none", "--pull=never", "--entrypoint", "/usr/bin/id",
@@ -170,14 +208,15 @@ def main():
         images[volume] = image
         print(f"IMAGE: {volume} {image}", flush=True)
     require(shutil.disk_usage(base).free >= 8 * 1024**3, "Less than 8 GiB free after image pulls")
-    for source, volume, tag, user, database in CASES:
+    for source, volume, tag, user, database in cases:
         uid, gid, mode = metadata[volume]
         pod("volume", "create", volume)
         dest = output("volume", "inspect", "--format", "{{.Mountpoint}}", volume)
         require(dest.startswith("/home/sddinfra/") and dest.endswith("/_data"), "Unexpected volume location")
-        with (base / (source + ".tar.gz")).open("rb") as archive:
+        with tempfile.TemporaryFile(mode="w+b", dir=base) as archive:
+            normalize_archive(base / (source + ".tar.gz"), source, archive)
             pod("unshare", "/usr/bin/tar", "-xz", "--numeric-owner", "--same-owner",
-                "--same-permissions", "--strip-components=6", "-C", dest, "-f", "-",
+                "--same-permissions", "-C", dest, "-f", "-",
                 stdin=archive, timeout=300)
         pod("unshare", "/usr/bin/chown", f"{uid}:{gid}", dest)
         pod("unshare", "/usr/bin/chmod", format(mode, "o"), dest)
