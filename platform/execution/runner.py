@@ -42,7 +42,14 @@ def main():
             return code
         return invoke([JAVA, "-ea", "-cp", str(classes), "PilotTest"])
     # Кеш зависимостей подготовлен в утверждённом образе. Сеть и загрузка запрещены.
-    return invoke([MAVEN, "-o", "-B", "-ntp", "-Dmaven.repo.local=/opt/maven-repo", "-DfailIfNoTests=true", "-DskipTests=false", "-Dmaven.test.skip=false", "verify"])
+    # Each job owns a container and a single Maven invocation. The dependency
+    # cache is immutable, so cross-process file locking is unnecessary. Retain
+    # read/write locks inside the Maven JVM instead of opening a file per artifact.
+    # Do not use the noop lock factory or relax the container's descriptor limit.
+    return invoke([MAVEN, "-o", "-B", "-ntp", "-e", "-Dmaven.repo.local=/opt/maven-repo",
+                   "-Daether.syncContext.named.factory=rwlock-local",
+                   "-Daether.syncContext.named.nameMapper=gav",
+                   "-DfailIfNoTests=true", "-DskipTests=false", "-Dmaven.test.skip=false", "verify"])
 
 
 if __name__ == "__main__":

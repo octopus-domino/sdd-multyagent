@@ -5,7 +5,7 @@
   <module name="TreeWalker">
     <module name="MissingJavadocType"><property name="scope" value="private"/></module>
     <module name="MissingJavadocMethod"><property name="scope" value="private"/><property name="allowedAnnotations" value=""/></module>
-    <module name="JavadocVariable"><property name="scope" value="private"/></module>
+    <module name="JavadocVariable"><property name="accessModifiers" value="public,protected,package,private"/></module>
     <module name="JavadocMethod"><property name="accessModifiers" value="public,protected,package,private"/></module>
     <module name="CyclomaticComplexity"><property name="max" value="15"/></module>
   </module>

@@ -1,0 +1,17 @@
+# Only LOCAL-PILOT; sha256 identifies adapter configuration, not cloud weights.
+gateway:
+  max-parallel: 1
+  models:
+    reasoning:
+      endpoint: http://127.0.0.1:8090
+      upstream-model: codex-chatgpt-pilot
+      upstream-token: ${SDD_CODEX_ADAPTER_TOKEN}
+      revision: ${SDD_CODEX_PROFILE_REVISION}
+      sha256: ${SDD_CODEX_PROFILE_SHA256}
+      approval-ref: PUBLIC-SYNTHETIC-CLOUD-PILOT
+      capability: CHAT
+      max-parallel: 1
+      max-input-bytes: 65536
+      max-output-tokens: 4096
+      embedding-dimensions: 0
+      timeout-seconds: 140

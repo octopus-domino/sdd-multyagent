@@ -15,13 +15,15 @@ class ApprovalFlowableTest {
         Map<String,String> assignments=new LinkedHashMap<>();
         for(String role:ApprovalPolicy.ROLES)assignments.put(role,role+"-human");
         var config=new ApprovalPolicy.Config(ApprovalPolicy.defaults(),assignments);
+        // Each test owns unique in-memory H2 databases. Avoid Flowable drop scripts on close:
+        // H2 2.3 rejects dropping FK-owned indexes before their constraints. No persistent data exists.
         var dmnConfig=new StandaloneDmnEngineConfiguration();
         dmnConfig.setJdbcDriver("org.h2.Driver");dmnConfig.setJdbcUrl("jdbc:h2:mem:dmn-"+id+";DB_CLOSE_DELAY=-1");
-        dmnConfig.setJdbcUsername("sa");dmnConfig.setJdbcPassword("");dmnConfig.setDatabaseSchemaUpdate("create-drop");
+        dmnConfig.setJdbcUsername("sa");dmnConfig.setJdbcPassword("");dmnConfig.setDatabaseSchemaUpdate("true");
         DmnEngine dmn=dmnConfig.buildDmnEngine();
         var processConfig=new StandaloneInMemProcessEngineConfiguration();
         processConfig.setJdbcUrl("jdbc:h2:mem:bpmn-"+id+";DB_CLOSE_DELAY=-1");
-        processConfig.setDatabaseSchemaUpdate("create-drop");processConfig.setAsyncExecutorActivate(false);
+        processConfig.setDatabaseSchemaUpdate("true");processConfig.setAsyncExecutorActivate(false);
         ProcessEngine engine=processConfig.buildProcessEngine();
         try {
             dmn.getDmnRepositoryService().createDeployment().addString("approval.dmn",ApprovalPolicy.dmn(id,config)).deploy();
@@ -55,6 +57,8 @@ class ApprovalFlowableTest {
             runtime.deleteProcessInstance(rejected,"REJECT");
             assertEquals(0,tasks.createTaskQuery().processInstanceId(rejected).count());
             assertEquals("REJECT",engine.getHistoryService().createHistoricProcessInstanceQuery().processInstanceId(rejected).singleResult().getDeleteReason());
-        } finally {engine.close();dmn.close();}
+        } finally {
+            try { engine.close(); } finally { dmn.close(); }
+        }
     }
 }
