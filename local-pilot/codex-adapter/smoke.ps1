@@ -20,7 +20,8 @@ $params = @{
     Body = [System.Text.Encoding]::UTF8.GetBytes($body)
     TimeoutSec = 145
 }
-$response = Invoke-RestMethod @params
+$raw = Invoke-WebRequest -UseBasicParsing @params
+$response = [System.Text.Encoding]::UTF8.GetString($raw.RawContentStream.ToArray()) | ConvertFrom-Json
 if ($response.choices[0].finish_reason -ne 'stop') { throw 'Unconfirmed completion.' }
 $result = $response.choices[0].message.content | ConvertFrom-Json
 if (-not $result.title -or $result.requirements.Count -ne 5) { throw 'Unexpected result structure.' }

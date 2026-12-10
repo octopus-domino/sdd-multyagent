@@ -11,5 +11,6 @@ $params = @{
     TimeoutSec = 20
     MaximumRedirection = 0
 }
-$result = Invoke-RestMethod @params
+$raw = Invoke-WebRequest -UseBasicParsing @params
+$result = [System.Text.Encoding]::UTF8.GetString($raw.RawContentStream.ToArray()) | ConvertFrom-Json
 $result | ConvertTo-Json -Depth 20

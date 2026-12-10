@@ -30,3 +30,16 @@ max_tokens передаётся как пожелание текстовой д�
 Полный локальный стенд (PostgreSQL/Flowable, Sandbox, Artifact Validation, GitHub/Kanboard, профиль калькулятора, режим учебного оператора) пока не входит в эту поставку. Существующие обязательные проверки не ослаблены.
 
 Документация: https://developers.openai.com/codex/cli/reference и https://developers.openai.com/cookbook/examples/codex/build_iterative_repair_loops_with_codex
+
+## Проверка на Windows 10.12.2026
+Пользователь подтвердил реальный HTTP smoke: код PASS, 12002 input tokens (10368 cached), 173 output tokens. Пять требований получены, JSON разобран. Отображение кириллицы в Windows PowerShell требовало явного UTF-8 декодирования; smoke обновлён. Полная цепочка Java Gateway ещё не проверена. Метрики одного вызова не являются расходом лимитов подписки или прогнозом стоимости.
+
+Из корня репозитория в том же PowerShell, где запущен адаптер:
+```powershell
+mvn.cmd -f platform/pom.xml -pl model-gateway -am package
+& .\local-pilot\codex-adapter\start-gateway.ps1
+# После фактической готовности Java-сервиса:
+Invoke-RestMethod http://127.0.0.1:8188/actuator/health
+& .\local-pilot\codex-adapter\smoke-gateway.ps1
+```
+Не закрывать исходную сессию PowerShell: токены шлюза и адаптера хранятся только в её окружении. Не передавать их в чат. При ошибке сборки не пропускать тесты. Скрипты запуска Java пока не испытаны на Windows.
