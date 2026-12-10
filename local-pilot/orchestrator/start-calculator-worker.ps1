@@ -39,14 +39,10 @@ try {
     if ($overrides.Count) { throw 'Unexpected configuration overrides; inspect variable names locally before proceeding.' }
     cmd.exe /d /c 'python.exe -B local-pilot/orchestrator/check-approvals.py 2>&1'
     if ($LASTEXITCODE -ne 0) { throw 'Approval preflight failed.' }
-    # First start checks the empty workspace and all active knowledge.
-    # If a prior attempt staged but never executed the story, verify it without creating a duplicate.
+    # Recheck the accepted knowledge and runtime passports even after a staged-run interruption.
+    cmd.exe /d /c 'python.exe -B local-pilot/orchestrator/check-calculator.py --allow-staged 2>&1'
+    if ($LASTEXITCODE -ne 0) { throw 'Calculator preflight failed.' }
     $headers = @{ Authorization = 'Bearer ' + $env:SDD_ORCHESTRATOR_OPERATE_TOKEN }
-    $page = Invoke-RestMethod -Uri 'http://127.0.0.1:8086/v1/workspace/runs?status=ALL&offset=0' -Headers $headers -TimeoutSec 10
-    if (@($page.rows).Count -eq 0) {
-        cmd.exe /d /c 'python.exe -B local-pilot/orchestrator/check-calculator.py 2>&1'
-        if ($LASTEXITCODE -ne 0) { throw 'Calculator preflight failed.' }
-    }
     cmd.exe /d /c 'python.exe -B local-pilot/orchestrator/calculator-run.py stage 2>&1'
     if ($LASTEXITCODE -ne 0) { throw 'Story staging unconfirmed; inspect existing history before retry.' }
 
