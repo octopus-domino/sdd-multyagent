@@ -76,7 +76,7 @@ public final class Workflow {
             new Step("implementation-plan","lead",Stage.DESIGN,
                     "Ревью проектных материалов, зависимости, декомпозиция, блокеры и план реализации.",List.of("requirements","architecture","test-plan","contract-tests")),
             new Step("code","developer",Stage.IMPLEMENT,
-                    "Проект читаемого Java-кода, комментариев и модульных тестов. Не заявляй о сборке или запуске.",List.of("requirements","architecture","implementation-plan")),
+                    "Проект читаемого Java-кода и документации. Опиши требования к модульным тестам; файлы тестов создаются на automated-tests. Не заявляй о сборке или запуске.",List.of("requirements","architecture","implementation-plan")),
             new Step("automated-tests","sdet",Stage.IMPLEMENT,
                     "Проект независимых автотестов по утверждённым сценариям и контракту; не изменяй ожидаемые результаты.",List.of("architecture","test-plan","contract-tests","code")),
             new Step("quality-review","qa",Stage.IMPLEMENT,
