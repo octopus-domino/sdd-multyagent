@@ -3,7 +3,7 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 COPY platform/execution/protocol.py platform/execution/runner.py /opt/sdd/
 COPY platform/artifact-validation/validator.py platform/artifact-validation/graph_rules.py platform/artifact-validation/diagnostics.py platform/artifact-validation/sphinx-conf.py /opt/sdd/validation/
-COPY schemas/typed-artifact.schema.json schemas/artifact-bundle.schema.json schemas/validation-report.schema.json /opt/sdd/validation/
+COPY schemas/typed-artifact.schema.json schemas/artifact-bundle.schema.json schemas/validation-report.schema.json schemas/architecture-model.schema.json /opt/sdd/validation/
 COPY standards/validation/policy.json standards/validation/spectral.yaml standards/validation/checkstyle.xml standards/validation/pmd.xml standards/validation/api-baselines.json /opt/sdd/validation/
 COPY standards/validation/baselines/ /opt/sdd/validation/baselines/
 USER 10001:10001

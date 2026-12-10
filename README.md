@@ -33,3 +33,8 @@
 ## Artifact Validation
 
 [Форматы, адаптеры и офлайн-запуск](platform/artifact-validation/README.md) · [ADR](architecture/ADR-platform-005.md) · [учебный пакет](examples/US-DEMO-001/typed/) · [приёмка](evaluation/artifact-validation-acceptance.md). Типизированные JSON-артефакты, обязательная проверка каждого шага и привязка тестов к исходникам. Внешние валидаторы и полный стенд требуют интеграционной приёмки.
+
+
+## Artifact Approval
+
+[Настройки и запуск P0/P1](platform/orchestrator/APPROVALS.md) · [ADR](architecture/ADR-platform-006.md) · [API](contracts/artifact-approval-api.yaml) · [приёмка](evaluation/approval-acceptance.md). Flowable BPMN/DMN, согласования 17 типов артефактов, сроки, уведомления, эскалация, делегирование, версия политики, настройки и просмотр в Workspace. Состояние PARTIAL / NOT ACCEPTED.

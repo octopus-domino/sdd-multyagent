@@ -54,7 +54,7 @@ public final class RoleRegistry {
             teamContract=new String(stream.readNBytes(16001),StandardCharsets.UTF_8);
             if(teamContract.isBlank() || teamContract.length()>16000) throw new IllegalStateException("Invalid team contract");
         } catch(IOException error) { throw new IllegalStateException("Cannot read team contract"); }
-        StringBuilder manifest=new StringBuilder("workflow-0.3-typed-artifacts|").append(settings.validationPolicySha256()).append('|').append(Workflow.hash(teamContract)).append('|').append(settings.searchMode()).append('|')
+        StringBuilder manifest=new StringBuilder("workflow-0.4-artifact-approval|").append(settings.validationPolicySha256()).append('|').append(Workflow.hash(teamContract)).append('|').append(settings.searchMode()).append('|')
                 .append(settings.maxOutputTokens()).append('|').append(Workflow.STEPS);
         result.forEach((key,value)->manifest.append('|').append(key).append(':')
                 .append(value.contractSha256()).append(':').append(value.profile()));

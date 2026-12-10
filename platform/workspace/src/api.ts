@@ -13,6 +13,15 @@ const labels: Record<string,string> = {
   "context-missing-or-invalid":"Не найден пригодный пакет знаний. Уточните вопрос или индекс источников.",
   "consultation-busy":"Исполнитель консультаций занят. Повторите вручную.",
   "runtime-busy":"Шлюз моделей занят.",
+  "approval-policy-required":"Сначала опубликуйте матрицу согласований.",
+  "approval-policy-invalid":"Матрица неполна: проверьте назначения, независимость, обязательные роли и сроки.",
+  "approval-policy-conflict":"Политика изменилась. Обновите настройки.",
+  "artifact-approvals-required":"Не все обязательные артефакты утверждены.",
+  "approval-sync-required":"Снимок изменился или задачи ещё не созданы. Актуализируйте согласования.",
+  "approval-self-review":"Автор не может заменить независимого согласующего. Проверьте назначения.",
+  "approval-task-not-current":"Задача больше не относится к актуальной редакции.",
+  "approval-revision-conflict":"Редакция изменилась. Откройте текущие материалы.",
+  "approval-external-evidence-required":"Необходимо зарегистрировать подтверждение внешнего согласования.",
   "draft-changed":"Черновик изменился. Откройте актуальную редакцию.",
 };
 export function errorText(error: unknown): string {

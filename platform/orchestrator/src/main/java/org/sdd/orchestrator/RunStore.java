@@ -130,6 +130,18 @@ public class RunStore {
         });
     }
 
+    /** Блокировка инженерного снимка для согласований и изменений этапа в одной транзакции. */
+    public Workflow.Run lock(String scope,UUID id) {
+        if(!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("Transaction required");
+        return scoped(scope,()->{
+            List<String> rows=jdbc.query("SELECT state::text FROM orchestration.run WHERE scope=? AND id=? FOR UPDATE",
+                (r,i)->r.getString(1),scope,id);
+            if(rows.isEmpty())throw new ApiError(HttpStatus.NOT_FOUND,"run-not-found");
+            return decode(rows.getFirst());
+        });
+    }
+
     /** Выбирает одну готовую историю; захват происходит отдельным сравнением версии. */
     public Workflow.Run next(String scope) {
         return scoped(scope,()->{

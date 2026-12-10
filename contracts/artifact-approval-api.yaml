@@ -1,0 +1,161 @@
+openapi: 3.0.3
+info:
+  title: Специализированное согласование артефактов
+  version: 0.1.0
+  description: Управление версионируемыми матрицами, назначениями, человеческими задачами, сроками и решениями.
+servers:
+  - url: http://127.0.0.1:8086
+security: [{bearer: []}]
+paths:
+  /v1/approvals/config:
+    get:
+      operationId: readApprovalConfig
+      responses:
+        '200': {description: Активная политика, история версий, минимальные правила и доступные полномочия}
+  /v1/approvals/policies:
+    post:
+      operationId: publishApprovalPolicy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedActive, config]
+              properties:
+                expectedActive: {type: string, nullable: true, format: uuid}
+                config: {$ref: '#/components/schemas/Config'}
+      responses:
+        '201': {description: Новая неизменяемая активная версия; действует для новых процессов}
+        '409': {description: Активная редакция изменилась}
+  /v1/approvals/policies/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readPolicyVersion
+      responses:
+        '200': {description: Версия, параметры, BPMN и DMN XML}
+  /v1/approvals/inbox:
+    get:
+      operationId: listMyApprovalTasks
+      responses:
+        '200': {description: Назначенные пользователю задачи и уведомления}
+  /v1/approvals/runs/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readRunApprovals
+      responses:
+        '200': {description: Текущие и устаревшие согласования, зависимости, исполнители, история}
+  /v1/approvals/runs/{id}/sync:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: synchronizeApprovals
+      responses:
+        '200': {description: Актуализация задач по проверенным артефактам}
+  /v1/approvals/runs/{id}/rebind:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: rebindApprovalPolicy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, expectedApprovalVersion, policyId, reason]
+              properties:
+                expectedVersion: {type: integer}
+                expectedApprovalVersion: {type: integer}
+                policyId: {type: string, format: uuid}
+                reason: {type: string, maxLength: 1000}
+      responses:
+        '200': {description: Явная смена политики с отзывом текущих задач}
+  /v1/approvals/runs/{id}/classify:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: classifySecurityImpact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedVersion, expectedApprovalVersion, securityImpact, reason]
+              properties:
+                expectedVersion: {type: integer}
+                expectedApprovalVersion: {type: integer}
+                securityImpact: {type: boolean}
+                reason: {type: string, maxLength: 1000}
+      responses:
+        '200': {description: Пересчитаны затронутые раунды по решению архитектора или ИБ}
+  /v1/approvals/runs/{id}/tasks/{taskId}/decision:
+    parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/TaskId'}]
+    post:
+      operationId: decideArtifact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revisionSha256, decision, comment]
+              properties:
+                revisionSha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+                decision: {type: string, enum: [APPROVE, REWORK, REJECT]}
+                comment: {type: string, maxLength: 1500}
+                externalRef: {type: string, maxLength: 300}
+      responses:
+        '200': {description: Решение по точной редакции}
+  /v1/approvals/runs/{id}/tasks/{taskId}/delegate:
+    parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/TaskId'}]
+    post:
+      operationId: delegateApproval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revisionSha256, assignee, reason]
+              properties:
+                revisionSha256: {type: string}
+                assignee: {type: string}
+                reason: {type: string, maxLength: 1000}
+      responses:
+        '200': {description: Делегирование без снятия независимости и обязательного контроля}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    TaskId: {name: taskId, in: path, required: true, schema: {type: string}}
+  schemas:
+    Config:
+      type: object
+      additionalProperties: false
+      required: [rules, assignees]
+      properties:
+        rules:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/Rule'}
+        assignees:
+          type: object
+          additionalProperties: {type: string}
+    Rule:
+      type: object
+      additionalProperties: false
+      required: [owner, reviewers, architectureReviewer, externalReviewer, securityReviewer, mode, dueHours, reminderMinutes, escalationHours, escalationRole, delegation]
+      properties:
+        owner: {type: string}
+        reviewers: {type: array, items: {type: string}, uniqueItems: true}
+        architectureReviewer: {type: boolean}
+        externalReviewer: {type: boolean}
+        securityReviewer: {type: boolean}
+        mode: {type: string, enum: [PARALLEL, SEQUENTIAL]}
+        dueHours: {type: integer, minimum: 1, maximum: 720}
+        reminderMinutes: {type: integer, minimum: 0, maximum: 43200}
+        escalationHours: {type: integer, minimum: 0, maximum: 720}
+        escalationRole: {type: string}
+        delegation: {type: boolean}

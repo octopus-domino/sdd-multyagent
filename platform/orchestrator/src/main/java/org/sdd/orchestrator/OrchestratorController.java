@@ -29,12 +29,14 @@ public class OrchestratorController {
     private final AgentRuntime runtime;
     /** Управляемое восстановление. */
     private final WorkflowWorker worker;
+    /** Обязательное специализированное согласование. */
+    private final ApprovalEngine approvals;
     /** Ограниченный разбор JSON. */
     private final ObjectMapper mapper;
 
     /** Подключает зависимости. */
     public OrchestratorController(Access access,OrchestratorSettings settings,RoleRegistry roles,RunStore store,
-                                  AgentRuntime runtime,WorkflowWorker worker,ObjectMapper mapper) {
+                                  AgentRuntime runtime,WorkflowWorker worker,ObjectMapper mapper,ApprovalEngine approvals) {
         this.access=access;
         this.settings=settings;
         this.roles=roles;
@@ -42,6 +44,7 @@ public class OrchestratorController {
         this.runtime=runtime;
         this.worker=worker;
         this.mapper=mapper;
+        this.approvals=approvals;
     }
 
     /** Выдаёт метаданные восьми цифровых ролей. */
@@ -54,6 +57,7 @@ public class OrchestratorController {
     /** Создаёт новую пользовательскую историю, готовую к автоматической обработке. */
     @PostMapping("/v1/runs")
     @ResponseStatus(HttpStatus.CREATED)
+    @org.springframework.transaction.annotation.Transactional
     public Map<String,Object> create(HttpServletRequest request) {
         Access.Identity actor=identity(request,"create");
         ObjectNode body=Input.read(request,mapper);
@@ -67,6 +71,7 @@ public class OrchestratorController {
         Workflow.Run run=Workflow.create(UUID.randomUUID(),Input.id(body,"storyId"),Input.id(body,"service"),
                 story,query,external.booleanValue(),actor.id(),roles.digest());
         store.insert(actor.scope(),run);
+        approvals.bindNew(actor.scope(),run);
         return summary(run);
     }
 
@@ -89,11 +94,12 @@ public class OrchestratorController {
 
     /** Утверждение или возврат: отдельные полномочия для каждой контрольной точки. */
     @PostMapping("/v1/runs/{id}/decision")
+    @org.springframework.transaction.annotation.Transactional
     public Map<String,Object> decision(@PathVariable UUID id,HttpServletRequest request) {
         Access.Identity actor=identity(request,"read");
         ObjectNode body=Input.read(request,mapper);
         Input.only(body,"expectedVersion","snapshotSha256","decision","evidenceRef","externalRef","feedback","architectureReviewRequired");
-        Workflow.Run current=store.get(actor.scope(),id);
+        Workflow.Run current=store.lock(actor.scope(),id);
         String action=Input.text(body,"decision",16);
         actor.require(action.startsWith("QA_")?"qa:IMPLEMENT":"gate:"+current.stage().name());
         checkVersion(current,body);
@@ -107,16 +113,22 @@ public class OrchestratorController {
         String snapshot=Input.text(body,"snapshotSha256",64);
         Input.rejectKeyMaterial(evidence);
         runtime.verifyContext(current);
-        if(List.of("APPROVE","QA_PASS").contains(decision)) runtime.verifyArtifacts(current);
+        if(List.of("APPROVE","QA_PASS").contains(decision)) {
+            runtime.verifyArtifacts(current);
+            approvals.requirePassed(actor.scope(),current);
+        }
         if(current.stage()==Workflow.Stage.IMPLEMENT && List.of("QA_PASS","APPROVE").contains(decision)) {
             runtime.verifyToolEvidence(current,evidence);
         }
+        if("REWORK".equals(decision))feedback=approvals.reworkFeedback(actor.scope(),current,feedback);
         Workflow.Run next;
         try { next=Workflow.decide(current,actor.id(),snapshot,decision,evidence,external,feedback,classification==null?null:classification.booleanValue()); }
         catch(IllegalStateException error) {
             throw new ApiError(HttpStatus.CONFLICT,"gate-transition-rejected");
         }
-        return save(actor,current,next);
+        Map<String,Object> result=save(actor,current,next);
+        approvals.synchronize(actor.scope(),id);
+        return result;
     }
 
     /** Повтор заблокированной задачи не изменяет историю и не сбрасывает лимиты. */

@@ -14,7 +14,7 @@ from graph_rules import graph, no_external_refs
 from diagnostics import findings
 
 ROOT = Path(__file__).resolve().parent
-POLICY_FILES = ("typed-artifact.schema.json", "artifact-bundle.schema.json", "validation-report.schema.json",
+POLICY_FILES = ("typed-artifact.schema.json", "artifact-bundle.schema.json", "validation-report.schema.json", "architecture-model.schema.json",
                 "policy.json", "spectral.yaml", "checkstyle.xml", "pmd.xml", "api-baselines.json", "sphinx-conf.py", "graph_rules.py", "diagnostics.py", "validator.py")
 METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
@@ -155,6 +155,32 @@ def sphinx_check(bundle, directory, report):
             report.add("TRC-SPHINX-EXPORT", "sphinx-needs", "ERROR", "bundle", "Экспорт графа не совпадает с исходными объектами.")
 
 
+def architecture_model_check(bundle, report):
+    """Проверяет самостоятельную модель и связи её элементов; не утверждает содержательную полноту."""
+    artifact = next((a for a in bundle["artifacts"] if a["stepId"] == "architecture"), None)
+    if artifact is None:
+        return
+    try:
+        model = strict_load(artifact["files"]["architecture-model.json"])
+        if not schema_check(model,"architecture-model.schema.json",report,"architecture-model.json"):
+            return
+        systems = {s["id"] for s in model["systems"]}
+        elements = systems | {s["id"] for s in model["services"]}
+        ids = [s["id"] for name in ("systems","services","interfaces") for s in model[name]]
+        if len(set(ids))!=len(ids) or any(s["system"] not in systems for s in model["services"]):
+            raise ValueError()
+        if any(s["from"] not in elements or s["to"] not in elements or s["from"]==s["to"]
+               for name in ("interfaces","relationships") for s in model[name]):
+            raise ValueError()
+        operation_ids=[s["operationId"] for s in model["interfaces"] if "operationId" in s]
+        nodes=[n["operationId"] for n in artifact["nodes"] if n["kind"]=="INTERFACE"]
+        if len(set(operation_ids))!=len(operation_ids) or sorted(operation_ids)!=sorted(nodes):
+            raise ValueError()
+        report.add("ARCH-MODEL","sdd","PASS","architecture-model.json","Структура и ссылки модели проверены.")
+    except (ValueError,TypeError,KeyError):
+        report.add("ARCH-MODEL","sdd","FAIL","architecture-model.json","Нарушена целостность модели или связь операций.")
+
+
 def openapi_check(bundle, directory, report):
     """Сверяет операции со связями архитектуры и запускает Spectral только на локальном JSON."""
     architecture = next((a for a in bundle["artifacts"] if a["stepId"] == "architecture"), None)
@@ -163,7 +189,7 @@ def openapi_check(bundle, directory, report):
     change = architecture["apiChange"]
     interfaces = [n for n in architecture["nodes"] if n["kind"] == "INTERFACE"]
     if change == "NONE":
-        if interfaces or architecture["files"]:
+        if interfaces or "openapi.json" in architecture["files"]:
             report.add("API-CLASSIFICATION", "sdd", "FAIL", "architecture", "Нет изменения API, но есть операции или контракт.")
         else:
             report.add("API-CLASSIFICATION", "sdd", "NOT_APPLICABLE", "architecture", "Изменение API не заявлено.")
@@ -284,6 +310,7 @@ def validate(raw):
             return report.finish()
         with tempfile.TemporaryDirectory(dir="/work" if Path("/work").is_dir() else None) as temp:
             directory = Path(temp)
+            architecture_model_check(bundle, report)
             sphinx_check(bundle, directory, report)
             openapi_check(bundle, directory, report)
             lint_files(files, directory, report)

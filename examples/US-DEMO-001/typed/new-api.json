@@ -47,19 +47,31 @@
           ]
         },
         {
+          "id": "MODEL_001",
+          "kind": "ARCH_MODEL",
+          "title": "Учебная модель",
+          "statement": "Системы, сервис и интерфейсы учебного примера.",
+          "links": [
+            "ADR_001"
+          ],
+          "file": "architecture-model.json"
+        },
+        {
           "id": "API_001",
           "kind": "INTERFACE",
           "title": "API_001",
           "statement": "Учебный объект; не утверждённая политика PKI.",
           "links": [
             "ADR_001",
-            "REQ_001"
+            "REQ_001",
+            "MODEL_001"
           ],
           "operationId": "getStatus"
         }
       ],
       "files": {
-        "openapi.json": "{\n  \"openapi\": \"3.0.3\",\n  \"info\": {\n    \"title\": \"Synthetic status API\",\n    \"version\": \"1.0.0\",\n    \"description\": \"Учебный контракт\"\n  },\n  \"servers\": [\n    {\n      \"url\": \"http://127.0.0.1:8080\"\n    }\n  ],\n  \"paths\": {\n    \"/status\": {\n      \"get\": {\n        \"operationId\": \"getStatus\",\n        \"description\": \"Возвращает учебный результат.\",\n        \"security\": [],\n        \"responses\": {\n          \"200\": {\n            \"description\": \"Учебный результат\",\n            \"content\": {\n              \"application/json\": {\n                \"schema\": {\n                  \"type\": \"object\",\n                  \"properties\": {\n                    \"status\": {\n                      \"type\": \"string\",\n                      \"enum\": [\n                        \"INDETERMINATE\"\n                      ]\n                    }\n                  },\n                  \"required\": [\n                    \"status\"\n                  ]\n                }\n              }\n            }\n          },\n          \"default\": {\n            \"description\": \"Ошибка\"\n          }\n        }\n      }\n    }\n  }\n}"
+        "openapi.json": "{\n  \"openapi\": \"3.0.3\",\n  \"info\": {\n    \"title\": \"Synthetic status API\",\n    \"version\": \"1.0.0\",\n    \"description\": \"Учебный контракт\"\n  },\n  \"servers\": [\n    {\n      \"url\": \"http://127.0.0.1:8080\"\n    }\n  ],\n  \"paths\": {\n    \"/status\": {\n      \"get\": {\n        \"operationId\": \"getStatus\",\n        \"description\": \"Возвращает учебный результат.\",\n        \"security\": [],\n        \"responses\": {\n          \"200\": {\n            \"description\": \"Учебный результат\",\n            \"content\": {\n              \"application/json\": {\n                \"schema\": {\n                  \"type\": \"object\",\n                  \"properties\": {\n                    \"status\": {\n                      \"type\": \"string\",\n                      \"enum\": [\n                        \"INDETERMINATE\"\n                      ]\n                    }\n                  },\n                  \"required\": [\n                    \"status\"\n                  ]\n                }\n              }\n            }\n          },\n          \"default\": {\n            \"description\": \"Ошибка\"\n          }\n        }\n      }\n    }\n  }\n}",
+        "architecture-model.json": "{\"schemaVersion\":\"1.0\",\"views\":[\"conceptual\",\"system_interfaces\",\"application\"],\"systems\":[{\"id\":\"DEMO_PKI\",\"name\":\"Учебная PKI\"},{\"id\":\"DEMO_CONSUMER\",\"name\":\"Учебный потребитель\"}],\"services\":[{\"id\":\"DEMO_VALIDATOR\",\"name\":\"Учебная проверка\",\"system\":\"DEMO_PKI\"}],\"interfaces\":[{\"id\":\"MODEL_IF_0\",\"from\":\"DEMO_CONSUMER\",\"to\":\"DEMO_VALIDATOR\",\"name\":\"API_001\",\"operationId\":\"getStatus\"}],\"relationships\":[]}"
       },
       "apiChange": "NEW"
     }

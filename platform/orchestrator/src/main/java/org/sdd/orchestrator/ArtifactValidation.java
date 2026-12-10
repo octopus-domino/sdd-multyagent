@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
 public final class ArtifactValidation {
     /** Единственное назначение типов каждого шага. */
     private static final Map<String,String> KINDS=Map.ofEntries(
-            Map.entry("requirements","REQUIREMENT, CRITERION"),Map.entry("architecture","ADR, INTERFACE"),
+            Map.entry("requirements","REQUIREMENT, CRITERION"),Map.entry("architecture","ADR, ARCH_MODEL, INTERFACE"),
             Map.entry("test-plan","SCENARIO"),Map.entry("contract-tests","CONTRACT_TEST"),
             Map.entry("implementation-plan","TASK"),Map.entry("code","IMPLEMENTATION"),
             Map.entry("automated-tests","AUTOTEST"),Map.entry("quality-review","REVIEW"),
@@ -47,13 +47,19 @@ public final class ArtifactValidation {
             file для IMPLEMENTATION/AUTOTEST/DEPLOYMENT. ID: латинские заглавные буквы, цифры и _, уникальны во всей истории.
             links: ID существующих узлов. Типы текущего задания: %s.
             REQUIREMENT: требование; CRITERION: критерий с исходными условиями и ожидаемым результатом, ссылка на REQUIREMENT.
-            ADR: ссылка на REQUIREMENT; INTERFACE: operationId и ссылки на ADR и REQUIREMENT.
+            ADR: ссылка на REQUIREMENT; ARCH_MODEL: ссылка на ADR, file architecture-model.json;
+            INTERFACE: operationId и ссылки на ADR, ARCH_MODEL и REQUIREMENT.
             SCENARIO: ссылка на CRITERION; CONTRACT_TEST и AUTOTEST: ссылка на SCENARIO.
             TASK и IMPLEMENTATION: ссылка на REQUIREMENT; REVIEW: ссылки на проверяемые узлы.
             DEPLOYMENT: ссылка на IMPLEMENTATION; RUNBOOK: ссылка на DEPLOYMENT.
             Каждое требование должно иметь критерий, каждый критерий — сценарий, каждое требование — реализацию,
             каждый сценарий — автотест к концу соответствующего задания.
             files: объект путь -> текст, пустой {} для документов.
+            Архитектурный шаг обязательно содержит ARCH_MODEL и architecture-model.json:
+            schemaVersion 1.0, views [conceptual, system_interfaces, application], systems [{id,name}],
+            services [{id,name,system}], interfaces [{id,from,to,name,operationId?}], relationships [{from,to,description}].
+            Идентификаторы элементов уникальны; service.system ссылается на systems; from/to на systems/services.
+            Операции модели соответствуют INTERFACE. Даже без изменения API описывается модель затронутого сервиса.
             Только архитектура: apiChange NONE/NEW/MODIFIED; при NEW/MODIFIED обязателен openapi.json с operationId,
             соответствующими узлам INTERFACE. Для других шагов apiChange NONE.
             Код: src/main/java/...java; автотесты: src/test/java/...java; поставка: deploy/...sh.

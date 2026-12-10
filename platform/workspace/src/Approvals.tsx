@@ -3,6 +3,9 @@ import {api,errorText} from "./api";
 import {allowedActions,currentQA,stageNames} from "./view-model";
 import type {Action,Details,Identity,Receipt} from "./types";
 import {ValidationReport} from "./ValidationReport";
+import {usePoll} from "./usePoll";
+import {approvalsReady} from "./approval-model";
+import type {RunApprovalView} from "./approval-types";
 
 const actionNames:Record<Action,string>={APPROVE:"Утвердить этап",REWORK:"Вернуть на доработку",QA_PASS:"Подтвердить проверки QA",QA_FAIL:"Зафиксировать отрицательную оценку QA"};
 /** Показывает только реальные данные квитанции, не вычисляет успешность из текста агента. */
@@ -31,7 +34,9 @@ export function Evidence({token,details}:{token:string;details:Details}){
 export function Approval({token,me,details,onChanged}:{token:string;me:Identity;details:Details;onChanged:()=>void}){
   const s=details.summary;
   const allValidated=details.drafts.length>0&&details.drafts.every(d=>d.validation?.status==="PASS"&&!!d.validation.receiptId);
-  const actions=allowedActions(me,s,details.creator).filter(a=>allValidated||a==="REWORK"||a==="QA_FAIL");
+  const specialized=usePoll<RunApprovalView>(token,"/v1/approvals/runs/"+s.id,s.version);
+  const allApproved=approvalsReady(specialized.data,s.version);
+  const actions=allowedActions(me,s,details.creator).filter(a=>allValidated&&allApproved||a==="REWORK"||a==="QA_FAIL");
   const qa=currentQA(s);
   const [action,setAction]=useState<Action>(actions[0]??"REWORK");
   const [evidence,setEvidence]=useState(""),[external,setExternal]=useState(""),[feedback,setFeedback]=useState("");
@@ -62,6 +67,7 @@ export function Approval({token,me,details,onChanged}:{token:string;me:Identity;
   return <section className="panel approval-panel"><span className="eyebrow">Контрольная точка · {s.stage==="DESIGN"?"G-DESIGN":s.stage==="IMPLEMENT"?"G-IMPLEMENT":"G-RELEASE"}</span>
     <h2>{stageNames[s.stage]}</h2><p className="muted">Редакция процесса {s.version} · снимок <span className="mono wrap">{s.snapshotSha256}</span></p>
     {s.stage==="IMPLEMENT"&&<div className="notice"><strong>Владелец технической готовности — ИТ-лид.</strong><p>QA подтверждает проверки отдельно. ИТ-лид не может утвердить этап без независимого QA_PASS по той же квитанции. Архитектор участвует по применимости.</p><p>Оценка QA: <strong>{qa?qa.decision+" · "+qa.actor:"Не зафиксирована"}</strong></p></div>}
+    {!allApproved&&<p className="notice error">Не завершены специализированные согласования. Проверьте раздел «Согласования артефактов».</p>}
     {!allValidated&&<p className="notice error">Не подтверждены обязательные проверки формата текущих артефактов. Положительные решения недоступны.</p>}
     {!actions.length?<p className="muted">Для текущего состояния и вашей учётной записи нет доступных решений.</p>:<form className="form-grid" onSubmit={submit}>
       <label>Решение<select value={action} onChange={e=>{setAction(e.target.value as Action);setError("");}}>{actions.map(a=><option key={a} value={a}>{actionNames[a]}</option>)}</select></label>
