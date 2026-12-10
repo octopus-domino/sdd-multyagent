@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Overview_Definitions" targetNamespace="urn:sdd:process:design">
+<bpmn:process id="SDD_Overview" name="SDD — сквозной процесс команды (проект шаблона)" isExecutable="false"><bpmn:documentation>Черновой шаблон для именованной области Kaneo. Подпроцессы редактируются отдельно. Утверждены только исходная история, цикл ТЗ, декомпозиция после ТЗ, рабочие задачи Kaneo и PR-цикл. Остальные маршруты требуют согласования владельца.</bpmn:documentation>
+<bpmn:laneSet id="SDD_Overview_lanes">
+<bpmn:lane id="SDD_Overview_lane0" name="Владелец продукта">
+<bpmn:flowNodeRef>SDD_Overview_start</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Overview_story</bpmn:flowNodeRef>
+</bpmn:lane>
+<bpmn:lane id="SDD_Overview_lane1" name="Аналитик">
+<bpmn:flowNodeRef>SDD_Overview_req</bpmn:flowNodeRef>
+</bpmn:lane>
+<bpmn:lane id="SDD_Overview_lane2" name="Тимлид">
+<bpmn:flowNodeRef>SDD_Overview_decomp</bpmn:flowNodeRef>
+</bpmn:lane>
+<bpmn:lane id="SDD_Overview_lane3" name="Инженерная команда">
+<bpmn:flowNodeRef>SDD_Overview_design</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Overview_implementation</bpmn:flowNodeRef>
+</bpmn:lane>
+<bpmn:lane id="SDD_Overview_lane4" name="ИТ-лид / эксплуатация">
+<bpmn:flowNodeRef>SDD_Overview_release</bpmn:flowNodeRef>
+</bpmn:lane>
+<bpmn:lane id="SDD_Overview_lane5" name="Kaneo / Flowable">
+<bpmn:flowNodeRef>SDD_Overview_done</bpmn:flowNodeRef>
+</bpmn:lane>
+</bpmn:laneSet>
+<bpmn:startEvent id="SDD_Overview_start" name="Потребность">
+<bpmn:outgoing>SDD_Overview_f0</bpmn:outgoing>
+</bpmn:startEvent>
+<bpmn:userTask id="SDD_Overview_story" name="Опубликовать историю в Kaneo">
+<bpmn:documentation>Автор — владелец продукта; без отдельного согласования story.
+Выход: Story ID, исходная постановка</bpmn:documentation>
+<bpmn:incoming>SDD_Overview_f0</bpmn:incoming>
+<bpmn:outgoing>SDD_Overview_f1</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:dataObject id="SDD_Overview_story_data"/>
+<bpmn:dataObjectReference id="SDD_Overview_story_out" name="Story ID, исходная постановка" dataObjectRef="SDD_Overview_story_data"/>
+<bpmn:callActivity id="SDD_Overview_req" name="P01–P02. Подготовить и согласовать ТЗ" calledElement="SDD_Requirements">
+<bpmn:documentation>См. SDD_Requirements
+Выход: Утверждённое ТЗ в задаче Kaneo</bpmn:documentation>
+<bpmn:incoming>SDD_Overview_f1</bpmn:incoming>
+<bpmn:outgoing>SDD_Overview_f2</bpmn:outgoing>
+</bpmn:callActivity>
+<bpmn:dataObject id="SDD_Overview_req_data"/>
+<bpmn:dataObjectReference id="SDD_Overview_req_out" name="Утверждённое ТЗ в задаче Kaneo" dataObjectRef="SDD_Overview_req_data"/>
+<bpmn:callActivity id="SDD_Overview_decomp" name="P05. Декомпозировать ТЗ" calledElement="SDD_Decomposition">
+<bpmn:documentation>См. SDD_Decomposition
+Выход: Принятый перечень задач всех ролей в Kaneo</bpmn:documentation>
+<bpmn:incoming>SDD_Overview_f2</bpmn:incoming>
+<bpmn:outgoing>SDD_Overview_f3</bpmn:outgoing>
+</bpmn:callActivity>
+<bpmn:dataObject id="SDD_Overview_decomp_data"/>
+<bpmn:dataObjectReference id="SDD_Overview_decomp_out" name="Принятый перечень задач всех ролей в Kaneo" dataObjectRef="SDD_Overview_decomp_data"/>
+<bpmn:callActivity id="SDD_Overview_design" name="P03–P04. Проектирование" calledElement="SDD_Design">
+<bpmn:documentation>Порядок проектных работ — проект для обсуждения. См. SDD_Design.
+Выход: ADR, модель, API, тестовый план</bpmn:documentation>
+<bpmn:incoming>SDD_Overview_f3</bpmn:incoming>
+<bpmn:outgoing>SDD_Overview_f4</bpmn:outgoing>
+</bpmn:callActivity>
+<bpmn:dataObject id="SDD_Overview_design_data"/>
+<bpmn:dataObjectReference id="SDD_Overview_design_out" name="ADR, модель, API, тестовый план" dataObjectRef="SDD_Overview_design_data"/>
+<bpmn:callActivity id="SDD_Overview_implementation" name="P06–P09. Реализация и приёмка PR" calledElement="SDD_Implementation">
+<bpmn:documentation>См. SDD_Implementation
+Выход: Принятый PR, доказательства проверок</bpmn:documentation>
+<bpmn:incoming>SDD_Overview_f4</bpmn:incoming>
+<bpmn:outgoing>SDD_Overview_f5</bpmn:outgoing>
+</bpmn:callActivity>
+<bpmn:dataObject id="SDD_Overview_implementation_data"/>
+<bpmn:dataObjectReference id="SDD_Overview_implementation_out" name="Принятый PR, доказательства проверок" dataObjectRef="SDD_Overview_implementation_data"/>
+<bpmn:callActivity id="SDD_Overview_release" name="P10–P12. Подготовка выпуска и поставка" calledElement="SDD_Release">
+<bpmn:documentation>См. SDD_Release. Не разрешает автоматическую промышленную поставку.
+Выход: Комплект выпуска; подтверждение поставки при допуске</bpmn:documentation>
+<bpmn:incoming>SDD_Overview_f5</bpmn:incoming>
+<bpmn:outgoing>SDD_Overview_f6</bpmn:outgoing>
+</bpmn:callActivity>
+<bpmn:dataObject id="SDD_Overview_release_data"/>
+<bpmn:dataObjectReference id="SDD_Overview_release_out" name="Комплект выпуска; подтверждение поставки при допуске" dataObjectRef="SDD_Overview_release_data"/>
+<bpmn:endEvent id="SDD_Overview_done" name="Завершение истории">
+<bpmn:incoming>SDD_Overview_f6</bpmn:incoming>
+</bpmn:endEvent>
+<bpmn:sequenceFlow id="SDD_Overview_f0" sourceRef="SDD_Overview_start" targetRef="SDD_Overview_story"/>
+<bpmn:sequenceFlow id="SDD_Overview_f1" sourceRef="SDD_Overview_story" targetRef="SDD_Overview_req"/>
+<bpmn:sequenceFlow id="SDD_Overview_f2" sourceRef="SDD_Overview_req" targetRef="SDD_Overview_decomp"/>
+<bpmn:sequenceFlow id="SDD_Overview_f3" sourceRef="SDD_Overview_decomp" targetRef="SDD_Overview_design"/>
+<bpmn:sequenceFlow id="SDD_Overview_f4" sourceRef="SDD_Overview_design" targetRef="SDD_Overview_implementation"/>
+<bpmn:sequenceFlow id="SDD_Overview_f5" sourceRef="SDD_Overview_implementation" targetRef="SDD_Overview_release"/>
+<bpmn:sequenceFlow id="SDD_Overview_f6" sourceRef="SDD_Overview_release" targetRef="SDD_Overview_done"/>
+<bpmn:association id="SDD_Overview_story_assoc" sourceRef="SDD_Overview_story" targetRef="SDD_Overview_story_out" associationDirection="One"/>
+<bpmn:association id="SDD_Overview_req_assoc" sourceRef="SDD_Overview_req" targetRef="SDD_Overview_req_out" associationDirection="One"/>
+<bpmn:association id="SDD_Overview_decomp_assoc" sourceRef="SDD_Overview_decomp" targetRef="SDD_Overview_decomp_out" associationDirection="One"/>
+<bpmn:association id="SDD_Overview_design_assoc" sourceRef="SDD_Overview_design" targetRef="SDD_Overview_design_out" associationDirection="One"/>
+<bpmn:association id="SDD_Overview_implementation_assoc" sourceRef="SDD_Overview_implementation" targetRef="SDD_Overview_implementation_out" associationDirection="One"/>
+<bpmn:association id="SDD_Overview_release_assoc" sourceRef="SDD_Overview_release" targetRef="SDD_Overview_release_out" associationDirection="One"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="SDD_Overview_diagram"><bpmndi:BPMNPlane id="SDD_Overview_plane" bpmnElement="SDD_Overview">
+<bpmndi:BPMNShape id="SDD_Overview_lane0_di" bpmnElement="SDD_Overview_lane0" isHorizontal="true"><dc:Bounds x="20" y="55" width="2274" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_lane1_di" bpmnElement="SDD_Overview_lane1" isHorizontal="true"><dc:Bounds x="20" y="265" width="2274" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_lane2_di" bpmnElement="SDD_Overview_lane2" isHorizontal="true"><dc:Bounds x="20" y="475" width="2274" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_lane3_di" bpmnElement="SDD_Overview_lane3" isHorizontal="true"><dc:Bounds x="20" y="685" width="2274" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_lane4_di" bpmnElement="SDD_Overview_lane4" isHorizontal="true"><dc:Bounds x="20" y="895" width="2274" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_lane5_di" bpmnElement="SDD_Overview_lane5" isHorizontal="true"><dc:Bounds x="20" y="1105" width="2274" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_start_di" bpmnElement="SDD_Overview_start"><dc:Bounds x="246" y="99" width="38" height="38"/>
+<bpmndi:BPMNLabel><dc:Bounds x="200" y="142" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_story_di" bpmnElement="SDD_Overview_story"><dc:Bounds x="440" y="91" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_story_out_di" bpmnElement="SDD_Overview_story_out"><dc:Bounds x="450" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="494" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Overview_story_assoc_di" bpmnElement="SDD_Overview_story_assoc"><di:waypoint x="468" y="165"/><di:waypoint x="468" y="183"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Overview_req_di" bpmnElement="SDD_Overview_req" isExpanded="false"><dc:Bounds x="710" y="301" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_req_out_di" bpmnElement="SDD_Overview_req_out"><dc:Bounds x="720" y="393" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="764" y="393" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Overview_req_assoc_di" bpmnElement="SDD_Overview_req_assoc"><di:waypoint x="738" y="375"/><di:waypoint x="738" y="393"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Overview_decomp_di" bpmnElement="SDD_Overview_decomp" isExpanded="false"><dc:Bounds x="980" y="511" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_decomp_out_di" bpmnElement="SDD_Overview_decomp_out"><dc:Bounds x="990" y="603" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1034" y="603" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Overview_decomp_assoc_di" bpmnElement="SDD_Overview_decomp_assoc"><di:waypoint x="1008" y="585"/><di:waypoint x="1008" y="603"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Overview_design_di" bpmnElement="SDD_Overview_design" isExpanded="false"><dc:Bounds x="1250" y="721" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_design_out_di" bpmnElement="SDD_Overview_design_out"><dc:Bounds x="1260" y="813" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1304" y="813" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Overview_design_assoc_di" bpmnElement="SDD_Overview_design_assoc"><di:waypoint x="1278" y="795"/><di:waypoint x="1278" y="813"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Overview_implementation_di" bpmnElement="SDD_Overview_implementation" isExpanded="false"><dc:Bounds x="1520" y="721" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_implementation_out_di" bpmnElement="SDD_Overview_implementation_out"><dc:Bounds x="1530" y="813" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1574" y="813" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Overview_implementation_assoc_di" bpmnElement="SDD_Overview_implementation_assoc"><di:waypoint x="1548" y="795"/><di:waypoint x="1548" y="813"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Overview_release_di" bpmnElement="SDD_Overview_release" isExpanded="false"><dc:Bounds x="1790" y="931" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Overview_release_out_di" bpmnElement="SDD_Overview_release_out"><dc:Bounds x="1800" y="1023" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1844" y="1023" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Overview_release_assoc_di" bpmnElement="SDD_Overview_release_assoc"><di:waypoint x="1818" y="1005"/><di:waypoint x="1818" y="1023"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Overview_done_di" bpmnElement="SDD_Overview_done"><dc:Bounds x="2136" y="1149" width="38" height="38"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2090" y="1192" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Overview_f0_di" bpmnElement="SDD_Overview_f0">
+<di:waypoint x="284" y="118"/>
+<di:waypoint x="362" y="118"/>
+<di:waypoint x="362" y="128"/>
+<di:waypoint x="440" y="128"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Overview_f1_di" bpmnElement="SDD_Overview_f1">
+<di:waypoint x="646" y="128"/>
+<di:waypoint x="678" y="128"/>
+<di:waypoint x="678" y="338"/>
+<di:waypoint x="710" y="338"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Overview_f2_di" bpmnElement="SDD_Overview_f2">
+<di:waypoint x="916" y="338"/>
+<di:waypoint x="948" y="338"/>
+<di:waypoint x="948" y="548"/>
+<di:waypoint x="980" y="548"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Overview_f3_di" bpmnElement="SDD_Overview_f3">
+<di:waypoint x="1186" y="548"/>
+<di:waypoint x="1218" y="548"/>
+<di:waypoint x="1218" y="758"/>
+<di:waypoint x="1250" y="758"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Overview_f4_di" bpmnElement="SDD_Overview_f4">
+<di:waypoint x="1456" y="758"/>
+<di:waypoint x="1520" y="758"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Overview_f5_di" bpmnElement="SDD_Overview_f5">
+<di:waypoint x="1726" y="758"/>
+<di:waypoint x="1758" y="758"/>
+<di:waypoint x="1758" y="968"/>
+<di:waypoint x="1790" y="968"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Overview_f6_di" bpmnElement="SDD_Overview_f6">
+<di:waypoint x="1996" y="968"/>
+<di:waypoint x="2066" y="968"/>
+<di:waypoint x="2066" y="1168"/>
+<di:waypoint x="2136" y="1168"/>
+</bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>

@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Decomposition_Definitions" targetNamespace="urn:sdd:process:design">
+<bpmn:process id="SDD_Decomposition" name="P05 — отдельная декомпозиция после согласования ТЗ" isExecutable="false"><bpmn:documentation>Обязательны отдельная задача и ответственность тимлида после согласованного ТЗ. Вариант агентского проекта и маршрут ревью — предварительный.</bpmn:documentation>
+<bpmn:laneSet id="SDD_Decomposition_lanes">
+<bpmn:lane id="SDD_Decomposition_lane0" name="Kaneo / технический исполнитель">
+<bpmn:flowNodeRef>SDD_Decomposition_start</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Decomposition_task</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Decomposition_publish</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Decomposition_done</bpmn:flowNodeRef>
+</bpmn:lane>
+<bpmn:lane id="SDD_Decomposition_lane1" name="Тимлид — агент (предложение)">
+<bpmn:flowNodeRef>SDD_Decomposition_plan</bpmn:flowNodeRef>
+</bpmn:lane>
+<bpmn:lane id="SDD_Decomposition_lane2" name="Тимлид — человек">
+<bpmn:flowNodeRef>SDD_Decomposition_review</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Decomposition_decision</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Decomposition_stop</bpmn:flowNodeRef>
+</bpmn:lane>
+</bpmn:laneSet>
+<bpmn:startEvent id="SDD_Decomposition_start" name="ТЗ утверждено">
+<bpmn:outgoing>SDD_Decomposition_f0</bpmn:outgoing>
+</bpmn:startEvent>
+<bpmn:serviceTask id="SDD_Decomposition_task" name="Создать задачу декомпозиции">
+<bpmn:documentation>Связана с точной редакцией ТЗ; без утверждённого ТЗ запуск запрещён.
+Выход: Kaneo task ID</bpmn:documentation>
+<bpmn:incoming>SDD_Decomposition_f0</bpmn:incoming>
+<bpmn:outgoing>SDD_Decomposition_f1</bpmn:outgoing>
+</bpmn:serviceTask>
+<bpmn:dataObject id="SDD_Decomposition_task_data"/>
+<bpmn:dataObjectReference id="SDD_Decomposition_task_out" name="Kaneo task ID" dataObjectRef="SDD_Decomposition_task_data"/>
+<bpmn:serviceTask id="SDD_Decomposition_plan" name="Подготовить проект перечня задач">
+<bpmn:documentation>Предлагаемый цифровой исполнитель: тимлид. Требования, роль, входы, выходы, зависимости, критерии.
+Выход: Проект декомпозиции</bpmn:documentation>
+<bpmn:incoming>SDD_Decomposition_f1</bpmn:incoming>
+<bpmn:incoming>SDD_Decomposition_f4</bpmn:incoming>
+<bpmn:outgoing>SDD_Decomposition_f2</bpmn:outgoing>
+</bpmn:serviceTask>
+<bpmn:dataObject id="SDD_Decomposition_plan_data"/>
+<bpmn:dataObjectReference id="SDD_Decomposition_plan_out" name="Проект декомпозиции" dataObjectRef="SDD_Decomposition_plan_data"/>
+<bpmn:userTask id="SDD_Decomposition_review" name="Проверить, дополнить и принять декомпозицию">
+<bpmn:documentation>Тимлид несёт итоговую ответственность. Может сам изменить список или вернуть агенту.
+Выход: Редакция перечня задач и решение</bpmn:documentation>
+<bpmn:incoming>SDD_Decomposition_f2</bpmn:incoming>
+<bpmn:outgoing>SDD_Decomposition_f3</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:dataObject id="SDD_Decomposition_review_data"/>
+<bpmn:dataObjectReference id="SDD_Decomposition_review_out" name="Редакция перечня задач и решение" dataObjectRef="SDD_Decomposition_review_data"/>
+<bpmn:exclusiveGateway id="SDD_Decomposition_decision" name="Решение?">
+<bpmn:incoming>SDD_Decomposition_f3</bpmn:incoming>
+<bpmn:outgoing>SDD_Decomposition_f4</bpmn:outgoing>
+<bpmn:outgoing>SDD_Decomposition_f5</bpmn:outgoing>
+<bpmn:outgoing>SDD_Decomposition_f6</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:serviceTask id="SDD_Decomposition_publish" name="Создать связанные задачи всех нужных ролей">
+<bpmn:documentation>Идемпотентно; не создавать задачи неприменимых ролей. Входы и выходы привязаны к ТЗ.
+Выход: Kaneo task IDs, связи, критерии</bpmn:documentation>
+<bpmn:incoming>SDD_Decomposition_f5</bpmn:incoming>
+<bpmn:outgoing>SDD_Decomposition_f7</bpmn:outgoing>
+</bpmn:serviceTask>
+<bpmn:dataObject id="SDD_Decomposition_publish_data"/>
+<bpmn:dataObjectReference id="SDD_Decomposition_publish_out" name="Kaneo task IDs, связи, критерии" dataObjectRef="SDD_Decomposition_publish_data"/>
+<bpmn:endEvent id="SDD_Decomposition_done" name="Декомпозиция принята">
+<bpmn:incoming>SDD_Decomposition_f7</bpmn:incoming>
+</bpmn:endEvent>
+<bpmn:endEvent id="SDD_Decomposition_stop" name="Декомпозиция отклонена">
+<bpmn:incoming>SDD_Decomposition_f6</bpmn:incoming>
+</bpmn:endEvent>
+<bpmn:sequenceFlow id="SDD_Decomposition_f0" sourceRef="SDD_Decomposition_start" targetRef="SDD_Decomposition_task"/>
+<bpmn:sequenceFlow id="SDD_Decomposition_f1" sourceRef="SDD_Decomposition_task" targetRef="SDD_Decomposition_plan"/>
+<bpmn:sequenceFlow id="SDD_Decomposition_f2" sourceRef="SDD_Decomposition_plan" targetRef="SDD_Decomposition_review"/>
+<bpmn:sequenceFlow id="SDD_Decomposition_f3" sourceRef="SDD_Decomposition_review" targetRef="SDD_Decomposition_decision"/>
+<bpmn:sequenceFlow id="SDD_Decomposition_f4" sourceRef="SDD_Decomposition_decision" targetRef="SDD_Decomposition_plan" name="На доработку с правками"/>
+<bpmn:sequenceFlow id="SDD_Decomposition_f5" sourceRef="SDD_Decomposition_decision" targetRef="SDD_Decomposition_publish" name="Принять"/>
+<bpmn:sequenceFlow id="SDD_Decomposition_f6" sourceRef="SDD_Decomposition_decision" targetRef="SDD_Decomposition_stop" name="Отклонить"/>
+<bpmn:sequenceFlow id="SDD_Decomposition_f7" sourceRef="SDD_Decomposition_publish" targetRef="SDD_Decomposition_done"/>
+<bpmn:association id="SDD_Decomposition_task_assoc" sourceRef="SDD_Decomposition_task" targetRef="SDD_Decomposition_task_out" associationDirection="One"/>
+<bpmn:association id="SDD_Decomposition_plan_assoc" sourceRef="SDD_Decomposition_plan" targetRef="SDD_Decomposition_plan_out" associationDirection="One"/>
+<bpmn:association id="SDD_Decomposition_review_assoc" sourceRef="SDD_Decomposition_review" targetRef="SDD_Decomposition_review_out" associationDirection="One"/>
+<bpmn:association id="SDD_Decomposition_publish_assoc" sourceRef="SDD_Decomposition_publish" targetRef="SDD_Decomposition_publish_out" associationDirection="One"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="SDD_Decomposition_diagram"><bpmndi:BPMNPlane id="SDD_Decomposition_plane" bpmnElement="SDD_Decomposition">
+<bpmndi:BPMNShape id="SDD_Decomposition_lane0_di" bpmnElement="SDD_Decomposition_lane0" isHorizontal="true"><dc:Bounds x="20" y="55" width="2274" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Decomposition_lane1_di" bpmnElement="SDD_Decomposition_lane1" isHorizontal="true"><dc:Bounds x="20" y="265" width="2274" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Decomposition_lane2_di" bpmnElement="SDD_Decomposition_lane2" isHorizontal="true"><dc:Bounds x="20" y="475" width="2274" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Decomposition_start_di" bpmnElement="SDD_Decomposition_start"><dc:Bounds x="246" y="99" width="38" height="38"/>
+<bpmndi:BPMNLabel><dc:Bounds x="200" y="142" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Decomposition_task_di" bpmnElement="SDD_Decomposition_task"><dc:Bounds x="440" y="91" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Decomposition_task_out_di" bpmnElement="SDD_Decomposition_task_out"><dc:Bounds x="450" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="494" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Decomposition_task_assoc_di" bpmnElement="SDD_Decomposition_task_assoc"><di:waypoint x="468" y="165"/><di:waypoint x="468" y="183"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Decomposition_plan_di" bpmnElement="SDD_Decomposition_plan"><dc:Bounds x="710" y="301" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Decomposition_plan_out_di" bpmnElement="SDD_Decomposition_plan_out"><dc:Bounds x="720" y="393" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="764" y="393" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Decomposition_plan_assoc_di" bpmnElement="SDD_Decomposition_plan_assoc"><di:waypoint x="738" y="375"/><di:waypoint x="738" y="393"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Decomposition_review_di" bpmnElement="SDD_Decomposition_review"><dc:Bounds x="980" y="511" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Decomposition_review_out_di" bpmnElement="SDD_Decomposition_review_out"><dc:Bounds x="990" y="603" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1034" y="603" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Decomposition_review_assoc_di" bpmnElement="SDD_Decomposition_review_assoc"><di:waypoint x="1008" y="585"/><di:waypoint x="1008" y="603"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Decomposition_decision_di" bpmnElement="SDD_Decomposition_decision"><dc:Bounds x="1326" y="519" width="54" height="54"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1280" y="578" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Decomposition_publish_di" bpmnElement="SDD_Decomposition_publish"><dc:Bounds x="1520" y="91" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Decomposition_publish_out_di" bpmnElement="SDD_Decomposition_publish_out"><dc:Bounds x="1530" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1574" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Decomposition_publish_assoc_di" bpmnElement="SDD_Decomposition_publish_assoc"><di:waypoint x="1548" y="165"/><di:waypoint x="1548" y="183"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Decomposition_done_di" bpmnElement="SDD_Decomposition_done"><dc:Bounds x="1866" y="99" width="38" height="38"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1820" y="142" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Decomposition_stop_di" bpmnElement="SDD_Decomposition_stop"><dc:Bounds x="2136" y="519" width="38" height="38"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2090" y="562" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f0_di" bpmnElement="SDD_Decomposition_f0">
+<di:waypoint x="284" y="118"/>
+<di:waypoint x="362" y="118"/>
+<di:waypoint x="362" y="128"/>
+<di:waypoint x="440" y="128"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f1_di" bpmnElement="SDD_Decomposition_f1">
+<di:waypoint x="646" y="128"/>
+<di:waypoint x="678" y="128"/>
+<di:waypoint x="678" y="338"/>
+<di:waypoint x="710" y="338"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f2_di" bpmnElement="SDD_Decomposition_f2">
+<di:waypoint x="916" y="338"/>
+<di:waypoint x="948" y="338"/>
+<di:waypoint x="948" y="548"/>
+<di:waypoint x="980" y="548"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f3_di" bpmnElement="SDD_Decomposition_f3">
+<di:waypoint x="1186" y="548"/>
+<di:waypoint x="1256" y="548"/>
+<di:waypoint x="1256" y="546"/>
+<di:waypoint x="1326" y="546"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f4_di" bpmnElement="SDD_Decomposition_f4">
+<di:waypoint x="1353" y="519"/>
+<di:waypoint x="1353" y="284"/>
+<di:waypoint x="813" y="284"/>
+<di:waypoint x="813" y="301"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1018" y="256" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f5_di" bpmnElement="SDD_Decomposition_f5">
+<di:waypoint x="1380" y="546"/>
+<di:waypoint x="1450" y="546"/>
+<di:waypoint x="1450" y="128"/>
+<di:waypoint x="1520" y="128"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1385" y="309" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f6_di" bpmnElement="SDD_Decomposition_f6">
+<di:waypoint x="1380" y="546"/>
+<di:waypoint x="1758" y="546"/>
+<di:waypoint x="1758" y="538"/>
+<di:waypoint x="2136" y="538"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1693" y="514" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f7_di" bpmnElement="SDD_Decomposition_f7">
+<di:waypoint x="1726" y="128"/>
+<di:waypoint x="1796" y="128"/>
+<di:waypoint x="1796" y="118"/>
+<di:waypoint x="1866" y="118"/>
+</bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>

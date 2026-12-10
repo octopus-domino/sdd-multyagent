@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Support_Definitions" targetNamespace="urn:sdd:process:design">
+<bpmn:process id="SDD_Support" name="P13–P20 — каталог связанных вспомогательных процессов (проект)" isExecutable="false"><bpmn:documentation>Каталог независимых процессов, не обязательная линейная цепочка. Маршруты остальных ролей не утверждены и не должны исполняться автоматически.</bpmn:documentation>
+<bpmn:laneSet id="SDD_Support_lanes">
+<bpmn:lane id="SDD_Support_lane0" name="Инициатор / ответственный человек">
+<bpmn:flowNodeRef>SDD_Support_start</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Support_route</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Support_incident</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Support_knowledge</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Support_roles</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Support_recovery</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Support_end</bpmn:flowNodeRef>
+</bpmn:lane>
+<bpmn:lane id="SDD_Support_lane1" name="Flowable / технический исполнитель">
+<bpmn:flowNodeRef>SDD_Support_change</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Support_work</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Support_integrations</bpmn:flowNodeRef>
+<bpmn:flowNodeRef>SDD_Support_audit</bpmn:flowNodeRef>
+</bpmn:lane>
+</bpmn:laneSet>
+<bpmn:startEvent id="SDD_Support_start" name="Событие или запрос">
+<bpmn:outgoing>SDD_Support_f0</bpmn:outgoing>
+</bpmn:startEvent>
+<bpmn:exclusiveGateway id="SDD_Support_route" name="Тип процесса">
+<bpmn:incoming>SDD_Support_f0</bpmn:incoming>
+<bpmn:outgoing>SDD_Support_f1</bpmn:outgoing>
+<bpmn:outgoing>SDD_Support_f3</bpmn:outgoing>
+<bpmn:outgoing>SDD_Support_f5</bpmn:outgoing>
+<bpmn:outgoing>SDD_Support_f7</bpmn:outgoing>
+<bpmn:outgoing>SDD_Support_f9</bpmn:outgoing>
+<bpmn:outgoing>SDD_Support_f11</bpmn:outgoing>
+<bpmn:outgoing>SDD_Support_f13</bpmn:outgoing>
+<bpmn:outgoing>SDD_Support_f15</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:subProcess id="SDD_Support_incident" name="P13. Инцидент и сопровождение">
+<bpmn:documentation>Ответственный: Сопровождение / DevOps. Детальный маршрут не утверждён.
+Выход: Инцидент Kaneo, доказательства восстановления</bpmn:documentation>
+<bpmn:incoming>SDD_Support_f1</bpmn:incoming>
+<bpmn:outgoing>SDD_Support_f2</bpmn:outgoing>
+</bpmn:subProcess>
+<bpmn:dataObject id="SDD_Support_incident_data"/>
+<bpmn:dataObjectReference id="SDD_Support_incident_out" name="Инцидент Kaneo, доказательства восстановления" dataObjectRef="SDD_Support_incident_data"/>
+<bpmn:subProcess id="SDD_Support_change" name="P14. Управление изменениями">
+<bpmn:documentation>Ответственный: Владелец продукта / предметный владелец. Детальный маршрут не утверждён.
+Выход: Change request, анализ влияния, новый baseline</bpmn:documentation>
+<bpmn:incoming>SDD_Support_f3</bpmn:incoming>
+<bpmn:outgoing>SDD_Support_f4</bpmn:outgoing>
+</bpmn:subProcess>
+<bpmn:dataObject id="SDD_Support_change_data"/>
+<bpmn:dataObjectReference id="SDD_Support_change_out" name="Change request, анализ влияния, новый baseline" dataObjectRef="SDD_Support_change_data"/>
+<bpmn:subProcess id="SDD_Support_knowledge" name="P15. Управление знаниями">
+<bpmn:documentation>Ответственный: Редактор / утверждающий. Детальный маршрут не утверждён.
+Выход: Версия документа, решение и пакет знаний</bpmn:documentation>
+<bpmn:incoming>SDD_Support_f5</bpmn:incoming>
+<bpmn:outgoing>SDD_Support_f6</bpmn:outgoing>
+</bpmn:subProcess>
+<bpmn:dataObject id="SDD_Support_knowledge_data"/>
+<bpmn:dataObjectReference id="SDD_Support_knowledge_out" name="Версия документа, решение и пакет знаний" dataObjectRef="SDD_Support_knowledge_data"/>
+<bpmn:subProcess id="SDD_Support_work" name="P16. Задания и согласования">
+<bpmn:documentation>Ответственный: Ответственный человек / делегат. Детальный маршрут не утверждён.
+Выход: Задача Kaneo и аудируемое решение</bpmn:documentation>
+<bpmn:incoming>SDD_Support_f7</bpmn:incoming>
+<bpmn:outgoing>SDD_Support_f8</bpmn:outgoing>
+</bpmn:subProcess>
+<bpmn:dataObject id="SDD_Support_work_data"/>
+<bpmn:dataObjectReference id="SDD_Support_work_out" name="Задача Kaneo и аудируемое решение" dataObjectRef="SDD_Support_work_data"/>
+<bpmn:subProcess id="SDD_Support_roles" name="P17. Роли и полномочия">
+<bpmn:documentation>Ответственный: Владелец роли / администратор. Детальный маршрут не утверждён.
+Выход: Версия паспорта и допуск</bpmn:documentation>
+<bpmn:incoming>SDD_Support_f9</bpmn:incoming>
+<bpmn:outgoing>SDD_Support_f10</bpmn:outgoing>
+</bpmn:subProcess>
+<bpmn:dataObject id="SDD_Support_roles_data"/>
+<bpmn:dataObjectReference id="SDD_Support_roles_out" name="Версия паспорта и допуск" dataObjectRef="SDD_Support_roles_data"/>
+<bpmn:subProcess id="SDD_Support_integrations" name="P18. Интеграции">
+<bpmn:documentation>Ответственный: Оператор / тимлид. Детальный маршрут не утверждён.
+Выход: Подтверждённое сопоставление внешних ID</bpmn:documentation>
+<bpmn:incoming>SDD_Support_f11</bpmn:incoming>
+<bpmn:outgoing>SDD_Support_f12</bpmn:outgoing>
+</bpmn:subProcess>
+<bpmn:dataObject id="SDD_Support_integrations_data"/>
+<bpmn:dataObjectReference id="SDD_Support_integrations_out" name="Подтверждённое сопоставление внешних ID" dataObjectRef="SDD_Support_integrations_data"/>
+<bpmn:subProcess id="SDD_Support_recovery" name="P19. Выполнение и восстановление">
+<bpmn:documentation>Ответственный: Оператор. Детальный маршрут не утверждён.
+Выход: Решение об остановке, повторе или восстановлении</bpmn:documentation>
+<bpmn:incoming>SDD_Support_f13</bpmn:incoming>
+<bpmn:outgoing>SDD_Support_f14</bpmn:outgoing>
+</bpmn:subProcess>
+<bpmn:dataObject id="SDD_Support_recovery_data"/>
+<bpmn:dataObjectReference id="SDD_Support_recovery_out" name="Решение об остановке, повторе или восстановлении" dataObjectRef="SDD_Support_recovery_data"/>
+<bpmn:subProcess id="SDD_Support_audit" name="P20. Аудит и наблюдаемость">
+<bpmn:documentation>Ответственный: Тимлид / сопровождение. Детальный маршрут не утверждён.
+Выход: Метрики, аудит, backlog улучшений</bpmn:documentation>
+<bpmn:incoming>SDD_Support_f15</bpmn:incoming>
+<bpmn:outgoing>SDD_Support_f16</bpmn:outgoing>
+</bpmn:subProcess>
+<bpmn:dataObject id="SDD_Support_audit_data"/>
+<bpmn:dataObjectReference id="SDD_Support_audit_out" name="Метрики, аудит, backlog улучшений" dataObjectRef="SDD_Support_audit_data"/>
+<bpmn:endEvent id="SDD_Support_end" name="Результат зафиксирован">
+<bpmn:incoming>SDD_Support_f2</bpmn:incoming>
+<bpmn:incoming>SDD_Support_f4</bpmn:incoming>
+<bpmn:incoming>SDD_Support_f6</bpmn:incoming>
+<bpmn:incoming>SDD_Support_f8</bpmn:incoming>
+<bpmn:incoming>SDD_Support_f10</bpmn:incoming>
+<bpmn:incoming>SDD_Support_f12</bpmn:incoming>
+<bpmn:incoming>SDD_Support_f14</bpmn:incoming>
+<bpmn:incoming>SDD_Support_f16</bpmn:incoming>
+</bpmn:endEvent>
+<bpmn:sequenceFlow id="SDD_Support_f0" sourceRef="SDD_Support_start" targetRef="SDD_Support_route"/>
+<bpmn:sequenceFlow id="SDD_Support_f1" sourceRef="SDD_Support_route" targetRef="SDD_Support_incident" name="incident"/>
+<bpmn:sequenceFlow id="SDD_Support_f2" sourceRef="SDD_Support_incident" targetRef="SDD_Support_end"/>
+<bpmn:sequenceFlow id="SDD_Support_f3" sourceRef="SDD_Support_route" targetRef="SDD_Support_change" name="change"/>
+<bpmn:sequenceFlow id="SDD_Support_f4" sourceRef="SDD_Support_change" targetRef="SDD_Support_end"/>
+<bpmn:sequenceFlow id="SDD_Support_f5" sourceRef="SDD_Support_route" targetRef="SDD_Support_knowledge" name="knowledge"/>
+<bpmn:sequenceFlow id="SDD_Support_f6" sourceRef="SDD_Support_knowledge" targetRef="SDD_Support_end"/>
+<bpmn:sequenceFlow id="SDD_Support_f7" sourceRef="SDD_Support_route" targetRef="SDD_Support_work" name="work"/>
+<bpmn:sequenceFlow id="SDD_Support_f8" sourceRef="SDD_Support_work" targetRef="SDD_Support_end"/>
+<bpmn:sequenceFlow id="SDD_Support_f9" sourceRef="SDD_Support_route" targetRef="SDD_Support_roles" name="roles"/>
+<bpmn:sequenceFlow id="SDD_Support_f10" sourceRef="SDD_Support_roles" targetRef="SDD_Support_end"/>
+<bpmn:sequenceFlow id="SDD_Support_f11" sourceRef="SDD_Support_route" targetRef="SDD_Support_integrations" name="integrations"/>
+<bpmn:sequenceFlow id="SDD_Support_f12" sourceRef="SDD_Support_integrations" targetRef="SDD_Support_end"/>
+<bpmn:sequenceFlow id="SDD_Support_f13" sourceRef="SDD_Support_route" targetRef="SDD_Support_recovery" name="recovery"/>
+<bpmn:sequenceFlow id="SDD_Support_f14" sourceRef="SDD_Support_recovery" targetRef="SDD_Support_end"/>
+<bpmn:sequenceFlow id="SDD_Support_f15" sourceRef="SDD_Support_route" targetRef="SDD_Support_audit" name="audit"/>
+<bpmn:sequenceFlow id="SDD_Support_f16" sourceRef="SDD_Support_audit" targetRef="SDD_Support_end"/>
+<bpmn:association id="SDD_Support_incident_assoc" sourceRef="SDD_Support_incident" targetRef="SDD_Support_incident_out" associationDirection="One"/>
+<bpmn:association id="SDD_Support_change_assoc" sourceRef="SDD_Support_change" targetRef="SDD_Support_change_out" associationDirection="One"/>
+<bpmn:association id="SDD_Support_knowledge_assoc" sourceRef="SDD_Support_knowledge" targetRef="SDD_Support_knowledge_out" associationDirection="One"/>
+<bpmn:association id="SDD_Support_work_assoc" sourceRef="SDD_Support_work" targetRef="SDD_Support_work_out" associationDirection="One"/>
+<bpmn:association id="SDD_Support_roles_assoc" sourceRef="SDD_Support_roles" targetRef="SDD_Support_roles_out" associationDirection="One"/>
+<bpmn:association id="SDD_Support_integrations_assoc" sourceRef="SDD_Support_integrations" targetRef="SDD_Support_integrations_out" associationDirection="One"/>
+<bpmn:association id="SDD_Support_recovery_assoc" sourceRef="SDD_Support_recovery" targetRef="SDD_Support_recovery_out" associationDirection="One"/>
+<bpmn:association id="SDD_Support_audit_assoc" sourceRef="SDD_Support_audit" targetRef="SDD_Support_audit_out" associationDirection="One"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="SDD_Support_diagram"><bpmndi:BPMNPlane id="SDD_Support_plane" bpmnElement="SDD_Support">
+<bpmndi:BPMNShape id="SDD_Support_lane0_di" bpmnElement="SDD_Support_lane0" isHorizontal="true"><dc:Bounds x="20" y="55" width="3084" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_lane1_di" bpmnElement="SDD_Support_lane1" isHorizontal="true"><dc:Bounds x="20" y="265" width="3084" height="210"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_start_di" bpmnElement="SDD_Support_start"><dc:Bounds x="246" y="99" width="38" height="38"/>
+<bpmndi:BPMNLabel><dc:Bounds x="200" y="142" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_route_di" bpmnElement="SDD_Support_route"><dc:Bounds x="516" y="99" width="54" height="54"/>
+<bpmndi:BPMNLabel><dc:Bounds x="470" y="158" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_incident_di" bpmnElement="SDD_Support_incident" isExpanded="false"><dc:Bounds x="710" y="91" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_incident_out_di" bpmnElement="SDD_Support_incident_out"><dc:Bounds x="720" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="764" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Support_incident_assoc_di" bpmnElement="SDD_Support_incident_assoc"><di:waypoint x="738" y="165"/><di:waypoint x="738" y="183"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Support_change_di" bpmnElement="SDD_Support_change" isExpanded="false"><dc:Bounds x="980" y="301" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_change_out_di" bpmnElement="SDD_Support_change_out"><dc:Bounds x="990" y="393" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1034" y="393" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Support_change_assoc_di" bpmnElement="SDD_Support_change_assoc"><di:waypoint x="1008" y="375"/><di:waypoint x="1008" y="393"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Support_knowledge_di" bpmnElement="SDD_Support_knowledge" isExpanded="false"><dc:Bounds x="1250" y="91" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_knowledge_out_di" bpmnElement="SDD_Support_knowledge_out"><dc:Bounds x="1260" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1304" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Support_knowledge_assoc_di" bpmnElement="SDD_Support_knowledge_assoc"><di:waypoint x="1278" y="165"/><di:waypoint x="1278" y="183"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Support_work_di" bpmnElement="SDD_Support_work" isExpanded="false"><dc:Bounds x="1520" y="301" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_work_out_di" bpmnElement="SDD_Support_work_out"><dc:Bounds x="1530" y="393" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1574" y="393" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Support_work_assoc_di" bpmnElement="SDD_Support_work_assoc"><di:waypoint x="1548" y="375"/><di:waypoint x="1548" y="393"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Support_roles_di" bpmnElement="SDD_Support_roles" isExpanded="false"><dc:Bounds x="1790" y="91" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_roles_out_di" bpmnElement="SDD_Support_roles_out"><dc:Bounds x="1800" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1844" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Support_roles_assoc_di" bpmnElement="SDD_Support_roles_assoc"><di:waypoint x="1818" y="165"/><di:waypoint x="1818" y="183"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Support_integrations_di" bpmnElement="SDD_Support_integrations" isExpanded="false"><dc:Bounds x="2060" y="301" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_integrations_out_di" bpmnElement="SDD_Support_integrations_out"><dc:Bounds x="2070" y="393" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="2114" y="393" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Support_integrations_assoc_di" bpmnElement="SDD_Support_integrations_assoc"><di:waypoint x="2088" y="375"/><di:waypoint x="2088" y="393"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Support_recovery_di" bpmnElement="SDD_Support_recovery" isExpanded="false"><dc:Bounds x="2330" y="91" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_recovery_out_di" bpmnElement="SDD_Support_recovery_out"><dc:Bounds x="2340" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="2384" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Support_recovery_assoc_di" bpmnElement="SDD_Support_recovery_assoc"><di:waypoint x="2358" y="165"/><di:waypoint x="2358" y="183"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Support_audit_di" bpmnElement="SDD_Support_audit" isExpanded="false"><dc:Bounds x="2600" y="301" width="206" height="74"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Support_audit_out_di" bpmnElement="SDD_Support_audit_out"><dc:Bounds x="2610" y="393" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="2654" y="393" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Support_audit_assoc_di" bpmnElement="SDD_Support_audit_assoc"><di:waypoint x="2628" y="375"/><di:waypoint x="2628" y="393"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Support_end_di" bpmnElement="SDD_Support_end"><dc:Bounds x="2946" y="99" width="38" height="38"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2900" y="142" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Support_f0_di" bpmnElement="SDD_Support_f0">
+<di:waypoint x="284" y="118"/>
+<di:waypoint x="400" y="118"/>
+<di:waypoint x="400" y="126"/>
+<di:waypoint x="516" y="126"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f1_di" bpmnElement="SDD_Support_f1">
+<di:waypoint x="570" y="126"/>
+<di:waypoint x="640" y="126"/>
+<di:waypoint x="640" y="128"/>
+<di:waypoint x="710" y="128"/>
+<bpmndi:BPMNLabel><dc:Bounds x="575" y="99" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f2_di" bpmnElement="SDD_Support_f2">
+<di:waypoint x="916" y="128"/>
+<di:waypoint x="1931" y="128"/>
+<di:waypoint x="1931" y="118"/>
+<di:waypoint x="2946" y="118"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f3_di" bpmnElement="SDD_Support_f3">
+<di:waypoint x="570" y="126"/>
+<di:waypoint x="775" y="126"/>
+<di:waypoint x="775" y="338"/>
+<di:waypoint x="980" y="338"/>
+<bpmndi:BPMNLabel><dc:Bounds x="710" y="204" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f4_di" bpmnElement="SDD_Support_f4">
+<di:waypoint x="1186" y="338"/>
+<di:waypoint x="2066" y="338"/>
+<di:waypoint x="2066" y="118"/>
+<di:waypoint x="2946" y="118"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f5_di" bpmnElement="SDD_Support_f5">
+<di:waypoint x="570" y="126"/>
+<di:waypoint x="910" y="126"/>
+<di:waypoint x="910" y="128"/>
+<di:waypoint x="1250" y="128"/>
+<bpmndi:BPMNLabel><dc:Bounds x="845" y="99" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f6_di" bpmnElement="SDD_Support_f6">
+<di:waypoint x="1456" y="128"/>
+<di:waypoint x="2201" y="128"/>
+<di:waypoint x="2201" y="118"/>
+<di:waypoint x="2946" y="118"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f7_di" bpmnElement="SDD_Support_f7">
+<di:waypoint x="570" y="126"/>
+<di:waypoint x="1045" y="126"/>
+<di:waypoint x="1045" y="338"/>
+<di:waypoint x="1520" y="338"/>
+<bpmndi:BPMNLabel><dc:Bounds x="980" y="204" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f8_di" bpmnElement="SDD_Support_f8">
+<di:waypoint x="1726" y="338"/>
+<di:waypoint x="2336" y="338"/>
+<di:waypoint x="2336" y="118"/>
+<di:waypoint x="2946" y="118"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f9_di" bpmnElement="SDD_Support_f9">
+<di:waypoint x="570" y="126"/>
+<di:waypoint x="1180" y="126"/>
+<di:waypoint x="1180" y="128"/>
+<di:waypoint x="1790" y="128"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1115" y="99" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f10_di" bpmnElement="SDD_Support_f10">
+<di:waypoint x="1996" y="128"/>
+<di:waypoint x="2471" y="128"/>
+<di:waypoint x="2471" y="118"/>
+<di:waypoint x="2946" y="118"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f11_di" bpmnElement="SDD_Support_f11">
+<di:waypoint x="570" y="126"/>
+<di:waypoint x="1315" y="126"/>
+<di:waypoint x="1315" y="338"/>
+<di:waypoint x="2060" y="338"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1250" y="204" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f12_di" bpmnElement="SDD_Support_f12">
+<di:waypoint x="2266" y="338"/>
+<di:waypoint x="2606" y="338"/>
+<di:waypoint x="2606" y="118"/>
+<di:waypoint x="2946" y="118"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f13_di" bpmnElement="SDD_Support_f13">
+<di:waypoint x="570" y="126"/>
+<di:waypoint x="1450" y="126"/>
+<di:waypoint x="1450" y="128"/>
+<di:waypoint x="2330" y="128"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1385" y="99" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f14_di" bpmnElement="SDD_Support_f14">
+<di:waypoint x="2536" y="128"/>
+<di:waypoint x="2741" y="128"/>
+<di:waypoint x="2741" y="118"/>
+<di:waypoint x="2946" y="118"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f15_di" bpmnElement="SDD_Support_f15">
+<di:waypoint x="570" y="126"/>
+<di:waypoint x="1585" y="126"/>
+<di:waypoint x="1585" y="338"/>
+<di:waypoint x="2600" y="338"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1520" y="204" width="130" height="26"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Support_f16_di" bpmnElement="SDD_Support_f16">
+<di:waypoint x="2806" y="338"/>
+<di:waypoint x="2876" y="338"/>
+<di:waypoint x="2876" y="118"/>
+<di:waypoint x="2946" y="118"/>
+</bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>
