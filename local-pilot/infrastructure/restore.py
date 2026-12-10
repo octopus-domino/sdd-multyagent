@@ -5,6 +5,7 @@ directly to WSL, not through PowerShell text pipelines. No secrets are read.
 """
 import argparse
 import hashlib
+import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -114,18 +115,33 @@ def sql(container, user, database, statement):
                   "-U", user, "-d", database, "-At", "-c", statement)
 
 
-def verify(volume, image, user, database):
+def verify(volume, image, user, database, reuse_running=False):
     name = volume + "-check"
     # No published ports or external network during recovery/acceptance.
-    pod("run", "-d", "--name", name, "--network=none", "--pull=never",
-        "--volume", f"{volume}:{PGDATA}:nocopy",
-        "--user", "postgres", "--entrypoint", "postgres", image,
-        "-D", PGDATA, "-c", "listen_addresses=")
+    if reuse_running:
+        state = json.loads(output("inspect", name))[0]
+        require(state["State"]["Running"], "Existing check container is not running")
+        require("sha256:" + state["Image"].removeprefix("sha256:") == image,
+                "Existing check container image mismatch")
+        require(state["HostConfig"]["NetworkMode"] == "none"
+                and not state["HostConfig"].get("PortBindings"),
+                "Existing check container is not isolated")
+        mounts = state["Mounts"]
+        require(len(mounts) == 1 and mounts[0]["Type"] == "volume"
+                and mounts[0]["Name"] == volume and mounts[0]["Destination"] == PGDATA,
+                "Existing check container volume mismatch")
+        require(state["Config"]["User"] == "postgres", "Unexpected check container user")
+        print(f"PASS: {name} existing isolated container identity", flush=True)
+    else:
+        pod("run", "-d", "--name", name, "--network=none", "--pull=never",
+            "--volume", f"{volume}:{PGDATA}:nocopy",
+            "--user", "postgres", "--entrypoint", "postgres", image,
+            "-D", PGDATA, "-c", "listen_addresses=")
     accepted = False
     try:
         for _ in range(60):
             result = pod("exec", name, "pg_isready", "-U", user, "-d", database,
-                         capture=True, allowed=(0, 1, 2, 125, 126, 127), timeout=10)
+                         capture=True, allowed=(0, 1, 2, 125, 126, 127, 255), timeout=10)
             if result.returncode == 0:
                 break
             if output("inspect", "--format", "{{.State.Running}}", name) != "true":
@@ -158,8 +174,11 @@ def verify(volume, image, user, database):
         accepted = True
     finally:
         # Keep a failed candidate for diagnosis; never touch source archives or volumes.
-        pod("stop", "--time", "30", name, timeout=50)
+        if output("inspect", "--format", "{{.State.Running}}", name) == "true":
+            pod("stop", "--time", "30", name, timeout=50)
         if accepted:
+            require(output("inspect", "--format", "{{.State.ExitCode}}", name) == "0",
+                    "PostgreSQL clean shutdown not confirmed")
             pod("rm", name)
     print(f"PASS: {volume} PostgreSQL opened, queried and stopped", flush=True)
 
@@ -172,8 +191,10 @@ def main():
                        help="Use fresh -v2 volumes and previously downloaded exact images")
     retry.add_argument("--resume-v2", action="store_true",
                        help="Verify and reuse only the first restored v2 volume; require the second to be absent")
+    retry.add_argument("--continue-v2", action="store_true",
+                       help="Accept the existing running isolated SDD check, then restore Kaneo")
     args = parser.parse_args()
-    pinned = args.retry_v2 or args.resume_v2
+    pinned = args.retry_v2 or args.resume_v2 or args.continue_v2
     cases = tuple((source, volume + ("-v2" if pinned else ""), tag, user, database)
                   for source, volume, tag, user, database in CASES)
     base = args.backup.resolve()
@@ -187,13 +208,20 @@ def main():
     require(output("info", "--format", "{{.Host.Security.Rootless}}") == "true", "Rootless Podman required")
     metadata = {}
     resume_volume = cases[0][1] if args.resume_v2 else None
+    running_volume = cases[0][1] if args.continue_v2 else None
     if args.resume_v2:
         require(not output("ps", "-aq"), "Existing infrastructure containers require investigation before resuming")
+    if args.continue_v2:
+        require(output("ps", "-a", "--format", "{{.Names}}").splitlines() == [running_volume + "-check"],
+                "Unexpected infrastructure containers; investigate before continuing")
     for source, volume, tag, user, database in cases:
         path = base / (source + ".tar.gz")
         metadata[volume] = inspect_archive(path, source, manifest[path.name])
         for kind, name in (("volume", volume), ("container", volume + "-check")):
-            expected = 0 if kind == "volume" and name == resume_volume else 1
+            expected = 0 if (
+                kind == "volume" and name in (resume_volume, running_volume)
+                or kind == "container" and running_volume and name == running_volume + "-check"
+            ) else 1
             require(pod(kind, "exists", name, allowed=(0, 1)).returncode == expected,
                     f"Unexpected {kind} state for {name}; do not overwrite or retry blindly")
     images = {}
@@ -218,6 +246,9 @@ def main():
     require(shutil.disk_usage(base).free >= 8 * 1024**3, "Less than 8 GiB free after image pulls")
     for source, volume, tag, user, database in cases:
         uid, gid, mode = metadata[volume]
+        if volume == running_volume:
+            verify(volume, images[volume], user, database, reuse_running=True)
+            continue
         if volume != resume_volume:
             pod("volume", "create", volume)
         dest = output("volume", "inspect", "--format", "{{.Mountpoint}}", volume)
@@ -237,7 +268,8 @@ def main():
                     stdin=archive, timeout=300)
         if volume != resume_volume:
             pod("unshare", "/usr/bin/chown", f"{uid}:{gid}", dest)
-            pod("unshare", "/usr/bin/chmod", format(mode, "o"), dest)
+            # PostgreSQL accepts only 0700 or 0750 for the PGDATA root.
+        pod("unshare", "/usr/bin/chmod", "700", dest)
         require(pod("unshare", "/usr/bin/test", "-f", dest + "/PG_VERSION", allowed=(0, 1)).returncode == 0,
                 "Restored PG_VERSION missing")
         verify(volume, images[volume], user, database)
