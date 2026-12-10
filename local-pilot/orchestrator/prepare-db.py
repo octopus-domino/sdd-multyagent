@@ -1,5 +1,6 @@
 """Provision only the dedicated local SDD PostgreSQL instance; never reset existing data."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -12,14 +13,40 @@ DB = HERE.parent / "database"
 CREDENTIALS = DB / ".env.orchestrator"
 DATABASE = "sdd_orchestrator_test"
 KEYS = ("SDD_ORCHESTRATOR_DB_PASSWORD", "SDD_FLOWABLE_BOOTSTRAP_DB_PASSWORD")
+PODMAN = ["wsl.exe", "-d", "Ubuntu-24.04", "-u", "sddinfra",
+          "--cd", "/home/sddinfra", "--exec", "/usr/bin/podman", "--remote=false"]
+PILOT_CONTAINER = "sdd-infra-postgres"
+PILOT_IMAGE = "51bb91e83b774e6013490fca347232b89fbc0a90034c12be9508d3a8ac275482"
+PILOT_VOLUME = "sdd-restored-pilot-pgdata-v2"
+
+
+def check_podman_target():
+    result = subprocess.run(PODMAN + ["inspect", PILOT_CONTAINER],
+                            capture_output=True, timeout=30, check=True)
+    state = json.loads(result.stdout)[0]
+    mounts = state["Mounts"]
+    if (not state["State"]["Running"]
+            or state["Image"].removeprefix("sha256:") != PILOT_IMAGE
+            or len(mounts) != 1
+            or mounts[0]["Type"] != "volume"
+            or mounts[0]["Name"] != PILOT_VOLUME
+            or mounts[0]["Destination"] != "/var/lib/postgresql/data"):
+        raise RuntimeError("Unexpected restored PostgreSQL target; stop")
 
 
 def sql(database, statement):
     """Send SQL over stdin to the existing dedicated Compose service. Do not log secrets."""
-    command = ["docker", "compose", "-p", "sdd-pilot-db", "--env-file", str(DB / ".env"),
-               "-f", str(DB / "compose.yaml"), "exec", "-T", "postgres", "psql",
-               "-X", "-q", "-A", "-t", "-U", "postgres", "-d", database,
-               "-v", "ON_ERROR_STOP=1"]
+    backend = os.environ.get("SDD_LOCAL_INFRA", "docker")
+    if backend == "podman":
+        check_podman_target()
+        command = PODMAN + ["exec", "-i", PILOT_CONTAINER, "psql"]
+    elif backend == "docker":
+        command = ["docker", "compose", "-p", "sdd-pilot-db", "--env-file", str(DB / ".env"),
+                   "-f", str(DB / "compose.yaml"), "exec", "-T", "postgres", "psql"]
+    else:
+        raise RuntimeError("Unknown infrastructure backend")
+    command += ["-X", "-q", "-A", "-t", "-U", "postgres", "-d", database,
+                "-v", "ON_ERROR_STOP=1"]
     # Compose's .env is authoritative, not unrelated inherited settings.
     env = dict(os.environ)
     env.pop("SDD_PILOT_PG_ADMIN_PASSWORD", None)
@@ -60,6 +87,8 @@ def main():
     if sql("sdd_knowledge_test", "SELECT to_regclass('knowledge.document') IS NOT NULL;") != "t":
         raise RuntimeError("Not the expected SDD knowledge container")
     exists = sql("postgres", "SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname='sdd_orchestrator_test');") == "t"
+    if os.environ.get("SDD_LOCAL_INFRA") == "podman" and not exists:
+        raise RuntimeError("Restored orchestrator database missing; no automatic initialization")
     values = credentials(not exists and not args.grant_flowable)
     if not exists:
         if args.grant_flowable:
