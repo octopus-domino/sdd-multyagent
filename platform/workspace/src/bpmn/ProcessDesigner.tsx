@@ -6,17 +6,19 @@ import "bpmn-js/dist/assets/bpmn-font/css/bpmn.css";
 import moddle from "./sdd-moddle.json";
 import {templates,templateNames,templateById,packageIds,type Template} from "./template-library";
 import {TemplateLibrary} from "./TemplateLibrary";
+import {BusinessRoute} from "./BusinessRoute";
+import type {RouteNode,RouteEdge} from "./business-route";
 import {catalog,roles,supportedRoles,getOperation,readMappings,readCondition,taskIssues,type Kind,type Mapping,type Condition} from "./catalog";
 import {attributeKeys,defaults,checkXmlText,filename,storageKey,nonExecutableXml,type TaskAttributes} from "./editor-utils";
 import "./designer.css";
 
 // Narrow interfaces at the modeler boundary; runtime behavior is provided by bpmn-js.
 type BO={get(key:string):unknown;set(key:string,value:unknown):void;$type:string;name?:string;default?:BO;id:string};
-type Element={id:string;type:string;businessObject:BO;source?:Element;target?:Element;parent?:Element;incoming?:Element[];outgoing?:Element[];labelTarget?:Element};
+type Element={id:string;type:string;businessObject:BO;x?:number;y?:number;width?:number;height?:number;source?:Element;target?:Element;parent?:Element;incoming?:Element[];outgoing?:Element[];labelTarget?:Element};
 type Canvas={zoom(value?:number|"fit-viewport"):number;resized():void;scrollToElement(e:Element):void;getRootElement():Element};
-type Modeling={updateProperties(e:Element,props:Record<string,unknown>):void;removeElements(e:Element[]):void};
+type Modeling={updateProperties(e:Element,props:Record<string,unknown>):void;removeElements(e:Element[]):void;reconnectEnd(e:Element,target:Element,docking:{x:number;y:number}):void};
 type Factory={createShape(props:Record<string,unknown>):Element;createParticipantShape():Element};
-type Services={canvas:Canvas;modeling:Modeling;elementFactory:Factory;create:{start(event:Event,shape:Element):void};autoPlace:{append(source:Element,shape:Element):Element};selection:{select(element:Element|null):void;get():Element[]};elementRegistry:{get(id:string):Element|undefined;getAll():Element[]};commandStack:{undo():void;redo():void;canUndo():boolean;canRedo():boolean};bpmnReplace:{replaceElement(e:Element,target:{type:string}):Element};globalConnect:{start(event:Event):void}};
+type Services={canvas:Canvas;modeling:Modeling;elementFactory:Factory;create:{start(event:Event,shape:Element):void};autoPlace:{append(source:Element,shape:Element):Element};selection:{select(element:Element|null):void;get():Element[]};elementRegistry:{get(id:string):Element|undefined;getAll():Element[]};commandStack:{undo():void;redo():void;canUndo():boolean;canRedo():boolean};bpmnReplace:{replaceElement(e:Element,target:{type:string}):Element};globalConnect:{start(event:Event):void};rules:{allowed(action:string,context:Record<string,unknown>):unknown}};
 const service=<K extends keyof Services>(modeler:Modeler,key:K)=>modeler.get(key) as Services[K];
 const text=(bo:BO,key:string)=>String(bo.get(key)??"");
 function outputReferences(e:Element):string[]{try{const raw=text(e.businessObject,"sdd:outputMappings");if(raw){const rows=JSON.parse(raw);if(Array.isArray(rows))return rows.map(x=>String(x.target??"")).filter(Boolean);}}catch{/* malformed input is shown in properties */}return (getOperation(text(e.businessObject,"sdd:operationKey"))?.outputs??[]).map(port=>e.id+"."+port);}
@@ -63,6 +65,7 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
  const [draft,setDraft]=useState<DraftHeader>({id:emptyId(),name:"Новый процесс",templateId:null});
  const [saved,setSaved]=useState<Draft[]>(readLocal),[library,setLibrary]=useState(true),[trail,setTrail]=useState<string[]>([]),[properties,setProperties]=useState(true),[wide,setWide]=useState(false);
  const [libraryBusy,setLibraryBusy]=useState(false);
+ const [view,setView]=useState<"route"|"diagram">("route"),[technical,setTechnical]=useState(false);
  const [dirty,setDirty]=useState(false);
  const dirtyRef=useRef(false),importing=useRef(false),saveTimer=useRef<ReturnType<typeof setTimeout>|null>(null),alive=useRef(true),generation=useRef(0),savedGeneration=useRef(-1);
  const current=useRef(draft);current.current=draft;
@@ -96,7 +99,7 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
   try {
    if(xml)checkXmlText(xml);previous=await xmlOf(m);
    if(xml)await m.importXML(nonExecutableXml(xml));else await m.createDiagram();
-   current.current=next;savedGeneration.current=-1;setDraft(next);setSelected(null);setReady(true);setLibrary(false);updateDirty(true);
+   current.current=next;savedGeneration.current=-1;setDraft(next);setSelected(null);setReady(true);setLibrary(false);setView(xml?"route":"diagram");setTechnical(false);updateDirty(true);
    requestAnimationFrame(()=>{if(alive.current&&model.current===m){service(m,"canvas").resized();readableFit(m);}});
    return true;
   }catch(e){setError(message(e));if(previous)try{await m.importXML(previous);service(m,"canvas").zoom("fit-viewport");}catch{setReady(false);}return false;}
@@ -111,6 +114,7 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
  const canAppend=!!selected&&(/Task$|Event$|Gateway$|SubProcess$|CallActivity$/.test(selected.type))&&selected.type!=="bpmn:EndEvent";
  function update(props:Record<string,unknown>){execute(m=>{if(selected)service(m,"modeling").updateProperties(selected,props);});}
  function attr(key:keyof TaskAttributes,value:string){update({["sdd:"+key]:value});}
+ function redirect(targetId:string){execute(m=>{if(!selected||selected.type!=="bpmn:SequenceFlow")return;const target=service(m,"elementRegistry").get(targetId);if(!target||target.type==="bpmn:StartEvent"||target===selected.source)return;const permitted=service(m,"rules").allowed("connection.reconnectEnd",{connection:selected,source:selected.source,target});if(!permitted){setError("Такое соединение BPMN недопустимо.");return;}service(m,"modeling").reconnectEnd(selected,target,{x:(target.x??0)+(target.width??0)/2,y:(target.y??0)+(target.height??0)/2});});}
  function applyQuickCondition(preset:string){
   if(!preset)return;
   const [field,value]=preset.split(":");
@@ -157,7 +161,9 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
  openChildRef.current=key=>void openChildByKey(key);
  async function openChild(){if(selected?.type==="bpmn:CallActivity")await openChildByKey(text(selected.businessObject,"calledElement"));}
  async function backToParent(){const parent=readLocal().find(x=>x.id===trail.at(-1));if(parent&&await openSaved(parent))setTrail(old=>old.slice(0,-1));}
- function focus(id:string){execute(m=>{const e=service(m,"elementRegistry").get(id);if(e){service(m,"canvas").scrollToElement(e);service(m,"selection").select(e);}});}
+ function focus(id:string){execute(m=>{const e=service(m,"elementRegistry").get(id);if(e){if(view==="diagram")service(m,"canvas").scrollToElement(e);service(m,"selection").select(e);setSelected(e);setProperties(true);}});}
+ function showDiagram(){setView("diagram");requestAnimationFrame(()=>{const m=model.current;if(m){service(m,"canvas").resized();readableFit(m);if(selected)service(m,"canvas").scrollToElement(selected);}});}
+ function showRoute(){setView("route");setTechnical(false);}
  function removeLocal(id:string){if(id===current.current.id&&dirtyRef.current){setError("Сначала сохраните или откройте другой черновик.");return;}if(!window.confirm("Удалить сохранённую учебную копию и её подпроцессы?"))return;try{const row=readLocal().find(x=>x.id===id);const next=readLocal().filter(x=>row?.groupId?x.groupId!==row.groupId:x.id!==id);localStorage.setItem(storageKey("index"),JSON.stringify(next));setSaved(next);}catch(e){setError(message(e));}}
  const bo=selected?.businessObject;
  const kind=selected&&isTask(selected)?kindOf(selected):null;
@@ -171,19 +177,23 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
  const engine=model.current;
  const groupRows=draft.groupId?saved.filter(x=>x.groupId===draft.groupId):[];
  const sourceMeta=draft.templateId?templates.find(x=>x.id===draft.templateId):undefined;
+ const elements=engine&&ready?service(engine,"elementRegistry").getAll().filter(e=>!e.labelTarget):[];
+ const routeNodes:RouteNode[]=elements.filter(e=>/Task$|Event$|Gateway$|SubProcess$|CallActivity$/.test(e.type)).map(e=>({id:e.id,type:e.type,name:e.businessObject.name??"",kind:isTask(e)?kindOf(e):"",role:text(e.businessObject,"sdd:roleKey"),operation:text(e.businessObject,"sdd:operationKey"),output:text(e.businessObject,"sdd:outputName"),child:e.type==="bpmn:CallActivity"?text(e.businessObject,"calledElement"):undefined}));
+ const routeEdges:RouteEdge[]=elements.filter(e=>e.type==="bpmn:SequenceFlow"&&e.source&&e.target).map(e=>({id:e.id,from:e.source!.id,to:e.target!.id,name:e.businessObject.name??"",condition:text(e.businessObject,"sdd:condition"),isDefault:e.source?.businessObject.default?.id===e.id}));
  return <section className={"sdd-modeler "+(wide&&!library?"bpmn-wide":"")} data-revision={tick}>
   <header className="bpmn-heading"><div><span className="eyebrow">Инженерные процессы · BPMN 2.0</span><h1>{library?"Библиотека процессов":draft.name}</h1><p>{library?"Выберите готовый маршрут, затем настройте его для команды.":"Изменения относятся только к этой копии процесса."}</p></div><div className="bpmn-actions">{!library&&<button disabled={busy} onClick={()=>void backToLibrary()}>← Библиотека</button>}<button disabled={busy||!ready||libraryBusy} onClick={()=>void newBlank()}>+ Пустая схема</button><button disabled={busy||!ready} onClick={()=>file.current?.click()}>Импорт BPMN</button><input ref={file} type="file" accept=".bpmn,.xml,application/xml" hidden onChange={importFile}/></div></header>
   {preview&&<p className="bpmn-preview-note">Учебные черновики · сохранение в браузере · без публикации и запуска агентов. Только синтетические данные.</p>}
   {library&&<TemplateLibrary templates={templates} saved={saved} busy={!ready||busy||libraryBusy} onClone={t=>void cloneTemplate(t)} onOpen={row=>{setTrail([]);void openSaved(row);}} onDelete={removeLocal}/>}
   <div hidden={library} className="bpmn-edit-screen">
   <div className="bpmn-breadcrumb"><button onClick={()=>void backToLibrary()}>Все процессы</button>{trail.length>0&&<button onClick={()=>void backToParent()}>← Родительский процесс</button>}<span>{sourceMeta?"Копия шаблона · "+sourceMeta.name:"Пользовательская схема"}</span>{groupRows.length>1&&<label>Подпроцесс<select value={draft.id} onChange={e=>{const row=groupRows.find(x=>x.id===e.target.value);if(row){setTrail([]);void openSaved(row);}}}>{groupRows.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}</div>
+  <div className="bpmn-view-tabs"><button className={view==="route"?"active":""} onClick={showRoute}>Маршрут по шагам</button><button className={view==="diagram"?"active":""} onClick={showDiagram}>Схема BPMN</button><small>Одна модель · изменения общие для обоих режимов</small></div>
   <div className="bpmn-toolbar">
    <input aria-label="Название процесса" disabled={busy} value={draft.name} maxLength={150} onChange={e=>changeName(e.target.value)}/>
    <button title="Отменить" disabled={!ready||busy||!engine||!service(engine,"commandStack").canUndo()} onClick={()=>execute(m=>service(m,"commandStack").undo())}>↶</button>
    <button title="Повторить" disabled={!ready||busy||!engine||!service(engine,"commandStack").canRedo()} onClick={()=>execute(m=>service(m,"commandStack").redo())}>↷</button>
-   <button title="Уменьшить" onClick={()=>execute(m=>{const c=service(m,"canvas");c.zoom(Math.max(.2,c.zoom()/1.2));})}>−</button>
+   {view==="diagram"&&<><button title="Уменьшить" onClick={()=>execute(m=>{const c=service(m,"canvas");c.zoom(Math.max(.2,c.zoom()/1.2));})}>−</button>
    <button title="Вписать схему" onClick={()=>execute(m=>{service(m,"canvas").zoom("fit-viewport");})}>Вписать</button>
-   <button title="Увеличить" onClick={()=>execute(m=>{const c=service(m,"canvas");c.zoom(Math.min(3,c.zoom()*1.2));})}>+</button>
+   <button title="Увеличить" onClick={()=>execute(m=>{const c=service(m,"canvas");c.zoom(Math.min(3,c.zoom()*1.2));})}>+</button></>}
    <button title="Показать свойства" onClick={()=>setProperties(x=>!x)}>{properties?"Скрыть свойства":"Свойства"}</button>
    <button title="Развернуть редактор" onClick={()=>setWide(x=>!x)}>{wide?"Свернуть":"На весь экран"}</button>
    <button disabled={!ready||busy} onClick={validate}>Проверить</button>
@@ -191,35 +201,37 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
    <button className="primary" disabled={!ready||busy} onClick={()=>void exportDiagram()}>Экспорт BPMN</button>
   </div>
   <datalist id="bpmn-input-sources">{Array.from(new Set(["story","task","context","feedback","previousRevision",...(ready&&engine?service(engine,"elementRegistry").getAll().filter(x=>isTask(x)).flatMap(x=>[text(x.businessObject,"sdd:outputName"),...outputReferences(x)]).filter(Boolean):[])])).map(value=><option key={value} value={value}/>)}</datalist>
-  <div className={"bpmn-editor "+(!properties?"without-properties":"")}>
-   <aside className="bpmn-palette"><strong>Элементы</strong><small>Потяните на схему или нажмите и разместите.</small>{[...blocks,...(advanced?extraBlocks:[])].map((b,i)=><button key={i} draggable disabled={!ready||busy} onDragStart={e=>place(e,b)} onClick={e=>place(e,b)}><span aria-hidden>{b.icon}</span>{b.label}</button>)}<button disabled={!ready||busy} onClick={e=>execute(m=>service(m,"globalConnect").start(e.nativeEvent))}>↗ Соединить</button><label className="bpmn-switch"><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/> Все элементы BPMN</label><small>Контекстные значки у блока: связи, тип, удаление. Дорожки — через пул и контекстную панель.</small></aside>
+  <div className={"bpmn-editor "+(!properties?"without-properties ":"")+(view==="route"?"route-mode":"")}>
+   {view==="route"&&<BusinessRoute nodes={routeNodes} edges={routeEdges} selected={selected?.id??null} onSelect={focus} onOpenChild={id=>void openChildByKey(id)} onShowDiagram={showDiagram} disabled={busy}/>}
+   <aside className="bpmn-palette" hidden={view==="route"}><strong>Элементы</strong><small>Потяните на схему или нажмите и разместите.</small>{[...blocks,...(advanced?extraBlocks:[])].map((b,i)=><button key={i} draggable disabled={!ready||busy} onDragStart={e=>place(e,b)} onClick={e=>place(e,b)}><span aria-hidden>{b.icon}</span>{b.label}</button>)}<button disabled={!ready||busy} onClick={e=>execute(m=>service(m,"globalConnect").start(e.nativeEvent))}>↗ Соединить</button><label className="bpmn-switch"><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/> Все элементы BPMN</label><small>Контекстные значки у блока: связи, тип, удаление. Дорожки — через пул и контекстную панель.</small></aside>
    <div className={"bpmn-canvas-wrap "+(advanced?"show-native":"")}><div ref={host} className="bpmn-canvas" aria-label="Редактор BPMN"/>{!ready&&<p className="bpmn-loading">Подготовка редактора…</p>}</div>
    <aside className="bpmn-properties" hidden={!properties}>
-    <strong>Свойства</strong>{!selected||!bo?<p className="muted">Выберите элемент на схеме.</p>:<>
+    <strong>Настройка шага</strong>{!selected||!bo?<p className="muted">Выберите элемент на схеме.</p>:<>
      <label>Название<input value={bo.name??""} maxLength={200} onChange={e=>update({name:e.target.value})}/></label>
      <small className="muted">{kind==="HUMAN"?"Человеческое задание":kind==="AGENT"?"Работа цифрового специалиста":kind==="SERVICE"?"Автоматическая операция":selected.type==="bpmn:CallActivity"?"Подпроцесс":selected.type==="bpmn:SequenceFlow"?"Переход":"Элемент BPMN"}</small>
      {canAppend&&<><label>Следующий шаг<select value="" onChange={e=>{const b=blocks[Number(e.target.value)];if(b)append(b);}}><option value="">+ Добавить со стрелкой</option>{blocks.map((b,i)=>b.type==="bpmn:StartEvent"||b.type==="bpmn:DataObjectReference"?null:<option key={i} value={i}>{b.label}</option>)}</select></label></>}
      {kind&&<>
       <label>Исполнитель<select value={kind} onChange={e=>changeKind(e.target.value as Kind)}><option value="HUMAN">Человек</option><option value="AGENT">Агент</option><option value="SERVICE">Автоматическая операция</option></select></label>
       <label>Роль<select value={text(bo,"sdd:roleKey")} onChange={e=>attr("roleKey",e.target.value)}><option value="">Выбрать роль</option>{supportedRoles(kind).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
-      <label>Действие<select value={text(bo,"sdd:operationKey")} onChange={e=>setOperation(e.target.value)}><option value="">Выбрать действие</option>{Array.from(new Set(catalog.filter(o=>o.kinds.includes(kind)).map(o=>o.provider))).map(provider=><optgroup key={provider} label={provider}>{catalog.filter(o=>o.provider===provider&&o.kinds.includes(kind)).map(o=><option key={o.key} value={o.key}>{o.title}</option>)}</optgroup>)}</select></label>
-      <label>Задание / описание<textarea rows={3} maxLength={3000} value={text(bo,"sdd:instruction")} onChange={e=>attr("instruction",e.target.value)}/></label>
+      {(technical||kind==="SERVICE")&&<label>Действие<select value={text(bo,"sdd:operationKey")} onChange={e=>setOperation(e.target.value)}><option value="">Выбрать действие</option>{Array.from(new Set(catalog.filter(o=>o.kinds.includes(kind)).map(o=>o.provider))).map(provider=><optgroup key={provider} label={provider}>{catalog.filter(o=>o.provider===provider&&o.kinds.includes(kind)).map(o=><option key={o.key} value={o.key}>{o.title}</option>)}</optgroup>)}</select></label>}
+      <label>Что нужно сделать<textarea rows={3} maxLength={3000} value={text(bo,"sdd:instruction")} onChange={e=>attr("instruction",e.target.value)}/></label>
       <label>Результат<input value={text(bo,"sdd:outputName")} maxLength={200} onChange={e=>attr("outputName",e.target.value)}/></label>
-      <details><summary>Входные данные и связи</summary>{operation&&<><small className="muted">Каталог v{operation.version} · {operation.availability==="EXISTING_COMPONENT"?"Сервис существует; BPMN-адаптер не подключён":"Интеграция запланирована"}</small>
+      <button className="text-button" onClick={()=>setTechnical(v=>!v)}>{technical?"Скрыть технические настройки":"Дополнительные настройки"}</button>
+      {technical&&<><details><summary>Входные данные и связи</summary>{operation&&<><small className="muted">Каталог v{operation.version} · {operation.availability==="EXISTING_COMPONENT"?"Сервис существует; BPMN-адаптер не подключён":"Интеграция запланирована"}</small>
       {operation.inputs.map(port=><label key={port}>Вход: {port}<input list="bpmn-input-sources" placeholder="Имя результата / источник" maxLength={200} value={mappings.find(x=>x.port===port)?.source??""} onChange={e=>{const value=e.target.value;attr("inputMappings",JSON.stringify([...mappings.filter(x=>x.port!==port),...(value?[{port,source:value}]:[])]));}}/></label>)}</>}
       {operation&&<><strong>Выходные данные</strong>{operation.outputs.map(port=><label key={port}>{port}<input value={outputTarget(port)} onChange={e=>setOutputTarget(port,e.target.value)} maxLength={150}/></label>)}</>}</details>
       <details><summary>Дополнительные настройки</summary>
       <label>Связь с задачей Kaneo<select value={text(bo,"sdd:taskBinding")} onChange={e=>attr("taskBinding",e.target.value)}><option value="">Не настроено</option><option value="EXISTING">Текущая задача</option><option value="CREATE_CHILD">Новая связанная задача</option>{kind==="SERVICE"&&<option value="NONE_TECHNICAL">Техническое действие</option>}</select></label>
       <label>Подключение (логическое имя)<input maxLength={128} value={text(bo,"sdd:connectionRef")} onChange={e=>attr("connectionRef",e.target.value)}/></label>
       {operation?.fields.map(f=><label key={f.key}>{f.label}<input maxLength={200} value={String(settings[f.key]??"")} onChange={e=>attr("settings",JSON.stringify({...settings,[f.key]:e.target.value}))}/></label>)}
-      </details>
+      </details></>}
      </>}
      {selected.type==="bpmn:CallActivity"&&<>
       <label>Шаблон подпроцесса<select value={text(bo,"calledElement")} onChange={e=>update({calledElement:e.target.value})}><option value="">Не выбран</option>{templates.map(t=><option key={t.id} value={t.id}>{templateNames[t.id]??t.id}</option>)}</select></label>
       <button className="primary" disabled={!draft.groupId||!groupRows.some(t=>t.templateId===text(bo,"calledElement"))} onClick={()=>void openChild()}>Открыть подпроцесс этой копии →</button>
       <small>Переход к связанной локальной копии, без повторного клонирования шаблона.</small>
      </>}
-     {selected.type==="bpmn:SequenceFlow"&&<><strong>Условие перехода</strong><label>Быстрое условие<select value="" onChange={e=>applyQuickCondition(e.target.value)}><option value="">Выбрать типовое…</option><option value="decision:APPROVE">Решение: принять</option><option value="decision:REWORK">Решение: на доработку</option><option value="decision:REJECT">Решение: отказ</option><option value="verdict:PASS">Проверка успешна</option><option value="verdict:FAIL">Проверка не прошла</option></select></label><datalist id="bpmn-condition-fields">{["decision","verdict","outcome",...(engine&&ready?service(engine,"elementRegistry").getAll().filter(isTask).flatMap(outputReferences):[]),...catalog.flatMap(o=>o.outputs)].filter((v,i,a)=>a.indexOf(v)===i).map(v=><option key={v} value={v}/>)}</datalist><label>Поле результата<input list="bpmn-condition-fields" value={condition?.field??""} placeholder="decision / verdict" onChange={e=>update({"sdd:condition":JSON.stringify({...condition,field:e.target.value,operator:condition?.operator??"eq",value:condition?.value??""})})}/></label><label>Сравнение<select value={condition?.operator??"eq"} onChange={e=>update({"sdd:condition":JSON.stringify({field:condition?.field??"",operator:e.target.value,value:condition?.value??""})})}><option value="eq">Равно</option><option value="neq">Не равно</option><option value="exists">Есть значение</option></select></label><label>Значение<input value={condition?.value??""} onChange={e=>update({"sdd:condition":JSON.stringify({field:condition?.field??"",operator:condition?.operator??"eq",value:e.target.value})})}/></label>{selected.source?.type==="bpmn:ExclusiveGateway"&&<label className="bpmn-switch"><input type="checkbox" checked={selected.source.businessObject.default?.id===selected.id} onChange={e=>execute(m=>service(m,"modeling").updateProperties(selected.source!,{default:e.target.checked?bo:undefined}))}/> Ветка по умолчанию</label>}</>}
+     {selected.type==="bpmn:SequenceFlow"&&<><strong>Куда передать результат</strong><label>Следующий шаг<select value={selected.target?.id??""} onChange={e=>redirect(e.target.value)}>{routeNodes.filter(n=>n.type!=="bpmn:StartEvent"&&n.id!==selected.source?.id).map(n=><option key={n.id} value={n.id}>{n.name||n.type}</option>)}</select></label><strong>Условие перехода</strong><label>Быстрое условие<select value="" onChange={e=>applyQuickCondition(e.target.value)}><option value="">Выбрать типовое…</option><option value="decision:APPROVE">Решение: принять</option><option value="decision:REWORK">Решение: на доработку</option><option value="decision:REJECT">Решение: отказ</option><option value="verdict:PASS">Проверка успешна</option><option value="verdict:FAIL">Проверка не прошла</option></select></label><button className="text-button" onClick={()=>setTechnical(v=>!v)}>{technical?"Скрыть подробности":"Уточнить условие"}</button>{technical&&<><datalist id="bpmn-condition-fields">{["decision","verdict","outcome",...(engine&&ready?service(engine,"elementRegistry").getAll().filter(isTask).flatMap(outputReferences):[]),...catalog.flatMap(o=>o.outputs)].filter((v,i,a)=>a.indexOf(v)===i).map(v=><option key={v} value={v}/>)}</datalist><label>Поле результата<input list="bpmn-condition-fields" value={condition?.field??""} placeholder="decision / verdict" onChange={e=>update({"sdd:condition":JSON.stringify({...condition,field:e.target.value,operator:condition?.operator??"eq",value:condition?.value??""})})}/></label><label>Сравнение<select value={condition?.operator??"eq"} onChange={e=>update({"sdd:condition":JSON.stringify({field:condition?.field??"",operator:e.target.value,value:condition?.value??""})})}><option value="eq">Равно</option><option value="neq">Не равно</option><option value="exists">Есть значение</option></select></label><label>Значение<input value={condition?.value??""} onChange={e=>update({"sdd:condition":JSON.stringify({field:condition?.field??"",operator:condition?.operator??"eq",value:e.target.value})})}/></label></>}{selected.source?.type==="bpmn:ExclusiveGateway"&&<label className="bpmn-switch"><input type="checkbox" checked={selected.source.businessObject.default?.id===selected.id} onChange={e=>execute(m=>service(m,"modeling").updateProperties(selected.source!,{default:e.target.checked?bo:undefined}))}/> Ветка по умолчанию</label>}</>}
      {malformed&&<p className="notice error">Некорректные расширенные свойства импортированной схемы.</p>}
      <button onClick={()=>execute(m=>service(m,"modeling").removeElements([selected]))}>Удалить элемент</button>
     </>}
