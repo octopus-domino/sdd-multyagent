@@ -223,7 +223,7 @@ try {
     }
     if (Test-Port 8086) { Assert-WorkerDisabled }
     $policy = (& python.exe .\local-pilot\orchestrator\policy-hash.py).Trim()
-    if ($LASTEXITCODE -ne 0 -or $policy -cne 'ac201b2fc5f75269bebdb6a66ce9d9650a9876fd1f01cea04615c4fbe0197de4') {
+    if ($LASTEXITCODE -ne 0 -or $policy -cne '650aff32a017da8ef12c38614799bf4e9a97ebe8e2d688c2c9a0bb67966563bd') {
         throw 'Validation policy differs from accepted image.'
     }
     $env:SDD_VALIDATION_POLICY_SHA256 = $policy
@@ -297,6 +297,9 @@ try {
 
     Ensure-Java 'Orchestrator' 8086 8186 '.\local-pilot\orchestrator\start.ps1'
     Assert-WorkerDisabled
+    $me = Request-Local 'http://127.0.0.1:8086/v1/workspace/me' 'GET' $env:SDD_ORCHESTRATOR_OPERATE_TOKEN
+    if (@($me.Json.steps).Count -ne 16 -or $me.Json.steps[2].id -cne 'architecture-model' -or
+        $me.Json.steps[3].id -cne 'api') { throw 'Expected accepted split artifact graph; do not enable worker.' }
     $result = @(Show-Status)
     $result | Format-Table -AutoSize
     if (@($result | Where-Object { -not $_.TCP }).Count) { throw 'One or more local listeners are unavailable.' }

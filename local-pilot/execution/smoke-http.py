@@ -18,9 +18,9 @@ import smoke
 VALIDATION = os.environ["SDD_ARTIFACT_VALIDATE_TOKEN"]
 EXEC = os.environ["SDD_TOOL_EXEC_TOKEN"]
 EVIDENCE = os.environ["SDD_TOOL_EVIDENCE_TOKEN"]
-POLICY = "ac201b2fc5f75269bebdb6a66ce9d9650a9876fd1f01cea04615c4fbe0197de4"
+POLICY = "650aff32a017da8ef12c38614799bf4e9a97ebe8e2d688c2c9a0bb67966563bd"
 JAVA = "sha256:f5ccefb9e1cfdfebd1f0face60c09d68044ecf58404bf3b2a47eaf0316dd579c"
-IMAGE = "sha256:74343c1b44f787de1d8012b04a17e818d9b27f719725a96f1efb0766cafdf025"
+IMAGE = "sha256:80462859107dbe9ca325ebe94107d37931f8e3201e93e0104a8e986993bdebf5"
 
 
 def require(condition, label):
@@ -49,7 +49,7 @@ def job(profile, files):
                 profile=profile, files=files)
 
 
-def verify(path, token, payload, expected, image):
+def verify(path, token, payload, expected, image, required=None, forbidden=()):
     receipt = call(path, token, payload)
     result = receipt.get("result") or {}
     require(receipt["status"] == expected, f"{payload['profile']}: expected {expected}; got {receipt['status']}; reason={result.get('reason')}")
@@ -72,8 +72,10 @@ def verify(path, token, payload, expected, image):
         require(report["policySha256"] == POLICY and report["status"] == expected, "Validation policy mismatch")
         if expected == "PASS":
             rules = {c["ruleId"] for c in report["checks"] if c["status"] == "PASS"}
-            require({"TRC-SPHINX", "ARCH-MODEL", "CODE-CHECKSTYLE", "CODE-PMD", "DEPLOY-SHELLCHECK"} <= rules,
+            mandatory = {"TRC-SPHINX", "ARCH-MODEL", "CODE-CHECKSTYLE", "CODE-PMD", "DEPLOY-SHELLCHECK"} if required is None else set(required)
+            require(mandatory <= rules,
                     "Missing mandatory rule")
+        require(not any(c["validator"] in forbidden for c in report["checks"]), "Unrelated specialized validator invoked")
     print(f"PASS: {payload['profile']} {expected}; receipt and image binding")
     return receipt
 

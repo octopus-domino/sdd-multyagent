@@ -6,7 +6,7 @@ $archive = Join-Path ([IO.Path]::GetTempPath()) ('sdd-http-' + [guid]::NewGuid()
 try {
     if ($env:SDD_ORCHESTRATOR_WORKER_ENABLED -ne 'false') { throw 'Worker must remain disabled.' }
     $policy = (& python.exe .\local-pilot\orchestrator\policy-hash.py).Trim()
-    if ($LASTEXITCODE -ne 0 -or $policy -cne 'ac201b2fc5f75269bebdb6a66ce9d9650a9876fd1f01cea04615c4fbe0197de4') { throw 'Source policy does not match admitted image.' }
+    if ($LASTEXITCODE -ne 0 -or $policy -cne '650aff32a017da8ef12c38614799bf4e9a97ebe8e2d688c2c9a0bb67966563bd') { throw 'Source policy does not match admitted image.' }
     $env:SDD_VALIDATION_POLICY_SHA256 = $policy
     $names = @('SDD_SANDBOX_TOKEN','SDD_TOOL_EXEC_TOKEN','SDD_TOOL_EVIDENCE_TOKEN','SDD_ARTIFACT_VALIDATE_TOKEN')
     $tokens = @{}

@@ -20,8 +20,8 @@ sys.path.insert(0, str(ROOT / "platform" / "execution"))
 from sandbox import check_host, environment
 
 JAVA = "sha256:f5ccefb9e1cfdfebd1f0face60c09d68044ecf58404bf3b2a47eaf0316dd579c"
-VALIDATION = "sha256:74343c1b44f787de1d8012b04a17e818d9b27f719725a96f1efb0766cafdf025"
-POLICY = "ac201b2fc5f75269bebdb6a66ce9d9650a9876fd1f01cea04615c4fbe0197de4"
+VALIDATION = "sha256:80462859107dbe9ca325ebe94107d37931f8e3201e93e0104a8e986993bdebf5"
+POLICY = "650aff32a017da8ef12c38614799bf4e9a97ebe8e2d688c2c9a0bb67966563bd"
 TOKENS = ("SDD_SANDBOX_TOKEN", "SDD_TOOL_EXEC_TOKEN",
           "SDD_TOOL_EVIDENCE_TOKEN", "SDD_ARTIFACT_VALIDATE_TOKEN")
 SERVICES = {
