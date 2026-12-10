@@ -10,3 +10,14 @@ export function checkXmlText(xml:string):void{
 }
 export function filename(name:string):string{return (name.trim().replace(/[^\p{L}\p{N}_.-]+/gu,"-").slice(0,100)||"process")+".bpmn";}
 export function storageKey(id:string):string{return "sdd-bpmn-synthetic-preview-v1:"+id;}
+
+/** Authoring preview is never an executable Flowable deployment definition. */
+export function nonExecutableXml(xml:string):string{
+ checkXmlText(xml);
+ const doc=new DOMParser().parseFromString(xml,"application/xml");
+ if(doc.querySelector("parsererror"))throw Error("Некорректный BPMN XML.");
+ const ns="http://www.omg.org/spec/BPMN/20100524/MODEL";
+ if(doc.documentElement.namespaceURI!==ns||doc.documentElement.localName!=="definitions")throw Error("Ожидается BPMN 2.0 definitions.");
+ for(const process of Array.from(doc.getElementsByTagNameNS(ns,"process")))process.setAttribute("isExecutable","false");
+ return '<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(doc.documentElement);
+}

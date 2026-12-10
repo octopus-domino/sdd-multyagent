@@ -8,3 +8,5 @@
 .sdd-modeler .bjs-powered-by{display:block!important;visibility:visible!important}.bpmn-foot{display:flex;justify-content:space-between;gap:10px;font-size:11px;color:#536778;padding:8px 12px;border:1px solid #d5dee6;border-top:none;border-radius:0 0 9px 9px;background:#fff}.bpmn-issue{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #d5dee6}
 @media(max-width:1100px){.bpmn-editor{grid-template-columns:120px minmax(180px,1fr) 220px}.bpmn-palette,.bpmn-properties{padding:8px}}
 @media(max-width:760px){.bpmn-editor{grid-template-columns:100px minmax(180px,1fr);height:auto;max-height:none}.bpmn-canvas-wrap{min-height:500px}.bpmn-properties{grid-column:1/-1;border-left:0;border-top:1px solid #d5dee6}.bpmn-heading{flex-wrap:wrap}}
+
+.workspace main:has(.sdd-modeler){max-width:none;padding:14px}.bpmn-properties textarea{min-height:70px}.bpmn-toolbar button{min-width:36px}.bpmn-palette button{min-height:36px}
