@@ -185,6 +185,118 @@ paths:
             text/event-stream:
               schema: {type: string}
         default: {$ref: '#/components/responses/Error'}
+  /v1/workspace/knowledge/documents:
+    get:
+      operationId: workspaceKnowledgeCatalog
+      parameters:
+      - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+      responses:
+        '200': {description: 'Paginated catalog in demo scope.'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/workspace/knowledge/documents/{id}:
+    get:
+      operationId: workspaceKnowledgeActive
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 'Active document.'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/workspace/knowledge/documents/{id}/history:
+    get:
+      operationId: workspaceKnowledgeHistory
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+      responses:
+        '200': {description: 'Revision page, editor or approver.'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/workspace/knowledge/documents/{id}/revisions/{revision}:
+    get:
+      operationId: workspaceKnowledgeRevision
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: revision, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 'Exact revision, editor or approver.'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/workspace/knowledge/documents/{id}/revisions:
+    post:
+      operationId: workspaceKnowledgeCreate
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, title, service, content]
+              properties:
+                revision: {type: string}
+                title: {type: string, maxLength: 300}
+                service: {type: string}
+                content: {type: string, maxLength: 60000}
+      responses:
+        '200': {description: 'New inactive revision, editor only.'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/workspace/knowledge/documents/{id}/activate:
+    post:
+      operationId: workspaceKnowledgeActivate
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, expectedCurrentRevision, approvalRef]
+              properties:
+                revision: {type: string}
+                expectedCurrentRevision: {type: string, nullable: true}
+                approvalRef: {type: string, maxLength: 240}
+      responses:
+        '200': {description: 'Activate a revision, approver only.'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/workspace/knowledge/documents/{id}/revoke:
+    post:
+      operationId: workspaceKnowledgeRevoke
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedCurrentRevision, reasonRef]
+              properties:
+                expectedCurrentRevision: {type: string, nullable: true}
+                reasonRef: {type: string, maxLength: 240}
+      responses:
+        '200': {description: 'Revoke active revision, approver only.'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/workspace/knowledge/search:
+    post:
+      operationId: workspaceKnowledgeSearch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [query, service]
+              properties:
+                query: {type: string, maxLength: 1000}
+                service: {type: string}
+                limit: {type: integer, minimum: 1, maximum: 25}
+      responses:
+        '200': {description: 'Lexical search of active knowledge.'}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     bearer: {type: http, scheme: bearer}

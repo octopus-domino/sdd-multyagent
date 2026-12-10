@@ -186,6 +186,32 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ContextPackage'}
         default: {$ref: '#/components/responses/Error'}
+  /v1/documents:
+    get:
+      operationId: listKnowledgeCatalog
+      parameters:
+      - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+      responses:
+        '200': {description: Paginated scoped catalog with rows, hasNext, offset; drafts visible only to editors and approvers.}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/documents/{id}/history:
+    get:
+      operationId: pageKnowledgeRevisions
+      parameters:
+      - {$ref: '#/components/parameters/DocumentId'}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+      responses:
+        '200': {description: Paginated immutable revision metadata for editors and approvers.}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/documents/{id}/revisions/{revision}:
+    get:
+      operationId: getKnowledgeRevision
+      parameters:
+      - {$ref: '#/components/parameters/DocumentId'}
+      - {name: revision, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Exact immutable revision content for editors and approvers.}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     bearer: {type: http, scheme: bearer}

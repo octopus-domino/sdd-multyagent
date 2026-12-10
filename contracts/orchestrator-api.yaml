@@ -111,6 +111,205 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Summary'}
         default: {$ref: '#/components/responses/Error'}
+  /v1/runs/{id}/rework-artifact:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: reworkArtifact
+      description: Rework an exact artifact in the current stage; retain validated prefix and regenerate the suffix. Gate owner at WAITING_HUMAN, operator at BLOCKED.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedVersion, snapshotSha256, stepId, attempt, sha256, feedback]
+              properties:
+                expectedVersion: {type: integer, minimum: 0}
+                snapshotSha256: {type: string, pattern: '^[a-f0-9]{64}
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: retryBlocked
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VersionInput'}
+      responses:
+        '200':
+          description: Явно разрешена повторная попытка заблокированного шага
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/runs/{id}/recover:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: recoverInterrupted
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VersionInput'}
+      responses:
+        '200':
+          description: Оператор перевёл прерванный RUNNING в BLOCKED после проверки остановки старого исполнителя
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  schemas:
+    VersionInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion: {type: integer, minimum: 0}
+    Summary:
+      type: object
+      required: [id, storyId, version, status, step, stage, attempts, snapshotSha256, history, decisions, workflowSha256]
+      properties:
+        id: {type: string, format: uuid}
+        storyId: {type: string}
+        version: {type: integer}
+        status: {type: string, enum: [READY, RUNNING, WAITING_HUMAN, BLOCKED, COMPLETE]}
+        step: {type: integer}
+        stage: {type: string}
+        attempts: {type: integer}
+        snapshotSha256: {type: string}
+        workflowSha256: {type: string}
+        failure: {type: string, nullable: true}
+        contextPackageId: {type: string, format: uuid, nullable: true}
+        history: {type: array, items: {type: object}}
+        decisions: {type: array, items: {type: object}}
+    Draft:
+      type: object
+      required: [stepId, role, content, sha256, modelRevision, modelSha256, contractSha256]
+      properties:
+        stepId: {type: string}
+        role: {type: string}
+        content: {type: string}
+        sha256: {type: string}
+        modelRevision: {type: string}
+        modelSha256: {type: string}
+        contractSha256: {type: string}
+  responses:
+    Error:
+      description: Некорректный запрос, отсутствие прав, конфликт версии, устаревшие знания или недоступность зависимости.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code: {type: string}
+}
+                stepId: {type: string}
+                attempt: {type: integer, minimum: 1, maximum: 48}
+                sha256: {type: string, pattern: '^[a-f0-9]{64}
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: retryBlocked
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VersionInput'}
+      responses:
+        '200':
+          description: Явно разрешена повторная попытка заблокированного шага
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/runs/{id}/recover:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: recoverInterrupted
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VersionInput'}
+      responses:
+        '200':
+          description: Оператор перевёл прерванный RUNNING в BLOCKED после проверки остановки старого исполнителя
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  schemas:
+    VersionInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion: {type: integer, minimum: 0}
+    Summary:
+      type: object
+      required: [id, storyId, version, status, step, stage, attempts, snapshotSha256, history, decisions, workflowSha256]
+      properties:
+        id: {type: string, format: uuid}
+        storyId: {type: string}
+        version: {type: integer}
+        status: {type: string, enum: [READY, RUNNING, WAITING_HUMAN, BLOCKED, COMPLETE]}
+        step: {type: integer}
+        stage: {type: string}
+        attempts: {type: integer}
+        snapshotSha256: {type: string}
+        workflowSha256: {type: string}
+        failure: {type: string, nullable: true}
+        contextPackageId: {type: string, format: uuid, nullable: true}
+        history: {type: array, items: {type: object}}
+        decisions: {type: array, items: {type: object}}
+    Draft:
+      type: object
+      required: [stepId, role, content, sha256, modelRevision, modelSha256, contractSha256]
+      properties:
+        stepId: {type: string}
+        role: {type: string}
+        content: {type: string}
+        sha256: {type: string}
+        modelRevision: {type: string}
+        modelSha256: {type: string}
+        contractSha256: {type: string}
+  responses:
+    Error:
+      description: Некорректный запрос, отсутствие прав, конфликт версии, устаревшие знания или недоступность зависимости.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code: {type: string}
+}
+                feedback: {type: string, minLength: 1, maxLength: 1500}
+      responses:
+        '200':
+          description: Rework recorded and run is READY, original history preserved.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Summary'}
+        default: {$ref: '#/components/responses/Error'}
   /v1/runs/{id}/retry:
     parameters: [{$ref: '#/components/parameters/Id'}]
     post:
