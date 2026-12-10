@@ -58,6 +58,13 @@ public final class LocalJsonClient {
         return execute(request,token,30,true).body();
     }
 
+    /** Read-only Kaneo directory. Fixed loopback endpoint and path, never a browser-provided URL. */
+    public JsonNode kaneoAreas(String token) {
+        HttpRequest.Builder request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095/api/workspace"))
+                .timeout(Duration.ofSeconds(15)).GET();
+        return execute(request,token,15,false,true).body();
+    }
+
     /** Читает только пакет контекста по UUID через настроенный внутренний адрес. */
     public HttpResponse<JsonNode> getContextPackage(String endpoint, java.util.UUID id, String token, int seconds) {
         URI base = LocalEndpoint.validate(endpoint);
@@ -72,13 +79,17 @@ public final class LocalJsonClient {
     }
 
     private HttpResponse<JsonNode> execute(HttpRequest.Builder request, String token, int seconds,boolean knowledge) {
+        return execute(request,token,seconds,knowledge,false);
+    }
+
+    private HttpResponse<JsonNode> execute(HttpRequest.Builder request,String token,int seconds,boolean knowledge,boolean array) {
         if (token != null && !token.isBlank()) request.header("Authorization", "Bearer " + token);
         CompletableFuture<HttpResponse<JsonNode>> pending = client.sendAsync(request.build(),
                 info -> HttpResponse.BodySubscribers.mapping(new LimitedBody(), bytes -> {
                     if (info.statusCode() < 200 || info.statusCode() >= 300) return mapper.createObjectNode();
                     try {
                         JsonNode result = mapper.readTree(bytes);
-                        if (result == null || !result.isObject()) throw new IllegalStateException("Invalid upstream JSON");
+                        if (result == null || (array ? !result.isArray() : !result.isObject())) throw new IllegalStateException("Invalid upstream JSON");
                         return result;
                     } catch (Exception failure) {
                         throw new IllegalStateException("Invalid upstream JSON");

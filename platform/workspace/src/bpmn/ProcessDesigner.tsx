@@ -66,6 +66,7 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
  const [dirty,setDirty]=useState(false);
  const dirtyRef=useRef(false),importing=useRef(false),saveTimer=useRef<ReturnType<typeof setTimeout>|null>(null),alive=useRef(true),generation=useRef(0),savedGeneration=useRef(-1);
  const current=useRef(draft);current.current=draft;
+ const openChildRef=useRef<(key:string)=>void>(()=>{});
  const updateDirty=(v:boolean)=>{if(v)generation.current++;dirtyRef.current=v;setDirty(v);};
  async function xmlOf(m:Modeler){const result=await m.saveXML({format:true});if(!result.xml)throw Error("Схема не сохранена.");return nonExecutableXml(result.xml);}
  function persistMany(rows:Draft[]){const keys=new Set(rows.map(x=>x.id));const list=readLocal().filter(x=>!keys.has(x.id));const next=[...rows,...list];if(next.length>80)throw Error("Лимит 80 учебных черновиков. Экспортируйте и удалите лишние.");localStorage.setItem(storageKey("index"),JSON.stringify(next));setSaved(next);}
@@ -78,9 +79,9 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
   const m=new Modeler({container:host.current,moddleExtensions:{sdd:moddle},additionalModules:[{translate:["value",translate]}]});
   model.current=m;importing.current=true;
   m.on("selection.changed",(event:unknown)=>{const a=(event as {newSelection?:Element[]}).newSelection??[];setSelected(a.length===1?(a[0].labelTarget??a[0]):null);});
-  m.on("element.dblclick",1800,(event:unknown)=>{const e=(event as {element?:Element}).element;if(e?.type==="bpmn:CallActivity"){service(m,"selection").select(e);}});
+  m.on("element.dblclick",1800,(event:unknown)=>{const e=(event as {element?:Element}).element;if(e?.type==="bpmn:CallActivity"){service(m,"selection").select(e);openChildRef.current(text(e.businessObject,"calledElement"));return false;}});
   m.on("commandStack.changed",()=>{refresh(x=>x+1);if(!importing.current){updateDirty(true);setIssues([]);schedule();}});
-  void m.createDiagram().then(()=>{if(!alive.current)return;service(m,"canvas").zoom("fit-viewport");setReady(true);}).catch(e=>{if(alive.current)setError(message(e));}).finally(()=>{importing.current=false;});
+  void m.createDiagram().then(()=>{if(!alive.current)return;setReady(true);}).catch(e=>{if(alive.current)setError(message(e));}).finally(()=>{importing.current=false;});
   const ro=new ResizeObserver(()=>{if(alive.current&&host.current?.offsetWidth)service(m,"canvas").resized();});ro.observe(host.current);
   const unload=(event:BeforeUnloadEvent)=>{if(dirtyRef.current){event.preventDefault();event.returnValue="";}};
   window.addEventListener("beforeunload",unload);
@@ -149,13 +150,15 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
  }catch(e){setError(message(e));}finally{setLibraryBusy(false);}}
  async function newBlank(){setTrail([]);await open(undefined,{id:emptyId(),name:"Новый процесс",templateId:null});}
  async function backToLibrary(){if(dirtyRef.current){await saveDraft();if(dirtyRef.current)return;}setLibrary(true);}
- async function openChild(){if(!selected||selected.type!=="bpmn:CallActivity")return;const key=text(selected.businessObject,"calledElement");const group=current.current.groupId;if(!group){setError("Создайте полный пакет из библиотеки, чтобы редактировать связанные подпроцессы.");return;}
+ async function openChildByKey(key:string){const group=current.current.groupId;if(!group){setError("Создайте полный пакет из библиотеки, чтобы редактировать связанные подпроцессы.");return;}
   const child=readLocal().find(x=>x.groupId===group&&x.templateId===key);if(!child){setError("В этой копии нет выбранного подпроцесса. Исходный шаблон не изменён.");return;}
   const parent=current.current.id;if(await openSaved(child))setTrail(old=>[...old,parent]);
  }
+ openChildRef.current=key=>void openChildByKey(key);
+ async function openChild(){if(selected?.type==="bpmn:CallActivity")await openChildByKey(text(selected.businessObject,"calledElement"));}
  async function backToParent(){const parent=readLocal().find(x=>x.id===trail.at(-1));if(parent&&await openSaved(parent))setTrail(old=>old.slice(0,-1));}
  function focus(id:string){execute(m=>{const e=service(m,"elementRegistry").get(id);if(e){service(m,"canvas").scrollToElement(e);service(m,"selection").select(e);}});}
- function removeLocal(id:string){if(id===current.current.id&&dirtyRef.current){setError("Сначала сохраните или откройте другой черновик.");return;}if(!window.confirm("Удалить сохранённый учебный черновик?"))return;try{const next=readLocal().filter(x=>x.id!==id);localStorage.setItem(storageKey("index"),JSON.stringify(next));setSaved(next);}catch(e){setError(message(e));}}
+ function removeLocal(id:string){if(id===current.current.id&&dirtyRef.current){setError("Сначала сохраните или откройте другой черновик.");return;}if(!window.confirm("Удалить сохранённую учебную копию и её подпроцессы?"))return;try{const row=readLocal().find(x=>x.id===id);const next=readLocal().filter(x=>row?.groupId?x.groupId!==row.groupId:x.id!==id);localStorage.setItem(storageKey("index"),JSON.stringify(next));setSaved(next);}catch(e){setError(message(e));}}
  const bo=selected?.businessObject;
  const kind=selected&&isTask(selected)?kindOf(selected):null;
  const operation=bo&&kind?getOperation(text(bo,"sdd:operationKey")):undefined;

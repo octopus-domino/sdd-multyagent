@@ -26,7 +26,7 @@ pilot:
       - id: operator
         token: ${SDD_ORCHESTRATOR_OPERATE_TOKEN}
         scope: demo
-        permissions: ["read", "operate", "approval:admin", "note", "knowledge:write"]
+        permissions: ["read", "operate", "approval:admin", "note", "knowledge:write", "process:edit"]
       - id: developer
         token: ${SDD_WORKSPACE_DEVELOPER_TOKEN}
         scope: demo
