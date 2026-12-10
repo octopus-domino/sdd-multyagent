@@ -2,7 +2,7 @@
 import json
 from start import (PILOT_VOL, KANEO_VOL, PILOT_IMAGE, KANEO_DB_IMAGE, PILOT_DB,
                    KANEO_DB, KANEO_APP, NETWORK, PILOT_NETWORK, PGDATA, wait_db,
-                   counts, health, pod, output, require, sql, image_id)
+                   health, pod, output, require, sql, image_id)
 
 KANEO_IMAGE = "sha256:cc142b4a416e6437851d25fe9dc81f953a6e79031858f148f2f00299f2a0b23f"
 TARGETS = (
@@ -65,12 +65,16 @@ def main():
             require(sql(name, "postgres", "sdd_knowledge_test",
                         "SELECT to_regclass('knowledge.document') IS NOT NULL;") == "t",
                     "Expected knowledge schema missing")
-            require(sql(name, "postgres", "sdd_orchestrator_test",
-                        "SELECT count(*) FROM pg_tables WHERE schemaname='flowable';").isdigit(),
-                    "Expected Flowable database unavailable")
+            flowable = sql(name, "postgres", "sdd_orchestrator_test",
+                           "SELECT count(*) FROM pg_tables WHERE schemaname='flowable';")
+            require(flowable.isdigit() and int(flowable) > 0,
+                    "Expected Flowable schema missing")
         elif name == KANEO_DB:
             wait_db(name, "kaneo", "kaneo")
-            counts(name)
+            require(sql(name, "kaneo", "kaneo",
+                        "SELECT to_regclass('public.task') IS NOT NULL AND "
+                        "to_regclass('public.workspace') IS NOT NULL;") == "t",
+                    "Expected Kaneo schema missing")
         else:
             health()
     print("PASS: existing infrastructure resumed; no image pull or volume creation", flush=True)
