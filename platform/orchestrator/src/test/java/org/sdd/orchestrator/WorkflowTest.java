@@ -21,4 +21,26 @@ class WorkflowTest {
         assertThrows(IllegalStateException.class,()->Workflow.claim(blocked));
         assertEquals(1,Workflow.retry(blocked).attempts());
     }
+    /** Адресная доработка не удаляет предыдущий проверенный материал и историю. */
+    @Test void targetedReworkPreservesPrefix() {
+        var run=Workflow.create(UUID.randomUUID(),"US","calculator","story","query",false,"author","digest");
+        UUID context=UUID.randomUUID();
+        for(int i=0;i<5;i++){
+            run=Workflow.claim(run);
+            var step=Workflow.STEPS.get(i);
+            String content="draft "+i;
+            run=Workflow.succeed(run,context,new Workflow.Draft(step.id(),step.role(),step.stage(),
+                run.attempts(),content,Workflow.hash(content),"model","hash","contract"));
+        }
+        var gate=run;var target=gate.current().get(1);
+        assertThrows(IllegalStateException.class,()->Workflow.reworkFrom(gate,"author",gate.snapshotSha256(),
+            target.stepId(),target.attempt(),target.sha256(),"fix"));
+        assertThrows(IllegalStateException.class,()->Workflow.reworkFrom(gate,"reviewer",gate.snapshotSha256(),
+            target.stepId(),target.attempt(),"wrong","fix"));
+        var next=Workflow.reworkFrom(gate,"reviewer",gate.snapshotSha256(),target.stepId(),target.attempt(),target.sha256(),"fix");
+        assertEquals(Workflow.Status.READY,next.status());
+        assertEquals(1,next.step());assertEquals(1,next.current().size());
+        assertEquals(gate.history(),next.history());assertEquals(gate.attempts(),next.attempts());
+        assertEquals("fix",next.decisions().getLast().feedback());
+    }
 }

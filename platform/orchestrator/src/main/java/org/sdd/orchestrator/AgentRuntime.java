@@ -120,6 +120,14 @@ public final class AgentRuntime {
                 && !"PASS".equals(d.validation().status())).reduce((first,last)->last).ifPresent(d->{
             data.set("validationFeedback",mapper.valueToTree(d.validation().checks()));
         });
+        // Передаём предыдущую принятую редакцию выбранного шага для адресной доработки.
+        // Отклонённый недоверенный исходник не сохраняется и не передаётся.
+        run.decisions().stream().filter(d->d.stage()==step.stage()&&"REWORK".equals(d.decision()))
+            .reduce((first,last)->last).filter(d->d.evidenceRef().startsWith("artifact:"+step.id()+":"))
+            .ifPresent(d->run.history().stream().filter(p->p.stepId().equals(step.id())
+                &&p.validation()!=null&&"PASS".equals(p.validation().status()))
+                .reduce((first,last)->last).ifPresent(p->data.set("previousRevision",mapper.createObjectNode()
+                    .put("stepId",p.stepId()).put("sha256",p.sha256()).put("content",p.content()))));
         // Компактный перечень всех ID: ссылки не ограничены текстом непосредственных зависимостей.
         var known=data.putArray("knownNodes");
         for(Workflow.Draft prior:run.current()) {

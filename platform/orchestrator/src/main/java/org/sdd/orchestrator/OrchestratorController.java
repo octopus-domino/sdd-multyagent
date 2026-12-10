@@ -131,6 +131,34 @@ public class OrchestratorController {
         return result;
     }
 
+    /** Явный возврат выбранной редакции на доработку; все последующие шаги этапа пересчитываются. */
+    @PostMapping("/v1/runs/{id}/rework-artifact")
+    @org.springframework.transaction.annotation.Transactional
+    public Map<String,Object> reworkArtifact(@PathVariable UUID id,HttpServletRequest request) {
+        Access.Identity actor=identity(request,"read");
+        ObjectNode body=Input.read(request,mapper);
+        Input.only(body,"expectedVersion","snapshotSha256","stepId","attempt","sha256","feedback");
+        Workflow.Run current=store.lock(actor.scope(),id);
+        checkVersion(current,body);
+        if(current.status()==Workflow.Status.BLOCKED)actor.require("operate");
+        else actor.require("gate:"+current.stage().name());
+        String feedback=Input.text(body,"feedback",1500);
+        Input.rejectKeyMaterial(feedback);
+        runtime.verifyContext(current);
+        feedback=approvals.reworkFeedback(actor.scope(),current,feedback);
+        Workflow.Run next;
+        try {
+            next=Workflow.reworkFrom(current,actor.id(),Input.text(body,"snapshotSha256",64),
+                Input.id(body,"stepId"),Input.integer(body,"attempt",-1,1,Workflow.MAX_ATTEMPTS),
+                Input.text(body,"sha256",64),feedback);
+        } catch(IllegalStateException error) {
+            throw new ApiError(HttpStatus.CONFLICT,"artifact-rework-rejected");
+        }
+        Map<String,Object> result=save(actor,current,next);
+        approvals.synchronize(actor.scope(),id);
+        return result;
+    }
+
     /** Повтор заблокированной задачи не изменяет историю и не сбрасывает лимиты. */
     @PostMapping("/v1/runs/{id}/retry")
     public Map<String,Object> retry(@PathVariable UUID id,HttpServletRequest request) {

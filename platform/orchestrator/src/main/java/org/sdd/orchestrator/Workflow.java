@@ -163,6 +163,33 @@ public final class Workflow {
                 run.current(),run.history(),run.decisions());
     }
 
+    /** Возврат с выбранного шага текущего этапа; сохраняет проверенный префикс пакета. */
+    public static Run reworkFrom(Run run,String actor,String snapshot,String stepId,int attempt,String sha,String feedback) {
+        require(run.status()==Status.BLOCKED||run.status()==Status.WAITING_HUMAN,"rework-state");
+        require(run.snapshotSha256().equals(snapshot)&&!run.creator().equals(actor)
+                &&feedback!=null&&!feedback.isBlank(),"rework-identity");
+        int index=-1;
+        for(int i=0;i<STEPS.size();i++)if(STEPS.get(i).id().equals(stepId))index=i;
+        require(index>=0&&index<=run.step()&&STEPS.get(index).stage()==run.stage(),"rework-step");
+        Draft target=run.current().stream().filter(d->d.stepId().equals(stepId)).findFirst().orElse(null);
+        if(target==null&&run.status()==Status.BLOCKED&&index==run.step())
+            target=run.history().stream().filter(d->d.stepId().equals(stepId)).reduce((x,y)->y).orElse(null);
+        require(target!=null&&target.attempt()==attempt&&target.sha256().equals(sha),"rework-revision");
+        long count=run.decisions().stream().filter(d->d.stage()==run.stage()&&"REWORK".equals(d.decision())).count();
+        require(count<MAX_REWORK&&run.attempts()<MAX_ATTEMPTS,"rework-limit");
+        List<Draft> keep=new ArrayList<>();
+        for(Draft d:run.current()) {
+            int position=-1;
+            for(int i=0;i<STEPS.size();i++)if(STEPS.get(i).id().equals(d.stepId()))position=i;
+            require(position>=0,"unknown-step");
+            if(position<index)keep.add(d);
+        }
+        Decision decision=new Decision(run.stage(),"REWORK",actor,snapshot,"artifact:"+stepId+":"+attempt+":"+sha,
+                null,feedback,null);
+        return copy(run,Status.READY,index,run.attempts(),null,run.contextPackageId(),
+                List.copyOf(keep),run.history(),append(run.decisions(),decision));
+    }
+
     /** Применяет только решение по текущей контрольной точке и точному набору материалов. */
     public static Run decide(Run run, String actor, String snapshot, String decision,
                              String evidence, String external, String feedback) {

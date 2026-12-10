@@ -58,7 +58,12 @@ public final class ArtifactValidation {
             Архитектурный шаг обязательно содержит ARCH_MODEL и architecture-model.json:
             schemaVersion 1.0, views [conceptual, system_interfaces, application], systems [{id,name}],
             services [{id,name,system}], interfaces [{id,from,to,name,operationId?}], relationships [{from,to,description}].
+            Идентификаторы systems[].id, services[].id, services[].system, interfaces[].id/from/to и relationships[].from/to:
+            строго ^[A-Z][A-Z0-9_]{2,63}$ (например SYS_BROWSER, CALC_SERVICE, CALC_HTTP); не lowercase, camelCase, дефисы или UUID.
+            operationId отдельно: ^[A-Za-z][A-Za-z0-9_]{0,127}$, например calculate. Совпадает с OpenAPI и INTERFACE.
             Идентификаторы элементов уникальны; service.system ссылается на systems; from/to на systems/services.
+            Минимальный пример модели: {"schemaVersion":"1.0","views":["conceptual","system_interfaces","application"],"systems":[{"id":"SYS_CLIENT","name":"Клиент"},{"id":"SYS_CALC","name":"Калькулятор"}],"services":[{"id":"CALC_API","name":"API","system":"SYS_CALC"}],"interfaces":[{"id":"IF_CALC","from":"SYS_CLIENT","to":"CALC_API","name":"HTTP","operationId":"calculate"}],"relationships":[]}.
+            Пример показывает только синтаксис модели; используй реальные согласованные операции.
             Операции модели соответствуют INTERFACE. Даже без изменения API описывается модель затронутого сервиса.
             Только архитектура: apiChange NONE/NEW/MODIFIED; при NEW/MODIFIED обязателен openapi.json с operationId,
             соответствующими узлам INTERFACE. Для других шагов apiChange NONE.
