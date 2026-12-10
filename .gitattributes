@@ -1,0 +1,2 @@
+# Linux shell scripts must retain LF even in Git for Windows archives.
+*.sh text eol=lf

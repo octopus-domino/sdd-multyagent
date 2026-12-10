@@ -19,6 +19,9 @@ try {
     $env:SDD_PILOT_LINUX_SOURCE = $dest
     Write-Host "Source revision: $sha"
     Write-Host "Linux source: $dest"
+    # Git for Windows can export CRLF when core.autocrlf is enabled. Validate Linux source first.
+    cmd.exe /d /c "wsl.exe -d Ubuntu-24.04 -u sddpilot --cd $dest --exec python3 local-pilot/sandbox/prepare-source.py 2>&1"
+    if ($LASTEXITCODE -ne 0) { throw 'Linux shell source preparation failed.' }
     cmd.exe /d /c "wsl.exe -d Ubuntu-24.04 -u sddpilot --cd $dest --exec bash local-pilot/sandbox/build-java.sh 2>&1"
     if ($LASTEXITCODE -ne 0) { throw 'Java Sandbox build or smoke failed; do not activate agents.' }
 } finally {
