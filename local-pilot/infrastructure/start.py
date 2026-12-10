@@ -24,6 +24,7 @@ PILOT_DB = "sdd-infra-postgres"
 KANEO_DB = "sdd-infra-kaneo-postgres"
 KANEO_APP = "sdd-infra-kaneo"
 NETWORK = "sdd-infra-kaneo-net"
+PILOT_NETWORK = "sdd-infra-pilot-net"
 KANEO_TAG = "ghcr.io/usekaneo/kaneo:2.50.0"
 
 def credentials(path, patterns):
@@ -76,11 +77,14 @@ def start_db(name, volume, image, user, database, network_args):
     require(sql(name, user, database, "SHOW server_version_num;").startswith("16"), "PostgreSQL 16 required")
     print(f"PASS: {name} database ready", flush=True)
 
-def password_check(container, user, database, password):
-    command = WSL + [PODMAN, "--remote=false", "exec", "-i", container,
-        "/bin/sh", "-ec",
-        'IFS= read -r PGPASSWORD; export PGPASSWORD; exec psql -X -w -h 127.0.0.1 -U "$1" -d "$2" -At -c "SELECT 1"',
-        "sdd-auth-check", user, database]
+def password_check(image, network, host, user, database, password):
+    # Test from a separate network peer, not the database loopback (which may
+    # legitimately be trusted by the original image's pg_hba.conf).
+    command = WSL + [PODMAN, "--remote=false", "run", "--rm", "-i",
+        "--pull=never", "--network", network, "--user", "postgres",
+        "--entrypoint", "/bin/sh", image, "-ec",
+        'IFS= read -r PGPASSWORD; export PGPASSWORD; exec psql -X -w -h "$1" -U "$2" -d "$3" -At -c "SELECT 1"',
+        "sdd-auth-check", host, user, database]
     def attempt(secret):
         return subprocess.run(command, input=(secret + "\n").encode("ascii"),
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
@@ -169,6 +173,7 @@ def main():
     require(output("ps", "-a", "--format", "{{.Names}}").splitlines() == expected,
             "Unexpected infrastructure containers; inspect before starting")
     absent("network", NETWORK)
+    absent("network", PILOT_NETWORK)
     require(image_id(PILOT_IMAGE) == PILOT_IMAGE and image_id(KANEO_DB_IMAGE) == KANEO_DB_IMAGE,
             "Previously verified PostgreSQL image ID mismatch")
     assert_volume(PILOT_VOL, 999, 999)
@@ -184,14 +189,16 @@ def main():
     print("Kaneo application image:", app_image, flush=True)
     require(shutil.disk_usage(ROOT).free >= 6 * 1024**3, "Less than 6 GiB free after image pull")
     pod("network", "create", NETWORK)
+    pod("network", "create", PILOT_NETWORK)
     start_db(PILOT_DB, PILOT_VOL, PILOT_IMAGE, "postgres", "sdd_knowledge_test",
-             ["-p", "127.0.0.1:55432:5432"])
+             ["--network", PILOT_NETWORK, "--network-alias", "pilot-postgres",
+              "-p", "127.0.0.1:55432:5432"])
     require(sql(PILOT_DB, "postgres", "sdd_knowledge_test", "SELECT count(*) FROM knowledge.document;") == "3",
             "Previously verified knowledge count differs")
-    password_check(PILOT_DB, "knowledge_app", "sdd_knowledge_test", db["SDD_KNOWLEDGE_DB_PASSWORD"])
+    password_check(PILOT_IMAGE, PILOT_NETWORK, "pilot-postgres", "knowledge_app", "sdd_knowledge_test", db["SDD_KNOWLEDGE_DB_PASSWORD"])
     start_db(KANEO_DB, KANEO_VOL, KANEO_DB_IMAGE, "kaneo", "kaneo",
              ["--network", NETWORK, "--network-alias", "postgres"])
-    password_check(KANEO_DB, "kaneo", "kaneo", kaneo["POSTGRES_PASSWORD"])
+    password_check(KANEO_DB_IMAGE, NETWORK, "postgres", "kaneo", "kaneo", kaneo["POSTGRES_PASSWORD"])
     after = counts(KANEO_DB)
     require(before is None or before == after, "Kaneo record counts changed during cutover")
     create_kaneo(app_image, kaneo)
