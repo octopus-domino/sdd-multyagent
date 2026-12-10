@@ -39,7 +39,7 @@ def call(base, path, token_name, body=None, expected=200):
     return data
 
 
-def wait_gate(path, stage):
+def wait_gate(path, stage, exercise=False):
     """Ждёт конкретную контрольную точку с ограничением времени; не проходит её."""
     deadline = time.monotonic() + 1800
     while time.monotonic() < deadline:
@@ -47,7 +47,10 @@ def wait_gate(path, stage):
         assert state["status"] not in ("BLOCKED", "COMPLETE"), state["status"]
         if state["status"] == "WAITING_HUMAN":
             assert state["stage"] == stage
-            return state
+            if state.get("approvalPhase") == "GATE":
+                return state
+            assert state.get("approvalPhase") in ("STORY","ARTIFACT")
+            complete_approvals(call,O,state["id"],exercise=exercise and state["step"]==0 and state["approvalPhase"]=="ARTIFACT")
         time.sleep(1)
     raise AssertionError("gate timeout")
 
@@ -75,22 +78,21 @@ def main():
         service="certificate-validation", story="Учебный сценарий: различить отсутствие сведений и доказанный отзыв.",
         query=marker, externalApprovalRequired=True), 201)
     path = "/v1/runs/" + start["id"]
-    gate = wait_gate(path, "DESIGN")
-    assert len(gate["history"]) == 5
+    assert start["approvalPhase"]=="STORY" and start["attempts"]==0
+    gate = wait_gate(path, "DESIGN",exercise=True)
+    assert len(gate["history"]) == 7
     body = dict(expectedVersion=gate["version"], snapshotSha256=gate["snapshotSha256"],
                 decision="APPROVE", evidenceRef="SYNTHETIC-ONLY", externalRef="SYNTHETIC-ONLY")
     call(O, path + "/decision", "SDD_ORCHESTRATOR_SUBMIT_TOKEN", body, 403)
     call(O, path + "/decision", "SDD_ORCHESTRATOR_DESIGN_TOKEN",
          dict(body, snapshotSha256="0" * 64), 409)
-    # Переход запрещён, даже если у человека есть право закрытия этапа.
-    call(O, path + "/decision", "SDD_ORCHESTRATOR_DESIGN_TOKEN", body, 409)
+    # At G-DESIGN individual approvals have already completed; missing external evidence still blocks.
     missing = dict(body)
     del missing["externalRef"]
     call(O, path + "/decision", "SDD_ORCHESTRATOR_DESIGN_TOKEN", missing, 409)
     decision(path, "SDD_ORCHESTRATOR_DESIGN_TOKEN", gate, "REWORK", feedback="Учебная доработка")
     gate2 = wait_gate(path, "DESIGN")
-    assert len(gate2["history"]) == 10 and gate2["snapshotSha256"] != gate["snapshotSha256"]
-    complete_approvals(call,O,start["id"],exercise=True)
+    assert len(gate2["history"]) == 14 and gate2["snapshotSha256"] != gate["snapshotSha256"]
     decision(path, "SDD_ORCHESTRATOR_DESIGN_TOKEN", gate2, "APPROVE", externalRef="SYNTHETIC-ONLY")
     quality = wait_gate(path, "IMPLEMENT")
     complete_approvals(call,O,start["id"])
@@ -110,9 +112,9 @@ def main():
     release = wait_gate(path, "RELEASE")
     complete_approvals(call,O,start["id"])
     final = decision(path, "SDD_ORCHESTRATOR_RELEASE_TOKEN", release, "APPROVE")
-    assert final["status"] == "COMPLETE" and len(final["history"]) == 19
+    assert final["status"] == "COMPLETE" and len(final["history"]) == 23
     drafts = call(O, path + "/drafts", "SDD_ORCHESTRATOR_SUBMIT_TOKEN")
-    assert len(drafts) == 14 and len({d["role"] for d in drafts}) == 8
+    assert len(drafts) == 16 and len({d["role"] for d in drafts}) == 8
     assert all(d["validation"]["status"] == "PASS" and json.loads(d["content"])["stepId"] == d["stepId"] for d in drafts)
     call(K, doc + "/revoke", "SDD_KNOWLEDGE_APPROVE_TOKEN",
          dict(expectedCurrentRevision="1", reasonRef="SYNTHETIC-ONLY"))

@@ -117,7 +117,7 @@ public final class AgentRuntime {
             readContext(context.id(),run.storyId());
             String stored="PASS".equals(checked.status())?reuse.content():"Повторная проверка не пройдена; см. отчёт.";
             return new Result(context.id(),new Workflow.Draft(step.id(),step.role(),step.stage(),run.attempts(),stored,
-                Workflow.hash(stored),reuse.modelRevision(),reuse.modelSha256(),reuse.contractSha256(),checked,reuse.attempt()));
+                Workflow.hash(stored),reuse.modelRevision(),reuse.modelSha256(),reuse.contractSha256(),checked,reuse.attempt(),reuse.editedBy(),reuse.editedFromAttempt()));
         }
         ObjectNode data=mapper.createObjectNode().put("storyId",run.storyId()).put("service",run.service())
                 .put("story",run.story()).put("contextPackageId",context.id().toString());

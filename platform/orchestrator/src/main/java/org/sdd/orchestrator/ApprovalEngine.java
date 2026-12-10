@@ -123,8 +123,10 @@ public class ApprovalEngine {
         store.scope(scope);UUID policy=store.active(scope);
         if(policy==null)throw ApiError.unavailable("approval-policy-required");
         if(store.state(scope,run.id())!=null)throw new IllegalStateException("approval-binding-exists");
-        store.save(scope,run.id(),null,new State(policy,List.of(),Map.of(),true),run.version());
+        State initial=new State(policy,List.of(),Map.of(),true);
         store.event(scope,run.id(),null,"BOUND","system",null,Map.of("policyId",policy));
+        if(run.graphVersion()==3)initial=reconcile(scope,run,initial);
+        store.save(scope,run.id(),null,initial,run.version());
     }
     /** Автоматическая и ручная синхронизация используют тот же путь. */
     @Transactional
@@ -146,6 +148,7 @@ public class ApprovalEngine {
     public void rebind(Access.Identity actor,UUID id,int version,int approvalVersion,UUID policyId,String reason) {
         actor.require("approval:admin");Workflow.Run run=runs.lock(actor.scope(),id);runtime.requireWorkflow(run);store.scope(actor.scope());
         require(run.version()==version&&run.status()==Workflow.Status.WAITING_HUMAN,"approval-run-conflict");
+        require(run.graphVersion()<3||"STORY".equals(run.approvalPhase())||run.stageGate(),"approval-policy-change-at-checkpoint-only");
         require(policyId.equals(store.active(actor.scope())),"approval-policy-not-active");
         Stored old=store.state(actor.scope(),id);
         require(old!=null&&old.version()==approvalVersion&&!old.state().policyId().equals(policyId),"approval-policy-conflict");
@@ -165,6 +168,7 @@ public class ApprovalEngine {
             throw new ApiError(HttpStatus.FORBIDDEN,"approval-classification-forbidden");
         Workflow.Run run=runs.lock(actor.scope(),id);runtime.requireWorkflow(run);store.scope(actor.scope());
         require(run.version()==version&&run.status()==Workflow.Status.WAITING_HUMAN&&run.stage()==Workflow.Stage.DESIGN,"approval-run-conflict");
+        require(run.graphVersion()<3||"STORY".equals(run.approvalPhase())||run.stageGate(),"approval-policy-change-at-checkpoint-only");
         Stored old=store.state(actor.scope(),id);
         require(old!=null&&old.version()==approvalVersion&&old.state().securityImpact()!=security,"approval-classification-conflict");
         store.event(actor.scope(),id,null,"CLASSIFIED",actor.id(),null,Map.of("securityImpact",security,"reason",reason));
@@ -175,7 +179,7 @@ public class ApprovalEngine {
     private State reconcile(String scope,Workflow.Run run,State state) {
         Policy policy=store.policy(scope,state.policyId());
         if(run.status()==Workflow.Status.WAITING_HUMAN) {
-            runtime.verifyContext(run);runtime.verifyArtifacts(run);
+            verifyAvailableMaterials(run);
             try{ApprovalPolicy.validate(policy.config(),directory(scope));}
             catch(IllegalArgumentException|NullPointerException e){throw ApiError.unavailable("approval-policy-assignees-unavailable");}
         }
@@ -212,7 +216,7 @@ public class ApprovalEngine {
             }
             Round prior=state.rounds().stream().filter(r->r.policyId().equals(policy.id())&&
                 r.revision().unit().key().equals(key)&&r.revision().revisionSha256().equals(revision.revisionSha256())&&
-                List.of("APPROVED","REWORK","REJECT").contains(r.status())).reduce((a,b)->b).orElse(null);
+                (run.graphVersion()==3?"APPROVED".equals(r.status()):List.of("APPROVED","REWORK","REJECT").contains(r.status()))).reduce((a,b)->b).orElse(null);
             if(prior!=null) {
                 Round reused=prior.rebind(revision);state=state.replace(reused);keys.put(key,reused.id());
                 store.event(scope,run.id(),reused.id(),"REUSED_IDENTICAL","system",null,Map.of("artifact",key,"status",reused.status()));
@@ -316,7 +320,7 @@ public class ApprovalEngine {
     public void decide(Access.Identity actor,UUID id,String task,String revision,String decision,String comment,String external) {
         Workflow.Run run=runs.lock(actor.scope(),id);runtime.requireWorkflow(run);store.scope(actor.scope());
         require(run.status()==Workflow.Status.WAITING_HUMAN,"approval-run-conflict");
-        runtime.verifyContext(run);runtime.verifyArtifacts(run);
+        verifyAvailableMaterials(run);
         Stored old=store.state(actor.scope(),id);require(old!=null&&old.syncedRunVersion()==run.version(),"approval-sync-required");
         State state=old.state();Round round=taskRound(state,task,revision,actor,false);Slot slot=slot(round,task);
         Policy policy=store.policy(actor.scope(),state.policyId());
@@ -341,14 +345,42 @@ public class ApprovalEngine {
                 changed=changed.finish("APPROVED",external);
             } else changed=refresh(actor.scope(),id,changed,policy);
         }
-        store.save(actor.scope(),id,old,state.replace(changed),run.version());
+        State updated=state.replace(changed);
+        store.save(actor.scope(),id,old,updated,run.version());
+        if(run.graphVersion()==3) {
+            // The final owner completion releases exactly this artifact, not the next stage.
+            if("APPROVED".equals(changed.status())&&!run.stageGate()
+                &&updated.activeKeys().values().stream().allMatch(key->"APPROVED".equals(updated.round(key).status()))) {
+                requirePassed(actor.scope(),run);
+                Workflow.Run next=Workflow.afterArtifactApproval(run);
+                require(runs.replace(actor.scope(),run,next),"version-conflict");
+                synchronize(actor.scope(),id);
+            } else if("REWORK".equals(decision)&&!run.stageGate()
+                    &&!"story".equals(round.revision().unit().stepId())) {
+                String stepId=round.revision().unit().stepId();
+                Workflow.Draft target=run.current().stream().filter(x->x.stepId().equals(stepId)).findFirst().orElse(null);
+                if(target!=null&&target.stage()==run.stage()) {
+                    Workflow.Run next=null;
+                    try { next=Workflow.reworkFrom(run,actor.id(),run.snapshotSha256(),stepId,target.attempt(),target.sha256(),
+                        comment,artifacts.independent(run,stepId)); }
+                    catch(IllegalStateException limit) {
+                        // Persist the negative human decision even if the remaining budget forbids regeneration.
+                        store.event(actor.scope(),id,round.id(),"REWORK_LIMIT","system",null,Map.of("artifact",stepId));
+                    }
+                    if(next!=null) {
+                        require(runs.replace(actor.scope(),run,next),"version-conflict");
+                        synchronize(actor.scope(),id);
+                    }
+                }
+            }
+        }
     }
     /** Делегирование сохраняет роль, срок и независимость. Администратор не получает право утверждать. */
     @Transactional
     public void delegate(Access.Identity actor,UUID id,String task,String revision,String assignee,String reason) {
         Workflow.Run run=runs.lock(actor.scope(),id);runtime.requireWorkflow(run);store.scope(actor.scope());
         require(run.status()==Workflow.Status.WAITING_HUMAN,"approval-run-conflict");
-        runtime.verifyContext(run);runtime.verifyArtifacts(run);
+        verifyAvailableMaterials(run);
         Stored old=store.state(actor.scope(),id);require(old!=null&&old.syncedRunVersion()==run.version(),"approval-sync-required");
         State state=old.state();Round round=taskRound(state,task,revision,actor,true);Slot slot=slot(round,task);
         Policy policy=store.policy(actor.scope(),state.policyId());
@@ -383,6 +415,41 @@ public class ApprovalEngine {
         }
         return text.toString();
     }
+    /** Story is human input; there is no model draft or receipt before its approval. */
+    private void verifyAvailableMaterials(Workflow.Run run) {
+        runtime.requireWorkflow(run);
+        if(run.contextPackageId()!=null)runtime.verifyContext(run);
+        else require(run.current().isEmpty(),"context-missing");
+        if(!run.current().isEmpty())runtime.verifyArtifacts(run);
+    }
+
+    /** A worker may claim only a READY run whose entire accepted prefix and story are approved. */
+    @Transactional
+    public void requireInputs(String scope,Workflow.Run run) {
+        runtime.requireWorkflow(run);
+        if(run.graphVersion()==3) {
+            require(run.status()==Workflow.Status.READY,"approval-run-conflict");
+            verifyAvailableMaterials(run);
+            requirePassed(scope,run);
+        }
+    }
+
+    /** Only the pinned human analyst owner may edit requirements, never a service/model identity. */
+    @Transactional(readOnly=true)
+    public void requireRequirementsEditor(Access.Identity actor,Workflow.Run run) {
+        runtime.requireWorkflow(run);actor.require("approve:analyst");
+        require(run.graphVersion()==3&&run.stage()==Workflow.Stage.DESIGN
+            &&(run.status()==Workflow.Status.WAITING_HUMAN||run.status()==Workflow.Status.BLOCKED)
+            &&!run.current().isEmpty()&&"requirements".equals(run.current().getFirst().stepId())
+            &&run.attempts()<Workflow.MAX_ATTEMPTS,"requirements-edit-state");
+        store.scope(actor.scope());Stored saved=store.state(actor.scope(),run.id());
+        require(saved!=null,"approval-sync-required");
+        Policy policy=store.policy(actor.scope(),saved.state().policyId());
+        if(!actor.id().equals(policy.config().assignees().get("analyst"))
+                ||!actor.id().equals(policy.config().assignees().get(policy.config().rules().get("REQUIREMENTS").owner())))
+            throw new ApiError(HttpStatus.FORBIDDEN,"requirements-editor-forbidden");
+    }
+
     /** Обязательное условие G-DESIGN, QA_PASS, G-IMPLEMENT и G-RELEASE. */
     @Transactional
     public void requirePassed(String scope,Workflow.Run run) {
@@ -407,6 +474,8 @@ public class ApprovalEngine {
         Workflow.Run run=runs.get(scope,id);store.scope(scope);Stored stored=store.state(scope,id);
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("runVersion",run.version());out.put("runStatus",run.status().name());out.put("stored",stored);
+        out.put("approvalPhase",run.approvalPhase());
+        out.put("workflowCurrent",runtime.workflowDigest().equals(run.workflowSha256()));
         out.put("synchronized",stored!=null&&stored.syncedRunVersion()==run.version());
         out.put("pinnedPolicy",stored==null?null:store.policy(scope,stored.state().policyId()));
         out.put("events",store.events(scope,id,null,offset));
@@ -417,7 +486,7 @@ public class ApprovalEngine {
     @Transactional(readOnly=true)
     public Map<String,Object> inbox(Access.Identity actor,int offset,int eventOffset) {
         store.scope(actor.scope());List<Map<String,Object>> rows=new ArrayList<>();
-        List<UUID> ids=store.inboxRuns(actor.scope(),actor.id(),offset);
+        List<UUID> ids=store.inboxRuns(actor.scope(),actor.id(),offset,runtime.workflowDigest());
         for(UUID id:ids) {
             Stored saved=store.state(actor.scope(),id);if(saved==null)continue;
             State state=saved.state();
@@ -429,6 +498,6 @@ public class ApprovalEngine {
     }
     /** Планировщик получает ограниченную выборку. */
     @Transactional(readOnly=true)
-    public List<UUID> dueRuns(String scope,UUID after) {store.scope(scope);return store.dueRuns(scope,after);}
+    public List<UUID> dueRuns(String scope,UUID after) {store.scope(scope);return store.dueRuns(scope,after,runtime.workflowDigest());}
     private static void require(boolean valid,String code) {if(!valid)throw new ApiError(HttpStatus.CONFLICT,code);}
 }

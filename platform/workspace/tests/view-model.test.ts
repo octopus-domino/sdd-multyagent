@@ -48,3 +48,9 @@ test("active role is not fabricated",()=>{
   assert.equal(activeRole(me,{status:"WAITING_HUMAN",step:0}),"—");
   assert.equal(activeRole(me,{status:"COMPLETE",step:99}),"—");
 });
+
+test("v3 requires individual approvals before stage gate",()=>{
+  const architect=identity("architect","gate:DESIGN");
+  for(const phase of ["STORY","ARTIFACT"] as const)assert.deepEqual(allowedActions(architect,summary([],{graphVersion:3,approvalPhase:phase,stage:"DESIGN"}),"author"),[]);
+  assert.deepEqual(allowedActions(architect,summary([],{graphVersion:3,approvalPhase:"GATE",stage:"DESIGN"}),"author"),["APPROVE","REWORK"]);
+});

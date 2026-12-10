@@ -23,7 +23,7 @@ public final class WorkflowChecks {
     }
     /** Создаёт новую учебную историю. */
     private static Workflow.Run initial() {
-        return Workflow.create(UUID.randomUUID(),"US-DEMO","service","story","query",true,"author","workflow");
+        return Workflow.afterArtifactApproval(Workflow.create(UUID.randomUUID(),"US-DEMO","service","story","query",true,"author","workflow"));
     }
     /** Формирует искусственный результат для текущего задания, без вызова модели. */
     private static Workflow.Draft draft(Workflow.Run run) {
@@ -36,11 +36,14 @@ public final class WorkflowChecks {
     }
     /** Выполняет только чистые переходы до человеческой контрольной точки. */
     private static Workflow.Run toGate(Workflow.Run run) {
+        if("STORY".equals(run.approvalPhase()))run=Workflow.afterArtifactApproval(run);
         while(run.status()==Workflow.Status.READY) {
             var claimed=Workflow.claim(run);
             check(claimed.version()==run.version()+1);
             run=Workflow.validatedSuccess(claimed,PACKAGE,draft(claimed));
             check(run.version()==claimed.version()+1);
+            check("ARTIFACT".equals(run.approvalPhase()));
+            run=Workflow.afterArtifactApproval(run);
         }
         check(run.status()==Workflow.Status.WAITING_HUMAN);
         return run;

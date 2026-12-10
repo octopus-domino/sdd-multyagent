@@ -297,6 +297,54 @@ paths:
       responses:
         '200': {description: 'Lexical search of active knowledge.'}
         default: {$ref: '#/components/responses/Error'}
+  /v1/workspace/runs/{id}/requirements/edit:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: editRequirementsAsAnalyst
+      description: Assigned human analyst only; current stopped DESIGN run v3. Validate a new revision without calling a model. Save only on PASS and reopen the approval round. Existing node IDs/kinds cannot be deleted or renamed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedVersion, snapshotSha256, attempt, sha256, title, summary, nodes, reason]
+              properties:
+                expectedVersion: {type: integer, minimum: 0}
+                snapshotSha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+                attempt: {type: integer, minimum: 1, maximum: 48}
+                sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+                title: {type: string, minLength: 1, maxLength: 200}
+                summary: {type: string, minLength: 1, maxLength: 3000}
+                reason: {type: string, minLength: 1, maxLength: 1500}
+                nodes:
+                  type: array
+                  minItems: 1
+                  maxItems: 30
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, kind, title, statement, links]
+                    properties:
+                      id: {type: string, pattern: '^[A-Z][A-Z0-9_]{2,63}$'}
+                      kind: {type: string, enum: [REQUIREMENT, CRITERION]}
+                      title: {type: string, minLength: 1, maxLength: 200}
+                      statement: {type: string, minLength: 1, maxLength: 1500}
+                      links: {type: array, maxItems: 20, uniqueItems: true, items: {type: string}}
+      responses:
+        '200':
+          description: Validation result; saved=false means old revision unchanged.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [saved, validation]
+                properties:
+                  saved: {type: boolean}
+                  validation: {type: object}
+                  summary: {type: object}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     bearer: {type: http, scheme: bearer}

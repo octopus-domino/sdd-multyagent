@@ -41,6 +41,7 @@ public final class WorkflowWorker {
             Workflow.Run candidate=store.next(settings.scope(),runtime.workflowDigest());
             if(candidate==null) return;
             runtime.requireWorkflow(candidate);
+            approvals.requireInputs(settings.scope(),candidate);
             Workflow.Run claimed=Workflow.claim(candidate);
             if(!store.replace(settings.scope(),candidate,claimed)) return;
             Workflow.Run result;

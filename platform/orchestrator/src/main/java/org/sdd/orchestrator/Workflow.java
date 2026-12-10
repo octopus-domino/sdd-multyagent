@@ -24,7 +24,12 @@ public final class Workflow {
     /** Результат модели: всегда проект, даже если в тексте есть утверждение об успехе. */
     public record Draft(String stepId, String role, Stage stage, int attempt, String content, String sha256,
                         String modelRevision, String modelSha256, String contractSha256, Validation validation,
-                        Integer reusedFromAttempt) {
+                        Integer reusedFromAttempt,String editedBy,Integer editedFromAttempt) {
+        public Draft(String stepId,String role,Stage stage,int attempt,String content,String sha256,
+                     String modelRevision,String modelSha256,String contractSha256,Validation validation,Integer reusedFromAttempt) {
+            this(stepId,role,stage,attempt,content,sha256,modelRevision,modelSha256,contractSha256,
+                validation,reusedFromAttempt,null,null);
+        }
         public Draft(String stepId,String role,Stage stage,int attempt,String content,String sha256,
                      String modelRevision,String modelSha256,String contractSha256,Validation validation) {
             this(stepId,role,stage,attempt,content,sha256,modelRevision,modelSha256,contractSha256,validation,null);
@@ -48,14 +53,21 @@ public final class Workflow {
                       boolean externalApprovalRequired, String creator, String workflowSha256,
                       UUID contextPackageId, int version, Status status, int step, int attempts,
                       String failure, List<Draft> current, List<Draft> history, List<Decision> decisions,
-                      Integer graphVersion,List<Draft> reuse) {
+                      Integer graphVersion,List<Draft> reuse,Boolean stageGate) {
         public Run {
             graphVersion=graphVersion==null?1:graphVersion;
-            if(graphVersion!=1&&graphVersion!=2)throw new IllegalArgumentException("Unknown graph version");
+            if(graphVersion<1||graphVersion>3)throw new IllegalArgumentException("Unknown graph version");
+            stageGate=graphVersion<3?status==Status.WAITING_HUMAN:Boolean.TRUE.equals(stageGate);
             reuse=reuse==null?List.of():List.copyOf(reuse);
         }
         /** Текущий этап; завершённый процесс сохраняет последний этап для отображения. */
         public Stage stage() { var graph=steps(this);return graph.get(Math.min(step,graph.size()-1)).stage(); }
+        /** Human checkpoints: story, individual artifact, then stage gate. */
+        public String approvalPhase() {
+            if(status!=Status.WAITING_HUMAN)return "NONE";
+            if(graphVersion<3||stageGate)return "GATE";
+            return current.isEmpty()?"STORY":"ARTIFACT";
+        }
         /** Архитектурное ревью по умолчанию обязательно; исключение утверждается человеком на этапе проектирования. */
         public boolean requiresArchitectureReview() {
             return decisions.stream().filter(d->d.stage()==Stage.DESIGN && "APPROVE".equals(d.decision()))
@@ -126,8 +138,8 @@ public final class Workflow {
         new Step("deployment","devops",Stage.RELEASE,LEGACY_STEPS.get(11).instruction(),List.of("architecture","architecture-model","api","implementation-plan","code","quality-review","pr-review")),
         LEGACY_STEPS.get(12),LEGACY_STEPS.get(13));
 
-    public static List<Step> steps(Run run) {return run.graphVersion()==2?STEPS:LEGACY_STEPS;}
-    public static String bundleVersion(Run run) {return run.graphVersion()==2?"2.0":"1.0";}
+    public static List<Step> steps(Run run) {return run.graphVersion()>=2?STEPS:LEGACY_STEPS;}
+    public static String bundleVersion(Run run) {return run.graphVersion()>=2?"2.0":"1.0";}
 
     /** Вспомогательный класс не имеет экземпляров. */
     private Workflow() {}
@@ -136,7 +148,7 @@ public final class Workflow {
     public static Run create(UUID id, String storyId, String service, String story, String query,
                              boolean external, String creator, String workflowSha256) {
         return new Run(id,storyId,service,story,query,external,creator,workflowSha256,null,0,
-                Status.READY,0,0,null,List.of(),List.of(),List.of(),2,List.of());
+                Status.WAITING_HUMAN,0,0,null,List.of(),List.of(),List.of(),3,List.of(),false);
     }
 
     /** Захватывает одну попытку до внешнего вызова. */
@@ -157,6 +169,9 @@ public final class Workflow {
         require(packageId != null && (run.contextPackageId()==null || run.contextPackageId().equals(packageId)), "context-changed");
         List<Draft> current = append(run.current(),draft);
         List<Draft> history = append(run.history(),draft);
+        if(run.graphVersion()==3)
+            return copy(run,Status.WAITING_HUMAN,run.step(),run.attempts(),null,packageId,current,history,
+                run.decisions(),withoutReuse(run,step.id()),false);
         int next = run.step()+1;
         if(next<graph.size() && "architecture-review".equals(graph.get(next).id()) && !run.requiresArchitectureReview()) next++;
         boolean gate = next == graph.size() || graph.get(next).stage() != step.stage();
@@ -164,6 +179,49 @@ public final class Workflow {
         return copy(run,gate ? Status.WAITING_HUMAN : exhausted ? Status.BLOCKED : Status.READY,gate ? run.step() : next,
                 run.attempts(),exhausted?"attempt-budget-exhausted":null,packageId,current,history,run.decisions(),
                 withoutReuse(run,step.id()));
+    }
+
+    /** Called only by ApprovalEngine after all current immutable BPMN rounds are proven APPROVED.
+     * No human task or model may call this transition directly. */
+    public static Run afterArtifactApproval(Run run) {
+        require(run.graphVersion()==3&&run.status()==Status.WAITING_HUMAN&&!run.stageGate(),"artifact-approval-conflict");
+        if(run.current().isEmpty()) {
+            require(run.step()==0&&run.attempts()==0,"story-approval-conflict");
+            return copy(run,Status.READY,0,run.attempts(),null,run.contextPackageId(),run.current(),
+                run.history(),run.decisions(),run.reuse(),false);
+        }
+        var graph=steps(run);
+        require(run.current().getLast().stepId().equals(graph.get(run.step()).id()),"artifact-approval-step");
+        int next=run.step()+1;
+        if(next<graph.size()&&"architecture-review".equals(graph.get(next).id())&&!run.requiresArchitectureReview())next++;
+        boolean gate=next==graph.size()||graph.get(next).stage()!=run.stage();
+        boolean exhausted=!gate&&run.attempts()>=MAX_ATTEMPTS;
+        return copy(run,gate?Status.WAITING_HUMAN:exhausted?Status.BLOCKED:Status.READY,
+            gate?run.step():next,run.attempts(),exhausted?"attempt-budget-exhausted":null,
+            run.contextPackageId(),run.current(),run.history(),run.decisions(),run.reuse(),gate);
+    }
+
+    /** Explicit human revision of the requirements, after a real validator receipt.
+     * Requirements are upstream of the design; all later current results become historical. */
+    static Run editRequirements(Run run,String actor,Draft original,Draft edited,String reason) {
+        require(run.graphVersion()==3&&run.stage()==Stage.DESIGN
+            &&(run.status()==Status.WAITING_HUMAN||run.status()==Status.BLOCKED),"requirements-edit-state");
+        require(!run.creator().equals(actor)&&run.attempts()<MAX_ATTEMPTS&&reason!=null&&!reason.isBlank(),
+            "requirements-edit-identity");
+        require(!run.current().isEmpty()&&run.current().getFirst().equals(original)
+            &&"requirements".equals(original.stepId())&&"requirements".equals(edited.stepId())
+            &&"analyst".equals(edited.role())&&edited.stage()==Stage.DESIGN
+            &&edited.attempt()==run.attempts()+1&&actor.equals(edited.editedBy())
+            &&java.util.Objects.equals(edited.editedFromAttempt(),original.attempt())
+            &&!original.sha256().equals(edited.sha256())&&hash(edited.content()).equals(edited.sha256()),
+            "requirements-edit-revision");
+        require(edited.validation()!=null&&"PASS".equals(edited.validation().status())
+            &&edited.validation().receiptId()!=null&&run.snapshotSha256().equals(edited.validation().snapshotSha256()),
+            "requirements-edit-validation");
+        Decision decision=new Decision(Stage.DESIGN,"EDIT",actor,run.snapshotSha256(),
+            "artifact:requirements:"+original.attempt()+":"+original.sha256(),null,reason,null);
+        return copy(run,Status.WAITING_HUMAN,0,edited.attempt(),null,run.contextPackageId(),List.of(edited),
+            append(run.history(),edited),append(run.decisions(),decision),List.of(),false);
     }
 
     /** Только проверенный пакет передаётся следующему агенту. */
@@ -232,7 +290,7 @@ public final class Workflow {
         Decision decision=new Decision(run.stage(),"REWORK",actor,snapshot,"artifact:"+stepId+":"+attempt+":"+sha,
                 null,feedback,null);
         return copy(run,Status.READY,index,run.attempts(),null,run.contextPackageId(),
-                List.copyOf(keep),run.history(),append(run.decisions(),decision),List.copyOf(reuse));
+                List.copyOf(keep),run.history(),append(run.decisions(),decision),List.copyOf(reuse),false);
     }
 
     /** Применяет только решение по текущей контрольной точке и точному набору материалов. */
@@ -244,7 +302,7 @@ public final class Workflow {
     /** Решение о проектировании фиксирует необходимость архитектурной проверки кода. */
     public static Run decide(Run run, String actor, String snapshot, String decision,
                              String evidence, String external, String feedback, Boolean architectureReviewRequired) {
-        require(run.status()==Status.WAITING_HUMAN && run.snapshotSha256().equals(snapshot), "gate-conflict");
+        require(run.status()==Status.WAITING_HUMAN && (run.graphVersion()<3||run.stageGate()) && run.snapshotSha256().equals(snapshot), "gate-conflict");
         require(!run.creator().equals(actor), "independent-approval-required");
         require(evidence != null && !evidence.isBlank(), "evidence-required");
         Stage stage = run.stage();
@@ -279,7 +337,7 @@ public final class Workflow {
         int first=0;
         while(steps(run).get(first).stage()!=stage) first++;
         List<Draft> keep=run.current().stream().filter(d->d.stage()!=stage).toList();
-        return copy(run,Status.READY,first,run.attempts(),null,run.contextPackageId(),keep,run.history(),decisions,List.of());
+        return copy(run,Status.READY,first,run.attempts(),null,run.contextPackageId(),keep,run.history(),decisions,List.of(),false);
     }
 
     /** Вычисляет SHA-256 исходного UTF-8 текста. */
@@ -296,9 +354,14 @@ public final class Workflow {
     }
     private static Run copy(Run r, Status status,int step,int attempts,String failure,UUID packageId,
                             List<Draft> current,List<Draft> history,List<Decision> decisions,List<Draft> reuse) {
+        return copy(r,status,step,attempts,failure,packageId,current,history,decisions,reuse,
+            status==Status.WAITING_HUMAN&&r.stageGate());
+    }
+    private static Run copy(Run r, Status status,int step,int attempts,String failure,UUID packageId,
+                            List<Draft> current,List<Draft> history,List<Decision> decisions,List<Draft> reuse,boolean stageGate) {
         return new Run(r.id(),r.storyId(),r.service(),r.story(),r.query(),r.externalApprovalRequired(),
                 r.creator(),r.workflowSha256(),packageId,r.version()+1,status,step,attempts,failure,
-                List.copyOf(current),List.copyOf(history),List.copyOf(decisions),r.graphVersion(),reuse);
+                List.copyOf(current),List.copyOf(history),List.copyOf(decisions),r.graphVersion(),reuse,stageGate);
     }
     private static List<Draft> withoutReuse(Run r,String step) {
         return r.reuse().stream().filter(d->!d.stepId().equals(step)).toList();

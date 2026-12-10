@@ -103,7 +103,8 @@ public class OrchestratorController {
         String action=Input.text(body,"decision",16);
         actor.require(action.startsWith("QA_")?"qa:IMPLEMENT":"gate:"+current.stage().name());
         checkVersion(current,body);
-        if(current.status()!=Workflow.Status.WAITING_HUMAN) throw new ApiError(HttpStatus.CONFLICT,"gate-conflict");
+        if(current.status()!=Workflow.Status.WAITING_HUMAN||(current.graphVersion()==3&&!current.stageGate()))
+            throw new ApiError(HttpStatus.CONFLICT,"gate-conflict");
         String decision=action;
         JsonNode classification=body.get("architectureReviewRequired");
         if(classification!=null && !classification.isBoolean()) throw ApiError.invalid("invalid-architecture-review-flag");
@@ -161,17 +162,20 @@ public class OrchestratorController {
 
     /** Повтор заблокированной задачи не изменяет историю и не сбрасывает лимиты. */
     @PostMapping("/v1/runs/{id}/retry")
+    @org.springframework.transaction.annotation.Transactional
     public Map<String,Object> retry(@PathVariable UUID id,HttpServletRequest request) {
         Access.Identity actor=identity(request,"operate");
         ObjectNode body=Input.read(request,mapper);
         Input.only(body,"expectedVersion");
-        Workflow.Run current=store.get(actor.scope(),id);
+        Workflow.Run current=store.lock(actor.scope(),id);
         checkVersion(current,body);
         runtime.requireWorkflow(current);
         Workflow.Run next;
         try { next=Workflow.retry(current); }
         catch(IllegalStateException error) { throw new ApiError(HttpStatus.CONFLICT,"retry-not-allowed"); }
-        return save(actor,current,next);
+        Map<String,Object> result=save(actor,current,next);
+        approvals.synchronize(actor.scope(),id);
+        return result;
     }
 
     /** Оператор подтверждает восстановление вручную; повтор запускается отдельной операцией. */
@@ -225,6 +229,7 @@ public class OrchestratorController {
         result.put("snapshotSha256",run.snapshotSha256());
         result.put("workflowSha256",run.workflowSha256());
         result.put("graphVersion",run.graphVersion());
+        result.put("approvalPhase",run.approvalPhase());
         result.put("reuseSteps",run.reuse().stream().map(Workflow.Draft::stepId).toList());
         result.put("contextPackageId",run.contextPackageId());
         result.put("architectureReviewRequired",run.requiresArchitectureReview());

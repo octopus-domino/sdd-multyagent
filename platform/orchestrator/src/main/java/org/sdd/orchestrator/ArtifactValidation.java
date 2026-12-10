@@ -80,15 +80,23 @@ public final class ArtifactValidation {
 
     /** Формирует пакет из ранее принятых результатов и одного нового кандидата. */
     public Workflow.Validation validate(Workflow.Run run,String content) {
-        Workflow.Step step=Workflow.steps(run).get(run.step());
+        return validateCandidate(run,Workflow.steps(run).get(run.step()).id(),run.current(),content);
+    }
+
+    /** Validate a proposed human edit against the real current snapshot, not an invented model claim. */
+    Workflow.Validation validateRequirementsEdit(Workflow.Run run,String content) {
+        return validateCandidate(run,"requirements",List.of(),content);
+    }
+
+    private Workflow.Validation validateCandidate(Workflow.Run run,String stepId,List<Workflow.Draft> prefix,String content) {
         try {
             ObjectNode bundle=mapper.createObjectNode().put("schemaVersion",Workflow.bundleVersion(run)).put("storyId",run.storyId())
-                    .put("service",run.service()).put("expectedStep",step.id())
+                    .put("service",run.service()).put("expectedStep",stepId)
                     .put("architectureReviewRequired",run.requiresArchitectureReview());
             var artifacts=bundle.putArray("artifacts");
-            for(Workflow.Draft previous:run.current()) artifacts.add(parse(previous.content()));
+            for(Workflow.Draft previous:prefix) artifacts.add(parse(previous.content()));
             JsonNode candidate=parse(content);
-            if(!step.id().equals(candidate.path("stepId").asText()))
+            if(!stepId.equals(candidate.path("stepId").asText()))
                 return failed(run,"ARTIFACT-STEP","Результат не относится к текущему заданию.");
             artifacts.add(candidate);
             String raw=mapper.writeValueAsString(bundle);
@@ -100,7 +108,7 @@ public final class ArtifactValidation {
             request.putObject("files").put("bundle.json",raw);
             if(Input.utf8Bytes(request.toString())>Input.MAX_BYTES) return failed(run,"ARTIFACT-SIZE","Запрос превышает лимит.");
             JsonNode response=client.post(settings.toolEndpoint(),"/v1/tools/validate",request,settings.artifactValidateToken(),235).body();
-            Workflow.Validation result=verified(run,response,receipt,Workflow.hash(raw));
+            Workflow.Validation result=verified(run,response,receipt,Workflow.hash(raw),stepId);
             return explainArchitecturePatterns(candidate,result);
         } catch(IOException error) {
             return failed(run,"ARTIFACT-JSON","Ответ должен быть одним корректным JSON-объектом без повторных ключей.");
@@ -138,7 +146,7 @@ public final class ArtifactValidation {
     }
 
     /** Проверяет обязательный отчёт и точную привязку к пакету и политике. */
-    private Workflow.Validation verified(Workflow.Run run,JsonNode response,UUID receipt,String expectedHash) {
+    private Workflow.Validation verified(Workflow.Run run,JsonNode response,UUID receipt,String expectedHash,String stepId) {
         JsonNode result=response.path("result"), report=result.path("validationReport");
         String status=report.path("status").asText();
         if(!receipt.toString().equals(response.path("receiptId").asText())
@@ -163,7 +171,7 @@ public final class ArtifactValidation {
         if("PASS".equals(status) && (checks.stream().anyMatch(c->List.of("FAIL","ERROR","NOT_RUN").contains(c.status()))
                 || checks.stream().noneMatch(c->"TRC-SPHINX".equals(c.ruleId()) && "PASS".equals(c.status()))))
             return failed(run,"ARTIFACT-RECEIPT","Обязательные проверки не подтверждены.");
-        if("PASS".equals(status)&&run.graphVersion()==2&&!requiredChecks(Workflow.steps(run).get(run.step()).id(),checks))
+        if("PASS".equals(status)&&run.graphVersion()>=2&&!requiredChecks(stepId,checks))
             return failed(run,"ARTIFACT-RECEIPT","Нет обязательной специализированной проверки артефакта.");
         return new Workflow.Validation(receipt.toString(),run.snapshotSha256(),settings.validationPolicySha256(),
                 expectedHash,status,List.copyOf(checks));
@@ -227,11 +235,11 @@ public final class ArtifactValidation {
         // V2: every artifact has its own specialized validation. Verify each receipt
         // against the exact prefix that was checked; no previous PASS is assumed.
         try {
-            int start=run.graphVersion()==2?0:run.current().size()-1;
+            int start=run.graphVersion()>=2?0:run.current().size()-1;
             for(int i=start;i<run.current().size();i++) {
             Workflow.Draft checked=run.current().get(i);
             Workflow.Validation last=checked.validation();
-            if(run.graphVersion()==2&&!requiredChecks(checked.stepId(),last.checks()))
+            if(run.graphVersion()>=2&&!requiredChecks(checked.stepId(),last.checks()))
                 throw ApiError.unavailable("artifact-specialized-check-missing");
             ObjectNode bundle=mapper.createObjectNode().put("schemaVersion",Workflow.bundleVersion(run)).put("storyId",run.storyId())
                     .put("service",run.service()).put("expectedStep",checked.stepId())
@@ -251,7 +259,7 @@ public final class ArtifactValidation {
                     || !last.policySha256().equals(report.path("policySha256").asText())
                     || !last.bundleSha256().equals(report.path("bundleSha256").asText()))
                 throw ApiError.unavailable("artifact-receipt-unconfirmed");
-            if(run.graphVersion()==2) {
+            if(run.graphVersion()>=2) {
                 List<Workflow.ValidationCheck> actual=new ArrayList<>();
                 if(!report.path("checks").isArray()||report.path("checks").size()>80)
                     throw ApiError.unavailable("artifact-receipt-unconfirmed");

@@ -8,7 +8,7 @@ import java.util.*;
 final class DependencyPlanner {
     private DependencyPlanner() {}
     static Set<String> independent(Workflow.Run run,String target,ObjectMapper mapper) {
-        if(run.graphVersion()!=2)return Set.of();
+        if(run.graphVersion()<2)return Set.of();
         Map<String,Set<String>> dependencies=new LinkedHashMap<>();
         for(var step:Workflow.steps(run))dependencies.put(step.id(),new LinkedHashSet<>(step.inputs()));
         Map<String,String> owners=new HashMap<>();

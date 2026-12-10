@@ -3,7 +3,7 @@ import json
 import os
 import time
 import uuid
-from approval_fixture import ensure_policy
+from approval_fixture import ensure_policy, complete_approvals
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.error import HTTPError
 
@@ -60,7 +60,10 @@ def main():
     while time.monotonic() < deadline:
         run = call(O, run_path, USER)
         if run["status"] == "WAITING_HUMAN":
-            break
+            if run.get("approvalPhase")=="ARTIFACT" and run["step"]==0:
+                break
+            assert run.get("approvalPhase")=="STORY"
+            complete_approvals(call,O,start["id"])
         assert run["status"] not in ("BLOCKED", "COMPLETE"), run["status"]
         time.sleep(1)
     else:
@@ -69,7 +72,7 @@ def main():
     page = call(O, "/v1/workspace/runs?status=WAITING_HUMAN&offset=0", USER)
     assert any(row["id"] == start["id"] for row in page["rows"])
     details = call(O, view_path, USER)
-    assert details["summary"]["version"] == run["version"] and len(details["drafts"]) == 5
+    assert details["summary"]["version"] == run["version"] and len(details["drafts"]) == 1
     draft = details["drafts"][0]
     note = dict(expectedVersion=run["version"], stepId=draft["stepId"], attempt=draft["attempt"],
                 sha256=draft["sha256"], line=1, body="Учебное замечание.")
@@ -78,6 +81,20 @@ def main():
     result = call(O, view_path + "/notes", QA, note, 201)
     assert result["author"] == "quality-approver"
     assert any(n["id"] == result["id"] for n in call(O, view_path, USER)["notes"])
+    # Manual edit must be rejected for QA and accepted for the assigned human analyst.
+    original=json.loads(draft["content"])
+    original["nodes"][0]["statement"]+=" Уточнено человеком."
+    edit=dict(expectedVersion=run["version"],snapshotSha256=run["snapshotSha256"],attempt=draft["attempt"],
+        sha256=draft["sha256"],title=original["title"],summary=original["summary"],nodes=original["nodes"],reason="Synthetic human edit")
+    endpoint=view_path+"/requirements/edit"
+    call(O,endpoint,QA,edit,403)
+    saved=call(O,endpoint,"SDD_APPROVAL_ANALYST_TOKEN",edit)
+    assert saved["saved"] and saved["summary"]["approvalPhase"]=="ARTIFACT"
+    edited=call(O,view_path,USER)
+    assert edited["drafts"][0]["editedBy"]=="analyst-reviewer" and len(edited["history"])==2
+    assert edited["summary"]["step"]==0 and edited["summary"]["status"]=="WAITING_HUMAN"
+    assert edited["drafts"][0]["sha256"]!=draft["sha256"]
+    call(O,endpoint,"SDD_APPROVAL_ANALYST_TOKEN",edit,409)
     chat = dict(threadId=str(uuid.uuid4()), runId=str(uuid.uuid4()), state={"contextPackageId": None},
         messages=[{"id": "m1", "role": "user", "content": marker}], tools=[], context=[],
         forwardedProps={"role": "analyst", "service": "certificate-validation"})

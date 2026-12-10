@@ -93,8 +93,22 @@ public final class ApprovalArtifacts {
                     architectureImpact(run,unit),run.externalApprovalRequired(),security));
                 units.add(new ApprovalGraph.Unit(part.key(),part.type(),part.step(),part.attempt(),part.digest(),route,List.copyOf(deps)));
             }
+            if(run.graphVersion()==3) {
+                Map<String,String> contexts=new LinkedHashMap<>();
+                for(var unit:units)if(!"story".equals(unit.key())) {
+                    if(run.contextPackageId()==null)throw new IllegalArgumentException("context-missing");
+                    String context=run.contextPackageId().toString();
+                    Workflow.Draft draft=run.current().stream().filter(d->d.stepId().equals(unit.stepId())).findFirst().orElseThrow();
+                    if(draft.editedBy()!=null)context+="|human:"+draft.editedBy()+":"+draft.attempt();
+                    contexts.put(unit.key(),context);
+                }
+                return ApprovalGraph.revisions(units,policy.id()+"|"+policy.sha256()+"|"+run.workflowSha256(),contexts);
+            }
             return ApprovalGraph.revisions(units,policy.id()+"|"+policy.sha256()+"|"+run.workflowSha256()+"|"+run.contextPackageId());
         }catch(Exception e){throw ApiError.unavailable("approval-artifact-graph-invalid");}
+    }
+    public java.util.Set<String> independent(Workflow.Run run,String target) {
+        return DependencyPlanner.independent(run,target,mapper);
     }
     /** При проектировании архитектурная применимость ещё не снята решением G-DESIGN. */
     public boolean architectureImpact(Workflow.Run run,ApprovalGraph.Unit unit) {

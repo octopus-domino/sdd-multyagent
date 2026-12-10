@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DependencyPlannerTest {
     private static Workflow.Run gate(Workflow.Run run, UUID context) {
+        if("STORY".equals(run.approvalPhase()))run=Workflow.afterArtifactApproval(run);
         while(run.status()==Workflow.Status.READY) {
             run=Workflow.claim(run);
             var step=Workflow.steps(run).get(run.step());
@@ -16,6 +17,7 @@ class DependencyPlannerTest {
             var validation=new Workflow.Validation("receipt",run.snapshotSha256(),"policy","bundle","PASS",List.of());
             run=Workflow.validatedSuccess(run,context,new Workflow.Draft(step.id(),step.role(),step.stage(),
                 run.attempts(),content,Workflow.hash(content),"model","hash","contract",validation));
+            run=Workflow.afterArtifactApproval(run);
         }
         return run;
     }

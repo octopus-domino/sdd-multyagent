@@ -15,7 +15,20 @@ def fixture_reply(body):
         return "fixture-only"
     path = Path(__file__).resolve().parents[2] / "examples/US-DEMO-001/typed/bundle.json"
     artifacts = json.loads(path.read_text(encoding="utf-8"))["artifacts"]
-    return json.dumps(next(a for a in artifacts if a["stepId"] == match.group(1)), ensure_ascii=False)
+    # Fixture for the split artifact graph; no real inference.
+    architecture = next(a for a in artifacts if a["stepId"] == "architecture")
+    step = match.group(1)
+    if step in ("architecture", "architecture-model", "api"):
+        if step == "architecture":
+            value = {**architecture, "nodes": [n for n in architecture["nodes"] if n["kind"] == "ADR"], "files": {}, "apiChange": "NONE"}
+        elif step == "architecture-model":
+            value = {**architecture, "stepId": step, "nodes": [n for n in architecture["nodes"] if n["kind"] == "ARCH_MODEL"], "files": {"architecture-model.json": architecture["files"]["architecture-model.json"]}, "apiChange": "NONE"}
+        else:
+            adr = next(n["id"] for n in architecture["nodes"] if n["kind"] == "ADR")
+            model = next(n["id"] for n in architecture["nodes"] if n["kind"] == "ARCH_MODEL")
+            value = {"schemaVersion":"1.0", "stepId":"api", "title":"API NONE", "summary":"Synthetic no change", "nodes":[{"id":"API_NONE_001","kind":"REVIEW","title":"No API change","statement":"Synthetic no change","links":[adr,model]}], "files":{}, "apiChange":"NONE"}
+        return json.dumps(value, ensure_ascii=False)
+    return json.dumps(next(a for a in artifacts if a["stepId"] == step), ensure_ascii=False)
 
 
 def vector(text):

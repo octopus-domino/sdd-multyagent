@@ -12,7 +12,7 @@ export function currentQA(summary:Summary):Decision|undefined {
 }
 /** Предварительная доступность действий. Сервер повторно проверяет всё, включая квитанцию. */
 export function allowedActions(me:Identity,summary:Summary,creator:string):Action[] {
-  if(summary.status!=="WAITING_HUMAN"||me.id===creator||summary.graphVersion===1) return [];
+  if(summary.status!=="WAITING_HUMAN"||me.id===creator||summary.graphVersion===1||(summary.graphVersion===3&&summary.approvalPhase!=="GATE")) return [];
   const actions:Action[]=[];
   if(summary.stage==="IMPLEMENT"&&can(me,"qa:IMPLEMENT")){
     if(!summary.decisions.some(d=>d.stage==="IMPLEMENT"&&d.snapshotSha256===summary.snapshotSha256&&d.decision==="QA_FAIL")) actions.push("QA_PASS");

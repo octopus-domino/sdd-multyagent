@@ -119,25 +119,25 @@ public class ApprovalStore {
               r.getString(4),r.getString(5),r.getString(6),parseMap(r.getString(7)),r.getTimestamp(8).toInstant().toString()),scope,run);
     }
     /** Только актуальные назначенные задачи; постранично по историям, без глобального доступа к Flowable. */
-    public List<UUID> inboxRuns(String scope,String actor,int offset) {
+    public List<UUID> inboxRuns(String scope,String actor,int offset,String digest) {
         return jdbc.query("""
             SELECT a.run_id FROM orchestration.approval_state a
              JOIN orchestration.run r ON r.scope=a.scope AND r.id=a.run_id
-            WHERE a.scope=? AND r.status='WAITING_HUMAN' AND r.version=a.synced_run_version
+            WHERE a.scope=? AND r.status='WAITING_HUMAN' AND r.version=a.synced_run_version AND r.state->>'workflowSha256'=?
              AND EXISTS (SELECT 1 FROM jsonb_array_elements(a.state->'rounds') x
                 CROSS JOIN LATERAL jsonb_array_elements(x->'slots') s
                 WHERE x->>'status'='PENDING' AND s->>'status'='PENDING' AND s->>'assignee'=?)
             ORDER BY a.run_id LIMIT 30 OFFSET ?
-            """,(r,i)->r.getObject(1,UUID.class),scope,actor,offset);
+            """,(r,i)->r.getObject(1,UUID.class),scope,digest,actor,offset);
     }
     /** Очередь восстановления/таймеров; старые проверенные записи постепенно сдвигаются. */
-    public List<UUID> dueRuns(String scope,UUID after) {
+    public List<UUID> dueRuns(String scope,UUID after,String digest) {
         return jdbc.query("""
             SELECT r.id FROM orchestration.run r LEFT JOIN orchestration.approval_state a ON a.scope=r.scope AND a.run_id=r.id
-            WHERE r.scope=? AND (r.status='WAITING_HUMAN' OR (a.run_id IS NOT NULL AND a.synced_run_version<>r.version))
+            WHERE r.scope=? AND r.state->>'workflowSha256'=? AND (r.status='WAITING_HUMAN' OR (a.run_id IS NOT NULL AND a.synced_run_version<>r.version))
               AND (CAST(? AS uuid) IS NULL OR r.id>?)
             ORDER BY r.id LIMIT 30
-            """,(r,i)->r.getObject(1,UUID.class),scope,after,after);
+            """,(r,i)->r.getObject(1,UUID.class),scope,digest,after,after);
     }
     /** Стабильная сериализация. */
     public String json(Object value) {
