@@ -5,15 +5,16 @@ import {usePoll} from "./usePoll";
 import {Artifacts,SafeMarkdown} from "./Artifacts";
 import {Approval,Evidence} from "./Approvals";
 import {Consultation} from "./Consultation";
+import {KnowledgeWorkspace} from "./KnowledgeWorkspace";
 import {ApprovalSettings,ApprovalInbox,RunApprovals} from "./ApprovalWorkspace";
 import {activeRole,can,roleNames,stageNames,statusNames,stepNames} from "./view-model";
 import type {Details,Identity,Page,RunRow,Status,Summary} from "./types";
 import "./styles.css";
 
 type Session={token:string;me:Identity};
-type Screen="dashboard"|"stories"|"inbox"|"agents"|"consult"|"approvalSettings";
-const nav:Record<Screen,string>={dashboard:"Рабочий стол",stories:"Пользовательские истории",inbox:"Согласования",agents:"Цифровые роли",consult:"Мой цифровой двойник",approvalSettings:"Настройки согласований"};
-const icons:Record<Screen,string>={dashboard:"▦",stories:"▤",inbox:"✓",agents:"◇",consult:"◉",approvalSettings:"⚙"};
+type Screen="dashboard"|"stories"|"inbox"|"agents"|"consult"|"approvalSettings"|"knowledge";
+const nav:Record<Screen,string>={dashboard:"Рабочий стол",stories:"Пользовательские истории",inbox:"Согласования",agents:"Цифровые роли",consult:"Мой цифровой двойник",approvalSettings:"Настройки согласований",knowledge:"База знаний"};
+const icons:Record<Screen,string>={dashboard:"▦",stories:"▤",inbox:"✓",agents:"◇",consult:"◉",approvalSettings:"⚙",knowledge:"▥"};
 function StatusPill({status}:{status:Status}){return <span className={"status "+status.toLowerCase()}>{statusNames[status]??status}</span>;}
 function Login({onLogin}:{onLogin:(session:Session)=>void}){
   const [token,setToken]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -64,9 +65,9 @@ function RunView({token,me,id,onBack,initialTab="artifacts"}:{token:string;me:Id
     setBusy(true);setOpError("");try{await api(token,"/v1/runs/"+id+"/"+action,{expectedVersion:s.version});sync();}catch(e){setOpError(errorText(e));}finally{setBusy(false);}
   }
   const tabs=[["artifacts","Артефакты"],["process","Процесс"],["artifactApprovals","Согласования артефактов"],["approval","Утверждение этапа"],["evidence","Проверки"],["sources","Знания"],["history","История"]];
-  return <><header className="page-heading"><div><button className="text-button muted" onClick={onBack}>← К списку историй</button><h1>{s?.storyId??"Пользовательская история"}</h1><p className="mono tiny wrap">{id}</p></div><button onClick={sync}>Обновить</button></header>
+  return <><header className="page-heading"><div><button className="text-button muted" onClick={onBack}>← К списку историй</button><h1>{s?.storyId??"Пользовательская история"}</h1><p className="mono tiny wrap">{id}</p></div><div className="actions"><button onClick={()=>setTab("sources")}>Знания задачи</button><button onClick={sync}>Обновить</button></div></header>
     {summary.error&&<p className="notice error" role="alert">{summary.error}</p>}{s&&<section className="panel run-header"><div className="panel-heading"><StatusPill status={s.status}/><span className="muted">Редакция {s.version} · {s.attempts} попыток</span></div><div className="stagebar">{(["DESIGN","IMPLEMENT","RELEASE"] as const).map(stage=><div className={s.stage===stage?"current":""} key={stage}>{stageNames[stage]}</div>)}</div>
-    {d&&<p className="plain">{d.story}</p>}<p className="muted">{s.status==="RUNNING"||s.status==="READY"?"Текущий исполнитель: "+activeRole(me,s):s.status==="WAITING_HUMAN"?"Требуется решение сотрудника":s.status==="COMPLETE"?"Процесс завершён; не означает фактической поставки.":s.failure??""}</p>
+    {d&&<p className="plain">{d.story}</p>}<p className="muted">{s.status==="RUNNING"||s.status==="READY"?"Текущий исполнитель: "+activeRole(me,s):s.status==="BLOCKED"?"Остановлено на шаге: "+(stepNames[me.steps[s.step]?.id]??"—")+" · "+(s.failure??""):s.status==="WAITING_HUMAN"?"Требуется решение сотрудника":s.status==="COMPLETE"?"Процесс завершён; не означает фактической поставки.":s.failure??""}</p>
     {can(me,"operate")&&s.status==="BLOCKED"&&<button disabled={busy} onClick={()=>void operation("retry")}>Разрешить повтор</button>}{can(me,"operate")&&s.status==="RUNNING"&&<button disabled={busy} onClick={()=>void operation("recover")}>Восстановить после прерывания</button>}{opError&&<p className="notice error">{opError}</p>}</section>}
     <nav className="tabs" aria-label="Разделы истории">{tabs.map(([key,title])=><button aria-pressed={tab===key} className={tab===key?"selected":""} key={key} onClick={()=>setTab(key)}>{title}</button>)}</nav>
     {details.error?<section className="panel notice error" role="alert"><h3>Содержимое недоступно</h3><p>{details.error}</p><p>Метаданные процесса остаются доступны. Старые материалы не показываются при отказе проверки знаний.</p></section>:!d?<section className="panel empty" role="status">Получение согласованной редакции материалов…</section>:
@@ -88,7 +89,7 @@ function Workspace({session,onLogout}:{session:Session;onLogout:()=>void}){
     <main>
       {!me.workerEnabled&&<p className="notice">Автоматический исполнитель отключён настройкой сервера. Новые истории останутся в очереди до разрешённого запуска.</p>}
       {selected?<RunView key={selected} token={token} me={me} id={selected} initialTab={screen==="inbox"?"artifactApprovals":"artifacts"} onBack={()=>{setSelected(null);setRefresh(x=>x+1);}}/>:
-       screen==="approvalSettings"?<ApprovalSettings token={token} me={me}/>:screen==="consult"?<Consultation token={token} me={me}/>:screen==="agents"?<><header className="page-heading"><div><span className="eyebrow">Команда</span><h1>Цифровые роли</h1><p>Ролевые паспорта и назначенные профили моделей.</p></div></header><RoleCards me={me} onConsult={()=>go("consult")}/></>:
+       screen==="knowledge"?<KnowledgeWorkspace token={token} me={me}/>:screen==="approvalSettings"?<ApprovalSettings token={token} me={me}/>:screen==="consult"?<Consultation token={token} me={me}/>:screen==="agents"?<><header className="page-heading"><div><span className="eyebrow">Команда</span><h1>Цифровые роли</h1><p>Ролевые паспорта и назначенные профили моделей.</p></div></header><RoleCards me={me} onConsult={()=>go("consult")}/></>:
        <><header className="page-heading"><div><span className="eyebrow">Инженерное производство · {me.scope}</span><h1>{nav[screen]}</h1><p>{screen==="inbox"?"Истории, ожидающие человеческого решения. Полномочия проверяются при открытии.":"Состояние процессов и результаты цифровых двойников."}</p></div><div className="actions"><button onClick={()=>setRefresh(x=>x+1)}>Обновить</button>{can(me,"create")&&<button className="primary" onClick={()=>setCreate(true)}>+ Новая история</button>}</div></header>
        {screen==="inbox"&&!create&&<ApprovalInbox token={token} onOpen={open}/>}
        {create?<CreateRun token={token} onCreated={open} onCancel={()=>setCreate(false)}/>:<>

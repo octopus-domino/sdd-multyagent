@@ -22,6 +22,8 @@ const labels: Record<string,string> = {
   "approval-task-not-current":"Задача больше не относится к актуальной редакции.",
   "approval-revision-conflict":"Редакция изменилась. Откройте текущие материалы.",
   "approval-external-evidence-required":"Необходимо зарегистрировать подтверждение внешнего согласования.",
+  "artifact-rework-rejected":"Доработка недоступна: проверьте актуальную редакцию, этап, состояние и бюджет попыток.",
+  "knowledge-request-rejected":"База знаний отклонила запрос. Проверьте права, уникальность редакции и актуальность выбранного документа.",
   "draft-changed":"Черновик изменился. Откройте актуальную редакцию.",
 };
 export function errorText(error: unknown): string {
