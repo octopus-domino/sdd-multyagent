@@ -3,6 +3,10 @@ package org.sdd.orchestrator.bpmn;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.*;
+import java.nio.charset.StandardCharsets;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonParser;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.TransformerFactory;
@@ -32,6 +36,7 @@ public final class DraftProcessCompiler {
         public Compiled {nodes=Map.copyOf(nodes);}
     }
     private final Map<String,Definition> catalog;
+    private final ObjectMapper mapper=new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
     public DraftProcessCompiler(Collection<Definition> definitions) {
         Map<String,Definition> entries=new HashMap<>();
         for(Definition d:definitions)
@@ -81,7 +86,7 @@ public final class DraftProcessCompiler {
                     org.w3c.dom.Node attr=in.getAttributes().item(i);String ns=attr.getNamespaceURI();
                     if(XMLConstants.XMLNS_ATTRIBUTE_NS_URI.equals(ns))continue;
                     require((ns==null&&Set.of("id","name","sourceRef","targetRef","default").contains(attr.getLocalName()==null?attr.getNodeName():attr.getLocalName()))
-                        ||(SDD.equals(ns)&&Set.of("executorKind","roleKey","operationKey","operationRevision","inputs","outputs","conditionField","conditionValue").contains(attr.getLocalName())),
+                        ||(SDD.equals(ns)&&Set.of("executorKind","roleKey","operationKey","operationRevision","instruction","inputMappings","outputName","outputMappings","connectionRef","settings","taskBinding","condition").contains(attr.getLocalName())),
                         "unsupported attribute");
                 }
                 if("sequenceFlow".equals(type)) {flows.add(in);continue;}
@@ -92,7 +97,17 @@ public final class DraftProcessCompiler {
                     String role=in.getAttributeNS(SDD,"roleKey"),key=in.getAttributeNS(SDD,"operationKey");
                     Definition d=catalog.get(key);require(d!=null&&d.kinds().contains(kind),"operation not admitted");
                     int rev=Integer.parseInt(in.getAttributeNS(SDD,"operationRevision"));require(rev==d.revision(),"operation revision");
-                    Map<String,String> inputs=mapping(in.getAttributeNS(SDD,"inputs")),outputs=mapping(in.getAttributeNS(SDD,"outputs"));
+                    Map<String,String> inputs=mapping(in.getAttributeNS(SDD,"inputMappings"),"source");
+                    String rawOutputs=in.getAttributeNS(SDD,"outputMappings");
+                    Map<String,String> outputs;
+                    if(rawOutputs.isEmpty()){
+                        outputs=new LinkedHashMap<>();
+                        for(String port:d.outputs())outputs.put(port,variable(id+"."+port));
+                    }else outputs=mapping(rawOutputs,"target");
+                    // Prototype supports no connection-specific parameters or real external effects.
+                    require(in.getAttributeNS(SDD,"connectionRef").isBlank(),"connection not admitted");
+                    String settings=in.getAttributeNS(SDD,"settings");
+                    require(settings.isBlank()||mapper.readTree(settings).isObject()&&mapper.readTree(settings).isEmpty(),"provider settings not admitted");
                     require(inputs.keySet().equals(d.inputs())&&outputs.keySet().equals(d.outputs()),"port contract");
                     require(kind==Kind.SERVICE||ROLES.contains(role),"role");
                     if(kind==Kind.HUMAN){
@@ -112,12 +127,18 @@ public final class DraftProcessCompiler {
                 require(nodeIds.contains(a)&&nodeIds.contains(b),"invalid edge");
                 Element e=activities.get(id);e.setAttribute("sourceRef",a);e.setAttribute("targetRef",b);
                 edges.computeIfAbsent(a,x->new ArrayList<>()).add(b);incoming.merge(b,1,Integer::sum);
-                String field=in.getAttributeNS(SDD,"conditionField"),value=in.getAttributeNS(SDD,"conditionValue");
-                if(!field.isEmpty()){
+                String rawCondition=in.getAttributeNS(SDD,"condition");
+                if(!rawCondition.isEmpty()){
+                    JsonNode conditionData=mapper.readTree(rawCondition);
+                    require(conditionData.isObject()&&conditionData.size()==3&&conditionData.path("field").isTextual()
+                        &&conditionData.path("operator").isTextual()&&conditionData.path("value").isTextual(),"condition contract");
+                    String field=variable(conditionData.path("field").asText()),value=conditionData.path("value").asText();
+                    String operator=conditionData.path("operator").asText();
+                    require(Set.of("eq","neq").contains(operator),"unsupported condition operator");
                     require("exclusiveGateway".equals(activities.get(a).getLocalName()),"condition source");
-                    identifier(field);require(value.matches("[A-Z][A-Z0-9_]{0,39}"),"condition value");
+                    require(value.matches("[A-Z][A-Z0-9_]{0,39}"),"condition value");
                     Element condition=out.createElementNS(BPMN,"bpmn:conditionExpression");
-                    condition.setTextContent("${"+field+" == '"+value+"'}");e.appendChild(condition);
+                    condition.setTextContent("${"+field+("eq".equals(operator)?" == ":" != ")+"'"+value+"'}");e.appendChild(condition);
                 }else if("exclusiveGateway".equals(activities.get(a).getLocalName())){
                     // The single unconditional path is the explicit default.
                     require(id.equals(activities.get(a).getAttribute("default")),"gateway default required");
@@ -140,13 +161,21 @@ public final class DraftProcessCompiler {
         catch(Exception ex){throw new IllegalArgumentException("model rejected",ex);}
     }
     static String identifier(String value){require(value.matches("[A-Za-z][A-Za-z0-9_]{0,100}"),"identifier");return value;}
-    private static Map<String,String> mapping(String value){
+    /** Stable injective encoding of source/target paths as safe Flowable variable identifiers. */
+    public static String variable(String path) {
+        require(path!=null&&path.matches("[A-Za-z][A-Za-z0-9_]{0,80}(\\.[A-Za-z][A-Za-z0-9_]{0,80})?"),"variable path");
+        return "sddv_"+HexFormat.of().formatHex(path.getBytes(StandardCharsets.UTF_8));
+    }
+    private Map<String,String> mapping(String value,String field) throws java.io.IOException {
         Map<String,String> map=new LinkedHashMap<>();
-        if(!value.isEmpty())for(String entry:value.split(",",-1)){
-            String[] parts=entry.split(":",-1);require(parts.length==2,"mapping");
-            require(map.putIfAbsent(identifier(parts[0]),identifier(parts[1]))==null,"duplicate port");
+        if(value.isEmpty())return map;
+        JsonNode rows=mapper.readTree(value);
+        require(rows!=null&&rows.isArray()&&rows.size()<=32,"mapping");
+        for(JsonNode row:rows){
+            require(row.isObject()&&row.size()==2&&row.path("port").isTextual()&&row.path(field).isTextual(),"mapping entry");
+            require(map.putIfAbsent(identifier(row.path("port").asText()),variable(row.path(field).asText()))==null,"duplicate port");
         }
-        require(map.size()<=32&&new HashSet<>(map.values()).size()==map.size(),"mapping limit/conflict");
+        if("target".equals(field))require(new HashSet<>(map.values()).size()==map.size(),"output conflict");
         return map;
     }
     private static List<Element> children(Element e){

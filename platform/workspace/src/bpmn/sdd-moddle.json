@@ -62,6 +62,11 @@
           "name": "taskBinding",
           "isAttr": true,
           "type": "String"
+        },
+        {
+          "name": "outputMappings",
+          "isAttr": true,
+          "type": "String"
         }
       ]
     },
