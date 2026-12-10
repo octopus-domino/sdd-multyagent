@@ -11,7 +11,7 @@ import {activeRole,can,roleNames,stageNames,statusNames,stepNames} from "./view-
 import type {Details,Identity,Page,RunRow,Status,Summary} from "./types";
 import "./styles.css";
 
-const ProcessDesigner=lazy(()=>import("./bpmn/ProcessDesigner"));
+const ProcessWorkspace=lazy(()=>import("./bpmn/ProcessWorkspace"));
 type Session={token:string;me:Identity};
 type Screen="dashboard"|"stories"|"inbox"|"agents"|"consult"|"approvalSettings"|"knowledge"|"processes";
 const nav:Record<Screen,string>={dashboard:"Рабочий стол",stories:"Пользовательские истории",inbox:"Согласования",agents:"Цифровые роли",consult:"Мой цифровой двойник",approvalSettings:"Настройки согласований",knowledge:"База знаний",processes:"Процессы BPMN"};
@@ -93,7 +93,7 @@ function Workspace({session,onLogout}:{session:Session;onLogout:()=>void}){
     <main>
       {!me.workerEnabled&&<p className="notice">Автоматический исполнитель отключён настройкой сервера. Новые истории останутся в очереди до разрешённого запуска.</p>}
       {selected?<RunView key={selected} token={token} me={me} id={selected} initialTab={screen==="inbox"?"artifactApprovals":"artifacts"} onBack={()=>{setSelected(null);setRefresh(x=>x+1);}}/>:
-       screen==="processes"?<Suspense fallback={<p>Загрузка редактора BPMN…</p>}><ProcessDesigner preview={true}/></Suspense>:screen==="knowledge"?<KnowledgeWorkspace token={token} me={me}/>:screen==="approvalSettings"?<ApprovalSettings token={token} me={me}/>:screen==="consult"?<Consultation token={token} me={me}/>:screen==="agents"?<><header className="page-heading"><div><span className="eyebrow">Команда</span><h1>Цифровые роли</h1><p>Ролевые паспорта и назначенные профили моделей.</p></div></header><RoleCards me={me} onConsult={()=>go("consult")}/></>:
+       screen==="processes"?<Suspense fallback={<p>Загрузка редактора BPMN…</p>}><ProcessWorkspace token={token}/></Suspense>:screen==="knowledge"?<KnowledgeWorkspace token={token} me={me}/>:screen==="approvalSettings"?<ApprovalSettings token={token} me={me}/>:screen==="consult"?<Consultation token={token} me={me}/>:screen==="agents"?<><header className="page-heading"><div><span className="eyebrow">Команда</span><h1>Цифровые роли</h1><p>Ролевые паспорта и назначенные профили моделей.</p></div></header><RoleCards me={me} onConsult={()=>go("consult")}/></>:
        <><header className="page-heading"><div><span className="eyebrow">Инженерное производство · {me.scope}</span><h1>{nav[screen]}</h1><p>{screen==="inbox"?"Истории, ожидающие человеческого решения. Полномочия проверяются при открытии.":"Состояние процессов и результаты цифровых двойников."}</p></div><div className="actions"><button onClick={()=>setRefresh(x=>x+1)}>Обновить</button>{can(me,"create")&&<button className="primary" onClick={()=>setCreate(true)}>+ Новая история</button>}</div></header>
        {screen==="inbox"&&!create&&<ApprovalInbox token={token} onOpen={open}/>}
        {create?<CreateRun token={token} onCreated={open} onCancel={()=>setCreate(false)}/>:<>

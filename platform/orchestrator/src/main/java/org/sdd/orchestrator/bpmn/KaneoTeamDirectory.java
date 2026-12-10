@@ -19,7 +19,7 @@ public final class KaneoTeamDirectory {
     private final Map<String,Set<String>> grants;
     public KaneoTeamDirectory(LocalJsonClient client,ObjectMapper mapper,
         @Value("${sdd.bpmn.authoring.kaneo-token:}") String token,
-        @Value("${sdd.bpmn.authoring.team-grants:{}}") String raw) {
+        @Value("${sdd.bpmn.authoring.team-grants:}") String raw) {
         this.client=client;this.token=token;
         if(!token.matches("[!-~]{16,1024}"))throw new IllegalStateException("Kaneo read credential required");
         try{

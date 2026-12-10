@@ -42,7 +42,8 @@ public final class ProcessAuthoringController {
     @GetMapping("/teams/{teamId}/drafts/{id}/history") public List<ProcessDraftStore.Revision> history(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){return store.history(team(request,teamId,false),teamId,id);}
     @GetMapping("/teams/{teamId}/drafts/{id}/revisions/{version}") public ProcessDraftStore.Draft revision(@PathVariable String teamId,@PathVariable UUID id,@PathVariable int version,HttpServletRequest request){return store.revision(team(request,teamId,false),teamId,id,version);}
     @PostMapping("/teams/{teamId}/drafts/{id}/archive") public Map<String,Object> archive(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
-        var a=team(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"expectedVersion");int expected=Input.integer(b,"expectedVersion",-1,0,1000);
+        var a=team(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"expectedVersions");var rows=b.path("expectedVersions");if(!rows.isObject()||rows.isEmpty()||rows.size()>200)throw ApiError.invalid("bpmn-draft-version");
+        Map<UUID,Integer> expected=new HashMap<>();rows.fields().forEachRemaining(e->{if(!e.getValue().isIntegralNumber()||!e.getValue().canConvertToInt()||e.getValue().intValue()<0||e.getValue().intValue()>1000)throw ApiError.invalid("bpmn-draft-version");expected.put(uuid(e.getKey()),e.getValue().intValue());});
         store.archive(a,teamId,id,expected);return Map.of("archived",true);
     }
     private static UUID uuid(String id){try{return UUID.fromString(id);}catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-draft-id");}}

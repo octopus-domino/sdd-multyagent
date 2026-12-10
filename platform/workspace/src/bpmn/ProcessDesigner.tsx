@@ -7,6 +7,8 @@ import moddle from "./sdd-moddle.json";
 import {templates,templateNames,templateById,packageIds,type Template} from "./template-library";
 import {TemplateLibrary} from "./TemplateLibrary";
 import {BusinessRoute} from "./BusinessRoute";
+import {errorText,ApiFailure} from "../api";
+import {listDrafts,getDraft,cloneDraft,saveServerDraft,listRevisions,getRevision,archivePackage,type AuthoringConnection,type Revision} from "./authoring-api";
 import type {RouteNode,RouteEdge} from "./business-route";
 import {catalog,roles,supportedRoles,getOperation,readMappings,readCondition,taskIssues,operationForKind,type Kind,type Mapping,type Condition} from "./catalog";
 import {attributeKeys,defaults,checkXmlText,filename,storageKey,nonExecutableXml,type TaskAttributes} from "./editor-utils";
@@ -50,7 +52,7 @@ const extraBlocks:Block[]=[
  {label:"Хранилище данных",type:"bpmn:DataStoreReference",icon:"▥"},
  {label:"Аннотация",type:"bpmn:TextAnnotation",icon:"▤"}
 ];
-export type Draft={id:string;name:string;xml:string;templateId:string|null;updatedAt:string;groupId?:string;templateRevision?:number;};
+export type Draft={id:string;name:string;xml:string;templateId:string|null;updatedAt:string;groupId?:string;templateRevision?:number;version?:number;sha256?:string;};
 type DraftHeader=Omit<Draft,"xml"|"updatedAt">;
 type Issue={id:string;message:string};
 const emptyId=()=>crypto.randomUUID();
@@ -58,13 +60,19 @@ function message(error:unknown){return error instanceof Error?error.message:"Н�
 function exportFile(xml:string,name:string){const url=URL.createObjectURL(new Blob([xml],{type:"application/xml;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download=filename(name);a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function translate(str:string,replacements?:Record<string,string>){const dictionary:Record<string,string>={"Create start event":"Начальное событие","Create end event":"Конечное событие","Create gateway":"Развилка","Create task":"Задание","Create expanded sub-process":"Подпроцесс","Create pool/participant":"Пул / участник","Create data object reference":"Объект данных","Activate hand tool":"Перемещение холста","Activate lasso tool":"Выделение","Activate create/remove space tool":"Раздвинуть элементы","Activate global connect tool":"Соединить элементы","Append task":"Добавить задание","Append end event":"Добавить конец","Append gateway":"Добавить развилку","Remove":"Удалить","Change element":"Изменить тип","Connect using sequence/message flow or association":"Соединить"};return (dictionary[str]??str).replace(/\{([^}]+)\}/g,(_,key:string)=>replacements?.[key]??"{"+key+"}");}
 function readLocal():Draft[]{try{const v:unknown=JSON.parse(localStorage.getItem(storageKey("index"))??"[]");return Array.isArray(v)?v.filter(x=>x&&typeof x.id==="string"&&typeof x.name==="string"&&typeof x.xml==="string"&&typeof x.updatedAt==="string").slice(0,80):[];}catch{return [];}}
-export default function ProcessDesigner({preview=true}:{preview?:boolean}){
+export default function ProcessDesigner({preview=true,server,onChangeTeam}:{preview?:boolean;server?:AuthoringConnection;onChangeTeam?:()=>void}){
  const host=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null),model=useRef<Modeler|null>(null);
  const [selected,setSelected]=useState<Element|null>(null),[tick,refresh]=useState(0),[ready,setReady]=useState(false),[busy,setBusy]=useState(false);
  const [error,setError]=useState(""),[notice,setNotice]=useState(""),[issues,setIssues]=useState<Issue[]>([]),[advanced,setAdvanced]=useState(false);
  const [draft,setDraft]=useState<DraftHeader>({id:emptyId(),name:"Новый процесс",templateId:null});
- const [saved,setSaved]=useState<Draft[]>(readLocal),[library,setLibrary]=useState(true),[trail,setTrail]=useState<string[]>([]),[properties,setProperties]=useState(true),[wide,setWide]=useState(false);
+ const [saved,setSaved]=useState<Draft[]>(()=>server?[]:readLocal()),[library,setLibrary]=useState(true),[trail,setTrail]=useState<string[]>([]),[properties,setProperties]=useState(true),[wide,setWide]=useState(false);
  const [libraryBusy,setLibraryBusy]=useState(false);
+ const [directoryLoading,setDirectoryLoading]=useState(!!server),[conflict,setConflict]=useState(false),[history,setHistory]=useState<Revision[]|null>(null);
+ const savedRef=useRef(saved);savedRef.current=saved;
+ const saving=useRef<Promise<boolean>|null>(null);
+ const cloneRequest=useRef<{template:string;revision:number;id:string}|null>(null);
+ const connection=useRef(server);connection.current=server;
+ useEffect(()=>{if(!server)return;let alive=true;setDirectoryLoading(true);void listDrafts(server).then(rows=>{if(alive){savedRef.current=rows;setSaved(rows);}}).catch(e=>{if(alive)setError(errorText(e));}).finally(()=>{if(alive)setDirectoryLoading(false);});return()=>{alive=false;};},[server?.token,server?.team.id]);
  const [view,setView]=useState<"route"|"diagram">("route"),[technical,setTechnical]=useState(false);
  const [dirty,setDirty]=useState(false);
  useEffect(()=>{setTechnical(false);},[selected?.id]);
@@ -73,11 +81,30 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
  const openChildRef=useRef<(key:string)=>void>(()=>{});
  const updateDirty=(v:boolean)=>{if(v)generation.current++;dirtyRef.current=v;setDirty(v);};
  async function xmlOf(m:Modeler){const result=await m.saveXML({format:true});if(!result.xml)throw Error("Схема не сохранена.");return nonExecutableXml(result.xml);}
- function persistMany(rows:Draft[]){const keys=new Set(rows.map(x=>x.id));const list=readLocal().filter(x=>!keys.has(x.id));const next=[...rows,...list];if(next.length>80)throw Error("Лимит 80 учебных черновиков. Экспортируйте и удалите лишние.");localStorage.setItem(storageKey("index"),JSON.stringify(next));setSaved(next);}
+ function persistMany(rows:Draft[]){if(connection.current)throw Error("Server storage required");const keys=new Set(rows.map(x=>x.id));const list=readLocal().filter(x=>!keys.has(x.id));const next=[...rows,...list];if(next.length>80)throw Error("Лимит 80 учебных черновиков. Экспортируйте и удалите лишние.");localStorage.setItem(storageKey("index"),JSON.stringify(next));savedRef.current=next;setSaved(next);}
  function persist(row:Draft){persistMany([row]);}
- async function saveDraft(){const m=model.current;if(!m||importing.current)return;const d={...current.current},revision=generation.current;try{const xml=await xmlOf(m);if(!alive.current||current.current.id!==d.id||importing.current||revision<savedGeneration.current)return;persist({...d,xml,updatedAt:new Date().toISOString()});savedGeneration.current=revision;if(generation.current===revision)updateDirty(false);setNotice("Черновик сохранён в этом браузере.");}catch(e){if(alive.current)setError(message(e));}}
+ async function saveOnce():Promise<boolean>{
+  const m=model.current;if(!m||importing.current||conflict)return false;if(!dirtyRef.current)return true;
+  const d={...current.current},revision=generation.current,conn=connection.current;
+  try{
+   const xml=await xmlOf(m);if(!alive.current||current.current.id!==d.id||importing.current||revision<savedGeneration.current)return false;
+   if(conn){
+    const row=await saveServerDraft(conn,d.id,d.name,xml,d.version??-1);
+    if(!alive.current||current.current.id!==d.id)return false;
+    const updated={...current.current,groupId:row.groupId,version:row.version,sha256:row.sha256};
+    current.current=updated;setDraft(updated);
+    const next=[row,...savedRef.current.filter(x=>x.id!==row.id)];savedRef.current=next;setSaved(next);
+   }else persist({...d,xml,updatedAt:new Date().toISOString()});
+   savedGeneration.current=revision;if(generation.current===revision)updateDirty(false);
+   setNotice(conn?"Редакция сохранена на сервере.":"Черновик сохранён в этом браузере.");return !dirtyRef.current;
+  }catch(e){if(alive.current){if(e instanceof ApiFailure&&e.status===409)setConflict(true);setError(conn?errorText(e):message(e));}return false;}
+ }
+ async function saveDraft():Promise<boolean>{
+  if(saving.current){await saving.current;if(!dirtyRef.current)return true;return false;}
+  const pending=saveOnce();saving.current=pending;try{return await pending;}finally{if(saving.current===pending)saving.current=null;}
+ }
  const saveRef=useRef(saveDraft);saveRef.current=saveDraft;
- function schedule(){if(saveTimer.current)clearTimeout(saveTimer.current);saveTimer.current=setTimeout(()=>void saveRef.current(),850);}
+ function schedule(){if(saveTimer.current)clearTimeout(saveTimer.current);if(connection.current)return;saveTimer.current=setTimeout(()=>void saveRef.current(),850);}
  useEffect(()=>{
   if(!host.current)return;alive.current=true;
   const m=new Modeler({container:host.current,moddleExtensions:{sdd:moddle},additionalModules:[{translate:["value",translate]}]});
@@ -91,7 +118,7 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
   window.addEventListener("beforeunload",unload);
   return()=>{alive.current=false;ro.disconnect();window.removeEventListener("beforeunload",unload);if(saveTimer.current)clearTimeout(saveTimer.current);m.destroy();model.current=null;};
  },[]);
- async function open(xml:string|undefined,next:DraftHeader){
+ async function open(xml:string|undefined,next:DraftHeader,persisted=false){
   const m=model.current;if(!m||busy)return false;
   if(dirtyRef.current){await saveDraft();if(dirtyRef.current){setError("Не удалось сохранить текущую схему. Открытие отменено.");return false;}}
   if(saveTimer.current)clearTimeout(saveTimer.current);
@@ -100,7 +127,7 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
   try {
    if(xml)checkXmlText(xml);previous=await xmlOf(m);
    if(xml)await m.importXML(nonExecutableXml(xml));else await m.createDiagram();
-   current.current=next;savedGeneration.current=-1;setDraft(next);setSelected(null);setReady(true);setLibrary(false);setView(xml?"route":"diagram");setTechnical(false);updateDirty(true);
+   current.current=next;savedGeneration.current=-1;setDraft(next);setSelected(null);setReady(true);setLibrary(false);setView(xml?"route":"diagram");setTechnical(false);setConflict(false);setHistory(null);updateDirty(!persisted);
    requestAnimationFrame(()=>{if(alive.current&&model.current===m){service(m,"canvas").resized();readableFit(m);}});
    return true;
   }catch(e){setError(message(e));if(previous)try{await m.importXML(previous);service(m,"canvas").zoom("fit-viewport");}catch{setReady(false);}return false;}
@@ -162,24 +189,61 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
   }
   setIssues(result);setNotice(result.length?"Найдены замечания к черновику.":"Локальная проверка черновика пройдена. Публикация и исполнение не подключены.");
  });}
- async function openSaved(row:Draft){setLibraryBusy(true);try{const ok=await open(row.xml,{id:row.id,name:row.name,templateId:row.templateId,groupId:row.groupId,templateRevision:row.templateRevision});return ok;}finally{setLibraryBusy(false);}}
+ async function openSaved(row:Draft){setLibraryBusy(true);try{
+  if(dirtyRef.current&&!await saveDraft())return false;
+  const full=connection.current?await getDraft(connection.current,row.id):row;
+  return await open(full.xml,{id:full.id,name:full.name,templateId:full.templateId,groupId:full.groupId,templateRevision:full.templateRevision,version:full.version,sha256:full.sha256},true);
+ }catch(e){setError(connection.current?errorText(e):message(e));return false;}finally{setLibraryBusy(false);}}
  async function cloneTemplate(t:Template){if(libraryBusy||busy)return;setLibraryBusy(true);try{
-  const groupId=emptyId(),now=new Date().toISOString();const rows=packageIds(t.id).map(id=>{const x=templateById(id);return {id:emptyId(),name:x.name,xml:x.xml,templateId:id,groupId,templateRevision:x.revision,updatedAt:now};});
-  persistMany(rows);setTrail([]);await openSaved(rows[0]);
+  if(dirtyRef.current&&!await saveDraft())return;
+  const conn=connection.current;
+  if(conn){
+   const old=cloneRequest.current;const id=old&&old.template===t.id&&old.revision===t.revision?old.id:emptyId();
+   cloneRequest.current={template:t.id,revision:t.revision,id};
+   const row=await cloneDraft(conn,id,t.id,t.revision);const rows=await listDrafts(conn);savedRef.current=rows;setSaved(rows);cloneRequest.current=null;setTrail([]);await openSaved(row);
+  }else{
+   const groupId=emptyId(),now=new Date().toISOString();const rows=packageIds(t.id).map((id,i)=>{const x=templateById(id);return {id:i===0?groupId:emptyId(),name:x.name,xml:x.xml,templateId:id,groupId,templateRevision:x.revision,updatedAt:now};});
+   persistMany(rows);setTrail([]);await openSaved(rows[0]);
+  }
  }catch(e){setError(message(e));}finally{setLibraryBusy(false);}}
  async function newBlank(){setTrail([]);await open(undefined,{id:emptyId(),name:"Новый процесс",templateId:null});}
  async function backToLibrary(){if(dirtyRef.current){await saveDraft();if(dirtyRef.current)return;}setLibrary(true);}
  async function openChildByKey(key:string){const group=current.current.groupId;if(!group){setError("Создайте полный пакет из библиотеки, чтобы редактировать связанные подпроцессы.");return;}
-  const child=readLocal().find(x=>x.groupId===group&&x.templateId===key);if(!child){setError("В этой копии нет выбранного подпроцесса. Исходный шаблон не изменён.");return;}
+  const child=(connection.current?savedRef.current:readLocal()).find(x=>x.groupId===group&&x.templateId===key);if(!child){setError("В этой копии нет выбранного подпроцесса. Исходный шаблон не изменён.");return;}
   const parent=current.current.id;if(await openSaved(child))setTrail(old=>[...old,parent]);
  }
  openChildRef.current=key=>void openChildByKey(key);
  async function openChild(){if(selected?.type==="bpmn:CallActivity")await openChildByKey(text(selected.businessObject,"calledElement"));}
- async function backToParent(){const parent=readLocal().find(x=>x.id===trail.at(-1));if(parent&&await openSaved(parent))setTrail(old=>old.slice(0,-1));}
+ async function backToParent(){const parent=(connection.current?savedRef.current:readLocal()).find(x=>x.id===trail.at(-1));if(parent&&await openSaved(parent))setTrail(old=>old.slice(0,-1));}
  function focus(id:string){execute(m=>{const e=service(m,"elementRegistry").get(id);if(e){if(view==="diagram")service(m,"canvas").scrollToElement(e);service(m,"selection").select(e);setSelected(e);setProperties(true);}});}
  function showDiagram(){setView("diagram");requestAnimationFrame(()=>{const m=model.current;if(m){service(m,"canvas").resized();readableFit(m);if(selected)service(m,"canvas").scrollToElement(selected);}});}
  function showRoute(){setView("route");setTechnical(false);}
- function removeLocal(id:string){if(id===current.current.id&&dirtyRef.current){setError("Сначала сохраните или откройте другой черновик.");return;}if(!window.confirm("Удалить сохранённую учебную копию и её подпроцессы?"))return;try{const row=readLocal().find(x=>x.id===id);const next=readLocal().filter(x=>row?.groupId?x.groupId!==row.groupId:x.id!==id);localStorage.setItem(storageKey("index"),JSON.stringify(next));setSaved(next);}catch(e){setError(message(e));}}
+ async function removeLocal(id:string){
+  if(dirtyRef.current){setError("Сначала сохраните или откройте другой черновик.");return;}
+  if(!window.confirm("Убрать сохранённую копию и её подпроцессы?"))return;
+  try{const conn=connection.current;if(conn){
+    const row=savedRef.current.find(x=>x.id===id);if(!row||row.version===undefined)throw Error("Черновик не найден.");
+    const root=row.groupId??row.id,rows=savedRef.current.filter(x=>(x.groupId??x.id)===root);
+    const expected=Object.fromEntries(rows.map(x=>[x.id,x.version??-1]));
+    await archivePackage(conn,root,expected);
+    const next=await listDrafts(conn);savedRef.current=next;setSaved(next);
+   }else{
+    const row=readLocal().find(x=>x.id===id),next=readLocal().filter(x=>row?.groupId?x.groupId!==row.groupId:x.id!==id);
+    localStorage.setItem(storageKey("index"),JSON.stringify(next));savedRef.current=next;setSaved(next);
+   }
+  }catch(e){setError(connection.current?errorText(e):message(e));}
+ }
+ async function showHistory(){const conn=connection.current;if(!conn||current.current.version===undefined)return;try{setHistory(await listRevisions(conn,current.current.id));}catch(e){setError(errorText(e));}}
+ async function restoreRevision(version:number){const conn=connection.current;if(!conn)return;if(!window.confirm("Восстановить эту редакцию как новый черновик?"))return;try{
+  if(dirtyRef.current&&!await saveDraft())return;
+  const row=await getRevision(conn,current.current.id,version),next={...current.current,name:row.name};
+  await open(row.xml,next,false);setHistory(null);
+ }catch(e){setError(errorText(e));}}
+ async function reloadConflict(){const conn=connection.current;if(!conn||!window.confirm("Отказаться от несохранённых локальных изменений и открыть серверную редакцию? При необходимости сначала экспортируйте схему."))return;
+  try{const row=await getDraft(conn,current.current.id);updateDirty(false);setConflict(false);
+   if(!await open(row.xml,{id:row.id,name:row.name,templateId:row.templateId,groupId:row.groupId,templateRevision:row.templateRevision,version:row.version,sha256:row.sha256},true))updateDirty(true);
+  }catch(e){setError(errorText(e));}
+ }
  const bo=selected?.businessObject;
  const kind=selected&&isTask(selected)?kindOf(selected):null;
  const operation=bo&&kind?getOperation(text(bo,"sdd:operationKey")):undefined;
@@ -196,9 +260,9 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
  const routeNodes:RouteNode[]=elements.filter(e=>/Task$|Event$|Gateway$|SubProcess$|CallActivity$/.test(e.type)).map(e=>({id:e.id,type:e.type,name:e.businessObject.name??"",kind:isTask(e)?kindOf(e):"",role:text(e.businessObject,"sdd:roleKey"),operation:text(e.businessObject,"sdd:operationKey"),output:text(e.businessObject,"sdd:outputName"),child:e.type==="bpmn:CallActivity"?text(e.businessObject,"calledElement"):undefined}));
  const routeEdges:RouteEdge[]=elements.filter(e=>e.type==="bpmn:SequenceFlow"&&e.source&&e.target).map(e=>({id:e.id,from:e.source!.id,to:e.target!.id,name:e.businessObject.name??"",condition:text(e.businessObject,"sdd:condition"),isDefault:e.source?.businessObject.default?.id===e.id}));
  return <section className={"sdd-modeler "+(wide&&!library?"bpmn-wide":"")} data-revision={tick}>
-  <header className="bpmn-heading"><div><span className="eyebrow">Инженерные процессы · BPMN 2.0</span><h1>{library?"Библиотека процессов":draft.name}</h1><p>{library?"Выберите готовый маршрут, затем настройте его для команды.":"Изменения относятся только к этой копии процесса."}</p></div><div className="bpmn-actions">{!library&&<button disabled={busy} onClick={()=>void backToLibrary()}>← Библиотека</button>}<button disabled={busy||!ready||libraryBusy} onClick={()=>void newBlank()}>+ Пустая схема</button><button disabled={busy||!ready} onClick={()=>file.current?.click()}>Импорт BPMN</button><input ref={file} type="file" accept=".bpmn,.xml,application/xml" hidden onChange={importFile}/></div></header>
-  {preview&&<p className="bpmn-preview-note">Учебные черновики · сохранение в браузере · без публикации и запуска агентов. Только синтетические данные.</p>}
-  {library&&<TemplateLibrary templates={templates} saved={saved} busy={!ready||busy||libraryBusy} onClone={t=>void cloneTemplate(t)} onOpen={row=>{setTrail([]);void openSaved(row);}} onDelete={removeLocal}/>}
+  <header className="bpmn-heading"><div><span className="eyebrow">Инженерные процессы · BPMN 2.0</span><h1>{library?"Библиотека процессов":draft.name}</h1><p>{library?"Выберите готовый маршрут, затем настройте его для команды.":"Изменения относятся только к этой копии процесса."}</p></div><div className="bpmn-actions">{library&&onChangeTeam&&<button onClick={onChangeTeam}>← Команды</button>}{!library&&<button disabled={busy} onClick={()=>void backToLibrary()}>← Библиотека</button>}<button disabled={busy||!ready||libraryBusy} onClick={()=>void newBlank()}>+ Пустая схема</button><button disabled={busy||!ready} onClick={()=>file.current?.click()}>Импорт BPMN</button><input ref={file} type="file" accept=".bpmn,.xml,application/xml" hidden onChange={importFile}/></div></header>
+  {preview?<p className="bpmn-preview-note">Учебные черновики · сохранение в браузере · без публикации и запуска агентов. Только синтетические данные.</p>:<p className="bpmn-preview-note">Команда: {server?.team.name} · Серверные черновики · публикация и исполнение пока недоступны.</p>}
+  {library&&<TemplateLibrary templates={templates} saved={saved} busy={!ready||busy||libraryBusy||directoryLoading} onClone={t=>void cloneTemplate(t)} onOpen={row=>{setTrail([]);void openSaved(row);}} onDelete={id=>void removeLocal(id)}/>}
   <div hidden={library} className="bpmn-edit-screen">
   <div className="bpmn-breadcrumb"><button onClick={()=>void backToLibrary()}>Все процессы</button>{trail.length>0&&<button onClick={()=>void backToParent()}>← Родительский процесс</button>}<span>{sourceMeta?"Копия шаблона · "+sourceMeta.name:"Пользовательская схема"}</span>{groupRows.length>1&&<label>Подпроцесс<select value={draft.id} onChange={e=>{const row=groupRows.find(x=>x.id===e.target.value);if(row){setTrail([]);void openSaved(row);}}}>{groupRows.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}</div>
   <div className="bpmn-view-tabs"><button className={view==="route"?"active":""} onClick={showRoute}>Маршрут по шагам</button><button className={view==="diagram"?"active":""} onClick={showDiagram}>Схема BPMN</button><small>Одна модель · изменения общие для обоих режимов</small></div>
@@ -212,7 +276,9 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
    <button title="Показать свойства" onClick={()=>setProperties(x=>!x)}>{properties?"Скрыть свойства":"Свойства"}</button>
    <button title="Развернуть редактор" onClick={()=>setWide(x=>!x)}>{wide?"Свернуть":"На весь экран"}</button>
    <button disabled={!ready||busy} onClick={validate}>Проверить</button>
-   <button disabled={!ready||busy} onClick={()=>void saveDraft()}>Сохранить</button>
+   <button disabled={!ready||busy||conflict} onClick={()=>void saveDraft()}>Сохранить</button>
+   {server&&draft.version!==undefined&&<button onClick={()=>void showHistory()}>История редакций</button>}
+   {conflict&&<button onClick={()=>void reloadConflict()}>Открыть серверную редакцию</button>}
    <button className="primary" disabled={!ready||busy} onClick={()=>void exportDiagram()}>Экспорт BPMN</button>
   </div>
   <datalist id="bpmn-input-sources">{Array.from(new Set(["story","task","context","feedback","previousRevision",...(ready&&engine?service(engine,"elementRegistry").getAll().filter(x=>isTask(x)).flatMap(x=>[text(x.businessObject,"sdd:outputName"),...outputReferences(x)]).filter(Boolean):[])])).map(value=><option key={value} value={value}/>)}</datalist>
@@ -255,6 +321,7 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
   <footer className="bpmn-foot"><span>{busy?"Загрузка…":dirty?"Есть изменения":"Готово"} · {notice}</span><span>Черновик · не исполняется</span></footer>
   </div>
   {error&&<p className="notice error" role="alert">{error}</p>}
+  {history&&<section className="panel"><div className="panel-heading"><h3>История сохранений</h3><button onClick={()=>setHistory(null)}>Закрыть</button></div>{history.map(row=><div key={row.version} className="draft-row"><span>Ред. {row.version} · {row.name} · {row.author} · {row.createdAt.slice(0,16).replace("T"," ")}</span><button disabled={row.version===draft.version||busy} onClick={()=>void restoreRevision(row.version)}>Восстановить</button></div>)}</section>}
   {issues.length>0&&<section className="panel"><h3>Замечания ({issues.length})</h3>{issues.map((i,n)=><div key={n} className="bpmn-issue"><span>{i.message}</span>{i.id&&<button onClick={()=>focus(i.id)}>Показать</button>}</div>)}</section>}
  </section>;
 }

@@ -1,0 +1,15 @@
+import {api} from "../api";
+import type {Draft} from "./ProcessDesigner";
+export type Team={id:string;name:string;editable:boolean};
+export type ServerDraft=Draft&{groupId:string;version:number;sha256:string};
+export type Revision={version:number;name:string;sha256:string;author:string;createdAt:string};
+export type AuthoringConnection={token:string;team:Team};
+const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id);
+export const listTeams=(token:string)=>api<Team[]>(token,"/v1/bpmn/teams");
+export const listDrafts=(c:AuthoringConnection)=>api<ServerDraft[]>(c.token,base(c)+"/drafts");
+export const getDraft=(c:AuthoringConnection,id:string)=>api<ServerDraft>(c.token,base(c)+"/drafts/"+encodeURIComponent(id));
+export const cloneDraft=(c:AuthoringConnection,id:string,templateId:string,templateRevision:number)=>api<ServerDraft>(c.token,base(c)+"/clone",{id,templateId,templateRevision});
+export const saveServerDraft=(c:AuthoringConnection,id:string,name:string,xml:string,expectedVersion:number)=>api<ServerDraft>(c.token,base(c)+"/drafts/"+encodeURIComponent(id),{name,xml,expectedVersion});
+export const listRevisions=(c:AuthoringConnection,id:string)=>api<Revision[]>(c.token,base(c)+"/drafts/"+encodeURIComponent(id)+"/history");
+export const getRevision=(c:AuthoringConnection,id:string,version:number)=>api<ServerDraft>(c.token,base(c)+"/drafts/"+encodeURIComponent(id)+"/revisions/"+version);
+export const archivePackage=(c:AuthoringConnection,id:string,expectedVersions:Record<string,number>)=>api<{archived:boolean}>(c.token,base(c)+"/drafts/"+encodeURIComponent(id)+"/archive",{expectedVersions});

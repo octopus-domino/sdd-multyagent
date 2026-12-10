@@ -137,9 +137,11 @@ public class ProcessDraftStore {
             if(rows.isEmpty())throw new ApiError(HttpStatus.NOT_FOUND,"bpmn-revision-not-found");return rows.getFirst();
         });
     }
-    public void archive(Access.Identity actor,String team,UUID id,int expected){
+    public void archive(Access.Identity actor,String team,UUID id,Map<UUID,Integer> expected){
         scoped(actor,team,()->{lockTeam(actor.scope(),team);var current=getCurrent(actor.scope(),team,id);
-            if(!id.equals(current.groupId())||current.version()!=expected)throw new ApiError(HttpStatus.CONFLICT,"bpmn-draft-conflict");
+            if(!id.equals(current.groupId()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-draft-conflict");
+            Map<UUID,Integer> actual=new HashMap<>();jdbc.query("SELECT id,version FROM orchestration.bpmn_draft WHERE scope=? AND team_id=? AND group_id=? AND NOT archived",rs->{actual.put(rs.getObject(1,UUID.class),rs.getInt(2));},actor.scope(),team,id);
+            if(!actual.equals(expected))throw new ApiError(HttpStatus.CONFLICT,"bpmn-draft-conflict");
             jdbc.update("UPDATE orchestration.bpmn_draft SET archived=true,author=?,updated_at=now() WHERE scope=? AND team_id=? AND group_id=? AND NOT archived",actor.id(),actor.scope(),team,id);return null;});
     }
 }

@@ -3,6 +3,12 @@ export class ApiFailure extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
 }
 const labels: Record<string,string> = {
+  "bpmn-draft-conflict":"Черновик изменён другим пользователем. Экспортируйте несохранённую схему или откройте текущую серверную редакцию.",
+  "bpmn-template-changed":"Редакция шаблона изменилась. Обновите интерфейс.",
+  "bpmn-team-forbidden":"Нет доступа к этой области Kaneo.",
+  "bpmn-draft-not-found":"Черновик не найден или архивирован.",
+  "bpmn-draft-size":"Схема превышает допустимый размер.",
+  "bpmn-draft-invalid":"Схема не является допустимым BPMN-черновиком.",
   unauthorized:"Неверный или отозванный токен.", forbidden:"Недостаточно полномочий.",
   "version-conflict":"Версия истории изменилась. Обновите материалы и повторите решение.",
   "gate-transition-rejected":"Переход запрещён: проверьте полномочия, оценку QA, квитанцию и основания согласования.",
