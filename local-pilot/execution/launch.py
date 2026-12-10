@@ -57,6 +57,8 @@ def main():
         raise RuntimeError("Invalid or non-distinct service credentials")
     # Refuse to replace an existing listener.
     with socket.socket() as sock:
+        # Permit a recently closed connection in TIME_WAIT, not a second listener.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", port))
     home = Path(identity.pw_dir)
     env = environment()
