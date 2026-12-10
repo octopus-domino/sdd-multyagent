@@ -1,0 +1,47 @@
+/** Draft-only capability catalog. Never dispatch operations from the browser. */
+export type Kind="HUMAN"|"AGENT"|"SERVICE";
+export type Field={key:string;label:string;type:"text"|"select"|"integer";required?:boolean;options?:string[]};
+export type Operation={key:string;version:1;title:string;provider:string;kinds:Kind[];inputs:string[];outputs:string[];fields:Field[];availability:"PLANNED"|"EXISTING_COMPONENT"};
+const field=(key:string,label:string,required=true):Field=>({key,label,type:"text",required});
+const op=(key:string,title:string,provider:string,kinds:Kind[],inputs:string[],outputs:string[],fields:Field[]=[],availability:Operation["availability"]="PLANNED"):Operation=>({key,version:1,title,provider,kinds,inputs,outputs,fields,availability});
+export const catalog:Operation[]=[
+ op("human.work","Выполнить работу","Человек",["HUMAN"],["task","inputs"],["artifact"],[field("assignment","Назначение",false)]),
+ op("human.review","Ревью / ручная правка","Человек",["HUMAN"],["artifact"],["artifact","decision","feedback"]),
+ op("human.decide","Согласовать / утвердить","Человек",["HUMAN"],["artifact"],["decision","feedback"]),
+ op("agent.execute","Выдать задание агенту","Агенты",["AGENT"],["task","context","inputs"],["artifact","outcome"],[field("profile","Профиль модели",false)],"EXISTING_COMPONENT"),
+ op("agent.rework","Доработать с замечаниями","Агенты",["AGENT"],["task","previousRevision","feedback","context"],["artifact","outcome"],[],"EXISTING_COMPONENT"),
+ op("kaneo.story.read","Прочитать историю","Kaneo",["SERVICE"],["storyId"],["story","revision"]),
+ op("kaneo.task.create","Создать связанную задачу","Kaneo",["SERVICE"],["story","title"],["taskId"],[field("projectRef","Проект"),field("title","Название задачи")]),
+ op("kaneo.task.assign","Назначить исполнителя","Kaneo",["SERVICE"],["taskId","assignment"],["taskRevision"]),
+ op("kaneo.task.update","Изменить статус задачи","Kaneo",["SERVICE"],["taskId","status"],["taskRevision"],[field("statusRef","Статус Kaneo")]),
+ op("kaneo.task.publish","Сохранить результат в задаче","Kaneo",["SERVICE"],["taskId","artifact"],["taskRevision","resultRef"]),
+ op("knowledge.pin","Получить и закрепить знания","База знаний",["SERVICE"],["query","team"],["contextPackage"],[],"EXISTING_COMPONENT"),
+ op("artifact.validate","Проверить артефакт","Sandbox",["SERVICE"],["artifact"],["receipt","verdict"],[field("profile","Профиль проверки")],"EXISTING_COMPONENT"),
+ op("artifact.publish","Сохранить редакцию","Артефакты",["SERVICE"],["artifact","receipt"],["artifactRevision"]),
+ op("git.checkout","Подготовить рабочую ветку","GitHub",["SERVICE"],["task","baseSha"],["repoRef","branch","headSha"],[field("repositoryRef","Репозиторий")]),
+ op("git.commit","Зафиксировать изменения","GitHub",["SERVICE"],["changes","branch","baseSha"],["headSha"]),
+ op("git.pr.upsert","Создать или обновить PR","GitHub",["SERVICE"],["taskId","branch","headSha"],["prRef","headSha"]),
+ op("git.pr.await","Получить решение по PR","GitHub",["SERVICE"],["prRef","headSha"],["decision","feedback"]),
+ op("build.run","Запустить сборку и тесты","Jenkins",["SERVICE"],["headSha"],["buildRef","report","verdict"],[field("jobRef","Задание Jenkins")]),
+ op("scan.run","Запустить проверку","Solar",["SERVICE"],["headSha"],["scanRef","report","verdict"],[field("scanProfile","Профиль проверки")]),
+ op("sandbox.test","Выполнить локальные тесты","Sandbox",["SERVICE"],["artifact"],["receipt","verdict"],[field("profile","Профиль тестирования")],"EXISTING_COMPONENT")
+];
+export const roles=[["product","Владелец продукта"],["analyst","Аналитик"],["architect","Архитектор"],["lead","Тимлид / ИТ-лид"],["developer","Разработчик"],["peer","Независимый разработчик"],["qa","QA"],["sdet","SDET"],["devops","DevOps"],["operations","Сопровождение"],["security","ИБ"]] as const;
+export const supportedRoles=(kind:Kind)=>roles.filter(([key])=>kind!=="AGENT"||!["product","peer","security"].includes(key));
+export const defaultOperation=(kind:Kind)=>kind==="HUMAN"?"human.work":kind==="AGENT"?"agent.execute":"";
+export const getOperation=(key:string)=>catalog.find(o=>o.key===key);
+export type Mapping={port:string;source:string};
+export type Condition={field:string;operator:"eq"|"neq"|"exists";value:string};
+export function readMappings(raw:string):Mapping[]{if(!raw)return [];const v:unknown=JSON.parse(raw);if(!Array.isArray(v)||v.length>32||v.some(x=>!x||typeof x.port!=="string"||typeof x.source!=="string"))throw Error("Некорректное сопоставление входов.");return v;}
+export function readCondition(raw:string):Condition|null{if(!raw)return null;const v=JSON.parse(raw);if(!v||typeof v.field!=="string"||!["eq","neq","exists"].includes(v.operator)||typeof v.value!=="string")throw Error("Некорректное условие.");return v;}
+/** These are draft diagnostics, NOT server publication or security validation. */
+export function taskIssues(kind:string,role:string,key:string,inputs:string,output:string):string[]{
+ const issues:string[]=[];
+ if(!["HUMAN","AGENT","SERVICE"].includes(kind))return ["Выберите тип исполнителя."];
+ if(kind!=="SERVICE"&&!supportedRoles(kind as Kind).some(([r])=>r===role))issues.push("Укажите допустимую роль.");
+ const operation=getOperation(key);
+ if(!operation||!operation.kinds.includes(kind as Kind))issues.push("Выберите допустимое действие.");
+ if(!output.trim())issues.push("Укажите ожидаемый результат.");
+ try{const mappings=readMappings(inputs);if(new Set(mappings.map(m=>m.port)).size!==mappings.length)issues.push("Повторяющийся вход.");}catch{issues.push("Некорректное сопоставление входов.");}
+ return issues;
+}

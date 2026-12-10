@@ -1,0 +1,82 @@
+{
+  "name": "SDD",
+  "uri": "urn:sdd:bpmn:authoring:1",
+  "prefix": "sdd",
+  "xml": {
+    "tagAlias": "lowerCase"
+  },
+  "associations": [],
+  "types": [
+    {
+      "name": "TaskSettings",
+      "extends": [
+        "bpmn:Task"
+      ],
+      "properties": [
+        {
+          "name": "executorKind",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "roleKey",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "operationKey",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "operationRevision",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "instruction",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "inputMappings",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "outputName",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "connectionRef",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "settings",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "taskBinding",
+          "isAttr": true,
+          "type": "String"
+        }
+      ]
+    },
+    {
+      "name": "FlowSettings",
+      "extends": [
+        "bpmn:SequenceFlow"
+      ],
+      "properties": [
+        {
+          "name": "condition",
+          "isAttr": true,
+          "type": "String"
+        }
+      ]
+    }
+  ]
+}

@@ -7,14 +7,16 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "bpmn:preview": "vite --host 127.0.0.1 --port 5174 --strictPort"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1"
+    "remark-gfm": "4.0.1",
+    "bpmn-js": "18.33.1"
   },
   "devDependencies": {
     "@types/react": "19.2.2",
