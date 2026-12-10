@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
-from graph_rules import graph, no_external_refs
+from graph_rules import graph, no_external_refs, policy_for
 from diagnostics import findings
 
 ROOT = Path(__file__).resolve().parent
@@ -85,7 +85,13 @@ def schema_check(value, name, report, location):
     if errors:
         for error in errors[:20]:
             # Не выводить ошибочное значение и пользовательские имена ключей.
-            report.add("SCHEMA-" + str(error.validator), "jsonschema", "FAIL", location,
+            safe_fields = {"systems","services","interfaces","relationships","id","system","from","to",
+                           "operationId","nodes","links","files","stepId","apiChange","views","artifacts",
+                           "kind","title","statement","name","description","schemaVersion","content"}
+            parts = [str(x) if type(x) is int or (isinstance(x,str) and x in safe_fields) else "*"
+                     for x in error.absolute_path]
+            place = location + ("#/" + "/".join(parts) if parts else "")
+            report.add("SCHEMA-" + str(error.validator), "jsonschema", "FAIL", place,
                        "Нарушена схема: " + str(error.validator))
         return False
     report.add("SCHEMA", "jsonschema", "PASS", location, "Структура соответствует схеме.")
@@ -105,7 +111,21 @@ def run_tool(args, cwd, report, rule, tool, env=None, accept=(0,), fail_codes=(1
                 output.seek(0)
                 diagnostics = findings(tool, output.read(), cwd)
                 for finding, place, status in diagnostics:
-                    report.add(finding, tool, status, place, "Сработало правило валидатора. Проверьте указанное место.")
+                    messages = {
+                        "operation-tags": "Укажите теги операции API.",
+                        "operation-operationId": "Укажите уникальный operationId операции.",
+                        "operation-operationId-unique": "operationId не должен повторяться.",
+                        "operation-description": "Укажите описание операции API.",
+                        "operation-success-response": "Опишите успешный HTTP-ответ операции.",
+                        "sdd-error-response": "Добавьте стандартный ответ default с описанием ошибки.",
+                        "oas3-api-servers": "Укажите допустимый список servers.",
+                        "oas3-schema": "Структура OpenAPI не соответствует схеме указанной версии.",
+                        "invalid-ref": "Проверьте существование локальной ссылки $ref.",
+                        "parser": "Не удалось корректно разобрать документ."
+                    }
+                    report.add(finding, tool, status, place, messages.get(finding,
+                        "Нарушение правила " + finding + ". Проверьте указанное место.") if tool == "spectral"
+                        else "Сработало правило валидатора. Проверьте указанное место.")
                 if any(status == "ERROR" for _, _, status in diagnostics):
                     return False
                 if any(status == "FAIL" for _, _, status in diagnostics):
@@ -130,8 +150,9 @@ def sphinx_check(bundle, directory, report):
     """Sphinx-Needs получает безопасное представление графа, не исходный текст модели."""
     src = directory / "needs"
     src.mkdir()
-    for source, target in (("sphinx-conf.py", "conf.py"), ("policy.json", "policy.json")):
-        (src / target).write_bytes((ROOT / source).read_bytes())
+    (src / "conf.py").write_bytes((ROOT / "sphinx-conf.py").read_bytes())
+    policy = policy_for(bundle, strict_load((ROOT / "policy.json").read_text(encoding="utf-8")))
+    (src / "policy.json").write_text(json.dumps(policy), encoding="utf-8")
     (src / "stage.json").write_text(json.dumps({"step": bundle["expectedStep"]}), encoding="utf-8")
     lines = ["Traceability", "============", ""]
     for artifact in bundle["artifacts"]:
@@ -157,7 +178,8 @@ def sphinx_check(bundle, directory, report):
 
 def architecture_model_check(bundle, report):
     """Проверяет самостоятельную модель и связи её элементов; не утверждает содержательную полноту."""
-    artifact = next((a for a in bundle["artifacts"] if a["stepId"] == "architecture"), None)
+    split = bundle["schemaVersion"] == "2.0"
+    artifact = next((a for a in bundle["artifacts"] if a["stepId"] == ("architecture-model" if split else "architecture")), None)
     if artifact is None:
         return
     try:
@@ -174,7 +196,7 @@ def architecture_model_check(bundle, report):
             raise ValueError()
         operation_ids=[s["operationId"] for s in model["interfaces"] if "operationId" in s]
         nodes=[n["operationId"] for n in artifact["nodes"] if n["kind"]=="INTERFACE"]
-        if len(set(operation_ids))!=len(operation_ids) or sorted(operation_ids)!=sorted(nodes):
+        if len(set(operation_ids))!=len(operation_ids) or (not split and sorted(operation_ids)!=sorted(nodes)):
             raise ValueError()
         report.add("ARCH-MODEL","sdd","PASS","architecture-model.json","Структура и ссылки модели проверены.")
     except (ValueError,TypeError,KeyError):
@@ -183,11 +205,27 @@ def architecture_model_check(bundle, report):
 
 def openapi_check(bundle, directory, report):
     """Сверяет операции со связями архитектуры и запускает Spectral только на локальном JSON."""
-    architecture = next((a for a in bundle["artifacts"] if a["stepId"] == "architecture"), None)
+    split = bundle["schemaVersion"] == "2.0"
+    architecture = next((a for a in bundle["artifacts"] if a["stepId"] == ("api" if split else "architecture")), None)
     if architecture is None:
         return
     change = architecture["apiChange"]
     interfaces = [n for n in architecture["nodes"] if n["kind"] == "INTERFACE"]
+    if split:
+        try:
+            model_artifact = next(a for a in bundle["artifacts"] if a["stepId"] == "architecture-model")
+            model = strict_load(model_artifact["files"]["architecture-model.json"])
+            model_ids = [i["operationId"] for i in model["interfaces"] if "operationId" in i]
+            node_ids = [n["operationId"] for n in interfaces]
+            if sorted(model_ids) != sorted(node_ids):
+                raise ValueError()
+            report.add("API-MODEL-LINK", "sdd", "PASS", "openapi.json", "Операции соответствуют принятой модели.")
+        except (ValueError, KeyError, TypeError, StopIteration):
+            report.add("API-MODEL-LINK", "sdd", "FAIL", "openapi.json", "Операции API не совпадают с принятой моделью.")
+            return
+        if bundle["service"] == "calculator" and change != "NEW":
+            report.add("API-CLASSIFICATION", "sdd", "FAIL", "api", "Для первого калькулятора требуется новый API.")
+            return
     if change == "NONE":
         if interfaces or "openapi.json" in architecture["files"]:
             report.add("API-CLASSIFICATION", "sdd", "FAIL", "architecture", "Нет изменения API, но есть операции или контракт.")
@@ -210,7 +248,7 @@ def openapi_check(bundle, directory, report):
         report.add("API-STRUCTURE", "sdd", "FAIL", "openapi.json", "Некорректный контракт, внешняя ссылка или нет связи операции с архитектурой.")
         return
     spec = directory / "openapi.json"
-    spec.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    spec.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
     run_tool(["/usr/local/bin/spectral", "lint", "--ruleset", str(ROOT / "spectral.yaml"),
               "--fail-severity", "error", "--format", "json", str(spec)], directory, report, "API-SPECTRAL", "spectral", structured=True)
     registry = strict_load((ROOT / "api-baselines.json").read_text(encoding="utf-8"))
@@ -310,10 +348,21 @@ def validate(raw):
             return report.finish()
         with tempfile.TemporaryDirectory(dir="/work" if Path("/work").is_dir() else None) as temp:
             directory = Path(temp)
-            architecture_model_check(bundle, report)
             sphinx_check(bundle, directory, report)
-            openapi_check(bundle, directory, report)
-            lint_files(files, directory, report)
+            if bundle["schemaVersion"] == "1.0":
+                architecture_model_check(bundle, report)
+                openapi_check(bundle, directory, report)
+                lint_files(files, directory, report)
+            else:
+                # The prefix is schema/graph checked every time. Specialized tools
+                # only check the current artifact; prior receipts remain mandatory.
+                step = bundle["expectedStep"]
+                if step == "architecture-model":
+                    architecture_model_check(bundle, report)
+                elif step == "api":
+                    openapi_check(bundle, directory, report)
+                elif step in ("code", "automated-tests", "deployment"):
+                    lint_files(bundle["artifacts"][-1]["files"], directory, report)
     except Exception:
         report.add("VALIDATOR-ERROR", "sdd", "ERROR", "bundle", "Некорректный пакет или внутренняя ошибка проверки.")
     return report.finish()

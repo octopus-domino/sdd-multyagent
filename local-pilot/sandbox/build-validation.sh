@@ -14,8 +14,10 @@ else
 fi
 validation_base=$(podman image inspect --format '{{.Id}}' localhost/sdd-validation-base:pilot)
 validation_base="sha256:${validation_base#sha256:}"
-podman build --network=none --pull=never -f platform/artifact-validation/Containerfile --build-arg "BASE_IMAGE=$validation_base" -t localhost/sdd-artifact-validation:pilot .
-image=$(podman image inspect --format '{{.Id}}' localhost/sdd-artifact-validation:pilot)
+# Preserve the admitted v1 tag and image. This is a separate candidate.
+tag=localhost/sdd-artifact-validation:v2-candidate
+podman build --network=none --pull=never -f platform/artifact-validation/Containerfile --build-arg "BASE_IMAGE=$validation_base" -t "$tag" .
+image=$(podman image inspect --format '{{.Id}}' "$tag")
 image="sha256:${image#sha256:}"
 echo "Candidate Artifact Validation image: $image"
 python3 local-pilot/sandbox/smoke-validation.py "$image"

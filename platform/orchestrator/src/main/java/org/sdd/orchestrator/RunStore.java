@@ -143,12 +143,12 @@ public class RunStore {
     }
 
     /** Выбирает одну готовую историю; захват происходит отдельным сравнением версии. */
-    public Workflow.Run next(String scope) {
+    public Workflow.Run next(String scope,String workflowDigest) {
         return scoped(scope,()->{
             List<String> rows=jdbc.query("""
-              SELECT state::text FROM orchestration.run WHERE scope=? AND status='READY'
+              SELECT state::text FROM orchestration.run WHERE scope=? AND status='READY' AND state->>'workflowSha256'=?
               ORDER BY updated_at,id LIMIT 1
-              """,(rs,i)->rs.getString(1),scope);
+              """,(rs,i)->rs.getString(1),scope,workflowDigest);
             return rows.isEmpty()?null:decode(rows.getFirst());
         });
     }

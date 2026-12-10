@@ -19,7 +19,8 @@ import org.springframework.stereotype.Component;
 public final class ArtifactValidation {
     /** Единственное назначение типов каждого шага. */
     private static final Map<String,String> KINDS=Map.ofEntries(
-            Map.entry("requirements","REQUIREMENT, CRITERION"),Map.entry("architecture","ADR, ARCH_MODEL, INTERFACE"),
+            Map.entry("requirements","REQUIREMENT, CRITERION"),Map.entry("architecture","ADR"),
+            Map.entry("architecture-model","ARCH_MODEL"),Map.entry("api","INTERFACE (NEW/MODIFIED) или REVIEW (NONE)"),
             Map.entry("test-plan","SCENARIO"),Map.entry("contract-tests","CONTRACT_TEST"),
             Map.entry("implementation-plan","TASK"),Map.entry("code","IMPLEMENTATION"),
             Map.entry("automated-tests","AUTOTEST"),Map.entry("quality-review","REVIEW"),
@@ -39,7 +40,7 @@ public final class ArtifactValidation {
     }
 
     /** Машинный контракт для роли. Схема и правила исполнения находятся вне модели. */
-    public String instruction(Workflow.Step step) {
+    public static String instruction(Workflow.Step step) {
         return """
             Верни только JSON-объект, без Markdown-ограждений, с полями:
             schemaVersion:"1.0", stepId:"%s", title, summary, nodes, files, apiChange.
@@ -55,7 +56,8 @@ public final class ArtifactValidation {
             Каждое требование должно иметь критерий, каждый критерий — сценарий, каждое требование — реализацию,
             каждый сценарий — автотест к концу соответствующего задания.
             files: объект путь -> текст, пустой {} для документов.
-            Архитектурный шаг обязательно содержит ARCH_MODEL и architecture-model.json:
+            Разделение архитектуры обязательно: architecture — только ADR, files={}, apiChange=NONE.
+            Только architecture-model содержит ARCH_MODEL и architecture-model.json:
             schemaVersion 1.0, views [conceptual, system_interfaces, application], systems [{id,name}],
             services [{id,name,system}], interfaces [{id,from,to,name,operationId?}], relationships [{from,to,description}].
             Идентификаторы systems[].id, services[].id, services[].system, interfaces[].id/from/to и relationships[].from/to:
@@ -64,9 +66,13 @@ public final class ArtifactValidation {
             Идентификаторы элементов уникальны; service.system ссылается на systems; from/to на systems/services.
             Минимальный пример модели: {"schemaVersion":"1.0","views":["conceptual","system_interfaces","application"],"systems":[{"id":"SYS_CLIENT","name":"Клиент"},{"id":"SYS_CALC","name":"Калькулятор"}],"services":[{"id":"CALC_API","name":"API","system":"SYS_CALC"}],"interfaces":[{"id":"IF_CALC","from":"SYS_CLIENT","to":"CALC_API","name":"HTTP","operationId":"calculate"}],"relationships":[]}.
             Пример показывает только синтаксис модели; используй реальные согласованные операции.
-            Операции модели соответствуют INTERFACE. Даже без изменения API описывается модель затронутого сервиса.
-            Только архитектура: apiChange NONE/NEW/MODIFIED; при NEW/MODIFIED обязателен openapi.json с operationId,
-            соответствующими узлам INTERFACE. Для других шагов apiChange NONE.
+            Операции модели фиксируются заранее и затем должны совпасть с INTERFACE отдельного API-артефакта.
+            Только api: apiChange NONE/NEW/MODIFIED. Для calculator обязательно NEW.
+            При NEW/MODIFIED ровно openapi.json, узлы INTERFACE, все операции совпадают с моделью.
+            OpenAPI 3.0.3: info.title/version/description, servers, paths; каждой операции operationId, description,
+            tags, явная security, 2xx и default responses с description. Корректные типы и структуры JSON Schema.
+            Для NONE — REVIEW с обоснованием и ссылками на ADR и ARCH_MODEL, files={}; модель без operationId.
+            Для всех остальных шагов apiChange NONE. Не создавай файлы иных шагов.
             Код: src/main/java/...java; автотесты: src/test/java/...java; поставка: deploy/...sh.
             Ссылайся на уже созданные узлы, не меняй их ID или содержание. Не добавляй статус PASS, правила или базовый API.
             """.formatted(step.id(),KINDS.get(step.id()));
@@ -74,9 +80,9 @@ public final class ArtifactValidation {
 
     /** Формирует пакет из ранее принятых результатов и одного нового кандидата. */
     public Workflow.Validation validate(Workflow.Run run,String content) {
-        Workflow.Step step=Workflow.STEPS.get(run.step());
+        Workflow.Step step=Workflow.steps(run).get(run.step());
         try {
-            ObjectNode bundle=mapper.createObjectNode().put("schemaVersion","1.0").put("storyId",run.storyId())
+            ObjectNode bundle=mapper.createObjectNode().put("schemaVersion",Workflow.bundleVersion(run)).put("storyId",run.storyId())
                     .put("service",run.service()).put("expectedStep",step.id())
                     .put("architectureReviewRequired",run.requiresArchitectureReview());
             var artifacts=bundle.putArray("artifacts");
@@ -106,8 +112,8 @@ public final class ArtifactValidation {
     /** Дополнительная диагностика оркестратора только после подтверждённого FAIL.
      * Исходная квитанция, её статус и хеши не изменяются; значения недоверенных полей не выводятся. */
     Workflow.Validation explainArchitecturePatterns(JsonNode candidate,Workflow.Validation result) {
-        if(!"FAIL".equals(result.status())||result.receiptId()==null||!"architecture".equals(candidate.path("stepId").asText())
-                ||result.checks().stream().noneMatch(c->"SCHEMA-pattern".equals(c.ruleId())&&"architecture-model.json".equals(c.location())))
+        if(!"FAIL".equals(result.status())||result.receiptId()==null||!List.of("architecture","architecture-model").contains(candidate.path("stepId").asText())
+                ||result.checks().stream().noneMatch(c->"SCHEMA-pattern".equals(c.ruleId())&&(c.location().equals("architecture-model.json")||c.location().startsWith("architecture-model.json#/"))))
             return result;
         try {
             JsonNode model=parse(candidate.path("files").path("architecture-model.json").asText());
@@ -157,8 +163,25 @@ public final class ArtifactValidation {
         if("PASS".equals(status) && (checks.stream().anyMatch(c->List.of("FAIL","ERROR","NOT_RUN").contains(c.status()))
                 || checks.stream().noneMatch(c->"TRC-SPHINX".equals(c.ruleId()) && "PASS".equals(c.status()))))
             return failed(run,"ARTIFACT-RECEIPT","Обязательные проверки не подтверждены.");
+        if("PASS".equals(status)&&run.graphVersion()==2&&!requiredChecks(Workflow.steps(run).get(run.step()).id(),checks))
+            return failed(run,"ARTIFACT-RECEIPT","Нет обязательной специализированной проверки артефакта.");
         return new Workflow.Validation(receipt.toString(),run.snapshotSha256(),settings.validationPolicySha256(),
                 expectedHash,status,List.copyOf(checks));
+    }
+
+    /** A cumulative graph receipt is not a substitute for the artifact's own tools. */
+    static boolean requiredChecks(String step,List<Workflow.ValidationCheck> checks) {
+        java.util.function.Predicate<String> pass=id->checks.stream().anyMatch(c->id.equals(c.ruleId())&&"PASS".equals(c.status()));
+        java.util.function.Predicate<String> na=id->checks.stream().anyMatch(c->id.equals(c.ruleId())&&"NOT_APPLICABLE".equals(c.status()));
+        if(!pass.test("TRC-GRAPH")||!pass.test("TRC-SPHINX"))return false;
+        return switch(step) {
+            case "architecture-model"->pass.test("ARCH-MODEL");
+            case "api"->pass.test("API-MODEL-LINK")&&(na.test("API-CLASSIFICATION")||
+                pass.test("API-SPECTRAL")&&(na.test("API-BASELINE")||pass.test("API-COMPATIBILITY")));
+            case "code","automated-tests"->pass.test("CODE-CHECKSTYLE")&&pass.test("CODE-PMD");
+            case "deployment"->pass.test("DEPLOY-SHELLCHECK");
+            default->true;
+        };
     }
 
     /** Формат проверяет также Jackson: повторные ключи и лишний JSON после объекта запрещены. */
@@ -201,14 +224,20 @@ public final class ArtifactValidation {
                 || !"PASS".equals(d.validation().status()) || d.validation().receiptId()==null
                 || !settings.validationPolicySha256().equals(d.validation().policySha256()) || !Workflow.hash(d.content()).equals(d.sha256())))
             throw ApiError.unavailable("artifact-validation-required");
-        // Последняя квитанция включает полный пакет текущей редакции. Проверяем её через read-only API.
-        Workflow.Validation last=run.current().getLast().validation();
+        // V2: every artifact has its own specialized validation. Verify each receipt
+        // against the exact prefix that was checked; no previous PASS is assumed.
         try {
-            ObjectNode bundle=mapper.createObjectNode().put("schemaVersion","1.0").put("storyId",run.storyId())
-                    .put("service",run.service()).put("expectedStep",run.current().getLast().stepId())
-                    .put("architectureReviewRequired",run.current().getLast().stage()==Workflow.Stage.DESIGN || run.requiresArchitectureReview());
+            int start=run.graphVersion()==2?0:run.current().size()-1;
+            for(int i=start;i<run.current().size();i++) {
+            Workflow.Draft checked=run.current().get(i);
+            Workflow.Validation last=checked.validation();
+            if(run.graphVersion()==2&&!requiredChecks(checked.stepId(),last.checks()))
+                throw ApiError.unavailable("artifact-specialized-check-missing");
+            ObjectNode bundle=mapper.createObjectNode().put("schemaVersion",Workflow.bundleVersion(run)).put("storyId",run.storyId())
+                    .put("service",run.service()).put("expectedStep",checked.stepId())
+                    .put("architectureReviewRequired",checked.stage()==Workflow.Stage.DESIGN || run.requiresArchitectureReview());
             var artifacts=bundle.putArray("artifacts");
-            for(Workflow.Draft draft:run.current()) artifacts.add(parse(draft.content()));
+            for(Workflow.Draft draft:run.current().subList(0,i+1)) artifacts.add(parse(draft.content()));
             if(!Workflow.hash(mapper.writeValueAsString(bundle)).equals(last.bundleSha256()))
                 throw ApiError.unavailable("artifact-bundle-changed");
             ObjectNode query=mapper.createObjectNode().put("receiptId",last.receiptId())
@@ -222,6 +251,16 @@ public final class ArtifactValidation {
                     || !last.policySha256().equals(report.path("policySha256").asText())
                     || !last.bundleSha256().equals(report.path("bundleSha256").asText()))
                 throw ApiError.unavailable("artifact-receipt-unconfirmed");
+            if(run.graphVersion()==2) {
+                List<Workflow.ValidationCheck> actual=new ArrayList<>();
+                if(!report.path("checks").isArray()||report.path("checks").size()>80)
+                    throw ApiError.unavailable("artifact-receipt-unconfirmed");
+                for(JsonNode item:report.path("checks"))actual.add(new Workflow.ValidationCheck(item.path("ruleId").asText(),
+                    item.path("validator").asText(),item.path("status").asText(),item.path("location").asText(),item.path("message").asText()));
+                if(actual.stream().anyMatch(x->List.of("FAIL","ERROR","NOT_RUN").contains(x.status()))||!requiredChecks(checked.stepId(),actual))
+                    throw ApiError.unavailable("artifact-specialized-check-missing");
+            }
+            }
         } catch(IOException error) { throw ApiError.unavailable("artifact-json-invalid"); }
     }
 }

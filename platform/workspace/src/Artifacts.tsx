@@ -46,7 +46,7 @@ function ReworkForm({token,details,draft,notes,onChanged}:{token:string;details:
   const [feedback,setFeedback]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
   async function submit(e:FormEvent){
     e.preventDefault();
-    if(!feedback.trim()||!window.confirm("Вернуть этот артефакт и последующие шаги текущего этапа на доработку? Предыдущие редакции сохранятся."))return;
+    if(!feedback.trim()||!window.confirm("Вернуть этот артефакт на доработку? Зависимые результаты пересчитываются; независимые редакции проходят повторную проверку."))return;
     setBusy(true);setError("");
     try{
       await api(token,"/v1/runs/"+details.summary.id+"/rework-artifact",{
@@ -56,7 +56,7 @@ function ReworkForm({token,details,draft,notes,onChanged}:{token:string;details:
     }catch(e){setError(errorText(e));}finally{setBusy(false);}
   }
   return <form className="note-form" onSubmit={submit}><h3>Отправить специалисту на доработку</h3>
-    <p className="muted">Сохраняются принятые материалы до этого шага. Этот и все последующие шаги текущего этапа будут выполнены заново. Решения по изменившимся материалам проверяются повторно.</p>
+    <p className="muted">Сохраняются проверенные предыдущие материалы. Выбранный и зависимые артефакты пересчитываются; независимые последующие редакции могут использоваться повторно только после новой проверки. Решения по изменившимся материалам проверяются заново.</p>
     {notes.length>0&&<button type="button" onClick={()=>setFeedback(notes.map(n=>n.author+": "+n.body).join("\n").slice(0,1500))}>Вставить сохранённые замечания</button>}
     <label>Задание на доработку<textarea required rows={5} maxLength={1500} value={feedback} onChange={e=>setFeedback(e.target.value)}/></label>
     {error&&<p role="alert" className="notice error">{error}</p>}
@@ -76,7 +76,7 @@ export function Artifacts({token,me,details,onChanged}:{token:string;me:Identity
   const s=details.summary;
   const stepIndex=me.steps.findIndex(x=>x.id===chosen.stepId);
   const failedCurrent=s.status==="BLOCKED"&&stepIndex===s.step&&chosen.attempt===versions[0].attempt&&!isCurrent;
-  const canRework=me.id!==details.creator&&chosen.stage===s.stage&&stepIndex>=0&&stepIndex<=s.step
+  const canRework=details.workflowCurrent!==false&&me.id!==details.creator&&chosen.stage===s.stage&&stepIndex>=0&&stepIndex<=s.step
     &&(isCurrent||failedCurrent)&&(s.status==="BLOCKED"?can(me,"operate"):s.status==="WAITING_HUMAN"&&can(me,"gate:"+s.stage));
   const previous=previousDraft(details.history,chosen);
   const diff=previous?lineDiff(previous.content,chosen.content):null;
@@ -84,10 +84,10 @@ export function Artifacts({token,me,details,onChanged}:{token:string;me:Identity
   return <div className="artifact-layout">
     <aside className="panel artifact-list"><h3>Результаты <span className="muted">{groups.length}</span></h3>
       {groups.map(id=>{const d=details.drafts.find(x=>x.stepId===id);return <button key={id} className={"artifact-link "+(id===selectedStep?"selected":"")} onClick={()=>{setStep(id);setRevision("current");setMode("read");}}>
-        <span className="file-mark">▤</span><span><strong>{stepNames[id]??id}</strong><small>{d?roleNames[d.role]+" · попытка "+d.attempt:"Только предыдущие редакции"}</small></span></button>;})}
+        <span className="file-mark">▤</span><span><strong>{stepNames[id]??id}</strong><small>{d?roleNames[d.role]+" · попытка "+d.attempt+(d.reusedFromAttempt?" · повторная проверка":""):details.summary.reuseSteps?.includes(id)?"Ожидает повторной проверки":"Только предыдущие редакции"}</small></span></button>;})}
     </aside>
     <section className="panel artifact-document">
-      <div className="panel-heading"><div><span className="eyebrow">{roleNames[chosen.role]} · {isCurrent?"Текущая редакция":"Предыдущая редакция"}</span><h2>{stepNames[chosen.stepId]??chosen.stepId}</h2></div><button onClick={()=>download(chosen)}>Скачать оригинал</button></div>
+      <div className="panel-heading"><div><span className="eyebrow">{roleNames[chosen.role]} · {isCurrent?"Текущая редакция":"Предыдущая редакция"}{chosen.reusedFromAttempt?" · повторно проверена редакция "+chosen.reusedFromAttempt:""}</span><h2>{details.summary.graphVersion===1&&chosen.stepId==="architecture"?"Архитектура и API (история)":stepNames[chosen.stepId]??chosen.stepId}</h2></div><button onClick={()=>download(chosen)}>Скачать оригинал</button></div>
       <div className="toolbar">
         <label>Редакция<select value={revision==="current"?"current":String(chosen.attempt)} onChange={e=>setRevision(e.target.value)}><option value="current">{current?"Текущая":"Последняя из истории"}</option>{versions.map(d=><option key={d.attempt} value={d.attempt}>Попытка {d.attempt}</option>)}</select></label>
         <div className="segmented" aria-label="Режим просмотра">{[["read","Документ"],["raw","Исходник"],["diff","Сравнение"],["validation","Проверки"]].map(([key,title])=><button key={key} className={mode===key?"selected":""} onClick={()=>setMode(key)} aria-pressed={mode===key}>{title}</button>)}</div>

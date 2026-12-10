@@ -19,6 +19,8 @@
       "enum": [
         "requirements",
         "architecture",
+        "architecture-model",
+        "api",
         "test-plan",
         "contract-tests",
         "implementation-plan",

@@ -12,6 +12,11 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertEqual(findings("spectral",raw,Path("/work")),
                          [("operation-operationId","openapi.json:9","FAIL")])
 
+    def test_numeric_spectral_code(self):
+        raw = b'[{"code":123,"severity":0,"source":"/work/openapi.json","range":{"start":{"line":4}}}]'
+        self.assertEqual(findings("spectral",raw,Path("/work")),
+                         [("SPECTRAL-CODE-123","openapi.json:5","FAIL")])
+
     def test_warning(self):
         raw = b'[{"code":"tags","severity":1,"source":"/work/openapi.json"}]'
         self.assertEqual(findings("spectral",raw,Path("/work"))[0][2],"WARN")

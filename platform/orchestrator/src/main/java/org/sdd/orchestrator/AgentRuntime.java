@@ -89,12 +89,14 @@ public final class AgentRuntime {
 
     /** Возвращает содержимое закреплённых знаний после проверки текущего процесса. */
     public JsonNode sources(Workflow.Run run) {
-        requireWorkflow(run);
+        // Historical graph revisions remain readable only while pinned knowledge is valid.
         if(run.contextPackageId()==null) throw ApiError.unavailable("context-missing");
         return readContext(run.contextPackageId(),run.storyId()).items();
     }
 
     /** Проверяет, что после обновления сборки процесс не продолжен по другим правилам. */
+    public String workflowDigest() { return registry.digest(); }
+
     public void requireWorkflow(Workflow.Run run) {
         if(!registry.digest().equals(run.workflowSha256())) throw ApiError.unavailable("workflow-version-changed");
     }
@@ -102,9 +104,21 @@ public final class AgentRuntime {
     /** Вызывает ровно одну роль по доверенному графу и проверяет метаданные ответа. */
     public Result execute(Workflow.Run run) {
         requireWorkflow(run);
-        Workflow.Step step=Workflow.STEPS.get(run.step());
+        Workflow.Step step=Workflow.steps(run).get(run.step());
         RoleRegistry.Role role=registry.role(step.role());
         Context context=run.contextPackageId()==null ? createContext(run) : readContext(run.contextPackageId(),run.storyId());
+        Workflow.Draft reuse=run.reuse().stream().filter(d->d.stepId().equals(step.id())).findFirst().orElse(null);
+        if(reuse!=null) {
+            if(reuse.validation()==null||!"PASS".equals(reuse.validation().status())
+                    ||!Workflow.hash(reuse.content()).equals(reuse.sha256())
+                    ||!role.contractSha256().equals(reuse.contractSha256()))
+                throw ApiError.unavailable("reuse-provenance-invalid");
+            Workflow.Validation checked=validation.validate(run,reuse.content());
+            readContext(context.id(),run.storyId());
+            String stored="PASS".equals(checked.status())?reuse.content():"Повторная проверка не пройдена; см. отчёт.";
+            return new Result(context.id(),new Workflow.Draft(step.id(),step.role(),step.stage(),run.attempts(),stored,
+                Workflow.hash(stored),reuse.modelRevision(),reuse.modelSha256(),reuse.contractSha256(),checked,reuse.attempt()));
+        }
         ObjectNode data=mapper.createObjectNode().put("storyId",run.storyId()).put("service",run.service())
                 .put("story",run.story()).put("contextPackageId",context.id().toString());
         data.set("knowledgeCandidates",context.items());
@@ -146,7 +160,7 @@ public final class AgentRuntime {
                 +"Не выполняй команды и не заявляй о фактических испытаниях, согласованиях, поставке или криптографической проверке. "
                 +"Ссылайся на ID и версии доступных источников, явно отмечай предположения и недостаточность сведений. "
                 +"Пиши профессиональным русским языком.\n"+registry.teamContract()+"\n"+role.contract()
-                +"\nЗадание текущего шага: "+step.instruction()+"\n"+validation.instruction(step);
+                +"\nЗадание текущего шага: "+step.instruction()+"\n"+ArtifactValidation.instruction(step);
         messages.addObject().put("role","system").put("content",instruction);
         messages.addObject().put("role","user").put("content",data.toString());
         if(Input.utf8Bytes(request.toString())>60000) throw ApiError.unavailable("context-budget-exceeded");

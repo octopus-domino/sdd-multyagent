@@ -25,7 +25,7 @@ class WorkflowTest {
     @Test void targetedReworkPreservesPrefix() {
         var run=Workflow.create(UUID.randomUUID(),"US","calculator","story","query",false,"author","digest");
         UUID context=UUID.randomUUID();
-        for(int i=0;i<5;i++){
+        for(int i=0;i<7;i++){
             run=Workflow.claim(run);
             var step=Workflow.STEPS.get(i);
             String content="draft "+i;
@@ -42,5 +42,20 @@ class WorkflowTest {
         assertEquals(1,next.step());assertEquals(1,next.current().size());
         assertEquals(gate.history(),next.history());assertEquals(gate.attempts(),next.attempts());
         assertEquals("fix",next.decisions().getLast().feedback());
+    }
+    @Test void apiFailureDoesNotInvalidateRequirementsAdrOrModel() {
+        var run=Workflow.create(UUID.randomUUID(),"US","calculator","story","query",false,"author","digest");
+        UUID context=UUID.randomUUID();
+        for(int i=0;i<3;i++){
+            run=Workflow.claim(run);var step=Workflow.STEPS.get(i);String content="draft "+i;
+            run=Workflow.succeed(run,context,new Workflow.Draft(step.id(),step.role(),step.stage(),
+                run.attempts(),content,Workflow.hash(content),"model","hash","contract"));
+        }
+        var blocked=Workflow.block(Workflow.claim(run),"api-invalid");
+        assertEquals("api",Workflow.steps(blocked).get(blocked.step()).id());
+        var next=Workflow.retry(blocked);
+        assertEquals(3,next.current().size());
+        assertEquals(run.current(),next.current());
+        assertEquals("api",Workflow.steps(next).get(next.step()).id());
     }
 }

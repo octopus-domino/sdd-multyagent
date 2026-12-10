@@ -38,8 +38,9 @@ public final class WorkflowWorker {
     public void poll() {
         if(!settings.workerEnabled() || !lock.tryLock()) return;
         try {
-            Workflow.Run candidate=store.next(settings.scope());
+            Workflow.Run candidate=store.next(settings.scope(),runtime.workflowDigest());
             if(candidate==null) return;
+            runtime.requireWorkflow(candidate);
             Workflow.Run claimed=Workflow.claim(candidate);
             if(!store.replace(settings.scope(),candidate,claimed)) return;
             Workflow.Run result;
@@ -69,6 +70,7 @@ public final class WorkflowWorker {
         if(!lock.tryLock()) throw new ApiError(HttpStatus.CONFLICT,"worker-active");
         try {
             Workflow.Run current=store.get(settings.scope(),id);
+            runtime.requireWorkflow(current);
             if(current.version()!=expectedVersion || current.status()!=Workflow.Status.RUNNING)
                 throw new ApiError(HttpStatus.CONFLICT,"recovery-conflict");
             Workflow.Run next=Workflow.block(current,"interrupted-requires-review");

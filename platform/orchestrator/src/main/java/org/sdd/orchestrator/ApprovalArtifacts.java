@@ -41,7 +41,7 @@ public final class ApprovalArtifacts {
                 String step=draft.stepId();
                 List<String> keys=new ArrayList<>();
                 keys.add(step);
-                if("architecture".equals(step)) {
+                if(run.graphVersion()==1&&"architecture".equals(step)) {
                     var design=mapper.createArrayNode();
                     var interfaces=mapper.createArrayNode();
                     var model=mapper.createArrayNode();
@@ -79,7 +79,7 @@ public final class ApprovalArtifacts {
                     if(target==null)throw new IllegalArgumentException("missing-dependency");
                     if(!target.equals(part.key()))deps.add(target);
                 }
-                Workflow.STEPS.stream().filter(s->s.id().equals(part.step())).findFirst().ifPresent(s->{
+                Workflow.steps(run).stream().filter(s->s.id().equals(part.step())).findFirst().ifPresent(s->{
                     for(String input:s.inputs()) {
                         if("architecture-review".equals(input)&&!run.requiresArchitectureReview())continue;
                         List<String> keys=stepKeys.get(input);
@@ -98,7 +98,7 @@ public final class ApprovalArtifacts {
     }
     /** При проектировании архитектурная применимость ещё не снята решением G-DESIGN. */
     public boolean architectureImpact(Workflow.Run run,ApprovalGraph.Unit unit) {
-        return "story".equals(unit.stepId())||Workflow.STEPS.stream().anyMatch(s->s.id().equals(unit.stepId())&&s.stage()==Workflow.Stage.DESIGN)
+        return "story".equals(unit.stepId())||Workflow.steps(run).stream().anyMatch(s->s.id().equals(unit.stepId())&&s.stage()==Workflow.Stage.DESIGN)
                 ||run.requiresArchitectureReview();
     }
     /** Роль автора определяется доверенным графом, а не содержимым JSON. */

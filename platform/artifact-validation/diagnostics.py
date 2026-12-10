@@ -25,6 +25,13 @@ def location(path, line, root):
         return "bundle"
 
 
+def spectral_rule(value):
+    """Keep numeric diagnostic IDs without echoing arbitrary messages."""
+    if type(value) is int and -1000000 <= value <= 1000000:
+        return "SPECTRAL-CODE-" + str(value)
+    return rule(value)
+
+
 def findings(tool, raw, root):
     """Возвращает только идентификаторы правил и места нарушений. Ошибка формата блокирует проверку."""
     out = []
@@ -55,7 +62,7 @@ def findings(tool, raw, root):
             if type(severity) is not int or severity not in (0, 1, 2, 3):
                 raise ValueError("Spectral severity invalid")
             line = item.get("range", {}).get("start", {}).get("line")
-            out.append((rule(item["code"]), location(item.get("source"), line+1 if type(line) is int else None, root),
+            out.append((spectral_rule(item["code"]), location(item.get("source"), line+1 if type(line) is int else None, root),
                         "FAIL" if severity == 0 else "WARN"))
     elif tool == "shellcheck":
         doc = json.loads(raw)

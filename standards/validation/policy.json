@@ -1,14 +1,19 @@
 {
-  "version": "1.1",
+  "version": "2.0",
   "steps": {
     "requirements": [
       "REQUIREMENT",
       "CRITERION"
     ],
     "architecture": [
-      "ADR",
-      "INTERFACE",
+      "ADR"
+    ],
+    "architecture-model": [
       "ARCH_MODEL"
+    ],
+    "api": [
+      "INTERFACE",
+      "REVIEW"
     ],
     "test-plan": [
       "SCENARIO"
@@ -53,9 +58,12 @@
       "CRITERION"
     ],
     "architecture": [
-      "ADR",
+      "ADR"
+    ],
+    "architecture-model": [
       "ARCH_MODEL"
     ],
+    "api": [],
     "test-plan": [
       "SCENARIO"
     ],
@@ -152,5 +160,110 @@
       "target": "SCENARIO",
       "source": "AUTOTEST"
     }
-  ]
+  ],
+  "legacySteps": {
+    "requirements": [
+      "REQUIREMENT",
+      "CRITERION"
+    ],
+    "architecture": [
+      "ADR",
+      "INTERFACE",
+      "ARCH_MODEL"
+    ],
+    "test-plan": [
+      "SCENARIO"
+    ],
+    "contract-tests": [
+      "CONTRACT_TEST"
+    ],
+    "implementation-plan": [
+      "TASK"
+    ],
+    "code": [
+      "IMPLEMENTATION"
+    ],
+    "automated-tests": [
+      "AUTOTEST"
+    ],
+    "quality-review": [
+      "REVIEW"
+    ],
+    "developer-review": [
+      "REVIEW"
+    ],
+    "architecture-review": [
+      "REVIEW"
+    ],
+    "pr-review": [
+      "REVIEW"
+    ],
+    "deployment": [
+      "DEPLOYMENT"
+    ],
+    "runbook": [
+      "RUNBOOK"
+    ],
+    "release-review": [
+      "REVIEW"
+    ]
+  },
+  "legacyRequiredKinds": {
+    "requirements": [
+      "REQUIREMENT",
+      "CRITERION"
+    ],
+    "architecture": [
+      "ADR",
+      "ARCH_MODEL"
+    ],
+    "test-plan": [
+      "SCENARIO"
+    ],
+    "contract-tests": [
+      "CONTRACT_TEST"
+    ],
+    "implementation-plan": [
+      "TASK"
+    ],
+    "code": [
+      "IMPLEMENTATION"
+    ],
+    "automated-tests": [
+      "AUTOTEST"
+    ],
+    "quality-review": [
+      "REVIEW"
+    ],
+    "developer-review": [
+      "REVIEW"
+    ],
+    "architecture-review": [
+      "REVIEW"
+    ],
+    "pr-review": [
+      "REVIEW"
+    ],
+    "deployment": [
+      "DEPLOYMENT"
+    ],
+    "runbook": [
+      "RUNBOOK"
+    ],
+    "release-review": [
+      "REVIEW"
+    ]
+  },
+  "applicability": {
+    "architectureModel": "architecture-model",
+    "openapi": "api",
+    "java": [
+      "code",
+      "automated-tests"
+    ],
+    "shell": [
+      "deployment"
+    ],
+    "graph": "all"
+  }
 }

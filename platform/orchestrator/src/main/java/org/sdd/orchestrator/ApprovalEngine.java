@@ -129,7 +129,7 @@ public class ApprovalEngine {
     /** Автоматическая и ручная синхронизация используют тот же путь. */
     @Transactional
     public void synchronize(String scope,UUID id) {
-        Workflow.Run run=runs.lock(scope,id);store.scope(scope);
+        Workflow.Run run=runs.lock(scope,id);runtime.requireWorkflow(run);store.scope(scope);
         Stored old=store.state(scope,id);
         if(old==null) {
             if(run.status()!=Workflow.Status.WAITING_HUMAN)return;
@@ -144,7 +144,7 @@ public class ApprovalEngine {
     /** Смена политики — явное действие администратора только у остановленной истории. */
     @Transactional
     public void rebind(Access.Identity actor,UUID id,int version,int approvalVersion,UUID policyId,String reason) {
-        actor.require("approval:admin");Workflow.Run run=runs.lock(actor.scope(),id);store.scope(actor.scope());
+        actor.require("approval:admin");Workflow.Run run=runs.lock(actor.scope(),id);runtime.requireWorkflow(run);store.scope(actor.scope());
         require(run.version()==version&&run.status()==Workflow.Status.WAITING_HUMAN,"approval-run-conflict");
         require(policyId.equals(store.active(actor.scope())),"approval-policy-not-active");
         Stored old=store.state(actor.scope(),id);
@@ -163,7 +163,7 @@ public class ApprovalEngine {
     public void classify(Access.Identity actor,UUID id,int version,int approvalVersion,boolean security,String reason) {
         if(!actor.permissions().contains("approve:architect")&&!actor.permissions().contains("approve:security"))
             throw new ApiError(HttpStatus.FORBIDDEN,"approval-classification-forbidden");
-        Workflow.Run run=runs.lock(actor.scope(),id);store.scope(actor.scope());
+        Workflow.Run run=runs.lock(actor.scope(),id);runtime.requireWorkflow(run);store.scope(actor.scope());
         require(run.version()==version&&run.status()==Workflow.Status.WAITING_HUMAN&&run.stage()==Workflow.Stage.DESIGN,"approval-run-conflict");
         Stored old=store.state(actor.scope(),id);
         require(old!=null&&old.version()==approvalVersion&&old.state().securityImpact()!=security,"approval-classification-conflict");
@@ -314,7 +314,7 @@ public class ApprovalEngine {
     /** Человек утверждает только назначенную ему задачу. Все обязательные специалисты должны завершить ревью. */
     @Transactional
     public void decide(Access.Identity actor,UUID id,String task,String revision,String decision,String comment,String external) {
-        Workflow.Run run=runs.lock(actor.scope(),id);store.scope(actor.scope());
+        Workflow.Run run=runs.lock(actor.scope(),id);runtime.requireWorkflow(run);store.scope(actor.scope());
         require(run.status()==Workflow.Status.WAITING_HUMAN,"approval-run-conflict");
         runtime.verifyContext(run);runtime.verifyArtifacts(run);
         Stored old=store.state(actor.scope(),id);require(old!=null&&old.syncedRunVersion()==run.version(),"approval-sync-required");
@@ -346,7 +346,7 @@ public class ApprovalEngine {
     /** Делегирование сохраняет роль, срок и независимость. Администратор не получает право утверждать. */
     @Transactional
     public void delegate(Access.Identity actor,UUID id,String task,String revision,String assignee,String reason) {
-        Workflow.Run run=runs.lock(actor.scope(),id);store.scope(actor.scope());
+        Workflow.Run run=runs.lock(actor.scope(),id);runtime.requireWorkflow(run);store.scope(actor.scope());
         require(run.status()==Workflow.Status.WAITING_HUMAN,"approval-run-conflict");
         runtime.verifyContext(run);runtime.verifyArtifacts(run);
         Stored old=store.state(actor.scope(),id);require(old!=null&&old.syncedRunVersion()==run.version(),"approval-sync-required");

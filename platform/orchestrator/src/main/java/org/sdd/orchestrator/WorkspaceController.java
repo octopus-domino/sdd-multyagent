@@ -63,10 +63,14 @@ public final class WorkspaceController {
         Access.Identity actor=identity(request,"read");
         Workflow.Run run=store.get(actor.scope(),id);
         JsonNode sources=run.contextPackageId()==null?mapper.createArrayNode():runtime.sources(run);
-        return Map.of("summary",OrchestratorController.summary(run),"story",run.story(),"service",run.service(),
-                "creator",run.creator(),"externalApprovalRequired",run.externalApprovalRequired(),
-                "drafts",run.current(),"history",run.history(),"notes",store.notes(actor.scope(),id),
-                "sources",sources,"decisions",run.decisions());
+        Map<String,Object> result=new java.util.LinkedHashMap<>();
+        result.put("summary",OrchestratorController.summary(run));result.put("story",run.story());
+        result.put("service",run.service());result.put("creator",run.creator());
+        result.put("externalApprovalRequired",run.externalApprovalRequired());result.put("drafts",run.current());
+        result.put("history",run.history());result.put("notes",store.notes(actor.scope(),id));result.put("sources",sources);
+        result.put("decisions",run.decisions());result.put("workflowCurrent",roles.digest().equals(run.workflowSha256()));
+        result.put("steps",Workflow.steps(run).stream().map(s->Map.of("id",s.id(),"role",s.role(),"stage",s.stage().name(),"inputs",s.inputs())).toList());
+        return result;
     }
 
     /** Сохраняет неизменяемое замечание; оно не является решением контрольной точки. */

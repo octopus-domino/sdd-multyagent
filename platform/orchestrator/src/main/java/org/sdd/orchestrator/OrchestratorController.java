@@ -88,7 +88,7 @@ public class OrchestratorController {
         Access.Identity actor=identity(request,"read");
         Workflow.Run run=store.get(actor.scope(),id);
         if(run.current().isEmpty()) return List.of();
-        runtime.verifyContext(run);
+        runtime.sources(run);
         return run.current();
     }
 
@@ -150,7 +150,7 @@ public class OrchestratorController {
         try {
             next=Workflow.reworkFrom(current,actor.id(),Input.text(body,"snapshotSha256",64),
                 Input.id(body,"stepId"),Input.integer(body,"attempt",-1,1,Workflow.MAX_ATTEMPTS),
-                Input.text(body,"sha256",64),feedback);
+                Input.text(body,"sha256",64),feedback,DependencyPlanner.independent(current,Input.id(body,"stepId"),mapper));
         } catch(IllegalStateException error) {
             throw new ApiError(HttpStatus.CONFLICT,"artifact-rework-rejected");
         }
@@ -224,6 +224,8 @@ public class OrchestratorController {
         result.put("failure",run.failure());
         result.put("snapshotSha256",run.snapshotSha256());
         result.put("workflowSha256",run.workflowSha256());
+        result.put("graphVersion",run.graphVersion());
+        result.put("reuseSteps",run.reuse().stream().map(Workflow.Draft::stepId).toList());
         result.put("contextPackageId",run.contextPackageId());
         result.put("architectureReviewRequired",run.requiresArchitectureReview());
         result.put("history",run.history().stream().map(d->Map.of("stepId",d.stepId(),"role",d.role(),

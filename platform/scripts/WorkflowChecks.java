@@ -79,7 +79,7 @@ public final class WorkflowChecks {
         var retry=Workflow.retry(blocked);
         check(retry.status()==Workflow.Status.READY && retry.attempts()==1);
         var gate=toGate(retry);
-        check(gate.stage()==Workflow.Stage.DESIGN && gate.current().size()==5);
+        check(gate.stage()==Workflow.Stage.DESIGN && gate.current().size()==7);
         rejects(()->Workflow.claim(gate));
         rejects(()->Workflow.decide(gate,"author",gate.snapshotSha256(),"APPROVE","x","y",null));
         rejects(()->Workflow.decide(gate,"human","invalid","APPROVE","x","y",null));
@@ -87,11 +87,11 @@ public final class WorkflowChecks {
         rejects(()->Workflow.decide(gate,"human",gate.snapshotSha256(),"APPROVE","", "y",null));
         rejects(()->Workflow.decide(gate,"human",gate.snapshotSha256(),"REWORK","x",null,null));
         var rework=Workflow.decide(gate,"human",gate.snapshotSha256(),"REWORK","x",null,"исправить");
-        check(rework.current().isEmpty() && rework.history().size()==5 && rework.step()==0);
+        check(rework.current().isEmpty() && rework.history().size()==7 && rework.step()==0);
         var gate2=toGate(rework);
-        check(!gate2.snapshotSha256().equals(gate.snapshotSha256()) && gate2.history().size()==10);
+        check(!gate2.snapshotSha256().equals(gate.snapshotSha256()) && gate2.history().size()==14);
         var implementation=toGate(approve(gate2));
-        check(implementation.stage()==Workflow.Stage.IMPLEMENT && implementation.current().size()==11);
+        check(implementation.stage()==Workflow.Stage.IMPLEMENT && implementation.current().size()==13);
         rejects(()->Workflow.decide(implementation,"human",implementation.snapshotSha256(),"APPROVE","x",null,null));
         var failed=Workflow.decide(implementation,"qa-human",implementation.snapshotSha256(),"QA_FAIL","x",null,null);
         rejects(()->Workflow.decide(failed,"human",failed.snapshotSha256(),"APPROVE","x",null,null));
@@ -102,11 +102,11 @@ public final class WorkflowChecks {
         var release=toGate(approve(implementation));
         var local=toGate(Workflow.create(UUID.randomUUID(),"US","service","story","query",false,"author","workflow"));
         var localImpl=toGate(Workflow.decide(local,"human",local.snapshotSha256(),"APPROVE","x",null,"Локальное изменение",false));
-        check(localImpl.current().size()==10 && localImpl.current().stream().noneMatch(d->d.stepId().equals("architecture-review")));
-        check(release.stage()==Workflow.Stage.RELEASE && release.current().size()==14);
+        check(localImpl.current().size()==12 && localImpl.current().stream().noneMatch(d->d.stepId().equals("architecture-review")));
+        check(release.stage()==Workflow.Stage.RELEASE && release.current().size()==16);
         var complete=approve(release);
-        check(complete.status()==Workflow.Status.COMPLETE && complete.history().size()==19);
-        check(complete.decisions().size()==5 && complete.attempts()==20);
+        check(complete.status()==Workflow.Status.COMPLETE && complete.history().size()==23);
+        check(complete.decisions().size()==5 && complete.attempts()==24);
         rejects(()->Workflow.claim(complete));
         var busy=Workflow.claim(initial());
         rejects(()->Workflow.succeed(busy,PACKAGE,new Workflow.Draft("bad","bad",Workflow.Stage.DESIGN,1,

@@ -4,7 +4,7 @@ import type { Action, Decision, Draft, Identity, Stage, Status, Summary } from "
 export const roleNames:Record<string,string>={architect:"Архитектор",analyst:"Аналитик",lead:"ИТ-лид",developer:"Разработчик",qa:"Тестировщик",sdet:"Автотестировщик",devops:"DevOps",operations:"Сопровождение"};
 export const stageNames:Record<Stage,string>={DESIGN:"Проектирование",IMPLEMENT:"Реализация",RELEASE:"Подготовка поставки"};
 export const statusNames:Record<Status,string>={READY:"В очереди",RUNNING:"В работе",WAITING_HUMAN:"На согласовании",BLOCKED:"Заблокировано",COMPLETE:"Процесс завершён"};
-export const stepNames:Record<string,string>={requirements:"Технические требования",architecture:"Архитектура и API", "test-plan":"Сценарии тестирования","contract-tests":"План контрактных тестов","implementation-plan":"План реализации",code:"Проект исходного кода","automated-tests":"Проект автотестов","quality-review":"Ревью качества","developer-review":"Техническое ревью","architecture-review":"Архитектурное ревью","pr-review":"Итоговое ревью ИТ-лида",deployment:"План поставки","runbook":"Руководство сопровождения","release-review":"Ревью готовности"};
+export const stepNames:Record<string,string>={requirements:"Технические требования",architecture:"Архитектурные решения (ADR)","architecture-model":"Архитектурная модель",api:"Контракт API", "test-plan":"Сценарии тестирования","contract-tests":"План контрактных тестов","implementation-plan":"План реализации",code:"Проект исходного кода","automated-tests":"Проект автотестов","quality-review":"Ревью качества","developer-review":"Техническое ревью","architecture-review":"Архитектурное ревью","pr-review":"Итоговое ревью ИТ-лида",deployment:"План поставки","runbook":"Руководство сопровождения","release-review":"Ревью готовности"};
 export const can=(me:Identity,permission:string)=>me.permissions.includes(permission);
 /** Последняя оценка QA только для текущего набора материалов. */
 export function currentQA(summary:Summary):Decision|undefined {
@@ -12,7 +12,7 @@ export function currentQA(summary:Summary):Decision|undefined {
 }
 /** Предварительная доступность действий. Сервер повторно проверяет всё, включая квитанцию. */
 export function allowedActions(me:Identity,summary:Summary,creator:string):Action[] {
-  if(summary.status!=="WAITING_HUMAN"||me.id===creator) return [];
+  if(summary.status!=="WAITING_HUMAN"||me.id===creator||summary.graphVersion===1) return [];
   const actions:Action[]=[];
   if(summary.stage==="IMPLEMENT"&&can(me,"qa:IMPLEMENT")){
     if(!summary.decisions.some(d=>d.stage==="IMPLEMENT"&&d.snapshotSha256===summary.snapshotSha256&&d.decision==="QA_FAIL")) actions.push("QA_PASS");

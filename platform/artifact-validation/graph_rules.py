@@ -8,10 +8,22 @@ def safe_path(name):
                                     for part in name.split("/"))
 
 
+def policy_for(bundle, policy):
+    """Legacy fixtures remain verifiable; new processes use independent artifact steps."""
+    if bundle.get("schemaVersion") == "1.0" and "legacySteps" in policy:
+        return {**policy, "steps": policy["legacySteps"], "requiredKinds": policy["legacyRequiredKinds"]}
+    return policy
+
+
 def graph(bundle, policy, report):
     """Проверяет принадлежность узлов заданию, существование ID, порядок, покрытие и файлы."""
+    policy = policy_for(bundle, policy)
+    split = bundle.get("schemaVersion") == "2.0"
     steps = list(policy["steps"])
     expected = bundle["expectedStep"]
+    if expected not in steps:
+        report.add("TRC-STEP", "sdd", "FAIL", "bundle", "Шаг отсутствует в редакции графа.")
+        return {}
     order = steps[:steps.index(expected) + 1]
     if not bundle["architectureReviewRequired"] and "architecture-review" in order:
         order.remove("architecture-review")
@@ -25,10 +37,18 @@ def graph(bundle, policy, report):
         kinds = {n["kind"] for n in artifact["nodes"]}
         if not kinds.issubset(policy["steps"][step]) or not set(policy["requiredKinds"][step]).issubset(kinds):
             report.add("TRC-KIND", "sdd", "FAIL", step, "Не хватает обязательного типа или присутствует недопустимый тип.")
-        if step != "architecture" and artifact["apiChange"] != "NONE":
+        api_step = "api" if split else "architecture"
+        if split and step == "api":
+            change = artifact["apiChange"]
+            required = {"REVIEW"} if change == "NONE" else {"INTERFACE"}
+            if kinds != required or (change == "NONE" and artifact["files"]) or (change != "NONE" and set(artifact["files"]) != {"openapi.json"}):
+                report.add("API-SCOPE", "sdd", "FAIL", step, "API требует самостоятельного контракта или явного решения NONE.")
+        if step != api_step and artifact["apiChange"] != "NONE":
             report.add("API-SCOPE", "sdd", "FAIL", step, "Классификация API допустима только у архитектора.")
         for path, content in artifact["files"].items():
-            allowed = (step == "architecture" and path in ("openapi.json", "architecture-model.json")
+            allowed = ((not split and step == "architecture" and path in ("openapi.json", "architecture-model.json"))
+                       or (split and step == "architecture-model" and path == "architecture-model.json")
+                       or (split and step == "api" and path == "openapi.json")
                        or step == "code" and path.startswith("src/main/java/") and path.endswith(".java")
                        or step == "automated-tests" and path.startswith("src/test/java/") and path.endswith(".java")
                        or step == "deployment" and path.startswith("deploy/") and path.endswith(".sh"))
@@ -48,6 +68,8 @@ def graph(bundle, policy, report):
                 report.add("ARCH-MODEL-FILE","sdd","FAIL",node["id"],"Не указан самостоятельный файл архитектурной модели.")
             if node["kind"] == "INTERFACE" and not node.get("operationId"):
                 report.add("API-OPERATION", "sdd", "FAIL", node["id"], "Не указан operationId.")
+        if split and step == "architecture-model" and set(artifact["files"]) != {"architecture-model.json"}:
+            report.add("ARCH-MODEL-FILE", "sdd", "FAIL", step, "Нужен ровно один файл модели.")
         if step in ("code", "automated-tests", "deployment") and not artifact["files"]:
             report.add("FILE-REQUIRED", "sdd", "FAIL", step, "Нет обязательных исходных файлов.")
         for path in artifact["files"]:
@@ -62,6 +84,9 @@ def graph(bundle, policy, report):
         required = policy["requiredTargetKinds"].get(node["kind"], [])
         if any(not any(t["kind"] == kind for t in linked) for kind in required):
             report.add("TRC-TARGET", "sdd", "FAIL", node["id"], "Отсутствует связь с обязательным типом.")
+        if split and "api" in order and node["kind"] == "REVIEW" and positions[node["id"]] == order.index("api"):
+            if not {"ADR", "ARCH_MODEL"}.issubset({t["kind"] for t in linked}):
+                report.add("API-NONE-LINK", "sdd", "FAIL", node["id"], "Решение NONE требует ссылок на ADR и модель.")
         if node["kind"] == "REVIEW" and not linked:
             report.add("TRC-REVIEW", "sdd", "FAIL", node["id"], "Ревью не связано с проверяемым объектом.")
     # Проверка циклов без рекурсии: топологически удаляем узлы без зависимостей.

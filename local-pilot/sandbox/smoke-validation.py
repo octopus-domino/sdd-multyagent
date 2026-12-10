@@ -21,7 +21,7 @@ def fixture(name):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
 
-def run(image, bundle, status, label, required=(), failing_validator=None):
+def run(image, bundle, status, label, required=(), failing_validator=None, forbidden=()):
     """Require a bound structured report and actual expected rule outcomes."""
     raw = json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
     job = dict(requestId=str(uuid.uuid4()), runId=str(uuid.uuid4()),
@@ -39,6 +39,8 @@ def run(image, bundle, status, label, required=(), failing_validator=None):
         passed = {x["ruleId"] for x in report["checks"] if x["status"] == "PASS"}
         if not set(required).issubset(passed):
             raise RuntimeError(f"{label}: missing required successful checks")
+        if any(c["validator"] in forbidden for c in report["checks"]):
+            raise RuntimeError(f"{label}: unrelated specialized validator was invoked")
         if failing_validator and not any(x["validator"] == failing_validator and x["status"] == "FAIL" for x in report["checks"]):
             raise RuntimeError(f"{label}: expected actual failure of {failing_validator}")
     finally:
@@ -48,6 +50,35 @@ def run(image, bundle, status, label, required=(), failing_validator=None):
             raise RuntimeError("Cleanup not confirmed")
     print("PASS:", label)
     return report["policySha256"]
+
+
+def split_bundle(source):
+    """Split only trusted test fixtures, never transform or approve a real run."""
+    bundle = copy.deepcopy(source)
+    architecture = bundle["artifacts"][1]
+    def part(step, kinds, files, change="NONE"):
+        return dict(schemaVersion="1.0", stepId=step, title=step, summary="Synthetic split fixture",
+                    nodes=[n for n in architecture["nodes"] if n["kind"] in kinds],
+                    files={k:v for k,v in architecture["files"].items() if k in files}, apiChange=change)
+    adr=part("architecture", {"ADR"}, set())
+    model=part("architecture-model", {"ARCH_MODEL"}, {"architecture-model.json"})
+    api=part("api", {"INTERFACE"}, {"openapi.json"}, architecture["apiChange"])
+    if api["apiChange"]=="NONE":
+        api["nodes"]=[dict(id="API_NONE_001",kind="REVIEW",title="No API change",
+                          statement="Synthetic no-change decision",links=[adr["nodes"][0]["id"],model["nodes"][0]["id"]])]
+    bundle["artifacts"][1:2]=[adr,model,api]
+    bundle["schemaVersion"]="2.0"
+    if bundle["expectedStep"]=="architecture":
+        bundle["expectedStep"]="api"
+    return bundle
+
+
+def prefix(bundle, step):
+    candidate=copy.deepcopy(bundle)
+    index=next(i for i,a in enumerate(candidate["artifacts"]) if a["stepId"]==step)
+    candidate["artifacts"]=candidate["artifacts"][:index+1]
+    candidate["expectedStep"]=step
+    return candidate
 
 
 def main():
@@ -77,6 +108,29 @@ def main():
     path = next(iter(deployment["files"]))
     deployment["files"][path] = "#!/bin/sh\nprintf '%s\\n' $UNQUOTED\n"
     hashes.append(run(image, broken, "FAIL", "ShellCheck rejects unquoted expansion", failing_validator="shellcheck"))
+    v2=split_bundle(api)
+    unrelated=("spectral","checkstyle","pmd","shellcheck","oasdiff")
+    hashes.append(run(image,prefix(v2,"requirements"),"PASS","v2 requirements without code or API linters",("TRC-SPHINX",),forbidden=unrelated))
+    hashes.append(run(image,prefix(v2,"architecture"),"PASS","v2 independent ADR",("TRC-SPHINX",),forbidden=unrelated))
+    hashes.append(run(image,prefix(v2,"architecture-model"),"PASS","v2 independent model",("ARCH-MODEL",),forbidden=unrelated))
+    hashes.append(run(image,v2,"PASS","v2 independent API",("API-MODEL-LINK","API-SPECTRAL"),forbidden=("checkstyle","pmd","shellcheck","oasdiff")))
+    broken=copy.deepcopy(v2)
+    spec=json.loads(broken["artifacts"][-1]["files"]["openapi.json"])
+    del spec["paths"]["/status"]["get"]["responses"]["default"]
+    broken["artifacts"][-1]["files"]["openapi.json"]=json.dumps(spec)
+    hashes.append(run(image,broken,"FAIL","v2 API default failure",failing_validator="spectral"))
+    mismatch=copy.deepcopy(v2)
+    model=json.loads(mismatch["artifacts"][2]["files"]["architecture-model.json"])
+    model["interfaces"][0]["operationId"]="differentOperation"
+    mismatch["artifacts"][2]["files"]["architecture-model.json"]=json.dumps(model)
+    hashes.append(run(image,mismatch,"FAIL","v2 model/API operation mismatch",failing_validator="sdd",forbidden=("spectral",)))
+    v2full=split_bundle(full)
+    for step,required,forbidden in (
+        ("code",("CODE-CHECKSTYLE","CODE-PMD"),("spectral","shellcheck","oasdiff")),
+        ("automated-tests",("CODE-CHECKSTYLE","CODE-PMD"),("spectral","shellcheck","oasdiff")),
+        ("deployment",("DEPLOY-SHELLCHECK",),("spectral","checkstyle","pmd","oasdiff")),
+        ("release-review",("TRC-SPHINX",),unrelated)):
+        hashes.append(run(image,prefix(v2full,step),"PASS","v2 "+step,required,forbidden=forbidden))
     if len(set(hashes)) != 1:
         raise RuntimeError("Policy digest changed during test")
     print("SDD_VALIDATION_POLICY_SHA256=" + hashes[0])
