@@ -1,0 +1,102 @@
+"""Start one trusted local-pilot HTTP service as its dedicated Linux user.
+
+Credentials arrive via stdin, not command arguments or files. No automatic
+restart: an uncertain previous execution requires operator investigation.
+"""
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import socket
+import subprocess
+import sys
+import time
+from urllib.request import Request, build_opener, ProxyHandler
+from urllib.error import HTTPError, URLError
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "platform" / "execution"))
+from sandbox import check_host, environment
+
+JAVA = "sha256:f5ccefb9e1cfdfebd1f0face60c09d68044ecf58404bf3b2a47eaf0316dd579c"
+VALIDATION = "sha256:74343c1b44f787de1d8012b04a17e818d9b27f719725a96f1efb0766cafdf025"
+POLICY = "ac201b2fc5f75269bebdb6a66ce9d9650a9876fd1f01cea04615c4fbe0197de4"
+TOKENS = ("SDD_SANDBOX_TOKEN", "SDD_TOOL_EXEC_TOKEN",
+          "SDD_TOOL_EVIDENCE_TOKEN", "SDD_ARTIFACT_VALIDATE_TOKEN")
+SERVICES = {
+    "sandbox": ("sddpilot", 8093, "/internal/v1/execute", TOKENS[:1], "sandbox.py"),
+    "gateway": ("sddgateway", 8089, "/v1/tools/execute", TOKENS, "tool_gateway.py"),
+}
+
+
+def ready(port, path):
+    opener = build_opener(ProxyHandler({}))
+    request = Request(f"http://127.0.0.1:{port}{path}", data=b"{}",
+                      headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with opener.open(request, timeout=1):
+            return False
+    except HTTPError as exc:
+        return exc.code == 401
+    except (OSError, URLError):
+        return False
+
+
+def main():
+    role = sys.argv[1]
+    user, port, path, names, filename = SERVICES[role]
+    identity = pwd.getpwuid(os.geteuid())
+    if not os.geteuid() or identity.pw_name != user:
+        raise RuntimeError("Incorrect Linux service identity")
+    values = json.loads(sys.stdin.buffer.read(8193))
+    if set(values) != set(names) or any(
+        not isinstance(v, str) or not re.fullmatch(r"[!-~]{32,1024}", v)
+        for v in values.values()
+    ) or len(set(values.values())) != len(values):
+        raise RuntimeError("Invalid or non-distinct service credentials")
+    # Refuse to replace an existing listener.
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", port))
+    home = Path(identity.pw_dir)
+    env = environment()
+    env.update(HOME=str(home), USER=user, LOGNAME=user, PYTHONDONTWRITEBYTECODE="1")
+    env.update(values)
+    if role == "sandbox":
+        check_host(JAVA)
+        check_host(VALIDATION)
+        containers = subprocess.check_output(
+            ["/usr/bin/podman", "--remote=false", "ps", "-aq"],
+            env=environment(), timeout=15).strip()
+        if containers:
+            raise RuntimeError("Existing Podman containers require investigation")
+        env.update(SDD_SANDBOX_IMAGE_ID=JAVA, SDD_ARTIFACT_VALIDATION_IMAGE_ID=VALIDATION)
+    else:
+        if not ready(8093, "/internal/v1/execute"):
+            raise RuntimeError("Sandbox HTTP service not ready")
+        receipts = home / "receipts"
+        if receipts.is_symlink() or not receipts.is_dir() or receipts.stat().st_uid != os.geteuid() or receipts.stat().st_mode & 0o077:
+            raise RuntimeError("Private receipt directory required")
+        env.update(SDD_TOOL_RECEIPTS_DB=str(receipts / "receipts.db"),
+                   SDD_VALIDATION_POLICY_SHA256=POLICY)
+    os.umask(0o077)
+    # Unique log per launch in the private source directory. No secret file.
+    log = ROOT / (role + ".log")
+    with log.open("xb") as stream:
+        process = subprocess.Popen(
+            ["/usr/bin/python3", str(ROOT / "platform" / "execution" / filename)],
+            cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+            stdout=stream, stderr=stream, start_new_session=True)
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f"{role} exited {process.returncode}; inspect {log}")
+        if ready(port, path) and process.poll() is None:
+            print(f"PASS: {role} HTTP 401 on unauthenticated request; PID={process.pid}; log={log}")
+            return
+        time.sleep(0.5)
+    raise RuntimeError(f"{role} readiness unconfirmed; inspect PID {process.pid} and {log}; do not restart blindly")
+
+
+if __name__ == "__main__":
+    main()
