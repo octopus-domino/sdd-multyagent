@@ -118,7 +118,7 @@ def verify(volume, image, user, database):
     name = volume + "-check"
     # No published ports or external network during recovery/acceptance.
     pod("run", "-d", "--name", name, "--network=none", "--pull=never",
-        "--mount", f"type=volume,source={volume},destination={PGDATA},volume-nocopy",
+        "--volume", f"{volume}:{PGDATA}:nocopy",
         "--user", "postgres", "--entrypoint", "postgres", image,
         "-D", PGDATA, "-c", "listen_addresses=")
     accepted = False
@@ -167,10 +167,14 @@ def verify(volume, image, user, database):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--backup", required=True, type=Path)
-    parser.add_argument("--retry-v2", action="store_true",
-                        help="Use fresh -v2 volumes and previously downloaded exact images")
+    retry = parser.add_mutually_exclusive_group()
+    retry.add_argument("--retry-v2", action="store_true",
+                       help="Use fresh -v2 volumes and previously downloaded exact images")
+    retry.add_argument("--resume-v2", action="store_true",
+                       help="Verify and reuse only the first restored v2 volume; require the second to be absent")
     args = parser.parse_args()
-    cases = tuple((source, volume + ("-v2" if args.retry_v2 else ""), tag, user, database)
+    pinned = args.retry_v2 or args.resume_v2
+    cases = tuple((source, volume + ("-v2" if pinned else ""), tag, user, database)
                   for source, volume, tag, user, database in CASES)
     base = args.backup.resolve()
     require(shutil.disk_usage(base).free >= 10 * 1024**3, "Less than 10 GiB free before restore")
@@ -182,15 +186,19 @@ def main():
     require(set(manifest) == {case[0] + ".tar.gz" for case in CASES}, "Unexpected manifest contents")
     require(output("info", "--format", "{{.Host.Security.Rootless}}") == "true", "Rootless Podman required")
     metadata = {}
+    resume_volume = cases[0][1] if args.resume_v2 else None
+    if args.resume_v2:
+        require(not output("ps", "-aq"), "Existing infrastructure containers require investigation before resuming")
     for source, volume, tag, user, database in cases:
         path = base / (source + ".tar.gz")
         metadata[volume] = inspect_archive(path, source, manifest[path.name])
         for kind, name in (("volume", volume), ("container", volume + "-check")):
-            require(pod(kind, "exists", name, allowed=(0, 1)).returncode == 1,
-                    f"Existing {kind} {name}; do not overwrite or retry blindly")
+            expected = 0 if kind == "volume" and name == resume_volume else 1
+            require(pod(kind, "exists", name, allowed=(0, 1)).returncode == expected,
+                    f"Unexpected {kind} state for {name}; do not overwrite or retry blindly")
     images = {}
     for source, volume, tag, user, database in cases:
-        if args.retry_v2:
+        if pinned:
             reference = RETRY_IMAGES[source]
         else:
             pod("pull", tag, timeout=1200)
@@ -198,7 +206,7 @@ def main():
         image = output("image", "inspect", "--format", "{{.Id}}", reference)
         image = "sha256:" + image.removeprefix("sha256:")
         require(re.fullmatch(r"sha256:[a-f0-9]{64}", image) is not None, "Invalid image ID")
-        if args.retry_v2:
+        if pinned:
             require(image == RETRY_IMAGES[source], "Previously downloaded image identity mismatch")
         uid, gid, mode = metadata[volume]
         for flag, expected in (("-u", uid), ("-g", gid)):
@@ -210,16 +218,26 @@ def main():
     require(shutil.disk_usage(base).free >= 8 * 1024**3, "Less than 8 GiB free after image pulls")
     for source, volume, tag, user, database in cases:
         uid, gid, mode = metadata[volume]
-        pod("volume", "create", volume)
+        if volume != resume_volume:
+            pod("volume", "create", volume)
         dest = output("volume", "inspect", "--format", "{{.Mountpoint}}", volume)
         require(dest.startswith("/home/sddinfra/") and dest.endswith("/_data"), "Unexpected volume location")
         with tempfile.TemporaryFile(mode="w+b", dir=base) as archive:
             normalize_archive(base / (source + ".tar.gz"), source, archive)
-            pod("unshare", "/usr/bin/tar", "-xz", "--numeric-owner", "--same-owner",
-                "--same-permissions", "-C", dest, "-f", "-",
-                stdin=archive, timeout=300)
-        pod("unshare", "/usr/bin/chown", f"{uid}:{gid}", dest)
-        pod("unshare", "/usr/bin/chmod", format(mode, "o"), dest)
+            if volume == resume_volume:
+                # Read-only comparison before reusing data from the failed mount attempt.
+                pod("unshare", "/usr/bin/tar", "-dz", "--numeric-owner",
+                    "-C", dest, "-f", "-", stdin=archive, timeout=300)
+                require(pod("unshare", "/usr/bin/test", "!", "-e", dest + "/postmaster.pid",
+                            allowed=(0, 1)).returncode == 0, "Existing postmaster.pid requires review")
+                print(f"PASS: {volume} restored files match backup; reusing without extraction", flush=True)
+            else:
+                pod("unshare", "/usr/bin/tar", "-xz", "--numeric-owner", "--same-owner",
+                    "--same-permissions", "-C", dest, "-f", "-",
+                    stdin=archive, timeout=300)
+        if volume != resume_volume:
+            pod("unshare", "/usr/bin/chown", f"{uid}:{gid}", dest)
+            pod("unshare", "/usr/bin/chmod", format(mode, "o"), dest)
         require(pod("unshare", "/usr/bin/test", "-f", dest + "/PG_VERSION", allowed=(0, 1)).returncode == 0,
                 "Restored PG_VERSION missing")
         verify(volume, images[volume], user, database)
