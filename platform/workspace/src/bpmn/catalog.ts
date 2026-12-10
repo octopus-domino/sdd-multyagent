@@ -6,6 +6,8 @@ const field=(key:string,label:string,required=true):Field=>({key,label,type:"tex
 const op=(key:string,title:string,provider:string,kinds:Kind[],inputs:string[],outputs:string[],fields:Field[]=[],availability:Operation["availability"]="PLANNED"):Operation=>({key,version:1,title,provider,kinds,inputs,outputs,fields,availability});
 export const catalog:Operation[]=[
  op("human.work","Выполнить работу","Человек",["HUMAN"],["task","inputs"],["artifact"],[field("assignment","Назначение",false)]),
+ op("human.produce","Подготовить результат","Человек",["HUMAN"],["task","context","inputs"],["artifact","outcome"]),
+ op("human.rework","Доработать результат","Человек",["HUMAN"],["task","previousRevision","feedback","context"],["artifact","outcome"]),
  op("human.review","Ревью / ручная правка","Человек",["HUMAN"],["artifact"],["artifact","decision","feedback"]),
  op("human.decide","Согласовать / утвердить","Человек",["HUMAN"],["artifact"],["decision","feedback"]),
  op("agent.execute","Выдать задание агенту","Агенты",["AGENT"],["task","context","inputs"],["artifact","outcome"],[field("profile","Профиль модели",false)],"EXISTING_COMPONENT"),
@@ -46,4 +48,14 @@ export function taskIssues(kind:string,role:string,key:string,inputs:string,outp
  if(!output.trim())issues.push("Укажите ожидаемый результат.");
  try{const mappings=readMappings(inputs);if(new Set(mappings.map(m=>m.port)).size!==mappings.length)issues.push("Повторяющийся вход.");}catch{issues.push("Некорректное сопоставление входов.");}
  return issues;
+}
+
+/** Preserve the output contract when changing the executor of the same production task. */
+export function operationForKind(key:string,kind:Kind):string|null{
+ if(getOperation(key)?.kinds.includes(kind))return key;
+ const pairs:Record<string,string>={"agent.execute":"human.produce","human.produce":"agent.execute","agent.rework":"human.rework","human.rework":"agent.rework"};
+ const candidate=pairs[key];if(candidate&&getOperation(candidate)?.kinds.includes(kind))return candidate;
+ // An independent human decision cannot become an agent's approval by toggling the executor.
+ if(key==="human.decide"||key==="human.review")return null;
+ return defaultOperation(kind);
 }

@@ -8,7 +8,7 @@ import {templates,templateNames,templateById,packageIds,type Template} from "./t
 import {TemplateLibrary} from "./TemplateLibrary";
 import {BusinessRoute} from "./BusinessRoute";
 import type {RouteNode,RouteEdge} from "./business-route";
-import {catalog,roles,supportedRoles,getOperation,readMappings,readCondition,taskIssues,type Kind,type Mapping,type Condition} from "./catalog";
+import {catalog,roles,supportedRoles,getOperation,readMappings,readCondition,taskIssues,operationForKind,type Kind,type Mapping,type Condition} from "./catalog";
 import {attributeKeys,defaults,checkXmlText,filename,storageKey,nonExecutableXml,type TaskAttributes} from "./editor-utils";
 import "./designer.css";
 
@@ -28,7 +28,7 @@ type Block={label:string;type:string;kind?:Kind;icon:string;eventDefinitionType?
 const blocks:Block[]=[
  {label:"Начало",type:"bpmn:StartEvent",icon:"○"},
  {label:"Человек",type:"bpmn:UserTask",kind:"HUMAN",icon:"♙"},
- {label:"Агент",type:"bpmn:ServiceTask",kind:"AGENT",icon:"◇"},
+ {label:"Цифровой двойник",type:"bpmn:ServiceTask",kind:"AGENT",icon:"◇"},
  {label:"Операция",type:"bpmn:ServiceTask",kind:"SERVICE",icon:"⚙"},
  {label:"Решение",type:"bpmn:ExclusiveGateway",icon:"◇"},
  {label:"Параллельно",type:"bpmn:ParallelGateway",icon:"⊕"},
@@ -67,6 +67,7 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
  const [libraryBusy,setLibraryBusy]=useState(false);
  const [view,setView]=useState<"route"|"diagram">("route"),[technical,setTechnical]=useState(false);
  const [dirty,setDirty]=useState(false);
+ useEffect(()=>{setTechnical(false);},[selected?.id]);
  const dirtyRef=useRef(false),importing=useRef(false),saveTimer=useRef<ReturnType<typeof setTimeout>|null>(null),alive=useRef(true),generation=useRef(0),savedGeneration=useRef(-1);
  const current=useRef(draft);current.current=draft;
  const openChildRef=useRef<(key:string)=>void>(()=>{});
@@ -117,22 +118,36 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
  function redirect(targetId:string){execute(m=>{if(!selected||selected.type!=="bpmn:SequenceFlow")return;const target=service(m,"elementRegistry").get(targetId);if(!target||target.type==="bpmn:StartEvent"||target===selected.source)return;const permitted=service(m,"rules").allowed("connection.reconnectEnd",{connection:selected,source:selected.source,target});if(!permitted){setError("Такое соединение BPMN недопустимо.");return;}service(m,"modeling").reconnectEnd(selected,target,{x:(target.x??0)+(target.width??0)/2,y:(target.y??0)+(target.height??0)/2});});}
  function applyQuickCondition(preset:string){
   if(!preset)return;
-  const [field,value]=preset.split(":");
+  const [port,value]=preset.split(":");
+  if(!selected||selected.type!=="bpmn:SequenceFlow"||selected.source?.type!=="bpmn:ExclusiveGateway"){setError("Условие задаётся на выходе из развилки «Решение».");return;}
+  if(selected.source.businessObject.default?.id===selected.id){setError("Сначала снимите отметку «Ветка по умолчанию».");return;}
+  let field="";try{field=readCondition(text(selected.businessObject,"sdd:condition"))?.field??"";}catch{/* require explicit mapping */}
+  if(!field){
+   const upstream=selected.source.incoming?.map(e=>e.source).filter((e):e is Element=>!!e)??[];
+   const refs=upstream.flatMap(e=>{const op=getOperation(text(e.businessObject,"sdd:operationKey"));if(!op?.outputs.includes(port))return [];try{const raw=text(e.businessObject,"sdd:outputMappings");if(raw){const rows=JSON.parse(raw);const found=rows.find((x:{port:string;target:string})=>x.port===port);if(found?.target)return [String(found.target)];}}catch{return [];}return [e.id+"."+port];});
+   if(refs.length!==1){setTechnical(true);setError("Укажите источник решения в подробностях перехода: на предыдущем шаге нет однозначного результата.");return;}field=refs[0];
+  }
   const labels:Record<string,string>={APPROVE:"Принять",REWORK:"На доработку",REJECT:"Отказ",PASS:"Успех",FAIL:"Ошибка"};
   update({"sdd:condition":JSON.stringify({field,operator:"eq",value}),name:labels[value]??value});
  }
  function changeKind(kind:Kind){execute(m=>{
   if(!selected||!isTask(selected))return;
   const attrs=Object.fromEntries(attributeKeys.map(k=>[k,text(selected.businessObject,"sdd:"+k)])) as TaskAttributes;
+  const opKey=operationForKind(attrs.operationKey,kind);
+  if(opKey===null){setError("Ревью и утверждение — решения человека. Для работы цифрового двойника добавьте отдельный шаг подготовки результата.");return;}
   const target=kind==="HUMAN"?"bpmn:UserTask":"bpmn:ServiceTask";
+  const prior=getOperation(attrs.operationKey),nextOp=getOperation(opKey);
+  const samePorts=!!prior&&!!nextOp&&prior.inputs.join("|")===nextOp.inputs.join("|")&&prior.outputs.join("|")===nextOp.outputs.join("|");
   const e=selected.type===target?selected:service(m,"bpmnReplace").replaceElement(selected,{type:target});
-  const prior=getOperation(attrs.operationKey);
-  const compatible=!!prior&&prior.kinds.includes(kind);
-  const next={...attrs,executorKind:kind,operationKey:compatible?attrs.operationKey:defaults(kind).operationKey,operationRevision:"1",settings:compatible?attrs.settings:"{}"};
+  const next={...attrs,executorKind:kind,operationKey:opKey,operationRevision:"1",settings:opKey===attrs.operationKey?attrs.settings:"{}",inputMappings:samePorts?attrs.inputMappings:"[]",outputMappings:samePorts?attrs.outputMappings:""};
   service(m,"modeling").updateProperties(e,Object.fromEntries(Object.entries(next).map(([k,v])=>["sdd:"+k,v])));
   service(m,"selection").select(e);setSelected(e);
  });}
- function setOperation(key:string){update({"sdd:operationKey":key,"sdd:operationRevision":"1","sdd:settings":"{}"});}
+ function setOperation(key:string){
+  const old=selected?getOperation(text(selected.businessObject,"sdd:operationKey")):undefined,next=getOperation(key);
+  const same=!!old&&!!next&&old.inputs.join("|")===next.inputs.join("|")&&old.outputs.join("|")===next.outputs.join("|");
+  update({"sdd:operationKey":key,"sdd:operationRevision":"1","sdd:settings":"{}",...(!same?{"sdd:inputMappings":"[]","sdd:outputMappings":""}:{})});
+ }
  async function importFile(event:ChangeEvent<HTMLInputElement>){const picked=event.target.files?.[0];event.target.value="";if(!picked)return;try{if(picked.size>240000)throw Error("Файл слишком большой.");await open(await picked.text(),{id:emptyId(),name:picked.name.replace(/\.bpmn$|\.xml$/i,""),templateId:null});}catch(e){setError(message(e));}}
  async function exportDiagram(){const m=model.current;if(!m)return;try{exportFile(await xmlOf(m),draft.name);}catch(e){setError(message(e));}}
  function validate(){execute(m=>{
@@ -209,11 +224,11 @@ export default function ProcessDesigner({preview=true}:{preview?:boolean}){
     <strong>Настройка шага</strong>{!selected||!bo?<p className="muted">Выберите элемент на схеме.</p>:<>
      <label>Название<input value={bo.name??""} maxLength={200} onChange={e=>update({name:e.target.value})}/></label>
      <small className="muted">{kind==="HUMAN"?"Человеческое задание":kind==="AGENT"?"Работа цифрового специалиста":kind==="SERVICE"?"Автоматическая операция":selected.type==="bpmn:CallActivity"?"Подпроцесс":selected.type==="bpmn:SequenceFlow"?"Переход":"Элемент BPMN"}</small>
-     {canAppend&&<><label>Следующий шаг<select value="" onChange={e=>{const b=blocks[Number(e.target.value)];if(b)append(b);}}><option value="">+ Добавить со стрелкой</option>{blocks.map((b,i)=>b.type==="bpmn:StartEvent"||b.type==="bpmn:DataObjectReference"?null:<option key={i} value={i}>{b.label}</option>)}</select></label></>}
+     {canAppend&&<><label>{selected.outgoing?.length?"Добавить ветку":"Следующий шаг"}<select value="" onChange={e=>{const b=blocks[Number(e.target.value)];if(b)append(b);}}><option value="">+ Добавить со стрелкой</option>{blocks.map((b,i)=>b.type==="bpmn:StartEvent"||b.type==="bpmn:DataObjectReference"?null:<option key={i} value={i}>{b.label}</option>)}</select></label></>}
      {kind&&<>
-      <label>Исполнитель<select value={kind} onChange={e=>changeKind(e.target.value as Kind)}><option value="HUMAN">Человек</option><option value="AGENT">Агент</option><option value="SERVICE">Автоматическая операция</option></select></label>
+      <label>Исполнитель<select value={kind} onChange={e=>changeKind(e.target.value as Kind)}><option value="HUMAN">Человек</option><option value="AGENT">Цифровой двойник</option><option value="SERVICE">Автоматическая операция</option></select></label>
       <label>Роль<select value={text(bo,"sdd:roleKey")} onChange={e=>attr("roleKey",e.target.value)}><option value="">Выбрать роль</option>{supportedRoles(kind).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
-      {(technical||kind==="SERVICE")&&<label>Действие<select value={text(bo,"sdd:operationKey")} onChange={e=>setOperation(e.target.value)}><option value="">Выбрать действие</option>{Array.from(new Set(catalog.filter(o=>o.kinds.includes(kind)).map(o=>o.provider))).map(provider=><optgroup key={provider} label={provider}>{catalog.filter(o=>o.provider===provider&&o.kinds.includes(kind)).map(o=><option key={o.key} value={o.key}>{o.title}</option>)}</optgroup>)}</select></label>}
+      {<label>{kind==="HUMAN"?"Вид работы":kind==="AGENT"?"Работа двойника":"Действие"}<select value={text(bo,"sdd:operationKey")} onChange={e=>setOperation(e.target.value)}><option value="">Выбрать действие</option>{Array.from(new Set(catalog.filter(o=>o.kinds.includes(kind)).map(o=>o.provider))).map(provider=><optgroup key={provider} label={provider}>{catalog.filter(o=>o.provider===provider&&o.kinds.includes(kind)).map(o=><option key={o.key} value={o.key}>{o.title}</option>)}</optgroup>)}</select></label>}
       <label>Что нужно сделать<textarea rows={3} maxLength={3000} value={text(bo,"sdd:instruction")} onChange={e=>attr("instruction",e.target.value)}/></label>
       <label>Результат<input value={text(bo,"sdd:outputName")} maxLength={200} onChange={e=>attr("outputName",e.target.value)}/></label>
       <button className="text-button" onClick={()=>setTechnical(v=>!v)}>{technical?"Скрыть технические настройки":"Дополнительные настройки"}</button>

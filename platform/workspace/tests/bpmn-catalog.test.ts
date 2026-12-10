@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {catalog,defaultOperation,taskIssues,supportedRoles,readCondition,readMappings} from "../src/bpmn/catalog.ts";
+import {catalog,defaultOperation,taskIssues,supportedRoles,readCondition,readMappings,operationForKind} from "../src/bpmn/catalog.ts";
 import {checkXmlText,defaults,filename} from "../src/bpmn/editor-utils.ts";
 test("catalog version keys are unique and future operations are not admitted",()=>{
  assert.equal(new Set(catalog.map(x=>x.key)).size,catalog.length);
@@ -28,4 +28,12 @@ test("unsafe XML and oversized documents rejected before import",()=>{
  assert.throws(()=>checkXmlText("  "));
  assert.doesNotThrow(()=>checkXmlText("<bpmn:definitions/>"));
  assert.equal(filename("Новый процесс"),"Новый-процесс.bpmn");
+});
+
+test("executor substitution preserves work contract but never substitutes an independent approval",()=>{
+ assert.equal(operationForKind("agent.execute","HUMAN"),"human.produce");
+ assert.equal(operationForKind("human.produce","AGENT"),"agent.execute");
+ assert.equal(operationForKind("agent.rework","HUMAN"),"human.rework");
+ assert.equal(operationForKind("human.decide","AGENT"),null);
+ assert.equal(operationForKind("human.review","AGENT"),null);
 });
