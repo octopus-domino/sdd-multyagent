@@ -58,7 +58,7 @@ function Request-Local([string]$Url, [string]$Method = 'GET', [string]$Token = '
             if ($null -eq $response) { return @{Code=0; Json=$null} }
         }
         $json = $null
-        $reader = New-Object System.IO.StreamReader($response.GetResponseStream(), [Text.Encoding]::UTF8)
+        $reader = [System.IO.StreamReader]::new($response.GetResponseStream(), [Text.Encoding]::UTF8)
         try {
             $raw = $reader.ReadToEnd()
             try { $json = ConvertFrom-Json -InputObject $raw -ErrorAction Stop } catch {}
@@ -262,13 +262,32 @@ try {
 
     if (-not (Test-Port 8090)) {
         if (-not $AllowCloudPilot) { throw 'Codex Adapter is stopped. Start it in the admitted isolated Windows account or explicitly use -AllowCloudPilot there (synthetic data only).' }
+        # Explicit opt-in under the previously admitted isolated Windows identity.
+        # Do not inherit unrelated application credentials into the adapter process.
         $env:SDD_CODEX_PILOT_CONFIRM = 'PUBLIC_SYNTHETIC_ONLY'
-        Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList '-u','local-pilot\codex-adapter\adapter.py' -WorkingDirectory $root | Out-Null
+        $info = New-Object System.Diagnostics.ProcessStartInfo
+        $info.FileName = (Get-Command python.exe).Source
+        $info.Arguments = '-u local-pilot\codex-adapter\adapter.py'
+        $info.WorkingDirectory = $root
+        $info.UseShellExecute = $false
+        $info.EnvironmentVariables.Clear()
+        foreach ($name in @('PATH','PATHEXT','SYSTEMROOT','WINDIR','COMSPEC','TEMP','TMP','TMPDIR',
+                'USERPROFILE','APPDATA','LOCALAPPDATA','HOMEDRIVE','HOMEPATH','HOME','USERNAME','USER',
+                'LOGNAME','LANG','LC_ALL','CODEX_HOME','SDD_CODEX_PILOT_CONFIRM','SDD_CODEX_ADAPTER_TOKEN','SDD_CODEX_MODEL')) {
+            $value = [Environment]::GetEnvironmentVariable($name,'Process')
+            if ($null -ne $value) { $info.EnvironmentVariables[$name] = $value }
+        }
+        $process = [System.Diagnostics.Process]::Start($info)
+        if ($null -eq $process) { throw 'Adapter launch not confirmed.' }
+        Write-Host ('Codex Adapter PID: ' + $process.Id)
+        $process.Dispose()
     }
     Wait-Until 'Codex Adapter HTTP' { Test-Unauth 8090 '/v1/chat/completions' }
-    # Wrong route is rejected immediately after authorization, before inference.
-    if ((Request-Local 'http://127.0.0.1:8090/v1/local-start-probe' 'POST' $env:SDD_CODEX_ADAPTER_TOKEN '{}').Code -ne 404) {
-        throw 'Codex Adapter token or protocol mismatch.'
+    # The adapter's prompt validator rejects a missing model before CLI launch;
+    # the quarantine check also runs before prompt validation.
+    $adapterProbe = Request-Local 'http://127.0.0.1:8090/v1/chat/completions' 'POST' $env:SDD_CODEX_ADAPTER_TOKEN '{}'
+    if ($adapterProbe.Code -ne 400 -or $adapterProbe.Json.code -cne 'unsupported-profile') {
+        throw 'Codex Adapter token, quarantine state or protocol mismatch.'
     }
     Ensure-Java 'Model Gateway' 8088 8188 '.\local-pilot\codex-adapter\start-gateway.ps1'
     $models = Request-Local 'http://127.0.0.1:8088/v1/models' 'GET' $env:SDD_GATEWAY_CHAT_TOKEN
