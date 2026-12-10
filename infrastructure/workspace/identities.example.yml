@@ -10,7 +10,7 @@ pilot:
       - id: design-approver
         token: ${SDD_ORCHESTRATOR_DESIGN_TOKEN}
         scope: demo
-        permissions: ["read", "gate:DESIGN", "approve:architect", "note", "consult:architect"]
+        permissions: ["read", "gate:DESIGN", "approve:architect", "note", "consult:architect", "knowledge:activate"]
       - id: quality-approver
         token: ${SDD_ORCHESTRATOR_QUALITY_TOKEN}
         scope: demo
@@ -26,7 +26,7 @@ pilot:
       - id: operator
         token: ${SDD_ORCHESTRATOR_OPERATE_TOKEN}
         scope: demo
-        permissions: ["read", "operate", "approval:admin", "note"]
+        permissions: ["read", "operate", "approval:admin", "note", "knowledge:write"]
       - id: developer
         token: ${SDD_WORKSPACE_DEVELOPER_TOKEN}
         scope: demo

@@ -95,6 +95,37 @@ public class KnowledgeController {
         return Map.of("documentId", id, "active", false);
     }
 
+    /** Каталог документов в проверенной области. */
+    @GetMapping("/v1/documents")
+    public Map<String,Object> catalog(@RequestParam(defaultValue="0") int offset,HttpServletRequest request) {
+        Access.Identity identity=access.authenticate(request);identity.require("read");
+        return store.catalog(identity,page(offset));
+    }
+
+    /** История доступна редактору или утверждающему. */
+    @GetMapping("/v1/documents/{id}/history")
+    public Map<String,Object> revisionPage(@PathVariable String id,@RequestParam(defaultValue="0") int offset,HttpServletRequest request) {
+        return store.revisionPage(reviewIdentity(request),Input.identifier(id),page(offset));
+    }
+
+    /** Полное содержимое выбранной редакции. */
+    @GetMapping("/v1/documents/{id}/revisions/{revision}")
+    public Map<String,Object> revision(@PathVariable String id,@PathVariable String revision,HttpServletRequest request) {
+        return store.revisionDocument(reviewIdentity(request),Input.identifier(id),Input.identifier(revision));
+    }
+
+    private Access.Identity reviewIdentity(HttpServletRequest request) {
+        Access.Identity identity=access.authenticate(request);identity.require("read");
+        if(!identity.permissions().contains("write")&&!identity.permissions().contains("activate"))
+            throw new ApiError(HttpStatus.FORBIDDEN,"forbidden");
+        return identity;
+    }
+
+    private int page(int offset) {
+        if(offset<0||offset>100000)throw ApiError.invalid("invalid-page");
+        return offset;
+    }
+
     /** Получает подтверждённую текущую редакцию. */
     @GetMapping("/v1/documents/{id}")
     public Map<String,Object> document(@PathVariable String id, HttpServletRequest request) {

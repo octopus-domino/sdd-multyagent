@@ -164,6 +164,59 @@ public class KnowledgeStore {
         });
     }
 
+    /** Каталог: обычному читателю только активные редакции, редактору и утверждающему также черновики. */
+    public Map<String,Object> catalog(Access.Identity identity,int offset) {
+        boolean drafts=identity.permissions().contains("write")||identity.permissions().contains("activate");
+        return scoped(readTx,identity,()->{
+            var rows=jdbc.query("""
+                SELECT d.document_id,d.active_revision,r.revision,r.title,r.service,r.sha256
+                FROM knowledge.document d JOIN LATERAL (
+                  SELECT revision,title,service,sha256 FROM knowledge.revision r
+                  WHERE r.scope=d.scope AND r.document_id=d.document_id
+                    AND (r.revision=d.active_revision OR (? AND d.active_revision IS NULL))
+                  ORDER BY r.created_at DESC,r.revision DESC LIMIT 1
+                ) r ON TRUE WHERE d.scope=? ORDER BY d.document_id LIMIT 31 OFFSET ?
+                """,(rs,i)->{
+                    Map<String,Object> row=new java.util.LinkedHashMap<>();
+                    row.put("documentId",rs.getString(1));row.put("activeRevision",rs.getString(2));
+                    row.put("revision",rs.getString(3));row.put("title",rs.getString(4));
+                    row.put("service",rs.getString(5));row.put("sha256",rs.getString(6));return row;
+                },drafts,identity.scope(),offset);
+            return Map.of("rows",List.copyOf(rows.subList(0,Math.min(30,rows.size()))),"hasNext",rows.size()>30,"offset",offset);
+        });
+    }
+
+    /** Пагинированная история для редактора/утверждающего; чтение не изменяет активацию. */
+    public Map<String,Object> revisionPage(Access.Identity identity,String id,int offset) {
+        return scoped(readTx,identity,()->{
+            var rows=jdbc.query("""
+                SELECT r.revision,r.sha256,r.source_revision,(r.revision=d.active_revision) IS TRUE,r.title,r.service
+                FROM knowledge.revision r JOIN knowledge.document d USING(scope,document_id)
+                WHERE r.scope=? AND r.document_id=? ORDER BY r.created_at DESC,r.revision DESC LIMIT 31 OFFSET ?
+                """,(rs,i)->Map.<String,Object>of("revision",rs.getString(1),"sha256",rs.getString(2),
+                    "sourceRevision",rs.getString(3),"active",rs.getBoolean(4),"title",rs.getString(5),"service",rs.getString(6)),
+                identity.scope(),id,offset);
+            return Map.of("rows",List.copyOf(rows.subList(0,Math.min(30,rows.size()))),"hasNext",rows.size()>30,"offset",offset);
+        });
+    }
+
+    /** Чтение точной редакции, включая неактивную; доступ ограничен редактором/утверждающим. */
+    public Map<String,Object> revisionDocument(Access.Identity identity,String id,String revision) {
+        return scoped(readTx,identity,()->{
+            var rows=jdbc.query("""
+                SELECT r.document_id,r.revision,r.title,r.source,r.source_revision,r.service,r.sha256,r.content,
+                    (r.revision=d.active_revision) IS TRUE
+                FROM knowledge.revision r JOIN knowledge.document d USING(scope,document_id)
+                WHERE r.scope=? AND r.document_id=? AND r.revision=?
+                """,(rs,i)->Map.<String,Object>of("documentId",rs.getString(1),"revision",rs.getString(2),
+                    "title",rs.getString(3),"source",rs.getString(4),"sourceRevision",rs.getString(5),
+                    "service",rs.getString(6),"sha256",rs.getString(7),"content",rs.getString(8),"active",rs.getBoolean(9)),
+                identity.scope(),id,revision);
+            if(rows.isEmpty())throw new ApiError(HttpStatus.NOT_FOUND,"revision-not-found");
+            return rows.getFirst();
+        });
+    }
+
     /** Получает историю редакций без содержимого; доступно только владельцу записи. */
     public List<Map<String,Object>> revisions(Access.Identity identity, String id) {
         return scoped(readTx, identity, () -> jdbc.query("""

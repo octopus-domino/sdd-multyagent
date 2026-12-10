@@ -41,6 +41,23 @@ public final class LocalJsonClient {
         return execute(request, token, seconds);
     }
 
+    /** Ограниченный интерфейс управления знаниями; адрес и операции не задаются пользователем. */
+    public JsonNode knowledge(String endpoint,String path,JsonNode body,String token) {
+        String id="[A-Za-z0-9][A-Za-z0-9._-]{0,127}";
+        boolean get=body==null;
+        boolean allowed=get?(path.matches("/v1/documents[?]offset=[0-9]{1,6}")
+            ||path.matches("/v1/documents/"+id)
+            ||path.matches("/v1/documents/"+id+"/history[?]offset=[0-9]{1,6}")
+            ||path.matches("/v1/documents/"+id+"/revisions/"+id)):
+            (path.equals("/v1/knowledge/search")||path.matches("/v1/documents/"+id+"/(revisions|activate|revoke)"));
+        if(!allowed)throw new IllegalArgumentException("Unsupported knowledge path");
+        HttpRequest.Builder request=HttpRequest.newBuilder(LocalEndpoint.validate(endpoint).resolve(path))
+            .timeout(Duration.ofSeconds(30));
+        if(get)request.GET();
+        else request.header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString()));
+        return execute(request,token,30,true).body();
+    }
+
     /** Читает только пакет контекста по UUID через настроенный внутренний адрес. */
     public HttpResponse<JsonNode> getContextPackage(String endpoint, java.util.UUID id, String token, int seconds) {
         URI base = LocalEndpoint.validate(endpoint);
@@ -51,6 +68,10 @@ public final class LocalJsonClient {
 
     /** Выполняет ограниченный запрос, сформированный только разрешённым методом. */
     private HttpResponse<JsonNode> execute(HttpRequest.Builder request, String token, int seconds) {
+        return execute(request,token,seconds,false);
+    }
+
+    private HttpResponse<JsonNode> execute(HttpRequest.Builder request, String token, int seconds,boolean knowledge) {
         if (token != null && !token.isBlank()) request.header("Authorization", "Bearer " + token);
         CompletableFuture<HttpResponse<JsonNode>> pending = client.sendAsync(request.build(),
                 info -> HttpResponse.BodySubscribers.mapping(new LimitedBody(), bytes -> {
@@ -68,6 +89,11 @@ public final class LocalJsonClient {
             if (response.statusCode() == 429) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, "runtime-busy");
             if (response.statusCode() == 503) throw ApiError.unavailable("runtime-unavailable");
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                if(knowledge) {
+                    HttpStatus status=HttpStatus.resolve(response.statusCode());
+                    if(status!=null&&List.of(400,401,403,404,409,413,415).contains(response.statusCode()))
+                        throw new ApiError(status,"knowledge-request-rejected");
+                }
                 throw new ApiError(HttpStatus.BAD_GATEWAY, "runtime-rejected");
             }
             return response;
