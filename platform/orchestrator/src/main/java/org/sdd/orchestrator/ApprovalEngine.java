@@ -140,9 +140,27 @@ public class ApprovalEngine {
             old=null;
             State state=new State(active,List.of(),Map.of(),true);
             store.event(scope,id,null,"BOUND","system",null,Map.of("policyId",active,"legacyEnrollment",true));
-            store.save(scope,id,null,reconcile(scope,run,state),run.version());
-        } else store.save(scope,id,old,reconcile(scope,run,old.state()),run.version());
+            State updated=reconcile(scope,run,state);
+            store.save(scope,id,null,updated,run.version());
+            releaseApproved(scope,run,updated);
+        } else {
+            State updated=reconcile(scope,run,old.state());
+            store.save(scope,id,old,updated,run.version());
+            releaseApproved(scope,run,updated);
+        }
     }
+
+    /** Reused identical approved rounds also release the artifact, without creating a fake human decision. */
+    private void releaseApproved(String scope,Workflow.Run run,State state) {
+        if(run.graphVersion()!=3||run.status()!=Workflow.Status.WAITING_HUMAN||run.stageGate()
+            ||state.activeKeys().isEmpty()
+            ||state.activeKeys().values().stream().anyMatch(key->!"APPROVED".equals(state.round(key).status())))return;
+        requirePassed(scope,run);
+        Workflow.Run next=Workflow.afterArtifactApproval(run);
+        require(runs.replace(scope,run,next),"version-conflict");
+        synchronize(scope,run.id()); // at most one release: next is READY, BLOCKED or a stage GATE
+    }
+
     /** Смена политики — явное действие администратора только у остановленной истории. */
     @Transactional
     public void rebind(Access.Identity actor,UUID id,int version,int approvalVersion,UUID policyId,String reason) {
@@ -349,12 +367,8 @@ public class ApprovalEngine {
         store.save(actor.scope(),id,old,updated,run.version());
         if(run.graphVersion()==3) {
             // The final owner completion releases exactly this artifact, not the next stage.
-            if("APPROVED".equals(changed.status())&&!run.stageGate()
-                &&updated.activeKeys().values().stream().allMatch(key->"APPROVED".equals(updated.round(key).status()))) {
-                requirePassed(actor.scope(),run);
-                Workflow.Run next=Workflow.afterArtifactApproval(run);
-                require(runs.replace(actor.scope(),run,next),"version-conflict");
-                synchronize(actor.scope(),id);
+            if("APPROVED".equals(changed.status())) {
+                releaseApproved(actor.scope(),run,updated);
             } else if("REWORK".equals(decision)&&!run.stageGate()
                     &&!"story".equals(round.revision().unit().stepId())) {
                 String stepId=round.revision().unit().stepId();
