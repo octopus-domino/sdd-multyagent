@@ -1,422 +1,325 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Requirements_Definitions" targetNamespace="urn:sdd:process:design">
-<bpmn:process id="SDD_Requirements" name="P01–P02 — подготовка и согласование ТЗ" isExecutable="false"><bpmn:documentation>Обязательный сценарий: человек-аналитик работает с постановкой до формального согласования. Декомпозиция не начинается до итогового ТЗ. Независимые согласующие из ранее принятой матрицы — архитектор и QA; аналитик утверждает.</bpmn:documentation>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Requirements_definitions" targetNamespace="urn:sdd:authoring">
+<bpmn:process id="SDD_Requirements" name="Подготовка и согласование ТЗ" isExecutable="false"><bpmn:documentation>История → постановка → человеческое ревью и возврат → согласования → итоговое ТЗ в Kaneo. Согласованный маршрут; адаптеры ожидаются</bpmn:documentation>
 <bpmn:laneSet id="SDD_Requirements_lanes">
-<bpmn:lane id="SDD_Requirements_lane0" name="Kaneo / технический исполнитель">
-<bpmn:flowNodeRef>SDD_Requirements_start</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_task</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_check</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_valid</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_rework</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_publish</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_done</bpmn:flowNodeRef>
-</bpmn:lane>
-<bpmn:lane id="SDD_Requirements_lane1" name="Аналитик — агент">
-<bpmn:flowNodeRef>SDD_Requirements_draft</bpmn:flowNodeRef>
-</bpmn:lane>
-<bpmn:lane id="SDD_Requirements_lane2" name="Аналитик — человек">
-<bpmn:flowNodeRef>SDD_Requirements_review</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_choice</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_fork</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_join</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_decide</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_owner</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_ownerGate</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_blocked</bpmn:flowNodeRef>
-<bpmn:flowNodeRef>SDD_Requirements_stop</bpmn:flowNodeRef>
-</bpmn:lane>
-<bpmn:lane id="SDD_Requirements_lane3" name="Архитектор — человек">
-<bpmn:flowNodeRef>SDD_Requirements_arch</bpmn:flowNodeRef>
-</bpmn:lane>
-<bpmn:lane id="SDD_Requirements_lane4" name="QA — человек">
-<bpmn:flowNodeRef>SDD_Requirements_qa</bpmn:flowNodeRef>
-</bpmn:lane>
+<bpmn:lane id="SDD_Requirements_lane0" name="Автоматизация / Kaneo"><bpmn:flowNodeRef>SDD_Requirements_start</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_task</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_check</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_valid</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_editedCheck</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_editedGate</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_publish</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_done</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_Requirements_lane1" name="Аналитик · агент"><bpmn:flowNodeRef>SDD_Requirements_draft</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_rework</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_Requirements_lane2" name="Аналитик · человек"><bpmn:flowNodeRef>SDD_Requirements_review</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_choice</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_fork</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_join</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_archGate</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_qaGate</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_owner</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_ownerGate</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_blocked</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_blockedGate</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Requirements_stop</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_Requirements_lane3" name="Архитектор · человек"><bpmn:flowNodeRef>SDD_Requirements_arch</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_Requirements_lane4" name="QA · человек"><bpmn:flowNodeRef>SDD_Requirements_qa</bpmn:flowNodeRef></bpmn:lane>
 </bpmn:laneSet>
-<bpmn:startEvent id="SDD_Requirements_start" name="Story опубликована">
+<bpmn:startEvent id="SDD_Requirements_start" name="История в Kaneo" >
 <bpmn:outgoing>SDD_Requirements_f0</bpmn:outgoing>
 </bpmn:startEvent>
-<bpmn:serviceTask id="SDD_Requirements_task" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.create" sdd:operationRevision="1" sdd:outputName="taskId" sdd:settings="{&quot;title&quot;:&quot;Подготовить ТЗ&quot;}" sdd:inputMappings="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;}]" sdd:taskBinding="CREATE_CHILD" name="Создать связанную задачу ТЗ">
-<bpmn:documentation>Идемпотентное создание. Вход: story и область Kaneo.
-Выход: Kaneo task ID</bpmn:documentation>
+<bpmn:serviceTask id="SDD_Requirements_task" name="Создать задачу ТЗ" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.create" sdd:operationRevision="1" sdd:instruction="Связать с исходной историей и областью Kaneo. Не создавать дубль." sdd:inputMappings="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;title&quot;,&quot;source&quot;:&quot;reqTitle&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;target&quot;:&quot;reqTask&quot;}]" sdd:outputName="Задача ТЗ" sdd:settings="{&quot;title&quot;:&quot;Подготовить ТЗ&quot;}" sdd:taskBinding="CREATE_CHILD">
+<bpmn:documentation>Связать с исходной историей и областью Kaneo. Не создавать дубль.
+Выход: Задача ТЗ</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f0</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f1</bpmn:outgoing>
 </bpmn:serviceTask>
-<bpmn:dataObject id="SDD_Requirements_task_data"/>
-<bpmn:dataObjectReference id="SDD_Requirements_task_out" name="Kaneo task ID" dataObjectRef="SDD_Requirements_task_data"/>
-<bpmn:serviceTask id="SDD_Requirements_draft" sdd:executorKind="AGENT" sdd:roleKey="analyst" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:outputName="requirementsDraft" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;taskId&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;story&quot;}]" sdd:taskBinding="EXISTING" name="Подготовить или доработать ТЗ">
-<bpmn:documentation>Вход: story, знания, последняя редакция человека, замечания. Зафиксированные человеком поля не переписывать.
-Выход: Черновик ТЗ, критерии, вопросы</bpmn:documentation>
+<bpmn:dataObject id="SDD_Requirements_task_data"/><bpmn:dataObjectReference id="SDD_Requirements_task_out" name="Задача ТЗ" dataObjectRef="SDD_Requirements_task_data"/>
+<bpmn:serviceTask id="SDD_Requirements_draft" name="Сформировать ТЗ" sdd:executorKind="AGENT" sdd:roleKey="analyst" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:instruction="Требования, критерии, вопросы и бизнес-правила. Использовать знания." sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;reqTask&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;story&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;reqDraft&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;draftOutcome&quot;}]" sdd:outputName="reqDraft" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Требования, критерии, вопросы и бизнес-правила. Использовать знания.
+Выход: reqDraft</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f1</bpmn:incoming>
-<bpmn:incoming>SDD_Requirements_f10</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f2</bpmn:outgoing>
 </bpmn:serviceTask>
-<bpmn:dataObject id="SDD_Requirements_draft_data"/>
-<bpmn:dataObjectReference id="SDD_Requirements_draft_out" name="Черновик ТЗ, критерии, вопросы" dataObjectRef="SDD_Requirements_draft_data"/>
-<bpmn:serviceTask id="SDD_Requirements_check" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.validate" sdd:operationRevision="1" sdd:outputName="validation" sdd:settings="{&quot;profile&quot;:&quot;requirements&quot;}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;requirementsDraft&quot;}]" sdd:taskBinding="EXISTING" name="Проверить структуру и трассировку">
-<bpmn:documentation>JSON Schema и Sphinx-Needs; не проверка смысла.
-Выход: Квитанция PASS/FAIL</bpmn:documentation>
+<bpmn:dataObject id="SDD_Requirements_draft_data"/><bpmn:dataObjectReference id="SDD_Requirements_draft_out" name="reqDraft" dataObjectRef="SDD_Requirements_draft_data"/>
+<bpmn:serviceTask id="SDD_Requirements_check" name="Проверить структуру" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.validate" sdd:operationRevision="1" sdd:instruction="Проверить структуру" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reqDraft&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;receipt&quot;,&quot;target&quot;:&quot;draftReceipt&quot;},{&quot;port&quot;:&quot;verdict&quot;,&quot;target&quot;:&quot;draftVerdict&quot;}]" sdd:outputName="Квитанция" sdd:settings="{&quot;profile&quot;:&quot;requirements&quot;}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Квитанция</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f2</bpmn:incoming>
+<bpmn:incoming>SDD_Requirements_f13</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f3</bpmn:outgoing>
 </bpmn:serviceTask>
-<bpmn:dataObject id="SDD_Requirements_check_data"/>
-<bpmn:dataObjectReference id="SDD_Requirements_check_out" name="Квитанция PASS/FAIL" dataObjectRef="SDD_Requirements_check_data"/>
-<bpmn:exclusiveGateway id="SDD_Requirements_valid" name="PASS?">
+<bpmn:exclusiveGateway id="SDD_Requirements_valid" name="Проверка пройдена?" default="SDD_Requirements_f5">
 <bpmn:incoming>SDD_Requirements_f3</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f4</bpmn:outgoing>
 <bpmn:outgoing>SDD_Requirements_f5</bpmn:outgoing>
 </bpmn:exclusiveGateway>
-<bpmn:userTask id="SDD_Requirements_review" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:outputName="reviewedRequirements" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;requirementsDraft&quot;}]" sdd:taskBinding="EXISTING" name="Ревью ТЗ; править и дополнять">
-<bpmn:documentation>Можно сохранить, вернуть агенту, сохранить и вернуть агенту, завершить ревью. Правка проверяется до записи. Автор, основание, версия сохраняются.
-Выход: Редакция человека и решение</bpmn:documentation>
+<bpmn:userTask id="SDD_Requirements_review" name="Ревью и правки ТЗ" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:instruction="Редактировать, дополнять, сохранить или вернуть агенту. Ручные правки защищены." sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reqDraft&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;reviewedReq&quot;},{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;reviewDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;reviewFeedback&quot;}]" sdd:outputName="reviewedReq" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Редактировать, дополнять, сохранить или вернуть агенту. Ручные правки защищены.
+Выход: reviewedReq</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f4</bpmn:incoming>
-<bpmn:incoming>SDD_Requirements_f17</bpmn:incoming>
-<bpmn:incoming>SDD_Requirements_f21</bpmn:incoming>
-<bpmn:outgoing>SDD_Requirements_f8</bpmn:outgoing>
-</bpmn:userTask>
-<bpmn:dataObject id="SDD_Requirements_review_data"/>
-<bpmn:dataObjectReference id="SDD_Requirements_review_out" name="Редакция человека и решение" dataObjectRef="SDD_Requirements_review_data"/>
-<bpmn:exclusiveGateway id="SDD_Requirements_choice" name="Действие?">
-<bpmn:incoming>SDD_Requirements_f8</bpmn:incoming>
+<bpmn:incoming>SDD_Requirements_f16</bpmn:incoming>
+<bpmn:incoming>SDD_Requirements_f23</bpmn:incoming>
+<bpmn:incoming>SDD_Requirements_f25</bpmn:incoming>
+<bpmn:incoming>SDD_Requirements_f28</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f9</bpmn:outgoing>
-<bpmn:outgoing>SDD_Requirements_f11</bpmn:outgoing>
-</bpmn:exclusiveGateway>
-<bpmn:serviceTask id="SDD_Requirements_rework" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.rework" sdd:operationRevision="1" sdd:outputName="reworkBinding" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;taskId&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;review.feedback&quot;},{&quot;port&quot;:&quot;revision&quot;,&quot;source&quot;:&quot;reviewedRequirements&quot;}]" sdd:taskBinding="EXISTING" name="Сохранить правки и замечания">
-<bpmn:documentation>При возврате без правок сохраняется прежняя редакция; повтор только явно разрешён.
-Выход: Точная редакция + задание агенту</bpmn:documentation>
-<bpmn:incoming>SDD_Requirements_f6</bpmn:incoming>
+</bpmn:userTask>
+<bpmn:dataObject id="SDD_Requirements_review_data"/><bpmn:dataObjectReference id="SDD_Requirements_review_out" name="reviewedReq" dataObjectRef="SDD_Requirements_review_data"/>
+<bpmn:exclusiveGateway id="SDD_Requirements_choice" name="Решение аналитика" default="SDD_Requirements_f12">
 <bpmn:incoming>SDD_Requirements_f9</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f10</bpmn:outgoing>
-</bpmn:serviceTask>
-<bpmn:dataObject id="SDD_Requirements_rework_data"/>
-<bpmn:dataObjectReference id="SDD_Requirements_rework_out" name="Точная редакция + задание агенту" dataObjectRef="SDD_Requirements_rework_data"/>
-<bpmn:parallelGateway id="SDD_Requirements_fork" name="Согласование">
-<bpmn:incoming>SDD_Requirements_f11</bpmn:incoming>
+<bpmn:outgoing>SDD_Requirements_f11</bpmn:outgoing>
 <bpmn:outgoing>SDD_Requirements_f12</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:serviceTask id="SDD_Requirements_rework" name="Доработать редакцию" sdd:executorKind="AGENT" sdd:roleKey="analyst" sdd:operationKey="agent.rework" sdd:operationRevision="1" sdd:instruction="Не изменять зафиксированные человеком пункты." sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;reqTask&quot;},{&quot;port&quot;:&quot;previousRevision&quot;,&quot;source&quot;:&quot;reviewedReq&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;reviewFeedback&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;reqDraft&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;reworkOutcome&quot;}]" sdd:outputName="Новая редакция" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Не изменять зафиксированные человеком пункты.
+Выход: Новая редакция</bpmn:documentation>
+<bpmn:incoming>SDD_Requirements_f7</bpmn:incoming>
+<bpmn:incoming>SDD_Requirements_f10</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f13</bpmn:outgoing>
-</bpmn:parallelGateway>
-<bpmn:userTask id="SDD_Requirements_arch" sdd:executorKind="HUMAN" sdd:roleKey="architect" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:outputName="architectDecision" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedRequirements&quot;}]" sdd:taskBinding="EXISTING" name="Согласовать ТЗ">
-<bpmn:documentation>APPROVE / REWORK / REJECT
-Выход: Решение архитектора по версии</bpmn:documentation>
-<bpmn:incoming>SDD_Requirements_f12</bpmn:incoming>
+</bpmn:serviceTask>
+<bpmn:serviceTask id="SDD_Requirements_editedCheck" name="Проверить редакцию" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.validate" sdd:operationRevision="1" sdd:instruction="Проверить редакцию" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedReq&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;receipt&quot;,&quot;target&quot;:&quot;reviewReceipt&quot;},{&quot;port&quot;:&quot;verdict&quot;,&quot;target&quot;:&quot;reviewVerdict&quot;}]" sdd:outputName="Квитанция" sdd:settings="{&quot;profile&quot;:&quot;requirements&quot;}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Квитанция</bpmn:documentation>
+<bpmn:incoming>SDD_Requirements_f11</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f14</bpmn:outgoing>
-</bpmn:userTask>
-<bpmn:dataObject id="SDD_Requirements_arch_data"/>
-<bpmn:dataObjectReference id="SDD_Requirements_arch_out" name="Решение архитектора по версии" dataObjectRef="SDD_Requirements_arch_data"/>
-<bpmn:userTask id="SDD_Requirements_qa" sdd:executorKind="HUMAN" sdd:roleKey="qa" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:outputName="qaDecision" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedRequirements&quot;}]" sdd:taskBinding="EXISTING" name="Согласовать ТЗ">
-<bpmn:documentation>APPROVE / REWORK / REJECT
-Выход: Решение QA по версии</bpmn:documentation>
-<bpmn:incoming>SDD_Requirements_f13</bpmn:incoming>
-<bpmn:outgoing>SDD_Requirements_f15</bpmn:outgoing>
-</bpmn:userTask>
-<bpmn:dataObject id="SDD_Requirements_qa_data"/>
-<bpmn:dataObjectReference id="SDD_Requirements_qa_out" name="Решение QA по версии" dataObjectRef="SDD_Requirements_qa_data"/>
-<bpmn:parallelGateway id="SDD_Requirements_join" name="Решения получены">
+</bpmn:serviceTask>
+<bpmn:exclusiveGateway id="SDD_Requirements_editedGate" name="Проверка пройдена?" default="SDD_Requirements_f16">
 <bpmn:incoming>SDD_Requirements_f14</bpmn:incoming>
-<bpmn:incoming>SDD_Requirements_f15</bpmn:incoming>
+<bpmn:outgoing>SDD_Requirements_f15</bpmn:outgoing>
 <bpmn:outgoing>SDD_Requirements_f16</bpmn:outgoing>
-</bpmn:parallelGateway>
-<bpmn:exclusiveGateway id="SDD_Requirements_decide" name="Все согласовали?">
-<bpmn:incoming>SDD_Requirements_f16</bpmn:incoming>
+</bpmn:exclusiveGateway>
+<bpmn:parallelGateway id="SDD_Requirements_fork" name="Согласования" >
+<bpmn:incoming>SDD_Requirements_f15</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f17</bpmn:outgoing>
 <bpmn:outgoing>SDD_Requirements_f18</bpmn:outgoing>
-</bpmn:exclusiveGateway>
-<bpmn:userTask id="SDD_Requirements_owner" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:outputName="approvedRequirements" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedRequirements&quot;}]" sdd:taskBinding="EXISTING" name="Утвердить ТЗ">
-<bpmn:documentation>Только после положительных обязательных согласований.
-Выход: Решение аналитика</bpmn:documentation>
-<bpmn:incoming>SDD_Requirements_f18</bpmn:incoming>
+</bpmn:parallelGateway>
+<bpmn:userTask id="SDD_Requirements_arch" name="Согласовать ТЗ" sdd:executorKind="HUMAN" sdd:roleKey="architect" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:instruction="Согласовать ТЗ" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedReq&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;archDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;archFeedback&quot;}]" sdd:outputName="Решение и замечания" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Решение и замечания</bpmn:documentation>
+<bpmn:incoming>SDD_Requirements_f17</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f19</bpmn:outgoing>
 </bpmn:userTask>
-<bpmn:dataObject id="SDD_Requirements_owner_data"/>
-<bpmn:dataObjectReference id="SDD_Requirements_owner_out" name="Решение аналитика" dataObjectRef="SDD_Requirements_owner_data"/>
-<bpmn:exclusiveGateway id="SDD_Requirements_ownerGate" name="Утверждено?">
-<bpmn:incoming>SDD_Requirements_f19</bpmn:incoming>
+<bpmn:userTask id="SDD_Requirements_qa" name="Согласовать ТЗ" sdd:executorKind="HUMAN" sdd:roleKey="qa" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:instruction="Согласовать ТЗ" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedReq&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;qaDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;qaFeedback&quot;}]" sdd:outputName="Решение и замечания" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Решение и замечания</bpmn:documentation>
+<bpmn:incoming>SDD_Requirements_f18</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f20</bpmn:outgoing>
-<bpmn:outgoing>SDD_Requirements_f21</bpmn:outgoing>
-<bpmn:outgoing>SDD_Requirements_f22</bpmn:outgoing>
-</bpmn:exclusiveGateway>
-<bpmn:serviceTask id="SDD_Requirements_publish" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.publish" sdd:operationRevision="1" sdd:outputName="publishedRequirements" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;taskId&quot;},{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;approvedRequirements&quot;}]" sdd:taskBinding="EXISTING" name="Зафиксировать итоговое ТЗ в задаче Kaneo">
-<bpmn:documentation>Закрытие только после подтверждения записи результата в Kaneo.
-Выход: Точный документ и его редакция; задача ТЗ принята</bpmn:documentation>
+</bpmn:userTask>
+<bpmn:parallelGateway id="SDD_Requirements_join" name="Оба решения" >
+<bpmn:incoming>SDD_Requirements_f19</bpmn:incoming>
 <bpmn:incoming>SDD_Requirements_f20</bpmn:incoming>
+<bpmn:outgoing>SDD_Requirements_f21</bpmn:outgoing>
+</bpmn:parallelGateway>
+<bpmn:exclusiveGateway id="SDD_Requirements_archGate" name="Архитектор согласовал?" default="SDD_Requirements_f23">
+<bpmn:incoming>SDD_Requirements_f21</bpmn:incoming>
+<bpmn:outgoing>SDD_Requirements_f22</bpmn:outgoing>
 <bpmn:outgoing>SDD_Requirements_f23</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:exclusiveGateway id="SDD_Requirements_qaGate" name="QA согласовал?" default="SDD_Requirements_f25">
+<bpmn:incoming>SDD_Requirements_f22</bpmn:incoming>
+<bpmn:outgoing>SDD_Requirements_f24</bpmn:outgoing>
+<bpmn:outgoing>SDD_Requirements_f25</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:userTask id="SDD_Requirements_owner" name="Утвердить ТЗ" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:instruction="Решение только по согласованной редакции." sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedReq&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;ownerDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;ownerFeedback&quot;}]" sdd:outputName="Решение и замечания" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Решение только по согласованной редакции.
+Выход: Решение и замечания</bpmn:documentation>
+<bpmn:incoming>SDD_Requirements_f24</bpmn:incoming>
+<bpmn:outgoing>SDD_Requirements_f26</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:exclusiveGateway id="SDD_Requirements_ownerGate" name="Утверждено?" default="SDD_Requirements_f29">
+<bpmn:incoming>SDD_Requirements_f26</bpmn:incoming>
+<bpmn:outgoing>SDD_Requirements_f27</bpmn:outgoing>
+<bpmn:outgoing>SDD_Requirements_f28</bpmn:outgoing>
+<bpmn:outgoing>SDD_Requirements_f29</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:serviceTask id="SDD_Requirements_publish" name="Итоговое ТЗ в Kaneo" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.publish" sdd:operationRevision="1" sdd:instruction="Итоговое ТЗ в Kaneo" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;reqTask&quot;},{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedReq&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskRevision&quot;,&quot;target&quot;:&quot;publishRevision&quot;},{&quot;port&quot;:&quot;resultRef&quot;,&quot;target&quot;:&quot;approvedRequirements&quot;}]" sdd:outputName="Результат в Kaneo" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Результат в Kaneo</bpmn:documentation>
+<bpmn:incoming>SDD_Requirements_f27</bpmn:incoming>
+<bpmn:outgoing>SDD_Requirements_f30</bpmn:outgoing>
 </bpmn:serviceTask>
-<bpmn:dataObject id="SDD_Requirements_publish_data"/>
-<bpmn:dataObjectReference id="SDD_Requirements_publish_out" name="Точный документ и его редакция; задача ТЗ принята" dataObjectRef="SDD_Requirements_publish_data"/>
-<bpmn:endEvent id="SDD_Requirements_done" name="ТЗ принято">
-<bpmn:incoming>SDD_Requirements_f23</bpmn:incoming>
+<bpmn:dataObject id="SDD_Requirements_publish_data"/><bpmn:dataObjectReference id="SDD_Requirements_publish_out" name="Результат в Kaneo" dataObjectRef="SDD_Requirements_publish_data"/>
+<bpmn:endEvent id="SDD_Requirements_done" name="ТЗ принято" >
+<bpmn:incoming>SDD_Requirements_f30</bpmn:incoming>
 </bpmn:endEvent>
-<bpmn:userTask id="SDD_Requirements_blocked" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:outputName="validationDecision" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;requirementsDraft&quot;}]" sdd:taskBinding="EXISTING" name="Разобрать отказ проверки">
-<bpmn:documentation>Не автоматический retry; исправление человеком или явный возврат агенту.
-Выход: Решение о доработке / остановке</bpmn:documentation>
+<bpmn:userTask id="SDD_Requirements_blocked" name="Разобрать ошибку" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:instruction="Разобрать ошибку" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reqDraft&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;reviewedReq&quot;},{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;reviewDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;reviewFeedback&quot;}]" sdd:outputName="reviewedReq" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: reviewedReq</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f5</bpmn:incoming>
 <bpmn:outgoing>SDD_Requirements_f6</bpmn:outgoing>
-<bpmn:outgoing>SDD_Requirements_f7</bpmn:outgoing>
 </bpmn:userTask>
-<bpmn:dataObject id="SDD_Requirements_blocked_data"/>
-<bpmn:dataObjectReference id="SDD_Requirements_blocked_out" name="Решение о доработке / остановке" dataObjectRef="SDD_Requirements_blocked_data"/>
-<bpmn:endEvent id="SDD_Requirements_stop" name="Работа остановлена">
-<bpmn:documentation>Отказ не равен успешному завершению.</bpmn:documentation>
-<bpmn:incoming>SDD_Requirements_f7</bpmn:incoming>
-<bpmn:incoming>SDD_Requirements_f22</bpmn:incoming>
+<bpmn:exclusiveGateway id="SDD_Requirements_blockedGate" name="Доработать?" default="SDD_Requirements_f8">
+<bpmn:incoming>SDD_Requirements_f6</bpmn:incoming>
+<bpmn:outgoing>SDD_Requirements_f7</bpmn:outgoing>
+<bpmn:outgoing>SDD_Requirements_f8</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:endEvent id="SDD_Requirements_stop" name="Остановлено" >
+<bpmn:incoming>SDD_Requirements_f8</bpmn:incoming>
+<bpmn:incoming>SDD_Requirements_f12</bpmn:incoming>
+<bpmn:incoming>SDD_Requirements_f29</bpmn:incoming>
 </bpmn:endEvent>
 <bpmn:sequenceFlow id="SDD_Requirements_f0" sourceRef="SDD_Requirements_start" targetRef="SDD_Requirements_task"/>
 <bpmn:sequenceFlow id="SDD_Requirements_f1" sourceRef="SDD_Requirements_task" targetRef="SDD_Requirements_draft"/>
 <bpmn:sequenceFlow id="SDD_Requirements_f2" sourceRef="SDD_Requirements_draft" targetRef="SDD_Requirements_check"/>
 <bpmn:sequenceFlow id="SDD_Requirements_f3" sourceRef="SDD_Requirements_check" targetRef="SDD_Requirements_valid"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f4" sourceRef="SDD_Requirements_valid" targetRef="SDD_Requirements_review" name="Да"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f5" sourceRef="SDD_Requirements_valid" targetRef="SDD_Requirements_blocked" name="Нет"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f6" sourceRef="SDD_Requirements_blocked" targetRef="SDD_Requirements_rework" name="Вернуть"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f7" sourceRef="SDD_Requirements_blocked" targetRef="SDD_Requirements_stop" name="Остановить"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f8" sourceRef="SDD_Requirements_review" targetRef="SDD_Requirements_choice"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f9" sourceRef="SDD_Requirements_choice" targetRef="SDD_Requirements_rework" name="Доработка"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f10" sourceRef="SDD_Requirements_rework" targetRef="SDD_Requirements_draft" name="С редакцией и замечаниями"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f11" sourceRef="SDD_Requirements_choice" targetRef="SDD_Requirements_fork" name="Ревью завершено"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f12" sourceRef="SDD_Requirements_fork" targetRef="SDD_Requirements_arch"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f13" sourceRef="SDD_Requirements_fork" targetRef="SDD_Requirements_qa"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f14" sourceRef="SDD_Requirements_arch" targetRef="SDD_Requirements_join"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f15" sourceRef="SDD_Requirements_qa" targetRef="SDD_Requirements_join"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f16" sourceRef="SDD_Requirements_join" targetRef="SDD_Requirements_decide"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f17" sourceRef="SDD_Requirements_decide" targetRef="SDD_Requirements_review" name="Нет: замечания"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f18" sourceRef="SDD_Requirements_decide" targetRef="SDD_Requirements_owner" name="Да"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f19" sourceRef="SDD_Requirements_owner" targetRef="SDD_Requirements_ownerGate"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f20" sourceRef="SDD_Requirements_ownerGate" targetRef="SDD_Requirements_publish" name="Да"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f21" sourceRef="SDD_Requirements_ownerGate" targetRef="SDD_Requirements_review" name="На доработку"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f22" sourceRef="SDD_Requirements_ownerGate" targetRef="SDD_Requirements_stop" name="Отклонить"/>
-<bpmn:sequenceFlow id="SDD_Requirements_f23" sourceRef="SDD_Requirements_publish" targetRef="SDD_Requirements_done"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f4" sourceRef="SDD_Requirements_valid" targetRef="SDD_Requirements_review" name="Да" sdd:condition="{&quot;field&quot;:&quot;draftVerdict&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;PASS&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f5" sourceRef="SDD_Requirements_valid" targetRef="SDD_Requirements_blocked" name="Ошибка"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f6" sourceRef="SDD_Requirements_blocked" targetRef="SDD_Requirements_blockedGate"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f7" sourceRef="SDD_Requirements_blockedGate" targetRef="SDD_Requirements_rework" name="Доработать" sdd:condition="{&quot;field&quot;:&quot;reviewDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f8" sourceRef="SDD_Requirements_blockedGate" targetRef="SDD_Requirements_stop" name="Остановить"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f9" sourceRef="SDD_Requirements_review" targetRef="SDD_Requirements_choice"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f10" sourceRef="SDD_Requirements_choice" targetRef="SDD_Requirements_rework" name="Доработать" sdd:condition="{&quot;field&quot;:&quot;reviewDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f11" sourceRef="SDD_Requirements_choice" targetRef="SDD_Requirements_editedCheck" name="На согласование" sdd:condition="{&quot;field&quot;:&quot;reviewDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f12" sourceRef="SDD_Requirements_choice" targetRef="SDD_Requirements_stop" name="Отказ"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f13" sourceRef="SDD_Requirements_rework" targetRef="SDD_Requirements_check"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f14" sourceRef="SDD_Requirements_editedCheck" targetRef="SDD_Requirements_editedGate"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f15" sourceRef="SDD_Requirements_editedGate" targetRef="SDD_Requirements_fork" name="Да" sdd:condition="{&quot;field&quot;:&quot;reviewVerdict&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;PASS&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f16" sourceRef="SDD_Requirements_editedGate" targetRef="SDD_Requirements_review" name="Исправить"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f17" sourceRef="SDD_Requirements_fork" targetRef="SDD_Requirements_arch"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f18" sourceRef="SDD_Requirements_fork" targetRef="SDD_Requirements_qa"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f19" sourceRef="SDD_Requirements_arch" targetRef="SDD_Requirements_join"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f20" sourceRef="SDD_Requirements_qa" targetRef="SDD_Requirements_join"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f21" sourceRef="SDD_Requirements_join" targetRef="SDD_Requirements_archGate"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f22" sourceRef="SDD_Requirements_archGate" targetRef="SDD_Requirements_qaGate" name="Да" sdd:condition="{&quot;field&quot;:&quot;archDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f23" sourceRef="SDD_Requirements_archGate" targetRef="SDD_Requirements_review" name="Замечания"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f24" sourceRef="SDD_Requirements_qaGate" targetRef="SDD_Requirements_owner" name="Да" sdd:condition="{&quot;field&quot;:&quot;qaDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f25" sourceRef="SDD_Requirements_qaGate" targetRef="SDD_Requirements_review" name="Замечания"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f26" sourceRef="SDD_Requirements_owner" targetRef="SDD_Requirements_ownerGate"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f27" sourceRef="SDD_Requirements_ownerGate" targetRef="SDD_Requirements_publish" name="Да" sdd:condition="{&quot;field&quot;:&quot;ownerDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f28" sourceRef="SDD_Requirements_ownerGate" targetRef="SDD_Requirements_review" name="Доработать" sdd:condition="{&quot;field&quot;:&quot;ownerDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f29" sourceRef="SDD_Requirements_ownerGate" targetRef="SDD_Requirements_stop" name="Отказ"/>
+<bpmn:sequenceFlow id="SDD_Requirements_f30" sourceRef="SDD_Requirements_publish" targetRef="SDD_Requirements_done"/>
 <bpmn:association id="SDD_Requirements_task_assoc" sourceRef="SDD_Requirements_task" targetRef="SDD_Requirements_task_out" associationDirection="One"/>
 <bpmn:association id="SDD_Requirements_draft_assoc" sourceRef="SDD_Requirements_draft" targetRef="SDD_Requirements_draft_out" associationDirection="One"/>
-<bpmn:association id="SDD_Requirements_check_assoc" sourceRef="SDD_Requirements_check" targetRef="SDD_Requirements_check_out" associationDirection="One"/>
 <bpmn:association id="SDD_Requirements_review_assoc" sourceRef="SDD_Requirements_review" targetRef="SDD_Requirements_review_out" associationDirection="One"/>
-<bpmn:association id="SDD_Requirements_rework_assoc" sourceRef="SDD_Requirements_rework" targetRef="SDD_Requirements_rework_out" associationDirection="One"/>
-<bpmn:association id="SDD_Requirements_arch_assoc" sourceRef="SDD_Requirements_arch" targetRef="SDD_Requirements_arch_out" associationDirection="One"/>
-<bpmn:association id="SDD_Requirements_qa_assoc" sourceRef="SDD_Requirements_qa" targetRef="SDD_Requirements_qa_out" associationDirection="One"/>
-<bpmn:association id="SDD_Requirements_owner_assoc" sourceRef="SDD_Requirements_owner" targetRef="SDD_Requirements_owner_out" associationDirection="One"/>
 <bpmn:association id="SDD_Requirements_publish_assoc" sourceRef="SDD_Requirements_publish" targetRef="SDD_Requirements_publish_out" associationDirection="One"/>
-<bpmn:association id="SDD_Requirements_blocked_assoc" sourceRef="SDD_Requirements_blocked" targetRef="SDD_Requirements_blocked_out" associationDirection="One"/>
 </bpmn:process>
 <bpmndi:BPMNDiagram id="SDD_Requirements_diagram"><bpmndi:BPMNPlane id="SDD_Requirements_plane" bpmnElement="SDD_Requirements">
-<bpmndi:BPMNShape id="SDD_Requirements_lane0_di" bpmnElement="SDD_Requirements_lane0" isHorizontal="true"><dc:Bounds x="20" y="55" width="4974" height="210"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_lane1_di" bpmnElement="SDD_Requirements_lane1" isHorizontal="true"><dc:Bounds x="20" y="265" width="4974" height="210"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_lane2_di" bpmnElement="SDD_Requirements_lane2" isHorizontal="true"><dc:Bounds x="20" y="475" width="4974" height="210"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_lane3_di" bpmnElement="SDD_Requirements_lane3" isHorizontal="true"><dc:Bounds x="20" y="685" width="4974" height="210"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_lane4_di" bpmnElement="SDD_Requirements_lane4" isHorizontal="true"><dc:Bounds x="20" y="895" width="4974" height="210"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_start_di" bpmnElement="SDD_Requirements_start"><dc:Bounds x="246" y="99" width="38" height="38"/>
-<bpmndi:BPMNLabel><dc:Bounds x="200" y="142" width="130" height="32"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNShape id="SDD_Requirements_lane0_di" bpmnElement="SDD_Requirements_lane0" isHorizontal="true"><dc:Bounds x="24" y="36" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Requirements_lane1_di" bpmnElement="SDD_Requirements_lane1" isHorizontal="true"><dc:Bounds x="24" y="200" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Requirements_lane2_di" bpmnElement="SDD_Requirements_lane2" isHorizontal="true"><dc:Bounds x="24" y="364" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Requirements_lane3_di" bpmnElement="SDD_Requirements_lane3" isHorizontal="true"><dc:Bounds x="24" y="528" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Requirements_lane4_di" bpmnElement="SDD_Requirements_lane4" isHorizontal="true"><dc:Bounds x="24" y="692" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Requirements_start_di" bpmnElement="SDD_Requirements_start"><dc:Bounds x="226" y="89" width="34" height="34"/>
+<bpmndi:BPMNLabel><dc:Bounds x="184" y="128" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_task_di" bpmnElement="SDD_Requirements_task"><dc:Bounds x="440" y="91" width="206" height="74"/>
+<bpmndi:BPMNShape id="SDD_Requirements_task_di" bpmnElement="SDD_Requirements_task"><dc:Bounds x="362" y="73" width="158" height="66"/>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_task_out_di" bpmnElement="SDD_Requirements_task_out"><dc:Bounds x="450" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="494" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_task_assoc_di" bpmnElement="SDD_Requirements_task_assoc"><di:waypoint x="468" y="165"/><di:waypoint x="468" y="183"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNShape id="SDD_Requirements_draft_di" bpmnElement="SDD_Requirements_draft"><dc:Bounds x="710" y="301" width="206" height="74"/>
+<bpmndi:BPMNShape id="SDD_Requirements_draft_di" bpmnElement="SDD_Requirements_draft"><dc:Bounds x="560" y="237" width="158" height="66"/>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_draft_out_di" bpmnElement="SDD_Requirements_draft_out"><dc:Bounds x="720" y="393" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="764" y="393" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_draft_assoc_di" bpmnElement="SDD_Requirements_draft_assoc"><di:waypoint x="738" y="375"/><di:waypoint x="738" y="393"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNShape id="SDD_Requirements_check_di" bpmnElement="SDD_Requirements_check"><dc:Bounds x="980" y="91" width="206" height="74"/>
+<bpmndi:BPMNShape id="SDD_Requirements_check_di" bpmnElement="SDD_Requirements_check"><dc:Bounds x="758" y="73" width="158" height="66"/>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_check_out_di" bpmnElement="SDD_Requirements_check_out"><dc:Bounds x="990" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1034" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_check_assoc_di" bpmnElement="SDD_Requirements_check_assoc"><di:waypoint x="1008" y="165"/><di:waypoint x="1008" y="183"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNShape id="SDD_Requirements_valid_di" bpmnElement="SDD_Requirements_valid"><dc:Bounds x="1326" y="99" width="54" height="54"/>
-<bpmndi:BPMNLabel><dc:Bounds x="1280" y="158" width="130" height="32"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNShape id="SDD_Requirements_valid_di" bpmnElement="SDD_Requirements_valid"><dc:Bounds x="1012" y="83" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="970" y="134" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_review_di" bpmnElement="SDD_Requirements_review"><dc:Bounds x="1520" y="511" width="206" height="74"/>
+<bpmndi:BPMNShape id="SDD_Requirements_review_di" bpmnElement="SDD_Requirements_review"><dc:Bounds x="1154" y="401" width="158" height="66"/>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_review_out_di" bpmnElement="SDD_Requirements_review_out"><dc:Bounds x="1530" y="603" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="1574" y="603" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_review_assoc_di" bpmnElement="SDD_Requirements_review_assoc"><di:waypoint x="1548" y="585"/><di:waypoint x="1548" y="603"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNShape id="SDD_Requirements_choice_di" bpmnElement="SDD_Requirements_choice"><dc:Bounds x="1866" y="519" width="54" height="54"/>
-<bpmndi:BPMNLabel><dc:Bounds x="1820" y="578" width="130" height="32"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNShape id="SDD_Requirements_choice_di" bpmnElement="SDD_Requirements_choice"><dc:Bounds x="1408" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1366" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_rework_di" bpmnElement="SDD_Requirements_rework"><dc:Bounds x="2060" y="91" width="206" height="74"/>
+<bpmndi:BPMNShape id="SDD_Requirements_rework_di" bpmnElement="SDD_Requirements_rework"><dc:Bounds x="1550" y="237" width="158" height="66"/>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_rework_out_di" bpmnElement="SDD_Requirements_rework_out"><dc:Bounds x="2070" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="2114" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_rework_assoc_di" bpmnElement="SDD_Requirements_rework_assoc"><di:waypoint x="2088" y="165"/><di:waypoint x="2088" y="183"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNShape id="SDD_Requirements_fork_di" bpmnElement="SDD_Requirements_fork"><dc:Bounds x="2406" y="519" width="54" height="54"/>
-<bpmndi:BPMNLabel><dc:Bounds x="2360" y="578" width="130" height="32"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNShape id="SDD_Requirements_editedCheck_di" bpmnElement="SDD_Requirements_editedCheck"><dc:Bounds x="1550" y="73" width="158" height="66"/>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_arch_di" bpmnElement="SDD_Requirements_arch"><dc:Bounds x="2600" y="721" width="206" height="74"/>
+<bpmndi:BPMNShape id="SDD_Requirements_editedGate_di" bpmnElement="SDD_Requirements_editedGate"><dc:Bounds x="1804" y="83" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1762" y="134" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_arch_out_di" bpmnElement="SDD_Requirements_arch_out"><dc:Bounds x="2610" y="813" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="2654" y="813" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_arch_assoc_di" bpmnElement="SDD_Requirements_arch_assoc"><di:waypoint x="2628" y="795"/><di:waypoint x="2628" y="813"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNShape id="SDD_Requirements_qa_di" bpmnElement="SDD_Requirements_qa"><dc:Bounds x="2600" y="931" width="206" height="74"/>
+<bpmndi:BPMNShape id="SDD_Requirements_fork_di" bpmnElement="SDD_Requirements_fork"><dc:Bounds x="2002" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1960" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_qa_out_di" bpmnElement="SDD_Requirements_qa_out"><dc:Bounds x="2610" y="1023" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="2654" y="1023" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_qa_assoc_di" bpmnElement="SDD_Requirements_qa_assoc"><di:waypoint x="2628" y="1005"/><di:waypoint x="2628" y="1023"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNShape id="SDD_Requirements_join_di" bpmnElement="SDD_Requirements_join"><dc:Bounds x="2946" y="519" width="54" height="54"/>
-<bpmndi:BPMNLabel><dc:Bounds x="2900" y="578" width="130" height="32"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNShape id="SDD_Requirements_arch_di" bpmnElement="SDD_Requirements_arch"><dc:Bounds x="2144" y="565" width="158" height="66"/>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_decide_di" bpmnElement="SDD_Requirements_decide"><dc:Bounds x="3216" y="519" width="54" height="54"/>
-<bpmndi:BPMNLabel><dc:Bounds x="3170" y="578" width="130" height="32"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNShape id="SDD_Requirements_qa_di" bpmnElement="SDD_Requirements_qa"><dc:Bounds x="2144" y="729" width="158" height="66"/>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_owner_di" bpmnElement="SDD_Requirements_owner"><dc:Bounds x="3410" y="511" width="206" height="74"/>
+<bpmndi:BPMNShape id="SDD_Requirements_join_di" bpmnElement="SDD_Requirements_join"><dc:Bounds x="2398" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2356" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_owner_out_di" bpmnElement="SDD_Requirements_owner_out"><dc:Bounds x="3420" y="603" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="3464" y="603" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_owner_assoc_di" bpmnElement="SDD_Requirements_owner_assoc"><di:waypoint x="3438" y="585"/><di:waypoint x="3438" y="603"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNShape id="SDD_Requirements_ownerGate_di" bpmnElement="SDD_Requirements_ownerGate"><dc:Bounds x="3756" y="519" width="54" height="54"/>
-<bpmndi:BPMNLabel><dc:Bounds x="3710" y="578" width="130" height="32"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNShape id="SDD_Requirements_archGate_di" bpmnElement="SDD_Requirements_archGate"><dc:Bounds x="2596" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2554" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_publish_di" bpmnElement="SDD_Requirements_publish"><dc:Bounds x="3950" y="91" width="206" height="74"/>
+<bpmndi:BPMNShape id="SDD_Requirements_qaGate_di" bpmnElement="SDD_Requirements_qaGate"><dc:Bounds x="2794" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2752" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_publish_out_di" bpmnElement="SDD_Requirements_publish_out"><dc:Bounds x="3960" y="183" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="4004" y="183" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_publish_assoc_di" bpmnElement="SDD_Requirements_publish_assoc"><di:waypoint x="3978" y="165"/><di:waypoint x="3978" y="183"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNShape id="SDD_Requirements_done_di" bpmnElement="SDD_Requirements_done"><dc:Bounds x="4296" y="99" width="38" height="38"/>
-<bpmndi:BPMNLabel><dc:Bounds x="4250" y="142" width="130" height="32"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNShape id="SDD_Requirements_owner_di" bpmnElement="SDD_Requirements_owner"><dc:Bounds x="2936" y="401" width="158" height="66"/>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_blocked_di" bpmnElement="SDD_Requirements_blocked"><dc:Bounds x="2060" y="511" width="206" height="74"/>
+<bpmndi:BPMNShape id="SDD_Requirements_ownerGate_di" bpmnElement="SDD_Requirements_ownerGate"><dc:Bounds x="3190" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="3148" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="SDD_Requirements_blocked_out_di" bpmnElement="SDD_Requirements_blocked_out"><dc:Bounds x="2070" y="603" width="36" height="48"/><bpmndi:BPMNLabel><dc:Bounds x="2114" y="603" width="160" height="52"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_blocked_assoc_di" bpmnElement="SDD_Requirements_blocked_assoc"><di:waypoint x="2088" y="585"/><di:waypoint x="2088" y="603"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNShape id="SDD_Requirements_stop_di" bpmnElement="SDD_Requirements_stop"><dc:Bounds x="4836" y="519" width="38" height="38"/>
-<bpmndi:BPMNLabel><dc:Bounds x="4790" y="562" width="130" height="32"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNShape id="SDD_Requirements_publish_di" bpmnElement="SDD_Requirements_publish"><dc:Bounds x="3332" y="73" width="158" height="66"/>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Requirements_f0_di" bpmnElement="SDD_Requirements_f0">
-<di:waypoint x="284" y="118"/>
-<di:waypoint x="362" y="118"/>
-<di:waypoint x="362" y="128"/>
-<di:waypoint x="440" y="128"/>
+<bpmndi:BPMNShape id="SDD_Requirements_done_di" bpmnElement="SDD_Requirements_done"><dc:Bounds x="3592" y="89" width="34" height="34"/>
+<bpmndi:BPMNLabel><dc:Bounds x="3550" y="128" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Requirements_blocked_di" bpmnElement="SDD_Requirements_blocked"><dc:Bounds x="956" y="401" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Requirements_blockedGate_di" bpmnElement="SDD_Requirements_blockedGate"><dc:Bounds x="814" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="772" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Requirements_stop_di" bpmnElement="SDD_Requirements_stop"><dc:Bounds x="3592" y="417" width="34" height="34"/>
+<bpmndi:BPMNLabel><dc:Bounds x="3550" y="456" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Requirements_task_out_di" bpmnElement="SDD_Requirements_task_out"><dc:Bounds x="367" y="152" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="397" y="152" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Requirements_task_assoc_di" bpmnElement="SDD_Requirements_task_assoc"><di:waypoint x="379" y="139"/><di:waypoint x="379" y="152"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Requirements_draft_out_di" bpmnElement="SDD_Requirements_draft_out"><dc:Bounds x="565" y="316" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="595" y="316" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Requirements_draft_assoc_di" bpmnElement="SDD_Requirements_draft_assoc"><di:waypoint x="577" y="303"/><di:waypoint x="577" y="316"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Requirements_review_out_di" bpmnElement="SDD_Requirements_review_out"><dc:Bounds x="1159" y="480" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="1189" y="480" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Requirements_review_assoc_di" bpmnElement="SDD_Requirements_review_assoc"><di:waypoint x="1171" y="467"/><di:waypoint x="1171" y="480"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_Requirements_publish_out_di" bpmnElement="SDD_Requirements_publish_out"><dc:Bounds x="3337" y="152" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="3367" y="152" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Requirements_publish_assoc_di" bpmnElement="SDD_Requirements_publish_assoc"><di:waypoint x="3349" y="139"/><di:waypoint x="3349" y="152"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Requirements_f0_di" bpmnElement="SDD_Requirements_f0"><di:waypoint x="260" y="106"/><di:waypoint x="362" y="106"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f1_di" bpmnElement="SDD_Requirements_f1">
-<di:waypoint x="646" y="128"/>
-<di:waypoint x="678" y="128"/>
-<di:waypoint x="678" y="338"/>
-<di:waypoint x="710" y="338"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f1_di" bpmnElement="SDD_Requirements_f1"><di:waypoint x="520" y="106"/><di:waypoint x="540" y="106"/><di:waypoint x="540" y="270"/><di:waypoint x="560" y="270"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f2_di" bpmnElement="SDD_Requirements_f2">
-<di:waypoint x="916" y="338"/>
-<di:waypoint x="948" y="338"/>
-<di:waypoint x="948" y="128"/>
-<di:waypoint x="980" y="128"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f2_di" bpmnElement="SDD_Requirements_f2"><di:waypoint x="718" y="270"/><di:waypoint x="738" y="270"/><di:waypoint x="738" y="106"/><di:waypoint x="758" y="106"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f3_di" bpmnElement="SDD_Requirements_f3">
-<di:waypoint x="1186" y="128"/>
-<di:waypoint x="1256" y="128"/>
-<di:waypoint x="1256" y="126"/>
-<di:waypoint x="1326" y="126"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f3_di" bpmnElement="SDD_Requirements_f3"><di:waypoint x="916" y="106"/><di:waypoint x="1012" y="106"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f4_di" bpmnElement="SDD_Requirements_f4">
-<di:waypoint x="1380" y="126"/>
-<di:waypoint x="1450" y="126"/>
-<di:waypoint x="1450" y="548"/>
-<di:waypoint x="1520" y="548"/>
-<bpmndi:BPMNLabel><dc:Bounds x="1385" y="309" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f4_di" bpmnElement="SDD_Requirements_f4"><di:waypoint x="1058" y="106"/><di:waypoint x="1106" y="106"/><di:waypoint x="1106" y="434"/><di:waypoint x="1154" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1051" y="248" width="110" height="20"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f5_di" bpmnElement="SDD_Requirements_f5">
-<di:waypoint x="1380" y="126"/>
-<di:waypoint x="1720" y="126"/>
-<di:waypoint x="1720" y="548"/>
-<di:waypoint x="2060" y="548"/>
-<bpmndi:BPMNLabel><dc:Bounds x="1655" y="309" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f5_di" bpmnElement="SDD_Requirements_f5"><di:waypoint x="1035" y="83"/><di:waypoint x="1035" y="41"/><di:waypoint x="1035" y="41"/><di:waypoint x="1035" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="980" y="19" width="110" height="20"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f6_di" bpmnElement="SDD_Requirements_f6">
-<di:waypoint x="2163" y="511"/>
-<di:waypoint x="2163" y="69"/>
-<di:waypoint x="2163" y="69"/>
-<di:waypoint x="2163" y="91"/>
-<bpmndi:BPMNLabel><dc:Bounds x="2098" y="41" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f6_di" bpmnElement="SDD_Requirements_f6"><di:waypoint x="1035" y="401"/><di:waypoint x="1035" y="375"/><di:waypoint x="837" y="375"/><di:waypoint x="837" y="411"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f7_di" bpmnElement="SDD_Requirements_f7">
-<di:waypoint x="2266" y="548"/>
-<di:waypoint x="3551" y="548"/>
-<di:waypoint x="3551" y="538"/>
-<di:waypoint x="4836" y="538"/>
-<bpmndi:BPMNLabel><dc:Bounds x="3486" y="515" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f7_di" bpmnElement="SDD_Requirements_f7"><di:waypoint x="860" y="434"/><di:waypoint x="1205" y="434"/><di:waypoint x="1205" y="270"/><di:waypoint x="1550" y="270"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1150" y="330" width="110" height="20"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f8_di" bpmnElement="SDD_Requirements_f8">
-<di:waypoint x="1726" y="548"/>
-<di:waypoint x="1796" y="548"/>
-<di:waypoint x="1796" y="546"/>
-<di:waypoint x="1866" y="546"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f8_di" bpmnElement="SDD_Requirements_f8"><di:waypoint x="860" y="434"/><di:waypoint x="3592" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2171" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f9_di" bpmnElement="SDD_Requirements_f9">
-<di:waypoint x="1920" y="546"/>
-<di:waypoint x="1990" y="546"/>
-<di:waypoint x="1990" y="128"/>
-<di:waypoint x="2060" y="128"/>
-<bpmndi:BPMNLabel><dc:Bounds x="1925" y="309" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f9_di" bpmnElement="SDD_Requirements_f9"><di:waypoint x="1312" y="434"/><di:waypoint x="1408" y="434"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f10_di" bpmnElement="SDD_Requirements_f10">
-<di:waypoint x="2163" y="91"/>
-<di:waypoint x="2163" y="74"/>
-<di:waypoint x="813" y="74"/>
-<di:waypoint x="813" y="301"/>
-<bpmndi:BPMNLabel><dc:Bounds x="1423" y="46" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f10_di" bpmnElement="SDD_Requirements_f10"><di:waypoint x="1454" y="434"/><di:waypoint x="1502" y="434"/><di:waypoint x="1502" y="270"/><di:waypoint x="1550" y="270"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1447" y="330" width="110" height="20"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f11_di" bpmnElement="SDD_Requirements_f11">
-<di:waypoint x="1920" y="546"/>
-<di:waypoint x="2406" y="546"/>
-<bpmndi:BPMNLabel><dc:Bounds x="2098" y="518" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f11_di" bpmnElement="SDD_Requirements_f11"><di:waypoint x="1454" y="434"/><di:waypoint x="1502" y="434"/><di:waypoint x="1502" y="106"/><di:waypoint x="1550" y="106"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1447" y="248" width="110" height="20"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f12_di" bpmnElement="SDD_Requirements_f12">
-<di:waypoint x="2460" y="546"/>
-<di:waypoint x="2530" y="546"/>
-<di:waypoint x="2530" y="758"/>
-<di:waypoint x="2600" y="758"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f12_di" bpmnElement="SDD_Requirements_f12"><di:waypoint x="1454" y="434"/><di:waypoint x="3592" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2468" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f13_di" bpmnElement="SDD_Requirements_f13">
-<di:waypoint x="2460" y="546"/>
-<di:waypoint x="2530" y="546"/>
-<di:waypoint x="2530" y="968"/>
-<di:waypoint x="2600" y="968"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f13_di" bpmnElement="SDD_Requirements_f13"><di:waypoint x="1629" y="237"/><di:waypoint x="1629" y="53"/><di:waypoint x="837" y="53"/><di:waypoint x="837" y="73"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f14_di" bpmnElement="SDD_Requirements_f14">
-<di:waypoint x="2806" y="758"/>
-<di:waypoint x="2876" y="758"/>
-<di:waypoint x="2876" y="546"/>
-<di:waypoint x="2946" y="546"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f14_di" bpmnElement="SDD_Requirements_f14"><di:waypoint x="1708" y="106"/><di:waypoint x="1804" y="106"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f15_di" bpmnElement="SDD_Requirements_f15">
-<di:waypoint x="2806" y="968"/>
-<di:waypoint x="2876" y="968"/>
-<di:waypoint x="2876" y="546"/>
-<di:waypoint x="2946" y="546"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f15_di" bpmnElement="SDD_Requirements_f15"><di:waypoint x="1850" y="106"/><di:waypoint x="1926" y="106"/><di:waypoint x="1926" y="434"/><di:waypoint x="2002" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1871" y="248" width="110" height="20"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f16_di" bpmnElement="SDD_Requirements_f16">
-<di:waypoint x="3000" y="546"/>
-<di:waypoint x="3216" y="546"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f16_di" bpmnElement="SDD_Requirements_f16"><di:waypoint x="1827" y="83"/><di:waypoint x="1827" y="59"/><di:waypoint x="1233" y="59"/><di:waypoint x="1233" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1475" y="37" width="110" height="20"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f17_di" bpmnElement="SDD_Requirements_f17">
-<di:waypoint x="3243" y="519"/>
-<di:waypoint x="3243" y="499"/>
-<di:waypoint x="1623" y="499"/>
-<di:waypoint x="1623" y="511"/>
-<bpmndi:BPMNLabel><dc:Bounds x="2368" y="471" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f17_di" bpmnElement="SDD_Requirements_f17"><di:waypoint x="2048" y="434"/><di:waypoint x="2096" y="434"/><di:waypoint x="2096" y="598"/><di:waypoint x="2144" y="598"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f18_di" bpmnElement="SDD_Requirements_f18">
-<di:waypoint x="3270" y="546"/>
-<di:waypoint x="3340" y="546"/>
-<di:waypoint x="3340" y="548"/>
-<di:waypoint x="3410" y="548"/>
-<bpmndi:BPMNLabel><dc:Bounds x="3275" y="519" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f18_di" bpmnElement="SDD_Requirements_f18"><di:waypoint x="2048" y="434"/><di:waypoint x="2096" y="434"/><di:waypoint x="2096" y="762"/><di:waypoint x="2144" y="762"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f19_di" bpmnElement="SDD_Requirements_f19">
-<di:waypoint x="3616" y="548"/>
-<di:waypoint x="3686" y="548"/>
-<di:waypoint x="3686" y="546"/>
-<di:waypoint x="3756" y="546"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f19_di" bpmnElement="SDD_Requirements_f19"><di:waypoint x="2302" y="598"/><di:waypoint x="2350" y="598"/><di:waypoint x="2350" y="434"/><di:waypoint x="2398" y="434"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f20_di" bpmnElement="SDD_Requirements_f20">
-<di:waypoint x="3810" y="546"/>
-<di:waypoint x="3880" y="546"/>
-<di:waypoint x="3880" y="128"/>
-<di:waypoint x="3950" y="128"/>
-<bpmndi:BPMNLabel><dc:Bounds x="3815" y="309" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f20_di" bpmnElement="SDD_Requirements_f20"><di:waypoint x="2302" y="762"/><di:waypoint x="2350" y="762"/><di:waypoint x="2350" y="434"/><di:waypoint x="2398" y="434"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f21_di" bpmnElement="SDD_Requirements_f21">
-<di:waypoint x="3783" y="519"/>
-<di:waypoint x="3783" y="489"/>
-<di:waypoint x="1623" y="489"/>
-<di:waypoint x="1623" y="511"/>
-<bpmndi:BPMNLabel><dc:Bounds x="2638" y="461" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f21_di" bpmnElement="SDD_Requirements_f21"><di:waypoint x="2444" y="434"/><di:waypoint x="2596" y="434"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f22_di" bpmnElement="SDD_Requirements_f22">
-<di:waypoint x="3810" y="546"/>
-<di:waypoint x="4323" y="546"/>
-<di:waypoint x="4323" y="538"/>
-<di:waypoint x="4836" y="538"/>
-<bpmndi:BPMNLabel><dc:Bounds x="4258" y="514" width="130" height="26"/></bpmndi:BPMNLabel>
+<bpmndi:BPMNEdge id="SDD_Requirements_f22_di" bpmnElement="SDD_Requirements_f22"><di:waypoint x="2642" y="434"/><di:waypoint x="2794" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2663" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Requirements_f23_di" bpmnElement="SDD_Requirements_f23">
-<di:waypoint x="4156" y="128"/>
-<di:waypoint x="4226" y="128"/>
-<di:waypoint x="4226" y="118"/>
-<di:waypoint x="4296" y="118"/>
+<bpmndi:BPMNEdge id="SDD_Requirements_f23_di" bpmnElement="SDD_Requirements_f23"><di:waypoint x="2619" y="411"/><di:waypoint x="2619" y="393"/><di:waypoint x="1233" y="393"/><di:waypoint x="1233" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1871" y="371" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Requirements_f24_di" bpmnElement="SDD_Requirements_f24"><di:waypoint x="2840" y="434"/><di:waypoint x="2936" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2833" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Requirements_f25_di" bpmnElement="SDD_Requirements_f25"><di:waypoint x="2817" y="411"/><di:waypoint x="2817" y="369"/><di:waypoint x="1233" y="369"/><di:waypoint x="1233" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1970" y="347" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Requirements_f26_di" bpmnElement="SDD_Requirements_f26"><di:waypoint x="3094" y="434"/><di:waypoint x="3190" y="434"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Requirements_f27_di" bpmnElement="SDD_Requirements_f27"><di:waypoint x="3236" y="434"/><di:waypoint x="3284" y="434"/><di:waypoint x="3284" y="106"/><di:waypoint x="3332" y="106"/>
+<bpmndi:BPMNLabel><dc:Bounds x="3229" y="248" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Requirements_f28_di" bpmnElement="SDD_Requirements_f28"><di:waypoint x="3213" y="411"/><di:waypoint x="3213" y="375"/><di:waypoint x="1233" y="375"/><di:waypoint x="1233" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2168" y="353" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Requirements_f29_di" bpmnElement="SDD_Requirements_f29"><di:waypoint x="3236" y="434"/><di:waypoint x="3592" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="3359" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Requirements_f30_di" bpmnElement="SDD_Requirements_f30"><di:waypoint x="3490" y="106"/><di:waypoint x="3592" y="106"/>
 </bpmndi:BPMNEdge>
 </bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>

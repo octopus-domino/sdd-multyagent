@@ -1,0 +1,341 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_ReleaseReview_definitions" targetNamespace="urn:sdd:authoring">
+<bpmn:process id="SDD_ReleaseReview" name="Ревью выпуска" isExecutable="false"><bpmn:documentation>Готовность выпуска, не автоматическая поставка. Выход: Комплект G-RELEASE. Предварительный маршрут по действующей матрице</bpmn:documentation>
+<bpmn:laneSet id="SDD_ReleaseReview_lanes">
+<bpmn:lane id="SDD_ReleaseReview_lane0" name="Автоматизация / Kaneo"><bpmn:flowNodeRef>SDD_ReleaseReview_start</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_check</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_valid</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_editedCheck</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_editedGate</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_publish</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_done</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_ReleaseReview_lane1" name="Тимлид · агент"><bpmn:flowNodeRef>SDD_ReleaseReview_draft</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_rework</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_ReleaseReview_lane2" name="Тимлид · человек"><bpmn:flowNodeRef>SDD_ReleaseReview_review</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_choice</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_fix</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_fixGate</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_fork</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_join</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_agreement0</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_agreement1</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_agreement2</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_approve</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_accept</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_ReleaseReview_stop</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_ReleaseReview_lane3" name="QA · согласующий"><bpmn:flowNodeRef>SDD_ReleaseReview_agree0</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_ReleaseReview_lane4" name="DevOps · согласующий"><bpmn:flowNodeRef>SDD_ReleaseReview_agree1</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_ReleaseReview_lane5" name="Сопровождение · согласующий"><bpmn:flowNodeRef>SDD_ReleaseReview_agree2</bpmn:flowNodeRef></bpmn:lane>
+</bpmn:laneSet>
+<bpmn:startEvent id="SDD_ReleaseReview_start" name="Задача готова" >
+<bpmn:outgoing>SDD_ReleaseReview_f0</bpmn:outgoing>
+</bpmn:startEvent>
+<bpmn:serviceTask id="SDD_ReleaseReview_draft" name="Подготовить Ревью выпуска" sdd:executorKind="AGENT" sdd:roleKey="lead" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:instruction="Готовность выпуска, не автоматическая поставка." sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;inputs&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;artifactDraft&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;draftOutcome&quot;}]" sdd:outputName="artifactDraft" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Готовность выпуска, не автоматическая поставка.
+Выход: artifactDraft</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f0</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f1</bpmn:outgoing>
+</bpmn:serviceTask>
+<bpmn:dataObject id="SDD_ReleaseReview_draft_data"/><bpmn:dataObjectReference id="SDD_ReleaseReview_draft_out" name="artifactDraft" dataObjectRef="SDD_ReleaseReview_draft_data"/>
+<bpmn:serviceTask id="SDD_ReleaseReview_check" name="Формальная проверка" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.validate" sdd:operationRevision="1" sdd:instruction="Формальная проверка" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;artifactDraft&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;receipt&quot;,&quot;target&quot;:&quot;receipt&quot;},{&quot;port&quot;:&quot;verdict&quot;,&quot;target&quot;:&quot;verdict&quot;}]" sdd:outputName="Квитанция" sdd:settings="{&quot;profile&quot;:&quot;release-review&quot;}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Квитанция</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f1</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f10</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f2</bpmn:outgoing>
+</bpmn:serviceTask>
+<bpmn:exclusiveGateway id="SDD_ReleaseReview_valid" name="Проверка пройдена?" default="SDD_ReleaseReview_f4">
+<bpmn:incoming>SDD_ReleaseReview_f2</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f3</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f4</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:userTask id="SDD_ReleaseReview_review" name="Ревью и правки" sdd:executorKind="HUMAN" sdd:roleKey="lead" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:instruction="Ревью и правки" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;artifactDraft&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;reviewed&quot;},{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;reviewDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;reviewFeedback&quot;}]" sdd:outputName="reviewed" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: reviewed</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f3</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f14</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f23</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f25</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f27</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f30</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f8</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:dataObject id="SDD_ReleaseReview_review_data"/><bpmn:dataObjectReference id="SDD_ReleaseReview_review_out" name="reviewed" dataObjectRef="SDD_ReleaseReview_review_data"/>
+<bpmn:exclusiveGateway id="SDD_ReleaseReview_choice" name="Ревью завершено?" default="SDD_ReleaseReview_f12">
+<bpmn:incoming>SDD_ReleaseReview_f8</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f9</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f11</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f12</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:serviceTask id="SDD_ReleaseReview_rework" name="Доработать результат" sdd:executorKind="AGENT" sdd:roleKey="lead" sdd:operationKey="agent.rework" sdd:operationRevision="1" sdd:instruction="Доработать результат" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;previousRevision&quot;,&quot;source&quot;:&quot;reviewed&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;reviewFeedback&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;artifactDraft&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;reworkOutcome&quot;}]" sdd:outputName="Новая редакция" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Новая редакция</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f6</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f9</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f10</bpmn:outgoing>
+</bpmn:serviceTask>
+<bpmn:serviceTask id="SDD_ReleaseReview_editedCheck" name="Проверить редакцию" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.validate" sdd:operationRevision="1" sdd:instruction="Проверить редакцию" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewed&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;receipt&quot;,&quot;target&quot;:&quot;reviewReceipt&quot;},{&quot;port&quot;:&quot;verdict&quot;,&quot;target&quot;:&quot;reviewVerdict&quot;}]" sdd:outputName="Квитанция" sdd:settings="{&quot;profile&quot;:&quot;release-review&quot;}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Квитанция</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f11</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f13</bpmn:outgoing>
+</bpmn:serviceTask>
+<bpmn:exclusiveGateway id="SDD_ReleaseReview_editedGate" name="Проверка пройдена?" default="SDD_ReleaseReview_f14">
+<bpmn:incoming>SDD_ReleaseReview_f13</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f14</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f15</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:userTask id="SDD_ReleaseReview_fix" name="Разобрать ошибку" sdd:executorKind="HUMAN" sdd:roleKey="lead" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:instruction="Разобрать ошибку" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;artifactDraft&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;reviewed&quot;},{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;reviewDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;reviewFeedback&quot;}]" sdd:outputName="reviewed" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: reviewed</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f4</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f5</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:exclusiveGateway id="SDD_ReleaseReview_fixGate" name="Доработать?" default="SDD_ReleaseReview_f7">
+<bpmn:incoming>SDD_ReleaseReview_f5</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f6</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f7</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:parallelGateway id="SDD_ReleaseReview_fork" name="Согласования" >
+<bpmn:incoming>SDD_ReleaseReview_f15</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f16</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f17</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f18</bpmn:outgoing>
+</bpmn:parallelGateway>
+<bpmn:userTask id="SDD_ReleaseReview_agree0" name="Согласовать" sdd:executorKind="HUMAN" sdd:roleKey="qa" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:instruction="Согласовать" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewed&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;decision0&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;feedback0&quot;}]" sdd:outputName="Решение и замечания" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Решение и замечания</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f16</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f19</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:userTask id="SDD_ReleaseReview_agree1" name="Согласовать" sdd:executorKind="HUMAN" sdd:roleKey="devops" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:instruction="Согласовать" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewed&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;decision1&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;feedback1&quot;}]" sdd:outputName="Решение и замечания" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Решение и замечания</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f17</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f20</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:userTask id="SDD_ReleaseReview_agree2" name="Согласовать" sdd:executorKind="HUMAN" sdd:roleKey="operations" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:instruction="Согласовать" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewed&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;decision2&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;feedback2&quot;}]" sdd:outputName="Решение и замечания" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Решение и замечания</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f18</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f21</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:parallelGateway id="SDD_ReleaseReview_join" name="Решения получены" >
+<bpmn:incoming>SDD_ReleaseReview_f19</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f20</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f21</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f22</bpmn:outgoing>
+</bpmn:parallelGateway>
+<bpmn:exclusiveGateway id="SDD_ReleaseReview_agreement0" name="Согласовано?" default="SDD_ReleaseReview_f23">
+<bpmn:incoming>SDD_ReleaseReview_f22</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f23</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f24</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:exclusiveGateway id="SDD_ReleaseReview_agreement1" name="Согласовано?" default="SDD_ReleaseReview_f25">
+<bpmn:incoming>SDD_ReleaseReview_f24</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f25</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f26</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:exclusiveGateway id="SDD_ReleaseReview_agreement2" name="Согласовано?" default="SDD_ReleaseReview_f27">
+<bpmn:incoming>SDD_ReleaseReview_f26</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f27</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f28</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:userTask id="SDD_ReleaseReview_approve" name="Утвердить" sdd:executorKind="HUMAN" sdd:roleKey="lead" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:instruction="Утвердить" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewed&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;ownerDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;ownerFeedback&quot;}]" sdd:outputName="Решение и замечания" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Решение и замечания</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f28</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f29</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:exclusiveGateway id="SDD_ReleaseReview_accept" name="Утверждено?" default="SDD_ReleaseReview_f31">
+<bpmn:incoming>SDD_ReleaseReview_f29</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f30</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f31</bpmn:outgoing>
+<bpmn:outgoing>SDD_ReleaseReview_f32</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:serviceTask id="SDD_ReleaseReview_publish" name="Сохранить в Kaneo" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.publish" sdd:operationRevision="1" sdd:instruction="Сохранить в Kaneo" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewed&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskRevision&quot;,&quot;target&quot;:&quot;publishRevision&quot;},{&quot;port&quot;:&quot;resultRef&quot;,&quot;target&quot;:&quot;acceptedArtifact&quot;}]" sdd:outputName="Результат в Kaneo" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Результат в Kaneo</bpmn:documentation>
+<bpmn:incoming>SDD_ReleaseReview_f32</bpmn:incoming>
+<bpmn:outgoing>SDD_ReleaseReview_f33</bpmn:outgoing>
+</bpmn:serviceTask>
+<bpmn:dataObject id="SDD_ReleaseReview_publish_data"/><bpmn:dataObjectReference id="SDD_ReleaseReview_publish_out" name="Результат в Kaneo" dataObjectRef="SDD_ReleaseReview_publish_data"/>
+<bpmn:endEvent id="SDD_ReleaseReview_done" name="Принято" >
+<bpmn:incoming>SDD_ReleaseReview_f33</bpmn:incoming>
+</bpmn:endEvent>
+<bpmn:endEvent id="SDD_ReleaseReview_stop" name="Остановлено" >
+<bpmn:incoming>SDD_ReleaseReview_f7</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f12</bpmn:incoming>
+<bpmn:incoming>SDD_ReleaseReview_f31</bpmn:incoming>
+</bpmn:endEvent>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f0" sourceRef="SDD_ReleaseReview_start" targetRef="SDD_ReleaseReview_draft"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f1" sourceRef="SDD_ReleaseReview_draft" targetRef="SDD_ReleaseReview_check"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f2" sourceRef="SDD_ReleaseReview_check" targetRef="SDD_ReleaseReview_valid"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f3" sourceRef="SDD_ReleaseReview_valid" targetRef="SDD_ReleaseReview_review" name="Да" sdd:condition="{&quot;field&quot;:&quot;verdict&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;PASS&quot;}"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f4" sourceRef="SDD_ReleaseReview_valid" targetRef="SDD_ReleaseReview_fix" name="Ошибка"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f5" sourceRef="SDD_ReleaseReview_fix" targetRef="SDD_ReleaseReview_fixGate"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f6" sourceRef="SDD_ReleaseReview_fixGate" targetRef="SDD_ReleaseReview_rework" name="Доработать" sdd:condition="{&quot;field&quot;:&quot;reviewDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f7" sourceRef="SDD_ReleaseReview_fixGate" targetRef="SDD_ReleaseReview_stop" name="Остановить"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f8" sourceRef="SDD_ReleaseReview_review" targetRef="SDD_ReleaseReview_choice"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f9" sourceRef="SDD_ReleaseReview_choice" targetRef="SDD_ReleaseReview_rework" name="Доработка" sdd:condition="{&quot;field&quot;:&quot;reviewDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f10" sourceRef="SDD_ReleaseReview_rework" targetRef="SDD_ReleaseReview_check"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f11" sourceRef="SDD_ReleaseReview_choice" targetRef="SDD_ReleaseReview_editedCheck" name="Согласовать" sdd:condition="{&quot;field&quot;:&quot;reviewDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f12" sourceRef="SDD_ReleaseReview_choice" targetRef="SDD_ReleaseReview_stop" name="Отказ"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f13" sourceRef="SDD_ReleaseReview_editedCheck" targetRef="SDD_ReleaseReview_editedGate"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f14" sourceRef="SDD_ReleaseReview_editedGate" targetRef="SDD_ReleaseReview_review" name="Исправить"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f15" sourceRef="SDD_ReleaseReview_editedGate" targetRef="SDD_ReleaseReview_fork" name="Да" sdd:condition="{&quot;field&quot;:&quot;reviewVerdict&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;PASS&quot;}"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f16" sourceRef="SDD_ReleaseReview_fork" targetRef="SDD_ReleaseReview_agree0"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f17" sourceRef="SDD_ReleaseReview_fork" targetRef="SDD_ReleaseReview_agree1"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f18" sourceRef="SDD_ReleaseReview_fork" targetRef="SDD_ReleaseReview_agree2"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f19" sourceRef="SDD_ReleaseReview_agree0" targetRef="SDD_ReleaseReview_join"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f20" sourceRef="SDD_ReleaseReview_agree1" targetRef="SDD_ReleaseReview_join"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f21" sourceRef="SDD_ReleaseReview_agree2" targetRef="SDD_ReleaseReview_join"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f22" sourceRef="SDD_ReleaseReview_join" targetRef="SDD_ReleaseReview_agreement0"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f23" sourceRef="SDD_ReleaseReview_agreement0" targetRef="SDD_ReleaseReview_review" name="Замечания"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f24" sourceRef="SDD_ReleaseReview_agreement0" targetRef="SDD_ReleaseReview_agreement1" name="Да" sdd:condition="{&quot;field&quot;:&quot;decision0&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f25" sourceRef="SDD_ReleaseReview_agreement1" targetRef="SDD_ReleaseReview_review" name="Замечания"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f26" sourceRef="SDD_ReleaseReview_agreement1" targetRef="SDD_ReleaseReview_agreement2" name="Да" sdd:condition="{&quot;field&quot;:&quot;decision1&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f27" sourceRef="SDD_ReleaseReview_agreement2" targetRef="SDD_ReleaseReview_review" name="Замечания"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f28" sourceRef="SDD_ReleaseReview_agreement2" targetRef="SDD_ReleaseReview_approve" name="Да" sdd:condition="{&quot;field&quot;:&quot;decision2&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f29" sourceRef="SDD_ReleaseReview_approve" targetRef="SDD_ReleaseReview_accept"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f30" sourceRef="SDD_ReleaseReview_accept" targetRef="SDD_ReleaseReview_review" name="Доработка" sdd:condition="{&quot;field&quot;:&quot;ownerDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f31" sourceRef="SDD_ReleaseReview_accept" targetRef="SDD_ReleaseReview_stop" name="Отказ"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f32" sourceRef="SDD_ReleaseReview_accept" targetRef="SDD_ReleaseReview_publish" name="Да" sdd:condition="{&quot;field&quot;:&quot;ownerDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_ReleaseReview_f33" sourceRef="SDD_ReleaseReview_publish" targetRef="SDD_ReleaseReview_done"/>
+<bpmn:association id="SDD_ReleaseReview_draft_assoc" sourceRef="SDD_ReleaseReview_draft" targetRef="SDD_ReleaseReview_draft_out" associationDirection="One"/>
+<bpmn:association id="SDD_ReleaseReview_review_assoc" sourceRef="SDD_ReleaseReview_review" targetRef="SDD_ReleaseReview_review_out" associationDirection="One"/>
+<bpmn:association id="SDD_ReleaseReview_publish_assoc" sourceRef="SDD_ReleaseReview_publish" targetRef="SDD_ReleaseReview_publish_out" associationDirection="One"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="SDD_ReleaseReview_diagram"><bpmndi:BPMNPlane id="SDD_ReleaseReview_plane" bpmnElement="SDD_ReleaseReview">
+<bpmndi:BPMNShape id="SDD_ReleaseReview_lane0_di" bpmnElement="SDD_ReleaseReview_lane0" isHorizontal="true"><dc:Bounds x="24" y="36" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_lane1_di" bpmnElement="SDD_ReleaseReview_lane1" isHorizontal="true"><dc:Bounds x="24" y="200" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_lane2_di" bpmnElement="SDD_ReleaseReview_lane2" isHorizontal="true"><dc:Bounds x="24" y="364" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_lane3_di" bpmnElement="SDD_ReleaseReview_lane3" isHorizontal="true"><dc:Bounds x="24" y="528" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_lane4_di" bpmnElement="SDD_ReleaseReview_lane4" isHorizontal="true"><dc:Bounds x="24" y="692" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_lane5_di" bpmnElement="SDD_ReleaseReview_lane5" isHorizontal="true"><dc:Bounds x="24" y="856" width="3752" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_start_di" bpmnElement="SDD_ReleaseReview_start"><dc:Bounds x="226" y="89" width="34" height="34"/>
+<bpmndi:BPMNLabel><dc:Bounds x="184" y="128" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_draft_di" bpmnElement="SDD_ReleaseReview_draft"><dc:Bounds x="362" y="237" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_check_di" bpmnElement="SDD_ReleaseReview_check"><dc:Bounds x="560" y="73" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_valid_di" bpmnElement="SDD_ReleaseReview_valid"><dc:Bounds x="814" y="83" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="772" y="134" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_review_di" bpmnElement="SDD_ReleaseReview_review"><dc:Bounds x="956" y="401" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_choice_di" bpmnElement="SDD_ReleaseReview_choice"><dc:Bounds x="1210" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1168" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_rework_di" bpmnElement="SDD_ReleaseReview_rework"><dc:Bounds x="1352" y="237" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_editedCheck_di" bpmnElement="SDD_ReleaseReview_editedCheck"><dc:Bounds x="1352" y="73" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_editedGate_di" bpmnElement="SDD_ReleaseReview_editedGate"><dc:Bounds x="1606" y="83" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1564" y="134" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_fix_di" bpmnElement="SDD_ReleaseReview_fix"><dc:Bounds x="758" y="401" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_fixGate_di" bpmnElement="SDD_ReleaseReview_fixGate"><dc:Bounds x="616" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="574" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_fork_di" bpmnElement="SDD_ReleaseReview_fork"><dc:Bounds x="1804" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1762" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_agree0_di" bpmnElement="SDD_ReleaseReview_agree0"><dc:Bounds x="1946" y="565" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_agree1_di" bpmnElement="SDD_ReleaseReview_agree1"><dc:Bounds x="1946" y="729" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_agree2_di" bpmnElement="SDD_ReleaseReview_agree2"><dc:Bounds x="1946" y="893" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_join_di" bpmnElement="SDD_ReleaseReview_join"><dc:Bounds x="2200" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2158" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_agreement0_di" bpmnElement="SDD_ReleaseReview_agreement0"><dc:Bounds x="2398" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2356" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_agreement1_di" bpmnElement="SDD_ReleaseReview_agreement1"><dc:Bounds x="2596" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2554" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_agreement2_di" bpmnElement="SDD_ReleaseReview_agreement2"><dc:Bounds x="2794" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2752" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_approve_di" bpmnElement="SDD_ReleaseReview_approve"><dc:Bounds x="2936" y="401" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_accept_di" bpmnElement="SDD_ReleaseReview_accept"><dc:Bounds x="3190" y="411" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="3148" y="462" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_publish_di" bpmnElement="SDD_ReleaseReview_publish"><dc:Bounds x="3332" y="73" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_done_di" bpmnElement="SDD_ReleaseReview_done"><dc:Bounds x="3592" y="89" width="34" height="34"/>
+<bpmndi:BPMNLabel><dc:Bounds x="3550" y="128" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_stop_di" bpmnElement="SDD_ReleaseReview_stop"><dc:Bounds x="3592" y="417" width="34" height="34"/>
+<bpmndi:BPMNLabel><dc:Bounds x="3550" y="456" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_draft_out_di" bpmnElement="SDD_ReleaseReview_draft_out"><dc:Bounds x="367" y="316" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="397" y="316" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_draft_assoc_di" bpmnElement="SDD_ReleaseReview_draft_assoc"><di:waypoint x="379" y="303"/><di:waypoint x="379" y="316"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_review_out_di" bpmnElement="SDD_ReleaseReview_review_out"><dc:Bounds x="961" y="480" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="991" y="480" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_review_assoc_di" bpmnElement="SDD_ReleaseReview_review_assoc"><di:waypoint x="973" y="467"/><di:waypoint x="973" y="480"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNShape id="SDD_ReleaseReview_publish_out_di" bpmnElement="SDD_ReleaseReview_publish_out"><dc:Bounds x="3337" y="152" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="3367" y="152" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_publish_assoc_di" bpmnElement="SDD_ReleaseReview_publish_assoc"><di:waypoint x="3349" y="139"/><di:waypoint x="3349" y="152"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f0_di" bpmnElement="SDD_ReleaseReview_f0"><di:waypoint x="260" y="106"/><di:waypoint x="311" y="106"/><di:waypoint x="311" y="270"/><di:waypoint x="362" y="270"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f1_di" bpmnElement="SDD_ReleaseReview_f1"><di:waypoint x="520" y="270"/><di:waypoint x="540" y="270"/><di:waypoint x="540" y="106"/><di:waypoint x="560" y="106"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f2_di" bpmnElement="SDD_ReleaseReview_f2"><di:waypoint x="718" y="106"/><di:waypoint x="814" y="106"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f3_di" bpmnElement="SDD_ReleaseReview_f3"><di:waypoint x="860" y="106"/><di:waypoint x="908" y="106"/><di:waypoint x="908" y="434"/><di:waypoint x="956" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="853" y="248" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f4_di" bpmnElement="SDD_ReleaseReview_f4"><di:waypoint x="837" y="83"/><di:waypoint x="837" y="41"/><di:waypoint x="837" y="41"/><di:waypoint x="837" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="782" y="19" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f5_di" bpmnElement="SDD_ReleaseReview_f5"><di:waypoint x="837" y="401"/><di:waypoint x="837" y="375"/><di:waypoint x="639" y="375"/><di:waypoint x="639" y="411"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f6_di" bpmnElement="SDD_ReleaseReview_f6"><di:waypoint x="662" y="434"/><di:waypoint x="1007" y="434"/><di:waypoint x="1007" y="270"/><di:waypoint x="1352" y="270"/>
+<bpmndi:BPMNLabel><dc:Bounds x="952" y="330" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f7_di" bpmnElement="SDD_ReleaseReview_f7"><di:waypoint x="662" y="434"/><di:waypoint x="3592" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2072" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f8_di" bpmnElement="SDD_ReleaseReview_f8"><di:waypoint x="1114" y="434"/><di:waypoint x="1210" y="434"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f9_di" bpmnElement="SDD_ReleaseReview_f9"><di:waypoint x="1256" y="434"/><di:waypoint x="1304" y="434"/><di:waypoint x="1304" y="270"/><di:waypoint x="1352" y="270"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1249" y="330" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f10_di" bpmnElement="SDD_ReleaseReview_f10"><di:waypoint x="1431" y="237"/><di:waypoint x="1431" y="53"/><di:waypoint x="639" y="53"/><di:waypoint x="639" y="73"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f11_di" bpmnElement="SDD_ReleaseReview_f11"><di:waypoint x="1256" y="434"/><di:waypoint x="1304" y="434"/><di:waypoint x="1304" y="106"/><di:waypoint x="1352" y="106"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1249" y="248" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f12_di" bpmnElement="SDD_ReleaseReview_f12"><di:waypoint x="1256" y="434"/><di:waypoint x="3592" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2369" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f13_di" bpmnElement="SDD_ReleaseReview_f13"><di:waypoint x="1510" y="106"/><di:waypoint x="1606" y="106"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f14_di" bpmnElement="SDD_ReleaseReview_f14"><di:waypoint x="1629" y="83"/><di:waypoint x="1629" y="59"/><di:waypoint x="1035" y="59"/><di:waypoint x="1035" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1277" y="37" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f15_di" bpmnElement="SDD_ReleaseReview_f15"><di:waypoint x="1652" y="106"/><di:waypoint x="1728" y="106"/><di:waypoint x="1728" y="434"/><di:waypoint x="1804" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1673" y="248" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f16_di" bpmnElement="SDD_ReleaseReview_f16"><di:waypoint x="1850" y="434"/><di:waypoint x="1898" y="434"/><di:waypoint x="1898" y="598"/><di:waypoint x="1946" y="598"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f17_di" bpmnElement="SDD_ReleaseReview_f17"><di:waypoint x="1850" y="434"/><di:waypoint x="1898" y="434"/><di:waypoint x="1898" y="762"/><di:waypoint x="1946" y="762"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f18_di" bpmnElement="SDD_ReleaseReview_f18"><di:waypoint x="1850" y="434"/><di:waypoint x="1898" y="434"/><di:waypoint x="1898" y="926"/><di:waypoint x="1946" y="926"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f19_di" bpmnElement="SDD_ReleaseReview_f19"><di:waypoint x="2104" y="598"/><di:waypoint x="2152" y="598"/><di:waypoint x="2152" y="434"/><di:waypoint x="2200" y="434"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f20_di" bpmnElement="SDD_ReleaseReview_f20"><di:waypoint x="2104" y="762"/><di:waypoint x="2152" y="762"/><di:waypoint x="2152" y="434"/><di:waypoint x="2200" y="434"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f21_di" bpmnElement="SDD_ReleaseReview_f21"><di:waypoint x="2104" y="926"/><di:waypoint x="2152" y="926"/><di:waypoint x="2152" y="434"/><di:waypoint x="2200" y="434"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f22_di" bpmnElement="SDD_ReleaseReview_f22"><di:waypoint x="2246" y="434"/><di:waypoint x="2398" y="434"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f23_di" bpmnElement="SDD_ReleaseReview_f23"><di:waypoint x="2421" y="411"/><di:waypoint x="2421" y="393"/><di:waypoint x="1035" y="393"/><di:waypoint x="1035" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1673" y="371" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f24_di" bpmnElement="SDD_ReleaseReview_f24"><di:waypoint x="2444" y="434"/><di:waypoint x="2596" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2465" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f25_di" bpmnElement="SDD_ReleaseReview_f25"><di:waypoint x="2619" y="411"/><di:waypoint x="2619" y="369"/><di:waypoint x="1035" y="369"/><di:waypoint x="1035" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1772" y="347" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f26_di" bpmnElement="SDD_ReleaseReview_f26"><di:waypoint x="2642" y="434"/><di:waypoint x="2794" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2663" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f27_di" bpmnElement="SDD_ReleaseReview_f27"><di:waypoint x="2817" y="411"/><di:waypoint x="2817" y="375"/><di:waypoint x="1035" y="375"/><di:waypoint x="1035" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1871" y="353" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f28_di" bpmnElement="SDD_ReleaseReview_f28"><di:waypoint x="2840" y="434"/><di:waypoint x="2936" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2833" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f29_di" bpmnElement="SDD_ReleaseReview_f29"><di:waypoint x="3094" y="434"/><di:waypoint x="3190" y="434"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f30_di" bpmnElement="SDD_ReleaseReview_f30"><di:waypoint x="3213" y="411"/><di:waypoint x="3213" y="381"/><di:waypoint x="1035" y="381"/><di:waypoint x="1035" y="401"/>
+<bpmndi:BPMNLabel><dc:Bounds x="2069" y="359" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f31_di" bpmnElement="SDD_ReleaseReview_f31"><di:waypoint x="3236" y="434"/><di:waypoint x="3592" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="3359" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f32_di" bpmnElement="SDD_ReleaseReview_f32"><di:waypoint x="3236" y="434"/><di:waypoint x="3284" y="434"/><di:waypoint x="3284" y="106"/><di:waypoint x="3332" y="106"/>
+<bpmndi:BPMNLabel><dc:Bounds x="3229" y="248" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_ReleaseReview_f33_di" bpmnElement="SDD_ReleaseReview_f33"><di:waypoint x="3490" y="106"/><di:waypoint x="3592" y="106"/>
+</bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>

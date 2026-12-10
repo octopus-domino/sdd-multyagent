@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Approval_definitions" targetNamespace="urn:sdd:authoring">
+<bpmn:process id="SDD_Approval" name="Согласование и возврат" isExecutable="false"><bpmn:documentation>Типовой маршрут согласования одного документа двумя независимыми участниками и владельцем. Роли можно заменить. Типовой проект; настройка ролей обязательна</bpmn:documentation>
+<bpmn:laneSet id="SDD_Approval_lanes">
+<bpmn:lane id="SDD_Approval_lane0" name="Ответственный · человек"><bpmn:flowNodeRef>SDD_Approval_start</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Approval_fork</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Approval_join</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Approval_archGate</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Approval_qaGate</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Approval_owner</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Approval_gate</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Approval_done</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_Approval_lane1" name="Архитектор · человек"><bpmn:flowNodeRef>SDD_Approval_arch</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Approval_return</bpmn:flowNodeRef></bpmn:lane>
+<bpmn:lane id="SDD_Approval_lane2" name="QA · человек"><bpmn:flowNodeRef>SDD_Approval_qa</bpmn:flowNodeRef><bpmn:flowNodeRef>SDD_Approval_stop</bpmn:flowNodeRef></bpmn:lane>
+</bpmn:laneSet>
+<bpmn:startEvent id="SDD_Approval_start" name="Редакция на ревью" >
+<bpmn:outgoing>SDD_Approval_f0</bpmn:outgoing>
+</bpmn:startEvent>
+<bpmn:parallelGateway id="SDD_Approval_fork" name="Согласования" >
+<bpmn:incoming>SDD_Approval_f0</bpmn:incoming>
+<bpmn:outgoing>SDD_Approval_f1</bpmn:outgoing>
+<bpmn:outgoing>SDD_Approval_f2</bpmn:outgoing>
+</bpmn:parallelGateway>
+<bpmn:userTask id="SDD_Approval_arch" name="Согласовать" sdd:executorKind="HUMAN" sdd:roleKey="architect" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:instruction="Согласовать" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;artifact&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;archDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;archFeedback&quot;}]" sdd:outputName="Решение и замечания" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Решение и замечания</bpmn:documentation>
+<bpmn:incoming>SDD_Approval_f1</bpmn:incoming>
+<bpmn:outgoing>SDD_Approval_f3</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:userTask id="SDD_Approval_qa" name="Согласовать" sdd:executorKind="HUMAN" sdd:roleKey="qa" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:instruction="Согласовать" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;artifact&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;qaDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;qaFeedback&quot;}]" sdd:outputName="Решение и замечания" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Решение и замечания</bpmn:documentation>
+<bpmn:incoming>SDD_Approval_f2</bpmn:incoming>
+<bpmn:outgoing>SDD_Approval_f4</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:parallelGateway id="SDD_Approval_join" name="Решения" >
+<bpmn:incoming>SDD_Approval_f3</bpmn:incoming>
+<bpmn:incoming>SDD_Approval_f4</bpmn:incoming>
+<bpmn:outgoing>SDD_Approval_f5</bpmn:outgoing>
+</bpmn:parallelGateway>
+<bpmn:exclusiveGateway id="SDD_Approval_archGate" name="Архитектор согласовал?" default="SDD_Approval_f7">
+<bpmn:incoming>SDD_Approval_f5</bpmn:incoming>
+<bpmn:outgoing>SDD_Approval_f6</bpmn:outgoing>
+<bpmn:outgoing>SDD_Approval_f7</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:exclusiveGateway id="SDD_Approval_qaGate" name="QA согласовал?" default="SDD_Approval_f9">
+<bpmn:incoming>SDD_Approval_f6</bpmn:incoming>
+<bpmn:outgoing>SDD_Approval_f8</bpmn:outgoing>
+<bpmn:outgoing>SDD_Approval_f9</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:userTask id="SDD_Approval_owner" name="Утвердить" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:instruction="Утвердить" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;artifact&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;ownerDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;ownerFeedback&quot;}]" sdd:outputName="Решение и замечания" sdd:settings="{}" sdd:taskBinding="EXISTING">
+<bpmn:documentation>Выход: Решение и замечания</bpmn:documentation>
+<bpmn:incoming>SDD_Approval_f8</bpmn:incoming>
+<bpmn:outgoing>SDD_Approval_f10</bpmn:outgoing>
+</bpmn:userTask>
+<bpmn:exclusiveGateway id="SDD_Approval_gate" name="Утверждено?" default="SDD_Approval_f13">
+<bpmn:incoming>SDD_Approval_f10</bpmn:incoming>
+<bpmn:outgoing>SDD_Approval_f11</bpmn:outgoing>
+<bpmn:outgoing>SDD_Approval_f12</bpmn:outgoing>
+<bpmn:outgoing>SDD_Approval_f13</bpmn:outgoing>
+</bpmn:exclusiveGateway>
+<bpmn:endEvent id="SDD_Approval_done" name="Принято" >
+<bpmn:incoming>SDD_Approval_f11</bpmn:incoming>
+</bpmn:endEvent>
+<bpmn:endEvent id="SDD_Approval_return" name="На доработку" >
+<bpmn:incoming>SDD_Approval_f7</bpmn:incoming>
+<bpmn:incoming>SDD_Approval_f9</bpmn:incoming>
+<bpmn:incoming>SDD_Approval_f12</bpmn:incoming>
+</bpmn:endEvent>
+<bpmn:endEvent id="SDD_Approval_stop" name="Отклонено" >
+<bpmn:incoming>SDD_Approval_f13</bpmn:incoming>
+</bpmn:endEvent>
+<bpmn:sequenceFlow id="SDD_Approval_f0" sourceRef="SDD_Approval_start" targetRef="SDD_Approval_fork"/>
+<bpmn:sequenceFlow id="SDD_Approval_f1" sourceRef="SDD_Approval_fork" targetRef="SDD_Approval_arch"/>
+<bpmn:sequenceFlow id="SDD_Approval_f2" sourceRef="SDD_Approval_fork" targetRef="SDD_Approval_qa"/>
+<bpmn:sequenceFlow id="SDD_Approval_f3" sourceRef="SDD_Approval_arch" targetRef="SDD_Approval_join"/>
+<bpmn:sequenceFlow id="SDD_Approval_f4" sourceRef="SDD_Approval_qa" targetRef="SDD_Approval_join"/>
+<bpmn:sequenceFlow id="SDD_Approval_f5" sourceRef="SDD_Approval_join" targetRef="SDD_Approval_archGate"/>
+<bpmn:sequenceFlow id="SDD_Approval_f6" sourceRef="SDD_Approval_archGate" targetRef="SDD_Approval_qaGate" name="Да" sdd:condition="{&quot;field&quot;:&quot;archDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Approval_f7" sourceRef="SDD_Approval_archGate" targetRef="SDD_Approval_return" name="Замечания"/>
+<bpmn:sequenceFlow id="SDD_Approval_f8" sourceRef="SDD_Approval_qaGate" targetRef="SDD_Approval_owner" name="Да" sdd:condition="{&quot;field&quot;:&quot;qaDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Approval_f9" sourceRef="SDD_Approval_qaGate" targetRef="SDD_Approval_return" name="Замечания"/>
+<bpmn:sequenceFlow id="SDD_Approval_f10" sourceRef="SDD_Approval_owner" targetRef="SDD_Approval_gate"/>
+<bpmn:sequenceFlow id="SDD_Approval_f11" sourceRef="SDD_Approval_gate" targetRef="SDD_Approval_done" name="Да" sdd:condition="{&quot;field&quot;:&quot;ownerDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Approval_f12" sourceRef="SDD_Approval_gate" targetRef="SDD_Approval_return" name="Доработка" sdd:condition="{&quot;field&quot;:&quot;ownerDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="SDD_Approval_f13" sourceRef="SDD_Approval_gate" targetRef="SDD_Approval_stop" name="Отказ"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="SDD_Approval_diagram"><bpmndi:BPMNPlane id="SDD_Approval_plane" bpmnElement="SDD_Approval">
+<bpmndi:BPMNShape id="SDD_Approval_lane0_di" bpmnElement="SDD_Approval_lane0" isHorizontal="true"><dc:Bounds x="24" y="36" width="1970" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_lane1_di" bpmnElement="SDD_Approval_lane1" isHorizontal="true"><dc:Bounds x="24" y="200" width="1970" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_lane2_di" bpmnElement="SDD_Approval_lane2" isHorizontal="true"><dc:Bounds x="24" y="364" width="1970" height="164"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_start_di" bpmnElement="SDD_Approval_start"><dc:Bounds x="226" y="89" width="34" height="34"/>
+<bpmndi:BPMNLabel><dc:Bounds x="184" y="128" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_fork_di" bpmnElement="SDD_Approval_fork"><dc:Bounds x="418" y="83" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="376" y="134" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_arch_di" bpmnElement="SDD_Approval_arch"><dc:Bounds x="560" y="237" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_qa_di" bpmnElement="SDD_Approval_qa"><dc:Bounds x="560" y="401" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_join_di" bpmnElement="SDD_Approval_join"><dc:Bounds x="814" y="83" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="772" y="134" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_archGate_di" bpmnElement="SDD_Approval_archGate"><dc:Bounds x="1012" y="83" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="970" y="134" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_qaGate_di" bpmnElement="SDD_Approval_qaGate"><dc:Bounds x="1210" y="83" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1168" y="134" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_owner_di" bpmnElement="SDD_Approval_owner"><dc:Bounds x="1352" y="73" width="158" height="66"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_gate_di" bpmnElement="SDD_Approval_gate"><dc:Bounds x="1606" y="83" width="46" height="46"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1564" y="134" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_done_di" bpmnElement="SDD_Approval_done"><dc:Bounds x="1810" y="89" width="34" height="34"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1768" y="128" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_return_di" bpmnElement="SDD_Approval_return"><dc:Bounds x="1810" y="253" width="34" height="34"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1768" y="292" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="SDD_Approval_stop_di" bpmnElement="SDD_Approval_stop"><dc:Bounds x="1810" y="417" width="34" height="34"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1768" y="456" width="130" height="32"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="SDD_Approval_f0_di" bpmnElement="SDD_Approval_f0"><di:waypoint x="260" y="106"/><di:waypoint x="418" y="106"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f1_di" bpmnElement="SDD_Approval_f1"><di:waypoint x="464" y="106"/><di:waypoint x="512" y="106"/><di:waypoint x="512" y="270"/><di:waypoint x="560" y="270"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f2_di" bpmnElement="SDD_Approval_f2"><di:waypoint x="464" y="106"/><di:waypoint x="512" y="106"/><di:waypoint x="512" y="434"/><di:waypoint x="560" y="434"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f3_di" bpmnElement="SDD_Approval_f3"><di:waypoint x="718" y="270"/><di:waypoint x="766" y="270"/><di:waypoint x="766" y="106"/><di:waypoint x="814" y="106"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f4_di" bpmnElement="SDD_Approval_f4"><di:waypoint x="718" y="434"/><di:waypoint x="766" y="434"/><di:waypoint x="766" y="106"/><di:waypoint x="814" y="106"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f5_di" bpmnElement="SDD_Approval_f5"><di:waypoint x="860" y="106"/><di:waypoint x="1012" y="106"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f6_di" bpmnElement="SDD_Approval_f6"><di:waypoint x="1058" y="106"/><di:waypoint x="1210" y="106"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1079" y="84" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f7_di" bpmnElement="SDD_Approval_f7"><di:waypoint x="1058" y="106"/><di:waypoint x="1434" y="106"/><di:waypoint x="1434" y="270"/><di:waypoint x="1810" y="270"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1379" y="166" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f8_di" bpmnElement="SDD_Approval_f8"><di:waypoint x="1256" y="106"/><di:waypoint x="1352" y="106"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1249" y="84" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f9_di" bpmnElement="SDD_Approval_f9"><di:waypoint x="1256" y="106"/><di:waypoint x="1533" y="106"/><di:waypoint x="1533" y="270"/><di:waypoint x="1810" y="270"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1478" y="166" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f10_di" bpmnElement="SDD_Approval_f10"><di:waypoint x="1510" y="106"/><di:waypoint x="1606" y="106"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f11_di" bpmnElement="SDD_Approval_f11"><di:waypoint x="1652" y="106"/><di:waypoint x="1810" y="106"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1676" y="84" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f12_di" bpmnElement="SDD_Approval_f12"><di:waypoint x="1652" y="106"/><di:waypoint x="1731" y="106"/><di:waypoint x="1731" y="270"/><di:waypoint x="1810" y="270"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1676" y="166" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Approval_f13_di" bpmnElement="SDD_Approval_f13"><di:waypoint x="1652" y="106"/><di:waypoint x="1731" y="106"/><di:waypoint x="1731" y="434"/><di:waypoint x="1810" y="434"/>
+<bpmndi:BPMNLabel><dc:Bounds x="1676" y="248" width="110" height="20"/></bpmndi:BPMNLabel>
+</bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>
