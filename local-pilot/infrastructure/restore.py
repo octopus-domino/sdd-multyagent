@@ -135,8 +135,9 @@ def verify(volume, image, user, database, reuse_running=False):
     else:
         pod("run", "-d", "--name", name, "--network=none", "--pull=never",
             "--volume", f"{volume}:{PGDATA}:nocopy",
-            "--user", "postgres", "--entrypoint", "postgres", image,
-            "-D", PGDATA, "-c", "listen_addresses=")
+            "--user", "postgres", "--entrypoint", "/bin/sh", image,
+            "-ec", 'chmod 700 "$1"; exec postgres -D "$1" -c listen_addresses=',
+            "sdd-postgres", PGDATA)
     accepted = False
     try:
         for _ in range(60):
