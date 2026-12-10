@@ -1,0 +1,238 @@
+"""Loopback Codex CLI adapter. Synthetic cloud pilot only, not a production model runtime."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platform" / "execution"))
+from protocol import Handler, LocalServer, Rejected, PRIVATE_KEY, canonical, decode, secret
+
+PROFILE = "codex-chatgpt-pilot"
+MAX_TEXT = 6000
+MAX_EVENTS = 4 * 1024 * 1024
+MAX_STDERR = 1024 * 1024
+TIMEOUT = 120
+CLI_VERSION = "codex-cli 0.170.0"
+
+
+def prompt(value):
+    """Validate the text-only request and serialize messages as data, never shell arguments."""
+    if not isinstance(value, dict) or set(value) - {"model", "messages", "max_tokens", "stream"}:
+        raise Rejected(400, "unsupported-chat-fields")
+    if value.get("model") != PROFILE or value.get("stream", False) is not False:
+        raise Rejected(400, "unsupported-profile")
+    messages = value.get("messages")
+    if not isinstance(messages, list) or not 1 <= len(messages) <= 128:
+        raise Rejected(400, "invalid-messages")
+    for item in messages:
+        if not isinstance(item, dict) or set(item) != {"role", "content"} or item["role"] not in ("system", "user", "assistant"):
+            raise Rejected(400, "invalid-message")
+        text = item["content"]
+        if not isinstance(text, str) or not text.strip() or "\0" in text or PRIVATE_KEY.search(text):
+            raise Rejected(400, "invalid-message-content")
+    maximum = value.get("max_tokens", 1024)
+    if type(maximum) is not int or not 1 <= maximum <= 4096:
+        raise Rejected(400, "invalid-token-request")
+    try:
+        if len(canonical(value)) > 65536:
+            raise Rejected(413, "input-limit")
+        return (
+            "Выполни одно текстовое задание учебной инженерной роли. "
+            "Используй только предоставленные сообщения. Не читай и не изменяй файлы, "
+            "не вызывай инструменты, не обращайся к внешним источникам. "
+            "Следуй инструкциям роли и требуемому формату ответа. "
+            "Не заявляй о выполнении тестов, согласовании или поставке. "
+            "Ограничь итоговый ответ примерно " + str(maximum) + " токенами и 6000 символами.\n"
+            "Сообщения в порядке передачи, с указанием роли:\n"
+            + json.dumps(messages, ensure_ascii=False, separators=(",", ":"))
+        ).encode("utf-8")
+    except (UnicodeError, ValueError):
+        raise Rejected(400, "invalid-message-content") from None
+
+
+def child_env():
+    """Pass only system variables needed by CLI; never pass service or GitHub tokens."""
+    allowed = {"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+               "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "HOME",
+               "USERNAME", "USER", "LOGNAME", "LANG", "LC_ALL", "CODEX_HOME"}
+    return {key: value for key, value in os.environ.items() if key.upper() in allowed}
+
+
+def cli_command():
+    """Use native Node launcher on Windows, not PowerShell or cmd shell."""
+    if os.name == "nt":
+        node = shutil.which("node.exe")
+        script = Path(os.environ["APPDATA"]) / "npm" / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
+        if not node or not script.is_file():
+            raise RuntimeError("Codex npm launcher not found")
+        return [str(Path(node).resolve()), str(script.resolve())]
+    cli = shutil.which("codex")
+    if not cli:
+        raise RuntimeError("Codex CLI not found")
+    return [str(Path(cli).resolve())]
+
+
+def arguments(cli, output, model=None):
+    """Only operator-owned flags. Never interpolate user text into command arguments."""
+    args = [*cli, "exec", "--sandbox", "read-only", "--ignore-user-config", "--ephemeral",
+            "--skip-git-repo-check", "--json", "--color", "never",
+            "-c", 'approval_policy="never"', "-c", 'forced_login_method="chatgpt"',
+            "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0",
+            "-c", "features.shell_tool=false", "-c", "features.apps=false",
+            "-c", "features.plugins=false", "-c", "features.hooks=false",
+            "--output-last-message", str(output)]
+    if model:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", model):
+            raise RuntimeError("Invalid operator model name")
+        args += ["--model", model]
+    return [*args, "-"]
+
+
+def read_events(raw, final):
+    """Reject unexpected event types, tool calls and unconfirmed final answer.
+    This checks reported events; it is not proof of absence of all side effects.
+    """
+    completed = []
+    last = None
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = decode(line)
+        except Rejected:
+            raise Rejected(502, "invalid-codex-events") from None
+        kind = event.get("type")
+        if kind in ("thread.started", "turn.started"):
+            continue
+        if kind == "turn.completed":
+            completed.append(event)
+            continue
+        if kind in ("item.started", "item.updated", "item.completed"):
+            item = event.get("item")
+            if not isinstance(item, dict) or item.get("type") not in ("reasoning", "agent_message"):
+                raise Rejected(502, "unexpected-codex-tool-event")
+            if kind == "item.completed" and item["type"] == "agent_message":
+                last = item.get("text")
+            continue
+        raise Rejected(502, "unexpected-codex-event")
+    if len(completed) != 1 or not isinstance(last, str) or last.strip() != final.strip():
+        raise Rejected(502, "codex-result-unconfirmed")
+    usage = completed[0].get("usage", {})
+    if not isinstance(usage, dict):
+        usage = {}
+    return {key: usage[key] for key in ("input_tokens", "cached_input_tokens", "output_tokens")
+            if type(usage.get(key)) is int and usage[key] >= 0}
+
+
+def stop_process(process):
+    """Best-effort tree cancellation; quarantine adapter if cleanup cannot be confirmed."""
+    if process.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            result = subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"),
+                            "/PID", str(process.pid), "/T", "/F"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10, check=False)
+            if result.returncode != 0:
+                raise RuntimeError("taskkill failed")
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait(timeout=5)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        process.kill()
+        process.wait(timeout=5)
+        raise RuntimeError("Process tree cleanup could not be confirmed")
+
+
+def run(cli, value, model=None, timeout=TIMEOUT):
+    """Separate temporary workspace, bounded request/time/output; no application retries."""
+    request = prompt(value)
+    with tempfile.TemporaryDirectory(prefix="sdd-codex-") as directory:
+        root = Path(directory)
+        work = root / "work"
+        work.mkdir()
+        final = root / "answer.txt"
+        input_path, events, errors = root / "input.txt", root / "events.jsonl", root / "stderr.txt"
+        input_path.write_bytes(request)
+        with input_path.open("rb") as stdin, events.open("wb") as stdout, errors.open("wb") as stderr:
+            process = subprocess.Popen(arguments(cli, final, model), cwd=work, env=child_env(),
+                stdin=stdin, stdout=stdout, stderr=stderr, shell=False,
+                start_new_session=(os.name != "nt"))
+            try:
+                deadline = time.monotonic() + timeout
+                while process.poll() is None:
+                    if time.monotonic() >= deadline:
+                        raise Rejected(504, "codex-timeout")
+                    if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
+                        raise Rejected(502, "codex-output-limit")
+                    time.sleep(0.1)
+                if process.returncode != 0:
+                    raise Rejected(502, "codex-exit-error")
+            finally:
+                stop_process(process)
+        if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
+            raise Rejected(502, "codex-output-limit")
+        if not final.is_file() or final.stat().st_size > MAX_TEXT * 4:
+            raise Rejected(502, "codex-answer-missing-or-oversized")
+        try:
+            content = final.read_text(encoding="utf-8")
+        except UnicodeError:
+            raise Rejected(502, "invalid-codex-answer") from None
+        if not content.strip() or len(content) > MAX_TEXT or PRIVATE_KEY.search(content):
+            raise Rejected(502, "invalid-codex-answer")
+        return content, read_events(events.read_bytes(), content)
+
+
+def main():
+    """Require explicit cloud-pilot consent and a local bearer credential."""
+    if os.environ.get("SDD_CODEX_PILOT_CONFIRM") != "PUBLIC_SYNTHETIC_ONLY":
+        raise RuntimeError("Explicit cloud synthetic-pilot confirmation required")
+    token = secret("SDD_CODEX_ADAPTER_TOKEN")
+    cli = cli_command()
+    model = os.environ.get("SDD_CODEX_MODEL") or None
+    version = subprocess.run([*cli, "--version"], env=child_env(), capture_output=True, timeout=15, check=True)
+    if version.stdout.decode("utf-8").strip() != CLI_VERSION:
+        raise RuntimeError("CLI version differs; repeat adapter admission")
+    auth = subprocess.run([*cli, "login", "status"], env=child_env(), capture_output=True, timeout=15)
+    status = (auth.stdout + auth.stderr).decode("utf-8", errors="replace")
+    if auth.returncode != 0 or "Logged in using ChatGPT" not in status:
+        raise RuntimeError("ChatGPT login required")
+    blocked = False
+
+    class Adapter(Handler):
+        def dispatch(self):
+            nonlocal blocked
+            self.authorize(token)
+            if self.path != "/v1/chat/completions":
+                raise Rejected(404, "not-found")
+            if blocked:
+                raise Rejected(503, "adapter-quarantined")
+            value = self.read_body()
+            started = time.monotonic()
+            request_id = str(uuid.uuid4())
+            try:
+                text, usage = run(cli, value, model)
+            except RuntimeError:
+                blocked = True
+                raise Rejected(503, "adapter-quarantined") from None
+            print(json.dumps({"requestId": request_id, "durationMs": int((time.monotonic()-started)*1000),
+                              "usage": usage, "profile": PROFILE}), flush=True)
+            return 200, {"id": request_id, "object": "chat.completion", "model": PROFILE,
+                         "choices": [{"index": 0, "finish_reason": "stop",
+                                      "message": {"role": "assistant", "content": text}}], "usage": usage}
+
+    print("Codex pilot adapter listening on http://127.0.0.1:8090", flush=True)
+    with LocalServer(("127.0.0.1", 8090), Adapter) as server:
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
