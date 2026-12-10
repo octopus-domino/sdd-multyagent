@@ -45,6 +45,14 @@
 <bpmn:serviceTask id="finish" name="Сохранить комплект выпуска" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.publish" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;releaseTask&quot;},{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;releasePackage&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskRevision&quot;,&quot;target&quot;:&quot;releaseRevision&quot;},{&quot;port&quot;:&quot;resultRef&quot;,&quot;target&quot;:&quot;finalPackage&quot;}]" sdd:outputName="Сохранить комплект выпуска"/>
 <bpmn:endEvent id="done" />
 <bpmn:endEvent id="stop" />
+<bpmn:serviceTask id="design_adr" name="ADR" sdd:executorKind="AGENT" sdd:roleKey="architect" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;architectTask&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;approvedReq&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;adr&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;design_adrOutcome&quot;}]" sdd:outputName="ADR"/>
+<bpmn:serviceTask id="design_model" name="Архитектурная модель" sdd:executorKind="AGENT" sdd:roleKey="architect" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;architectTask&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;adr&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;model&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;design_modelOutcome&quot;}]" sdd:outputName="Архитектурная модель"/>
+<bpmn:serviceTask id="design_api" name="OpenAPI" sdd:executorKind="AGENT" sdd:roleKey="architect" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;architectTask&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;model&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;api&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;design_apiOutcome&quot;}]" sdd:outputName="OpenAPI"/>
+<bpmn:serviceTask id="design_qa" name="План тестирования" sdd:executorKind="AGENT" sdd:roleKey="qa" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;qaTask&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;api&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;testPlan&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;design_qaOutcome&quot;}]" sdd:outputName="План тестирования"/>
+<bpmn:serviceTask id="design_sdet" name="Контрактные тесты" sdd:executorKind="AGENT" sdd:roleKey="sdet" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;sdetTask&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;testPlan&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;contractTests&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;design_sdetOutcome&quot;}]" sdd:outputName="Контрактные тесты"/>
+<bpmn:userTask id="design_gate_review" name="G-DESIGN (fixture)" sdd:executorKind="HUMAN" sdd:roleKey="architect" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;contractTests&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;designDecision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;designFeedback&quot;}]" sdd:outputName="G-DESIGN (fixture)"/>
+<bpmn:exclusiveGateway id="design_gate" default="design_stop"/>
+<bpmn:serviceTask id="runbook" name="Руководство сопровождения" sdd:executorKind="AGENT" sdd:roleKey="operations" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;operationsTask&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;releaseDraft&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;runbookDraft&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;runbookOutcome&quot;}]" sdd:outputName="Руководство сопровождения"/>
 <bpmn:sequenceFlow id="f_0" sourceRef="start" targetRef="read_story"/>
 <bpmn:sequenceFlow id="f_1" sourceRef="read_story" targetRef="create_req"/>
 <bpmn:sequenceFlow id="f_2" sourceRef="create_req" targetRef="draft_req"/>
@@ -75,7 +83,15 @@
 <bpmn:sequenceFlow id="f_27" sourceRef="review_plan" targetRef="plan_gate"/>
 <bpmn:sequenceFlow id="f_28" sourceRef="plan_gate" targetRef="create_roles" sdd:condition="{&quot;field&quot;:&quot;planDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
 <bpmn:sequenceFlow id="f_29" sourceRef="plan_gate" targetRef="draft_plan"/>
-<bpmn:sequenceFlow id="f_30" sourceRef="create_roles" targetRef="checkout"/>
+<bpmn:sequenceFlow id="extra_0" sourceRef="create_roles" targetRef="design_adr"/>
+<bpmn:sequenceFlow id="extra_1" sourceRef="design_adr" targetRef="design_model"/>
+<bpmn:sequenceFlow id="extra_2" sourceRef="design_model" targetRef="design_api"/>
+<bpmn:sequenceFlow id="extra_3" sourceRef="design_api" targetRef="design_qa"/>
+<bpmn:sequenceFlow id="extra_4" sourceRef="design_qa" targetRef="design_sdet"/>
+<bpmn:sequenceFlow id="extra_5" sourceRef="design_sdet" targetRef="design_gate_review"/>
+<bpmn:sequenceFlow id="design_review_flow" sourceRef="design_gate_review" targetRef="design_gate"/>
+<bpmn:sequenceFlow id="design_ok" sourceRef="design_gate" targetRef="checkout" sdd:condition="{&quot;field&quot;:&quot;designDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="design_stop" sourceRef="design_gate" targetRef="stop"/>
 <bpmn:sequenceFlow id="f_31" sourceRef="checkout" targetRef="develop"/>
 <bpmn:sequenceFlow id="f_32" sourceRef="develop" targetRef="commit"/>
 <bpmn:sequenceFlow id="f_33" sourceRef="commit" targetRef="pr"/>
@@ -96,7 +112,8 @@
 <bpmn:sequenceFlow id="f_48" sourceRef="pr_gate" targetRef="stop"/>
 <bpmn:sequenceFlow id="f_49" sourceRef="return_dev" targetRef="develop"/>
 <bpmn:sequenceFlow id="f_50" sourceRef="close_dev" targetRef="release"/>
-<bpmn:sequenceFlow id="f_51" sourceRef="release" targetRef="release_review"/>
+<bpmn:sequenceFlow id="f_51" sourceRef="release" targetRef="runbook"/>
+<bpmn:sequenceFlow id="runbook_flow" sourceRef="runbook" targetRef="release_review"/>
 <bpmn:sequenceFlow id="f_52" sourceRef="release_review" targetRef="release_gate"/>
 <bpmn:sequenceFlow id="f_53" sourceRef="release_gate" targetRef="finish" sdd:condition="{&quot;field&quot;:&quot;releaseDecision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
 <bpmn:sequenceFlow id="f_54" sourceRef="release_gate" targetRef="stop"/>

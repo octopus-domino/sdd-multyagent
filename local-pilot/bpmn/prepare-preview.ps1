@@ -1,6 +1,6 @@
 # Isolated BPMN authoring preview. No Java/DB/Podman restart and no model call.
 [CmdletBinding()]
-param([switch]$InstallDependencies)
+param([switch]$InstallDependencies,[switch]$BuildOnly)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
@@ -8,7 +8,7 @@ try {
     if ((git branch --show-current).Trim() -cne 'candidate/bpmn-modeler-m1') { throw 'Use the dedicated candidate/bpmn-modeler-m1 branch.' }
     $dirty=@(git status --porcelain --untracked-files=no -- platform/workspace architecture/bpmn local-pilot/bpmn)
     if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) { throw 'Tracked preview sources differ. Inspect changes before building.' }
-    if (Get-NetTCPConnection -LocalPort 5174 -State Listen -ErrorAction SilentlyContinue) { throw 'Preview port 5174 is already occupied. Do not stop unknown processes.' }
+    if (-not $BuildOnly -and (Get-NetTCPConnection -LocalPort 5174 -State Listen -ErrorAction SilentlyContinue)) { throw 'Preview port 5174 is already occupied. Do not stop unknown processes.' }
     if ((Get-PSDrive -Name ([IO.Path]::GetPathRoot($root).Substring(0,1))).Free -lt 1GB) { throw 'Less than 1 GiB free before npm preparation.' }
     Get-Command node.exe,npm.cmd,python.exe -ErrorAction Stop | Out-Null
     cmd.exe /d /c 'python.exe -B local-pilot/bpmn/check-templates.py 2>&1'
@@ -31,6 +31,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Preview TypeScript/build failed. Running v3 is unchanged.' }
         if (-not (Test-Path 'dist-bpmn-preview\bpmn-preview.html')) { throw 'Preview HTML missing.' }
         Write-Host 'PASS: BPMN preview build and tests. Existing dist/JAR/services unchanged.'
+        if ($BuildOnly) { return }
         Write-Host 'Open http://127.0.0.1:5174/bpmn-preview.html after the preview server starts.'
         Write-Host 'Only synthetic authoring. No publishing or execution; Ctrl+C stops only this preview server.'
         & npm.cmd run bpmn:serve

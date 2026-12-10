@@ -44,6 +44,7 @@ class BpmnConveyorTest {
     }
     private static final class FakeProviders implements Provider {
         final List<String> operations=new ArrayList<>();
+        final Set<String> agentRoles=new LinkedHashSet<>();
         final Map<String,String> tasks=new LinkedHashMap<>();
         final Map<String,String> results=new LinkedHashMap<>();
         final List<String> builds=new ArrayList<>(),scans=new ArrayList<>();
@@ -61,11 +62,13 @@ class BpmnConveyorTest {
                     yield Map.of("taskId",id);
                 }
                 case "agent.execute"->{
+                    agentRoles.add(n.role());assertNotNull(tasks.get(in.get("task")),"agent task must exist");
                     String value=switch(n.role()){
                         case "analyst"->"draft requirements";
                         case "lead"->"decompose "+in.get("inputs");
                         case "developer"->"code "+in.get("inputs");
                         case "devops"->"release package "+in.get("inputs");
+                        case "architect","qa","sdet","operations"->n.role()+" result "+in.get("inputs");
                         default->throw new AssertionError("unexpected fixture role");
                     };
                     yield Map.of("artifact",value,"outcome","COMPLETED");
@@ -120,8 +123,11 @@ class BpmnConveyorTest {
         var deployment=engine.getRepositoryService().createDeployment().addString(key+".bpmn20.xml",compiled.xml()).deploy();
         return engine.getRepositoryService().createProcessDefinitionQuery().deploymentId(deployment.getId()).singleResult().getId();
     }
-    private static Map<String,Object> startVars(){return vars(Map.of("storyId","story-1","reqTitle","requirements",
-        "planTitle","decomposition","context","fixture knowledge","baseSha","base","workInput","initial","releaseTask","devops-task"));}
+    private static Map<String,Object> startVars(){return vars(Map.ofEntries(
+        Map.entry("storyId","story-1"),Map.entry("reqTitle","requirements"),Map.entry("planTitle","decomposition"),
+        Map.entry("context","fixture knowledge"),Map.entry("baseSha","base"),Map.entry("workInput","initial"),
+        Map.entry("releaseTask","devops-task"),Map.entry("architectTask","architect-task"),Map.entry("qaTask","qa-task"),
+        Map.entry("sdetTask","sdet-task"),Map.entry("operationsTask","operations-task")));}
     private static Task task(ProcessEngine engine,String pid,String key){
         Task t=engine.getTaskService().createTaskQuery().processInstanceId(pid).taskDefinitionKey(key).singleResult();assertNotNull(t,key);return t;
     }
@@ -148,7 +154,9 @@ class BpmnConveyorTest {
             complete(engine,pid,"owner_req","analyst-human",Map.of("ownerDecision","APPROVE","ownerFeedback","ok"));
             assertTrue(providers.results.containsKey("req-task"));assertTrue(providers.tasks.containsKey("plan-task"));
             complete(engine,pid,"review_plan","lead-human",Map.of("acceptedPlan",get(engine,pid,"planDraft"),"planDecision","APPROVE","planFeedback","ok"));
-            assertTrue(providers.tasks.containsKey("developer-task"));assertEquals(1,providers.prs);
+            assertTrue(providers.tasks.containsKey("developer-task"));assertEquals(0,providers.prs);
+            complete(engine,pid,"design_gate_review","architect-human",Map.of("designDecision","APPROVE","designFeedback","ok"));
+            assertEquals(1,providers.prs);
             complete(engine,pid,"pr_review","peer-human",Map.of("prHumanDecision","REWORK","prHumanFeedback","fix rounding"));
             assertTrue(providers.returnedDev);assertEquals(2,providers.prs);assertFalse(providers.results.containsKey("developer-task"));
             assertEquals(List.of("commit-1","commit-2"),providers.builds);assertEquals(providers.builds,providers.scans);
@@ -158,6 +166,7 @@ class BpmnConveyorTest {
             assertNull(engine.getRuntimeService().createProcessInstanceQuery().processInstanceId(pid).singleResult());
             assertNotNull(providers.results.get("devops-task"));
             assertEquals(2,providers.reviewEvents);assertEquals(8,providers.tasks.size());
+            assertEquals(Set.of("analyst","architect","lead","developer","qa","sdet","devops","operations"),providers.agentRoles);
             System.out.println("PASS: real Flowable conveyor, synthetic providers: edit/rework, parallel approvals, decomposition, rejected PR, rework, acceptance, release preparation.");
         }finally{engine.close();}
     }
