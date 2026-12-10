@@ -94,12 +94,41 @@ public final class ArtifactValidation {
             request.putObject("files").put("bundle.json",raw);
             if(Input.utf8Bytes(request.toString())>Input.MAX_BYTES) return failed(run,"ARTIFACT-SIZE","Запрос превышает лимит.");
             JsonNode response=client.post(settings.toolEndpoint(),"/v1/tools/validate",request,settings.artifactValidateToken(),235).body();
-            return verified(run,response,receipt,Workflow.hash(raw));
+            Workflow.Validation result=verified(run,response,receipt,Workflow.hash(raw));
+            return explainArchitecturePatterns(candidate,result);
         } catch(IOException error) {
             return failed(run,"ARTIFACT-JSON","Ответ должен быть одним корректным JSON-объектом без повторных ключей.");
         } catch(ApiError error) {
             return failed(run,"ARTIFACT-DEPENDENCY","Исполнитель проверок недоступен или отверг запрос.");
         }
+    }
+
+    /** Дополнительная диагностика оркестратора только после подтверждённого FAIL.
+     * Исходная квитанция, её статус и хеши не изменяются; значения недоверенных полей не выводятся. */
+    Workflow.Validation explainArchitecturePatterns(JsonNode candidate,Workflow.Validation result) {
+        if(!"FAIL".equals(result.status())||result.receiptId()==null||!"architecture".equals(candidate.path("stepId").asText())
+                ||result.checks().stream().noneMatch(c->"SCHEMA-pattern".equals(c.ruleId())&&"architecture-model.json".equals(c.location())))
+            return result;
+        try {
+            JsonNode model=parse(candidate.path("files").path("architecture-model.json").asText());
+            List<Workflow.ValidationCheck> checks=new ArrayList<>(result.checks());
+            for(var entry:Map.of("systems",List.of("id"),"services",List.of("id","system"),
+                    "interfaces",List.of("id","from","to","operationId"),"relationships",List.of("from","to")).entrySet()) {
+                JsonNode rows=model.path(entry.getKey());
+                if(!rows.isArray())continue;
+                for(int i=0;i<rows.size();i++)for(String field:entry.getValue()) {
+                    JsonNode value=rows.get(i).get(field);
+                    if(value==null||!value.isTextual())continue;
+                    String pattern="operationId".equals(field)?"^[A-Za-z][A-Za-z0-9_]{0,127}$":"^[A-Z][A-Z0-9_]{2,63}$";
+                    if(!value.asText().matches(pattern)&&checks.size()<80)
+                        checks.add(new Workflow.ValidationCheck("ARCH-ID-DETAIL","orchestrator","FAIL",
+                            "architecture-model.json#/"+entry.getKey()+"/"+i+"/"+field,
+                            "Ожидается "+pattern+"; исправьте также все ссылки на идентификатор."));
+                }
+            }
+            return new Workflow.Validation(result.receiptId(),result.snapshotSha256(),result.policySha256(),
+                result.bundleSha256(),result.status(),List.copyOf(checks));
+        } catch(IOException error) { return result; }
     }
 
     /** Проверяет обязательный отчёт и точную привязку к пакету и политике. */
