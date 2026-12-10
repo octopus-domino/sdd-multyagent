@@ -6,7 +6,7 @@ pilot:
       - id: submitter
         token: ${SDD_ORCHESTRATOR_SUBMIT_TOKEN}
         scope: demo
-        permissions: ["read", "create", "note", "consult:analyst"]
+        permissions: ["read", "note", "consult:analyst"]
       - id: design-approver
         token: ${SDD_ORCHESTRATOR_DESIGN_TOKEN}
         scope: demo
@@ -46,7 +46,7 @@ pilot:
       - id: product-owner
         token: ${SDD_APPROVAL_PRODUCT_TOKEN}
         scope: demo
-        permissions: ["read", "note", "approve:product"]
+        permissions: ["read", "create", "note", "approve:product"]
       - id: independent-developer
         token: ${SDD_APPROVAL_PEER_TOKEN}
         scope: demo

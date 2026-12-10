@@ -130,6 +130,23 @@ public class ApprovalStore {
             ORDER BY a.run_id LIMIT 30 OFFSET ?
             """,(r,i)->r.getObject(1,UUID.class),scope,digest,actor,offset);
     }
+    /** Exact pending review, restricted to assigned analyst and current workflow. */
+    public List<UUID> initialReviewRuns(String scope,String actor,String digest,int offset) {
+        return jdbc.query("""
+            SELECT r.id FROM orchestration.run r
+            JOIN orchestration.approval_state a ON a.scope=r.scope AND a.run_id=r.id
+            JOIN orchestration.approval_policy p ON p.scope=a.scope AND p.id=CAST(a.state->>'policyId' AS uuid)
+            WHERE r.scope=? AND r.status='WAITING_HUMAN' AND r.version=a.synced_run_version
+              AND r.state->>'workflowSha256'=? AND r.state->>'graphVersion'='4'
+              AND r.state->>'step'='0' AND r.state->>'stageGate'='false'
+              AND r.state->'current'->0->>'stepId'='requirements'
+              AND p.config->'assignees'->>'analyst'=?
+              AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.state->'decisions') d
+                  WHERE d->>'decision'='REVIEWED' AND d->>'evidenceRef'=
+                    'artifact:requirements:'||(r.state->'current'->0->>'attempt')||':'||(r.state->'current'->0->>'sha256'))
+            ORDER BY r.id LIMIT 30 OFFSET ?
+            """,(row,i)->row.getObject(1,UUID.class),scope,digest,actor,offset);
+    }
     /** Очередь восстановления/таймеров; старые проверенные записи постепенно сдвигаются. */
     public List<UUID> dueRuns(String scope,UUID after,String digest) {
         return jdbc.query("""

@@ -125,7 +125,12 @@ public class ApprovalEngine {
         if(store.state(scope,run.id())!=null)throw new IllegalStateException("approval-binding-exists");
         State initial=new State(policy,List.of(),Map.of(),true);
         store.event(scope,run.id(),null,"BOUND","system",null,Map.of("policyId",policy));
-        if(run.graphVersion()==3)initial=reconcile(scope,run,initial);
+        if(run.graphVersion()==4) {
+            Policy pinned=store.policy(scope,policy);
+            if(!run.creator().equals(pinned.config().assignees().get("product")))
+                throw new ApiError(HttpStatus.FORBIDDEN,"story-product-owner-required");
+        }
+        if(run.graphVersion()>=3)initial=reconcile(scope,run,initial);
         store.save(scope,run.id(),null,initial,run.version());
     }
     /** Автоматическая и ручная синхронизация используют тот же путь. */
@@ -152,7 +157,7 @@ public class ApprovalEngine {
 
     /** Reused identical approved rounds also release the artifact, without creating a fake human decision. */
     private void releaseApproved(String scope,Workflow.Run run,State state) {
-        if(run.graphVersion()!=3||run.status()!=Workflow.Status.WAITING_HUMAN||run.stageGate()
+        if(run.graphVersion()<3||run.status()!=Workflow.Status.WAITING_HUMAN||run.stageGate()||"REVIEW".equals(run.approvalPhase())
             ||state.activeKeys().isEmpty()
             ||state.activeKeys().values().stream().anyMatch(key->!"APPROVED".equals(state.round(key).status())))return;
         requirePassed(scope,run);
@@ -202,6 +207,10 @@ public class ApprovalEngine {
             catch(IllegalArgumentException|NullPointerException e){throw ApiError.unavailable("approval-policy-assignees-unavailable");}
         }
         var revisions=artifacts.revisions(run,policy,state.securityImpact());
+        // Primary analyst review is a distinct human checkpoint, not a Flowable approval.
+        // Do not open the architect/QA round until the analyst explicitly submits the revision.
+        if("REVIEW".equals(run.approvalPhase()))revisions=revisions.stream()
+            .filter(r->!"requirements".equals(r.unit().key())).toList();
         Map<String,ApprovalGraph.Revision> current=new LinkedHashMap<>();
         revisions.forEach(r->current.put(r.unit().key(),r));
         Map<String,UUID> keys=new LinkedHashMap<>();
@@ -234,7 +243,7 @@ public class ApprovalEngine {
             }
             Round prior=state.rounds().stream().filter(r->r.policyId().equals(policy.id())&&
                 r.revision().unit().key().equals(key)&&r.revision().revisionSha256().equals(revision.revisionSha256())&&
-                (run.graphVersion()==3?"APPROVED".equals(r.status()):List.of("APPROVED","REWORK","REJECT").contains(r.status()))).reduce((a,b)->b).orElse(null);
+                (run.graphVersion()>=3?"APPROVED".equals(r.status()):List.of("APPROVED","REWORK","REJECT").contains(r.status()))).reduce((a,b)->b).orElse(null);
             if(prior!=null) {
                 Round reused=prior.rebind(revision);state=state.replace(reused);keys.put(key,reused.id());
                 store.event(scope,run.id(),reused.id(),"REUSED_IDENTICAL","system",null,Map.of("artifact",key,"status",reused.status()));
@@ -365,7 +374,7 @@ public class ApprovalEngine {
         }
         State updated=state.replace(changed);
         store.save(actor.scope(),id,old,updated,run.version());
-        if(run.graphVersion()==3) {
+        if(run.graphVersion()>=3) {
             // The final owner completion releases exactly this artifact, not the next stage.
             if("APPROVED".equals(changed.status())) {
                 releaseApproved(actor.scope(),run,updated);
@@ -441,7 +450,7 @@ public class ApprovalEngine {
     @Transactional
     public void requireInputs(String scope,Workflow.Run run) {
         runtime.requireWorkflow(run);
-        if(run.graphVersion()==3) {
+        if(run.graphVersion()>=3) {
             require(run.status()==Workflow.Status.READY,"approval-run-conflict");
             verifyAvailableMaterials(run);
             requirePassed(scope,run);
@@ -452,7 +461,7 @@ public class ApprovalEngine {
     @Transactional(readOnly=true)
     public void requireRequirementsEditor(Access.Identity actor,Workflow.Run run) {
         runtime.requireWorkflow(run);actor.require("approve:analyst");
-        require(run.graphVersion()==3&&run.stage()==Workflow.Stage.DESIGN
+        require(run.graphVersion()>=3&&run.stage()==Workflow.Stage.DESIGN
             &&(run.status()==Workflow.Status.WAITING_HUMAN||run.status()==Workflow.Status.BLOCKED)
             &&!run.current().isEmpty()&&"requirements".equals(run.current().getFirst().stepId())
             &&run.attempts()<Workflow.MAX_ATTEMPTS,"requirements-edit-state");
@@ -464,9 +473,27 @@ public class ApprovalEngine {
             throw new ApiError(HttpStatus.FORBIDDEN,"requirements-editor-forbidden");
     }
 
+    /** Pending primary reviews are assigned by the pinned requirements owner, not by the browser. */
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> initialReviews(Access.Identity actor,int offset) {
+        if(!actor.permissions().contains("approve:analyst"))return List.of();
+        store.scope(actor.scope());List<Map<String,Object>> rows=new ArrayList<>();
+        for(UUID id:store.initialReviewRuns(actor.scope(),actor.id(),runtime.workflowDigest(),offset)) {
+            Workflow.Run run=runs.get(actor.scope(),id);
+            if(!"REVIEW".equals(run.approvalPhase()))continue;
+            Stored saved=store.state(actor.scope(),id);
+            if(saved==null||saved.syncedRunVersion()!=run.version())continue;
+            Policy pinned=store.policy(actor.scope(),saved.state().policyId());
+            if(!actor.id().equals(pinned.config().assignees().get("analyst")))continue;
+            rows.add(Map.of("runId",id,"storyId",run.storyId(),"attempt",run.current().getFirst().attempt()));
+        }
+        return List.copyOf(rows);
+    }
+
     /** Обязательное условие G-DESIGN, QA_PASS, G-IMPLEMENT и G-RELEASE. */
     @Transactional
     public void requirePassed(String scope,Workflow.Run run) {
+        if(run.graphVersion()==4&&!run.current().isEmpty())require(run.requirementsReviewed(),"requirements-review-required");
         store.scope(scope);Stored saved=store.state(scope,run.id());
         require(saved!=null&&saved.syncedRunVersion()==run.version(),"approval-sync-required");
         State state=saved.state();Policy policy=store.policy(scope,state.policyId());

@@ -66,6 +66,12 @@ public final class ApprovalController {
     public Map<String,Object> inbox(@RequestParam(defaultValue="0") int offset,@RequestParam(defaultValue="0") int eventOffset,HttpServletRequest request) {
         return engine.inbox(identity(request),page(offset),page(eventOffset));
     }
+    /** Personal primary review queue, separate from Flowable approval tasks. */
+    @GetMapping("/reviews")
+    public Map<String,Object> reviews(@RequestParam(defaultValue="0") int offset,HttpServletRequest request) {
+        var rows=engine.initialReviews(identity(request),page(offset));
+        return Map.of("rows",rows,"hasNext",rows.size()==30);
+    }
     /** Состояние согласования истории. */
     @GetMapping("/runs/{id}")
     public Map<String,Object> view(@PathVariable UUID id,@RequestParam(defaultValue="0") int offset,HttpServletRequest request) {

@@ -59,7 +59,7 @@ public class OrchestratorController {
     @ResponseStatus(HttpStatus.CREATED)
     @org.springframework.transaction.annotation.Transactional
     public Map<String,Object> create(HttpServletRequest request) {
-        Access.Identity actor=identity(request,"create");
+        Access.Identity actor=identity(request,"create");actor.require("approve:product");
         ObjectNode body=Input.read(request,mapper);
         Input.only(body,"storyId","service","story","query","externalApprovalRequired");
         JsonNode external=body.get("externalApprovalRequired");
@@ -103,7 +103,7 @@ public class OrchestratorController {
         String action=Input.text(body,"decision",16);
         actor.require(action.startsWith("QA_")?"qa:IMPLEMENT":"gate:"+current.stage().name());
         checkVersion(current,body);
-        if(current.status()!=Workflow.Status.WAITING_HUMAN||(current.graphVersion()==3&&!current.stageGate()))
+        if(current.status()!=Workflow.Status.WAITING_HUMAN||(current.graphVersion()>=3&&!current.stageGate()))
             throw new ApiError(HttpStatus.CONFLICT,"gate-conflict");
         String decision=action;
         JsonNode classification=body.get("architectureReviewRequired");
