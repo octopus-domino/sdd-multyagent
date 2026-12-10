@@ -7,12 +7,12 @@
 В отдельной PowerShell сессии из C:\sandpr\sdd-multyagent:
 
 ```powershell
-cmd.exe /d /c "git fetch origin candidate/bpmn-modeler-m1 2>&1"
-git switch --track origin/candidate/bpmn-modeler-m1
+git switch main
+cmd.exe /d /c "git pull --ff-only origin main 2>&1"
 .\local-pilot\bpmn\prepare-preview.ps1 -InstallDependencies
 ```
 
-Если ветка уже создана локально — git switch candidate/bpmn-modeler-m1, затем git pull --ff-only origin candidate/bpmn-modeler-m1. Не применять force/reset. Скрипт проверяет семь XML, запускает npm tests, TypeScript и отдельный Vite build в dist-bpmn-preview. Только при явном -InstallDependencies и отсутствии зависимостей выполняется npm install (synthetic internet-enabled pilot only). Изолированный static preview на 5174 без proxy; не использовать npm install из закрытого контура. Исходный dist, JAR, процессы, БД, образы и старые задачи не изменяются. В отдельной вкладке браузера http://127.0.0.1:5174/bpmn-preview.html. Остановка Ctrl+C в терминале preview. Логотип bpmn.io сохраняется.
+Кандидат слит в main по решению владельца; рабочий стенд не изменён. Не применять force/reset. Скрипт проверяет семь XML, запускает npm tests, TypeScript и отдельный Vite build в dist-bpmn-preview. Только при явном -InstallDependencies и отсутствии зависимостей выполняется npm install (synthetic internet-enabled pilot only). Изолированный static preview на 5174 без proxy; не использовать npm install из закрытого контура. Исходный dist, JAR, процессы, БД, образы и старые задачи не изменяются. В отдельной вкладке браузера http://127.0.0.1:5174/bpmn-preview.html. Остановка Ctrl+C в терминале preview. Логотип bpmn.io сохраняется.
 
 ## Сценарий M1
 

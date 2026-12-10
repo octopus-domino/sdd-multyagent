@@ -17,12 +17,12 @@ C. Допуск рабочей команды: проверка прав/изо�
 Из существующего repo (Windows PowerShell):
 ```powershell
 cd C:\sandpr\sdd-multyagent
-cmd.exe /d /c "git fetch origin candidate/bpmn-modeler-m1 2>&1"
-git switch --track origin/candidate/bpmn-modeler-m1
+git switch main
+cmd.exe /d /c "git pull --ff-only origin main 2>&1"
 .\local-pilot\bpmn\deploy-conveyor.ps1 -InstallDependencies
 ```
 
-Если локальная ветка уже существует, git switch candidate/bpmn-modeler-m1 и git pull --ff-only origin candidate/bpmn-modeler-m1. Не сбрасывать чужие изменения. -InstallDependencies явно разрешает npm install только в разрешённой интернет-среде, без lifecycle scripts, с pinned direct dependency. После первого успешного разрешения зафиксировать и проверить lockfile. Повторный запуск без этого флага использует существующие пакеты. -NoPreview завершает автоматические тесты без HTTP-сервера. Скрипт выполняет проверку семи схем, npm tests и TypeScript build отдельного preview, Maven offline test (в том числе BpmnConveyorTest), проверку свежего Surefire XML и формирует evidence JSON в %LOCALAPPDATA%\SDD-LocalPilot\bpmn-evidence. Открыть http://127.0.0.1:5174/bpmn-preview.html для пользовательской проверки, остановить Ctrl+C. Действующие dist/JAR, PostgreSQL, WSL, Podman, 8086–8095 и все старые runs не заменяются. Не расходуются токены модели.
+Кандидат слит в main по решению владельца. Слияние не означает допуск рабочего развёртывания. Не сбрасывать чужие изменения. -InstallDependencies явно разрешает npm install только в разрешённой интернет-среде, без lifecycle scripts, с pinned direct dependency. После первого успешного разрешения зафиксировать и проверить lockfile. Повторный запуск без этого флага использует существующие пакеты. -NoPreview завершает автоматические тесты без HTTP-сервера. Скрипт выполняет проверку семи схем, npm tests и TypeScript build отдельного preview, Maven offline test (в том числе BpmnConveyorTest), проверку свежего Surefire XML и формирует evidence JSON в %LOCALAPPDATA%\SDD-LocalPilot\bpmn-evidence. Открыть http://127.0.0.1:5174/bpmn-preview.html для пользовательской проверки, остановить Ctrl+C. Действующие dist/JAR, PostgreSQL, WSL, Podman, 8086–8095 и все старые runs не заменяются. Не расходуются токены модели.
 
 Read-only проверка каталога областей установленного Kaneo: python.exe -B local-pilot/bpmn/read-kaneo-areas.py (при необходимости ввод ключа скрыто; не отправлять его в чат). Никаких записей. M1 localStorage — только учебные черновики, не совместное хранение. Preview не запускает процессы; интеграционный тест исполняет отдельную тестовую BPMN, а не экспорт пользователя из UI. Импорт всех семи схем и round-trip реальным bpmn-js — обязательная браузерная приёмка. 
 

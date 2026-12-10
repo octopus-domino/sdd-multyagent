@@ -6,7 +6,7 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
 try {
-    if ((git branch --show-current).Trim() -cne 'candidate/bpmn-modeler-m1') { throw 'Use candidate/bpmn-modeler-m1.' }
+    if ((git branch --show-current).Trim() -cnotin @('main','candidate/bpmn-modeler-m1')) { throw 'Use main or the dedicated BPMN candidate branch.' }
     $dirty=@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot/bpmn)
     if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) { throw 'Tracked candidate source differs.' }
     Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe -ErrorAction Stop | Out-Null
