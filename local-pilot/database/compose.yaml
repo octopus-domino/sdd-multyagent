@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg16-bookworm
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: sdd_knowledge_test
+      POSTGRES_PASSWORD: ${SDD_PILOT_PG_ADMIN_PASSWORD:?Set a local password}
+      SDD_KNOWLEDGE_DB_PASSWORD: ${SDD_KNOWLEDGE_DB_PASSWORD:?Set a local password}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pilot_pgdata:/var/lib/postgresql/data
+      - ./init-knowledge.sql:/docker-entrypoint-initdb.d/010-knowledge.sql:ro
+      - ../../database/knowledge/001-init.sql:/sdd/knowledge-init.sql:ro
+    restart: "no"
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$SDD_KNOWLEDGE_DB_PASSWORD\" psql -h 127.0.0.1 -U knowledge_app -d sdd_knowledge_test -Atqc 'SELECT count(*) FROM knowledge.document' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+volumes:
+  pilot_pgdata:
