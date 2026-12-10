@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Requirements_Definitions" targetNamespace="urn:sdd:process:design">
+<bpmn:definitions xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Requirements_Definitions" targetNamespace="urn:sdd:process:design">
 <bpmn:process id="SDD_Requirements" name="P01–P02 — подготовка и согласование ТЗ" isExecutable="false"><bpmn:documentation>Обязательный сценарий: человек-аналитик работает с постановкой до формального согласования. Декомпозиция не начинается до итогового ТЗ. Независимые согласующие из ранее принятой матрицы — архитектор и QA; аналитик утверждает.</bpmn:documentation>
 <bpmn:laneSet id="SDD_Requirements_lanes">
 <bpmn:lane id="SDD_Requirements_lane0" name="Kaneo / технический исполнитель">
@@ -35,7 +35,7 @@
 <bpmn:startEvent id="SDD_Requirements_start" name="Story опубликована">
 <bpmn:outgoing>SDD_Requirements_f0</bpmn:outgoing>
 </bpmn:startEvent>
-<bpmn:serviceTask id="SDD_Requirements_task" name="Создать связанную задачу ТЗ">
+<bpmn:serviceTask id="SDD_Requirements_task" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.create" sdd:operationRevision="1" sdd:outputName="taskId" sdd:settings="{&quot;title&quot;:&quot;Подготовить ТЗ&quot;}" sdd:inputMappings="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;}]" sdd:taskBinding="CREATE_CHILD" name="Создать связанную задачу ТЗ">
 <bpmn:documentation>Идемпотентное создание. Вход: story и область Kaneo.
 Выход: Kaneo task ID</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f0</bpmn:incoming>
@@ -43,7 +43,7 @@
 </bpmn:serviceTask>
 <bpmn:dataObject id="SDD_Requirements_task_data"/>
 <bpmn:dataObjectReference id="SDD_Requirements_task_out" name="Kaneo task ID" dataObjectRef="SDD_Requirements_task_data"/>
-<bpmn:serviceTask id="SDD_Requirements_draft" name="Подготовить или доработать ТЗ">
+<bpmn:serviceTask id="SDD_Requirements_draft" sdd:executorKind="AGENT" sdd:roleKey="analyst" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:outputName="requirementsDraft" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;taskId&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;story&quot;}]" sdd:taskBinding="EXISTING" name="Подготовить или доработать ТЗ">
 <bpmn:documentation>Вход: story, знания, последняя редакция человека, замечания. Зафиксированные человеком поля не переписывать.
 Выход: Черновик ТЗ, критерии, вопросы</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f1</bpmn:incoming>
@@ -52,7 +52,7 @@
 </bpmn:serviceTask>
 <bpmn:dataObject id="SDD_Requirements_draft_data"/>
 <bpmn:dataObjectReference id="SDD_Requirements_draft_out" name="Черновик ТЗ, критерии, вопросы" dataObjectRef="SDD_Requirements_draft_data"/>
-<bpmn:serviceTask id="SDD_Requirements_check" name="Проверить структуру и трассировку">
+<bpmn:serviceTask id="SDD_Requirements_check" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.validate" sdd:operationRevision="1" sdd:outputName="validation" sdd:settings="{&quot;profile&quot;:&quot;requirements&quot;}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;requirementsDraft&quot;}]" sdd:taskBinding="EXISTING" name="Проверить структуру и трассировку">
 <bpmn:documentation>JSON Schema и Sphinx-Needs; не проверка смысла.
 Выход: Квитанция PASS/FAIL</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f2</bpmn:incoming>
@@ -65,7 +65,7 @@
 <bpmn:outgoing>SDD_Requirements_f4</bpmn:outgoing>
 <bpmn:outgoing>SDD_Requirements_f5</bpmn:outgoing>
 </bpmn:exclusiveGateway>
-<bpmn:userTask id="SDD_Requirements_review" name="Ревью ТЗ; править и дополнять">
+<bpmn:userTask id="SDD_Requirements_review" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:outputName="reviewedRequirements" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;requirementsDraft&quot;}]" sdd:taskBinding="EXISTING" name="Ревью ТЗ; править и дополнять">
 <bpmn:documentation>Можно сохранить, вернуть агенту, сохранить и вернуть агенту, завершить ревью. Правка проверяется до записи. Автор, основание, версия сохраняются.
 Выход: Редакция человека и решение</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f4</bpmn:incoming>
@@ -80,7 +80,7 @@
 <bpmn:outgoing>SDD_Requirements_f9</bpmn:outgoing>
 <bpmn:outgoing>SDD_Requirements_f11</bpmn:outgoing>
 </bpmn:exclusiveGateway>
-<bpmn:serviceTask id="SDD_Requirements_rework" name="Сохранить правки и замечания">
+<bpmn:serviceTask id="SDD_Requirements_rework" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.rework" sdd:operationRevision="1" sdd:outputName="reworkBinding" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;taskId&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;review.feedback&quot;},{&quot;port&quot;:&quot;revision&quot;,&quot;source&quot;:&quot;reviewedRequirements&quot;}]" sdd:taskBinding="EXISTING" name="Сохранить правки и замечания">
 <bpmn:documentation>При возврате без правок сохраняется прежняя редакция; повтор только явно разрешён.
 Выход: Точная редакция + задание агенту</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f6</bpmn:incoming>
@@ -94,7 +94,7 @@
 <bpmn:outgoing>SDD_Requirements_f12</bpmn:outgoing>
 <bpmn:outgoing>SDD_Requirements_f13</bpmn:outgoing>
 </bpmn:parallelGateway>
-<bpmn:userTask id="SDD_Requirements_arch" name="Согласовать ТЗ">
+<bpmn:userTask id="SDD_Requirements_arch" sdd:executorKind="HUMAN" sdd:roleKey="architect" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:outputName="architectDecision" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedRequirements&quot;}]" sdd:taskBinding="EXISTING" name="Согласовать ТЗ">
 <bpmn:documentation>APPROVE / REWORK / REJECT
 Выход: Решение архитектора по версии</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f12</bpmn:incoming>
@@ -102,7 +102,7 @@
 </bpmn:userTask>
 <bpmn:dataObject id="SDD_Requirements_arch_data"/>
 <bpmn:dataObjectReference id="SDD_Requirements_arch_out" name="Решение архитектора по версии" dataObjectRef="SDD_Requirements_arch_data"/>
-<bpmn:userTask id="SDD_Requirements_qa" name="Согласовать ТЗ">
+<bpmn:userTask id="SDD_Requirements_qa" sdd:executorKind="HUMAN" sdd:roleKey="qa" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:outputName="qaDecision" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedRequirements&quot;}]" sdd:taskBinding="EXISTING" name="Согласовать ТЗ">
 <bpmn:documentation>APPROVE / REWORK / REJECT
 Выход: Решение QA по версии</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f13</bpmn:incoming>
@@ -120,7 +120,7 @@
 <bpmn:outgoing>SDD_Requirements_f17</bpmn:outgoing>
 <bpmn:outgoing>SDD_Requirements_f18</bpmn:outgoing>
 </bpmn:exclusiveGateway>
-<bpmn:userTask id="SDD_Requirements_owner" name="Утвердить ТЗ">
+<bpmn:userTask id="SDD_Requirements_owner" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:outputName="approvedRequirements" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;reviewedRequirements&quot;}]" sdd:taskBinding="EXISTING" name="Утвердить ТЗ">
 <bpmn:documentation>Только после положительных обязательных согласований.
 Выход: Решение аналитика</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f18</bpmn:incoming>
@@ -134,7 +134,7 @@
 <bpmn:outgoing>SDD_Requirements_f21</bpmn:outgoing>
 <bpmn:outgoing>SDD_Requirements_f22</bpmn:outgoing>
 </bpmn:exclusiveGateway>
-<bpmn:serviceTask id="SDD_Requirements_publish" name="Зафиксировать итоговое ТЗ в задаче Kaneo">
+<bpmn:serviceTask id="SDD_Requirements_publish" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.publish" sdd:operationRevision="1" sdd:outputName="publishedRequirements" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;taskId&quot;},{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;approvedRequirements&quot;}]" sdd:taskBinding="EXISTING" name="Зафиксировать итоговое ТЗ в задаче Kaneo">
 <bpmn:documentation>Закрытие только после подтверждения записи результата в Kaneo.
 Выход: Точный документ и его редакция; задача ТЗ принята</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f20</bpmn:incoming>
@@ -145,7 +145,7 @@
 <bpmn:endEvent id="SDD_Requirements_done" name="ТЗ принято">
 <bpmn:incoming>SDD_Requirements_f23</bpmn:incoming>
 </bpmn:endEvent>
-<bpmn:userTask id="SDD_Requirements_blocked" name="Разобрать отказ проверки">
+<bpmn:userTask id="SDD_Requirements_blocked" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:outputName="validationDecision" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;requirementsDraft&quot;}]" sdd:taskBinding="EXISTING" name="Разобрать отказ проверки">
 <bpmn:documentation>Не автоматический retry; исправление человеком или явный возврат агенту.
 Выход: Решение о доработке / остановке</bpmn:documentation>
 <bpmn:incoming>SDD_Requirements_f5</bpmn:incoming>

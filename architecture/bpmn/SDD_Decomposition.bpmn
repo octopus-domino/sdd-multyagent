@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Decomposition_Definitions" targetNamespace="urn:sdd:process:design">
+<bpmn:definitions xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Decomposition_Definitions" targetNamespace="urn:sdd:process:design">
 <bpmn:process id="SDD_Decomposition" name="P05 — отдельная декомпозиция после согласования ТЗ" isExecutable="false"><bpmn:documentation>Обязательны отдельная задача и ответственность тимлида после согласованного ТЗ. Вариант агентского проекта и маршрут ревью — предварительный.</bpmn:documentation>
 <bpmn:laneSet id="SDD_Decomposition_lanes">
 <bpmn:lane id="SDD_Decomposition_lane0" name="Kaneo / технический исполнитель">
@@ -20,7 +20,7 @@
 <bpmn:startEvent id="SDD_Decomposition_start" name="ТЗ утверждено">
 <bpmn:outgoing>SDD_Decomposition_f0</bpmn:outgoing>
 </bpmn:startEvent>
-<bpmn:serviceTask id="SDD_Decomposition_task" name="Создать задачу декомпозиции">
+<bpmn:serviceTask id="SDD_Decomposition_task" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.create" sdd:operationRevision="1" sdd:outputName="decompositionTask" sdd:settings="{&quot;title&quot;:&quot;Декомпозиция согласованного ТЗ&quot;}" sdd:inputMappings="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;}]" sdd:taskBinding="CREATE_CHILD" name="Создать задачу декомпозиции">
 <bpmn:documentation>Связана с точной редакцией ТЗ; без утверждённого ТЗ запуск запрещён.
 Выход: Kaneo task ID</bpmn:documentation>
 <bpmn:incoming>SDD_Decomposition_f0</bpmn:incoming>
@@ -28,7 +28,7 @@
 </bpmn:serviceTask>
 <bpmn:dataObject id="SDD_Decomposition_task_data"/>
 <bpmn:dataObjectReference id="SDD_Decomposition_task_out" name="Kaneo task ID" dataObjectRef="SDD_Decomposition_task_data"/>
-<bpmn:serviceTask id="SDD_Decomposition_plan" name="Подготовить проект перечня задач">
+<bpmn:serviceTask id="SDD_Decomposition_plan" sdd:executorKind="AGENT" sdd:roleKey="lead" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:outputName="decompositionDraft" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;decompositionTask&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;approvedRequirements&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;}]" sdd:taskBinding="EXISTING" name="Подготовить проект перечня задач">
 <bpmn:documentation>Предлагаемый цифровой исполнитель: тимлид. Требования, роль, входы, выходы, зависимости, критерии.
 Выход: Проект декомпозиции</bpmn:documentation>
 <bpmn:incoming>SDD_Decomposition_f1</bpmn:incoming>
@@ -37,7 +37,7 @@
 </bpmn:serviceTask>
 <bpmn:dataObject id="SDD_Decomposition_plan_data"/>
 <bpmn:dataObjectReference id="SDD_Decomposition_plan_out" name="Проект декомпозиции" dataObjectRef="SDD_Decomposition_plan_data"/>
-<bpmn:userTask id="SDD_Decomposition_review" name="Проверить, дополнить и принять декомпозицию">
+<bpmn:userTask id="SDD_Decomposition_review" sdd:executorKind="HUMAN" sdd:roleKey="lead" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:outputName="acceptedDecomposition" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;decompositionDraft&quot;}]" sdd:taskBinding="EXISTING" name="Проверить, дополнить и принять декомпозицию">
 <bpmn:documentation>Тимлид несёт итоговую ответственность. Может сам изменить список или вернуть агенту.
 Выход: Редакция перечня задач и решение</bpmn:documentation>
 <bpmn:incoming>SDD_Decomposition_f2</bpmn:incoming>
@@ -51,7 +51,7 @@
 <bpmn:outgoing>SDD_Decomposition_f5</bpmn:outgoing>
 <bpmn:outgoing>SDD_Decomposition_f6</bpmn:outgoing>
 </bpmn:exclusiveGateway>
-<bpmn:serviceTask id="SDD_Decomposition_publish" name="Создать связанные задачи всех нужных ролей">
+<bpmn:serviceTask id="SDD_Decomposition_publish" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.createMany" sdd:operationRevision="1" sdd:outputName="roleTasks" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;decomposition&quot;,&quot;source&quot;:&quot;acceptedDecomposition&quot;}]" sdd:taskBinding="EXISTING" name="Создать связанные задачи всех нужных ролей">
 <bpmn:documentation>Идемпотентно; не создавать задачи неприменимых ролей. Входы и выходы привязаны к ТЗ.
 Выход: Kaneo task IDs, связи, критерии</bpmn:documentation>
 <bpmn:incoming>SDD_Decomposition_f5</bpmn:incoming>

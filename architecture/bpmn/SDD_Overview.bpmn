@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Overview_Definitions" targetNamespace="urn:sdd:process:design">
+<bpmn:definitions xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Overview_Definitions" targetNamespace="urn:sdd:process:design">
 <bpmn:process id="SDD_Overview" name="SDD — сквозной процесс команды (проект шаблона)" isExecutable="false"><bpmn:documentation>Черновой шаблон для именованной области Kaneo. Подпроцессы редактируются отдельно. Утверждены только исходная история, цикл ТЗ, декомпозиция после ТЗ, рабочие задачи Kaneo и PR-цикл. Остальные маршруты требуют согласования владельца.</bpmn:documentation>
 <bpmn:laneSet id="SDD_Overview_lanes">
 <bpmn:lane id="SDD_Overview_lane0" name="Владелец продукта">
@@ -26,7 +26,7 @@
 <bpmn:startEvent id="SDD_Overview_start" name="Потребность">
 <bpmn:outgoing>SDD_Overview_f0</bpmn:outgoing>
 </bpmn:startEvent>
-<bpmn:userTask id="SDD_Overview_story" name="Опубликовать историю в Kaneo">
+<bpmn:userTask id="SDD_Overview_story" sdd:executorKind="HUMAN" sdd:roleKey="product" sdd:operationKey="human.work" sdd:operationRevision="1" sdd:outputName="story" sdd:settings="{}" sdd:inputMappings="[]" sdd:taskBinding="EXISTING" name="Опубликовать историю в Kaneo">
 <bpmn:documentation>Автор — владелец продукта; без отдельного согласования story.
 Выход: Story ID, исходная постановка</bpmn:documentation>
 <bpmn:incoming>SDD_Overview_f0</bpmn:incoming>

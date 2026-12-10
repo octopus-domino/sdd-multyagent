@@ -12,6 +12,8 @@ export const catalog:Operation[]=[
  op("agent.rework","Доработать с замечаниями","Агенты",["AGENT"],["task","previousRevision","feedback","context"],["artifact","outcome"],[],"EXISTING_COMPONENT"),
  op("kaneo.story.read","Прочитать историю","Kaneo",["SERVICE"],["storyId"],["story","revision"]),
  op("kaneo.task.create","Создать связанную задачу","Kaneo",["SERVICE"],["story","title"],["taskId"],[field("projectRef","Проект"),field("title","Название задачи")]),
+ op("kaneo.task.createMany","Создать задачи по декомпозиции","Kaneo",["SERVICE"],["story","decomposition"],["taskIds"]),
+ op("kaneo.task.rework","Вернуть задачу с замечаниями","Kaneo",["SERVICE"],["taskId","feedback","revision"],["taskRevision"]),
  op("kaneo.task.assign","Назначить исполнителя","Kaneo",["SERVICE"],["taskId","assignment"],["taskRevision"]),
  op("kaneo.task.update","Изменить статус задачи","Kaneo",["SERVICE"],["taskId","status"],["taskRevision"],[field("statusRef","Статус Kaneo")]),
  op("kaneo.task.publish","Сохранить результат в задаче","Kaneo",["SERVICE"],["taskId","artifact"],["taskRevision","resultRef"]),

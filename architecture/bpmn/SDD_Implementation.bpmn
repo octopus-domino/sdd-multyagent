@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Implementation_Definitions" targetNamespace="urn:sdd:process:design">
+<bpmn:definitions xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Implementation_Definitions" targetNamespace="urn:sdd:process:design">
 <bpmn:process id="SDD_Implementation" name="P06–P09 — разработка, проверки и приёмка PR" isExecutable="false"><bpmn:documentation>Утверждены GitHub как рабочий контур, PR как результат, акцепт как приёмка и возврат с замечаниями. Остальные проверки и ответственные — проект на основе прежних правил. Шаблон для одной задачи разработки; множественность задач и их зависимости определяются декомпозицией.</bpmn:documentation>
 <bpmn:laneSet id="SDD_Implementation_lanes">
 <bpmn:lane id="SDD_Implementation_lane0" name="Kaneo / технические операции">
@@ -33,7 +33,7 @@
 <bpmn:startEvent id="SDD_Implementation_start" name="Задача разработки готова">
 <bpmn:outgoing>SDD_Implementation_f0</bpmn:outgoing>
 </bpmn:startEvent>
-<bpmn:serviceTask id="SDD_Implementation_branch" name="Связать задачу с рабочей веткой GitHub">
+<bpmn:serviceTask id="SDD_Implementation_branch" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="git.checkout" sdd:operationRevision="1" sdd:outputName="workBranch" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;baseSha&quot;,&quot;source&quot;:&quot;baseSha&quot;}]" sdd:taskBinding="EXISTING" name="Связать задачу с рабочей веткой GitHub">
 <bpmn:documentation>Ветка и разрешённый репозиторий по конфигурации команды.
 Выход: Kaneo task ID, repo, branch, base SHA</bpmn:documentation>
 <bpmn:incoming>SDD_Implementation_f0</bpmn:incoming>
@@ -41,7 +41,7 @@
 </bpmn:serviceTask>
 <bpmn:dataObject id="SDD_Implementation_branch_data"/>
 <bpmn:dataObjectReference id="SDD_Implementation_branch_out" name="Kaneo task ID, repo, branch, base SHA" dataObjectRef="SDD_Implementation_branch_data"/>
-<bpmn:serviceTask id="SDD_Implementation_code" name="Реализовать задачу / доработать PR">
+<bpmn:serviceTask id="SDD_Implementation_code" sdd:executorKind="AGENT" sdd:roleKey="developer" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:outputName="changes" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;workBranch&quot;}]" sdd:taskBinding="EXISTING" name="Реализовать задачу / доработать PR">
 <bpmn:documentation>В шаблоне агентский исполнитель — предложение; редактор позволяет выбрать человека. Вход: ТЗ, задача, проект, замечания PR.
 Выход: Коммиты в GitHub</bpmn:documentation>
 <bpmn:incoming>SDD_Implementation_f1</bpmn:incoming>
@@ -50,7 +50,7 @@
 </bpmn:serviceTask>
 <bpmn:dataObject id="SDD_Implementation_code_data"/>
 <bpmn:dataObjectReference id="SDD_Implementation_code_out" name="Коммиты в GitHub" dataObjectRef="SDD_Implementation_code_data"/>
-<bpmn:serviceTask id="SDD_Implementation_tests" name="Подготовить/актуализировать автотесты">
+<bpmn:serviceTask id="SDD_Implementation_tests" sdd:executorKind="AGENT" sdd:roleKey="sdet" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:outputName="tests" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;changes&quot;}]" sdd:taskBinding="EXISTING" name="Подготовить/актуализировать автотесты">
 <bpmn:documentation>Предлагаемый маршрут. Независимый oracle, нельзя менять ожидания ради PASS.
 Выход: Тестовые исходники</bpmn:documentation>
 <bpmn:incoming>SDD_Implementation_f2</bpmn:incoming>
@@ -58,7 +58,7 @@
 </bpmn:serviceTask>
 <bpmn:dataObject id="SDD_Implementation_tests_data"/>
 <bpmn:dataObjectReference id="SDD_Implementation_tests_out" name="Тестовые исходники" dataObjectRef="SDD_Implementation_tests_data"/>
-<bpmn:serviceTask id="SDD_Implementation_pr" name="Создать или обновить Pull Request">
+<bpmn:serviceTask id="SDD_Implementation_pr" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="git.pr.upsert" sdd:operationRevision="1" sdd:outputName="prRef" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;taskId&quot;},{&quot;port&quot;:&quot;branch&quot;,&quot;source&quot;:&quot;workBranch&quot;},{&quot;port&quot;:&quot;headSha&quot;,&quot;source&quot;:&quot;headSha&quot;}]" sdd:taskBinding="EXISTING" name="Создать или обновить Pull Request">
 <bpmn:documentation>Предъявление реализации. Повтор идемпотентен.
 Выход: PR URL/ID, точный head SHA</bpmn:documentation>
 <bpmn:incoming>SDD_Implementation_f3</bpmn:incoming>
@@ -66,7 +66,7 @@
 </bpmn:serviceTask>
 <bpmn:dataObject id="SDD_Implementation_pr_data"/>
 <bpmn:dataObjectReference id="SDD_Implementation_pr_out" name="PR URL/ID, точный head SHA" dataObjectRef="SDD_Implementation_pr_data"/>
-<bpmn:serviceTask id="SDD_Implementation_build" name="Выполнить сборку и тесты">
+<bpmn:serviceTask id="SDD_Implementation_build" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="sandbox.test" sdd:operationRevision="1" sdd:outputName="testReceipt" sdd:settings="{&quot;profile&quot;:&quot;maven-verify&quot;}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;headSha&quot;}]" sdd:taskBinding="EXISTING" name="Выполнить сборку и тесты">
 <bpmn:documentation>Checkstyle/PMD; Maven/JUnit, необходимые проверки CI. Не модельный вывод.
 Выход: Квитанции, exit status, SHA исходников</bpmn:documentation>
 <bpmn:incoming>SDD_Implementation_f4</bpmn:incoming>
@@ -79,7 +79,7 @@
 <bpmn:outgoing>SDD_Implementation_f6</bpmn:outgoing>
 <bpmn:outgoing>SDD_Implementation_f8</bpmn:outgoing>
 </bpmn:exclusiveGateway>
-<bpmn:userTask id="SDD_Implementation_qa" name="Проверить результаты и покрытие">
+<bpmn:userTask id="SDD_Implementation_qa" sdd:executorKind="HUMAN" sdd:roleKey="qa" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:outputName="qaReview" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;testReceipt&quot;}]" sdd:taskBinding="EXISTING" name="Проверить результаты и покрытие">
 <bpmn:documentation>Предлагаемый независимый контроль; QA_FAIL блокирует приёмку.
 Выход: QA_PASS или замечания</bpmn:documentation>
 <bpmn:incoming>SDD_Implementation_f8</bpmn:incoming>
@@ -87,7 +87,7 @@
 </bpmn:userTask>
 <bpmn:dataObject id="SDD_Implementation_qa_data"/>
 <bpmn:dataObjectReference id="SDD_Implementation_qa_out" name="QA_PASS или замечания" dataObjectRef="SDD_Implementation_qa_data"/>
-<bpmn:userTask id="SDD_Implementation_peer" name="Ревью PR: peer, QA; архитектор/ИБ по применимости">
+<bpmn:userTask id="SDD_Implementation_peer" sdd:executorKind="HUMAN" sdd:roleKey="peer" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:outputName="prReview" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;prRef&quot;}]" sdd:taskBinding="EXISTING" name="Ревью PR: peer, QA; архитектор/ИБ по применимости">
 <bpmn:documentation>Состав и точная политика утверждаются отдельно.
 Выход: Отзывы GitHub по head SHA</bpmn:documentation>
 <bpmn:incoming>SDD_Implementation_f9</bpmn:incoming>
@@ -95,7 +95,7 @@
 </bpmn:userTask>
 <bpmn:dataObject id="SDD_Implementation_peer_data"/>
 <bpmn:dataObjectReference id="SDD_Implementation_peer_out" name="Отзывы GitHub по head SHA" dataObjectRef="SDD_Implementation_peer_data"/>
-<bpmn:userTask id="SDD_Implementation_accept" name="Решение о приёмке PR">
+<bpmn:userTask id="SDD_Implementation_accept" sdd:executorKind="HUMAN" sdd:roleKey="lead" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:outputName="prDecision" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;prRef&quot;}]" sdd:taskBinding="EXISTING" name="Решение о приёмке PR">
 <bpmn:documentation>Итоговый маршрут из ранее принятой матрицы; точное событие approve/merge ещё открыто. Нет автоматического merge.
 Выход: Акцепт или отказ с комментариями</bpmn:documentation>
 <bpmn:incoming>SDD_Implementation_f10</bpmn:incoming>
@@ -109,7 +109,7 @@
 <bpmn:outgoing>SDD_Implementation_f13</bpmn:outgoing>
 <bpmn:outgoing>SDD_Implementation_f14</bpmn:outgoing>
 </bpmn:exclusiveGateway>
-<bpmn:serviceTask id="SDD_Implementation_feedback" name="Передать замечания в ту же задачу Kaneo">
+<bpmn:serviceTask id="SDD_Implementation_feedback" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.rework" sdd:operationRevision="1" sdd:outputName="taskRevision" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;taskId&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;prDecision.feedback&quot;},{&quot;port&quot;:&quot;revision&quot;,&quot;source&quot;:&quot;headSha&quot;}]" sdd:taskBinding="EXISTING" name="Передать замечания в ту же задачу Kaneo">
 <bpmn:documentation>Собрать фактические комментарии отказа и результаты проверок; не считать PR закрытым.
 Выход: Комментарии, head SHA, статус доработки</bpmn:documentation>
 <bpmn:incoming>SDD_Implementation_f6</bpmn:incoming>
@@ -118,7 +118,7 @@
 </bpmn:serviceTask>
 <bpmn:dataObject id="SDD_Implementation_feedback_data"/>
 <bpmn:dataObjectReference id="SDD_Implementation_feedback_out" name="Комментарии, head SHA, статус доработки" dataObjectRef="SDD_Implementation_feedback_data"/>
-<bpmn:serviceTask id="SDD_Implementation_save" name="Зафиксировать акцепт PR в Kaneo">
+<bpmn:serviceTask id="SDD_Implementation_save" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.publish" sdd:operationRevision="1" sdd:outputName="acceptedTask" sdd:settings="{}" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;taskId&quot;},{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;prDecision&quot;}]" sdd:taskBinding="EXISTING" name="Зафиксировать акцепт PR в Kaneo">
 <bpmn:documentation>Только при подтверждённом актуальном акцепте и обязательных проверках.
 Выход: Принятая задача, ссылка PR и принятый SHA</bpmn:documentation>
 <bpmn:incoming>SDD_Implementation_f14</bpmn:incoming>
