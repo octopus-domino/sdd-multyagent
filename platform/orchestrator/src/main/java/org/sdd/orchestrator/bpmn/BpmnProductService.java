@@ -267,11 +267,12 @@ public final class BpmnProductService {
                     evidence.requireAccepted(history,required,artifact.content());
                 }
                 var specs=openSpec(x);
+                var validation=BpmnOpenSpecCli.admitted().validate(x.run(),specs);
                 var checkout=git.prepareOpenSpec(x.run(),x.operation(),value(in,"baseSha"),specs,reconcile);
                 Map<String,String> digests=new TreeMap<>();specs.forEach((path,content)->digests.put(path,Workflow.hash(content)));
                 return result(Map.of("repoRef",checkout.repository(),"branch",checkout.branch(),"headSha",checkout.headSha()),
                     Map.of("openSpecChange",BpmnOpenSpec.changeId(x.run()),"openSpecFiles",digests,"openSpecCommit",checkout.headSha(),
-                    "openSpecPath","https://github.com/"+checkout.repository()+"/tree/"+checkout.headSha()+"/"+BpmnOpenSpec.root(x.run())));
+                    "openSpecValidation",validation,"openSpecPath","https://github.com/"+checkout.repository()+"/tree/"+checkout.headSha()+"/"+BpmnOpenSpec.root(x.run())));
             }
             case "git.commit":{
                 String changes=value(in,"changes"),tests=value(in,"tests");

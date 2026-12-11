@@ -4,7 +4,7 @@ param([switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly,[string]$Produc
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
-$secretNames=@('SDD_BPMN_DB_PASSWORD','SDD_BPMN_KANEO_TOKEN','SDD_BPMN_TEAM_GRANTS','SDD_BPMN_OPERATOR_TOKEN','SDD_BPMN_ANALYST_TOKEN','SPRING_APPLICATION_JSON')
+$secretNames=@('SDD_BPMN_DB_PASSWORD','SDD_BPMN_KANEO_TOKEN','SDD_BPMN_TEAM_GRANTS','SDD_BPMN_OPERATOR_TOKEN','SDD_BPMN_ANALYST_TOKEN','SPRING_APPLICATION_JSON','SDD_OPENSPEC_NODE_EXE','SDD_OPENSPEC_CLI','SDD_OPENSPEC_LOCK_SHA256')
 $previous=@{}
 foreach($name in $secretNames){$previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
 $oldInfra=$env:SDD_LOCAL_INFRA
@@ -25,6 +25,7 @@ try {
     $dirty=@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot/bpmn database/orchestrator)
     if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) {throw 'Tracked sources differ. Inspect changes before deployment.'}
     Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe -ErrorAction Stop|Out-Null
+    if($AdmitSyntheticProduct){& (Join-Path $PSScriptRoot 'prepare-openspec.ps1') -VerifyOnly}
     if ((Get-PSDrive -Name ([IO.Path]::GetPathRoot($root).Substring(0,1))).Free -lt 2GB){throw 'Need at least 2 GiB free for isolated candidate build.'}
     if (@(Get-ChildItem Env: | Where-Object {$_.Name -match '^(SPRING_|FLOWABLE_|SERVER_|MANAGEMENT_|PILOT_|ORCHESTRATOR_|JAVA_TOOL_OPTIONS$|JDK_JAVA_OPTIONS$|_JAVA_OPTIONS$)'}).Count){throw 'Unexpected application configuration overrides.'}
     if (-not $BuildOnly -and (Get-NetTCPConnection -LocalPort 5180,5181 -State Listen -ErrorAction SilentlyContinue)){throw 'BPMN runtime port already occupied. Do not stop unknown processes.'}
