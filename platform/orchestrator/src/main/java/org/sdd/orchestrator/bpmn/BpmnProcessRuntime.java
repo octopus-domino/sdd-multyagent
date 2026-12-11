@@ -213,6 +213,7 @@ public class BpmnProcessRuntime {
         var live=runtime.createProcessInstanceQuery().processInstanceId(row.engineId()).singleResult();
         var current=tasks.createTaskQuery().processInstanceId(row.engineId()).list();
         if(live==null){
+            jdbc.update("UPDATE orchestration.bpmn_work_order SET state='CANCELLED',updated_at=now() WHERE scope=? AND team_id=? AND instance_id=? AND state='PENDING'",actor.scope(),team,row.id());
             jdbc.update("UPDATE orchestration.bpmn_instance SET state='ENDED',updated_at=now() WHERE scope=? AND team_id=? AND id=? AND state='ACTIVE'",
                 actor.scope(),team,row.id());return;
         }
@@ -234,7 +235,7 @@ public class BpmnProcessRuntime {
                 inputs.put(port,value);
             });
             String raw=encode(inputs);
-            if(Input.utf8Bytes(raw)>24000)throw new IllegalStateException("Work input too large");
+            if(Input.utf8Bytes(raw)>120000)throw new IllegalStateException("Work input too large");
             jdbc.update("""
                 INSERT INTO orchestration.bpmn_work_order(scope,team_id,instance_id,task_id,activity_id,operation,executor_kind,assignee,state,input_data,input_sha256)
                 VALUES(?,?,?,?,?,?,?,?,'PENDING',CAST(? AS jsonb),?) ON CONFLICT DO NOTHING
@@ -278,6 +279,7 @@ public class BpmnProcessRuntime {
             if(!"HUMAN".equals(w.kind())||!actor.id().equals(w.assignee())
                     ||!"PENDING".equals(w.state())||!w.inputSha256().equals(expectedHash))throw conflict();
             if(productProfile(actor,team,bound.publication())){
+                noClaim(actor,team,id);
                 var result=product.human(context(actor,team,row,bound,w),actor,artifact,decision,feedback);
                 finish(actor,team,row,bound,w,result.outputs(),result.evidence(),"PENDING");
             }else{
@@ -287,6 +289,10 @@ public class BpmnProcessRuntime {
             }
             return detailIn(actor,team,id);
         });
+    }
+    private void noClaim(Access.Identity actor,String team,UUID id){
+        Integer count=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND state='CLAIMED'",Integer.class,actor.scope(),team,id);
+        if(count==null||count>0)throw conflict();
     }
     private BpmnProductService.Context context(Access.Identity actor,String team,Instance row,Bound bound,Work w){
         Node node=bound.nodes().get(w.activityId());if(node==null)throw conflict();
@@ -301,6 +307,7 @@ public class BpmnProcessRuntime {
             if(!Set.of("SERVICE","AGENT").contains(w.kind())||!RuntimeAdmission.WORKER.equals(w.assignee())
                     ||(!productMode&&!"kaneo.story.read".equals(w.operation()))
                     ||!"PENDING".equals(w.state())||!w.inputSha256().equals(expectedHash))throw conflict();
+            if(productMode)noClaim(actor,team,id);
             activeTask(row,w,bound);
             int changed=jdbc.update("UPDATE orchestration.bpmn_work_order SET state='CLAIMED',actor=?,updated_at=now() WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='PENDING'",
                 actor.id(),actor.scope(),team,id,taskId);

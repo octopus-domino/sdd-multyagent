@@ -20,6 +20,6 @@ export const start=(c:AuthoringConnection,id:string,publicationId:string,storyId
 export const detail=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id));
 const workPath=(c:AuthoringConnection,id:string,task:string)=>base(c)+"/instances/"+encodeURIComponent(id)+"/work/"+encodeURIComponent(task);
 export const dispatch=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Detail>(c.token,workPath(c,id,task)+"/dispatch",{inputSha256});
-export const complete=(c:AuthoringConnection,id:string,task:string,inputSha256:string,artifact:string)=>api<Detail>(c.token,workPath(c,id,task)+"/complete",{inputSha256,artifact});
+export const complete=(c:AuthoringConnection,id:string,task:string,inputSha256:string,artifact:string,decision="",feedback="")=>api<Detail>(c.token,workPath(c,id,task)+"/complete",{inputSha256,artifact,decision,feedback});
 export const recover=(c:AuthoringConnection,id:string,task:string)=>api<Detail>(c.token,workPath(c,id,task)+"/recover",{});
 export const cancel=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/cancel",{});

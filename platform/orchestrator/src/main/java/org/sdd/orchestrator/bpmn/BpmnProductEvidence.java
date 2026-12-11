@@ -109,7 +109,12 @@ public final class BpmnProductEvidence {
         if(a==null||!a.content().equals(content))throw blocked();
         currentIndex(history,type,content);
         Map<String,Accepted> all=accepted(history);
-        for(var d:a.dependencies().entrySet())if(!all.containsKey(d.getKey())||!d.getValue().equals(all.get(d.getKey()).sha256()))throw blocked();
+        for(var d:a.dependencies().entrySet()){
+            Accepted dependency=all.get(d.getKey());
+            if(dependency==null||!d.getValue().equals(dependency.sha256()))throw blocked();
+            currentIndex(history,dependency.type(),dependency.content());
+        }
+        approved(history,type,content);
         return a;
     }
     public void prAccepted(List<Work> history,String pr,String sha){
