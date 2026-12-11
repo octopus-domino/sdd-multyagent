@@ -114,6 +114,41 @@
           "file": {
             "type": "string",
             "maxLength": 160
+          },
+          "role": {
+            "enum": [
+              "analyst",
+              "architect",
+              "lead",
+              "developer",
+              "peer",
+              "qa",
+              "sdet",
+              "devops",
+              "operations",
+              "security",
+              "product"
+            ]
+          },
+          "artifactType": {
+            "enum": [
+              "requirements",
+              "architecture",
+              "architecture-model",
+              "api",
+              "test-plan",
+              "contract-tests",
+              "implementation-plan",
+              "code",
+              "automated-tests",
+              "quality-review",
+              "developer-review",
+              "architecture-review",
+              "pr-review",
+              "deployment",
+              "runbook",
+              "release-review"
+            ]
           }
         }
       }

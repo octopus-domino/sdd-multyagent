@@ -89,6 +89,35 @@ public final class LocalJsonClient {
         return execute(request,token,15).body();
     }
 
+    /** Narrow, explicitly admitted Kaneo write methods; no user-controlled path or URL. */
+    public JsonNode kaneoWrite(String operation,String id,JsonNode body,String token) {
+        Input.identifier(id);
+        String path=switch(operation){
+            case "create"->"/api/task/"+id;
+            case "status"->"/api/task/status/"+id;
+            case "assignee"->"/api/task/assignee/"+id;
+            case "comment"->"/api/comment/"+id;
+            case "relation"->"/api/task-relation";
+            default->throw new IllegalArgumentException("Invalid Kaneo operation");
+        };
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095"+path)).timeout(Duration.ofSeconds(20)).header("Content-Type","application/json");
+        if(operation.equals("status")||operation.equals("assignee"))request.PUT(HttpRequest.BodyPublishers.ofString(body.toString()));
+        else request.POST(HttpRequest.BodyPublishers.ofString(body.toString()));
+        return execute(request,token,20).body();
+    }
+    public JsonNode kaneoRelated(String resource,String taskId,String token){
+        Input.identifier(taskId);
+        if(!List.of("task-relation","comment").contains(resource))throw new IllegalArgumentException("Invalid relation resource");
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095/api/"+resource+"/"+taskId)).timeout(Duration.ofSeconds(20)).GET();
+        return execute(request,token,20,false,true).body();
+    }
+    public HttpResponse<JsonNode> executeSandbox(String endpoint,JsonNode body,String token,int seconds){
+        var base=LocalEndpoint.validate(endpoint);
+        var request=HttpRequest.newBuilder(base.resolve("/v1/tools/execute")).timeout(Duration.ofSeconds(seconds))
+            .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString()));
+        return execute(request,token,seconds);
+    }
+
     /** Читает только пакет контекста по UUID через настроенный внутренний адрес. */
     public HttpResponse<JsonNode> getContextPackage(String endpoint, java.util.UUID id, String token, int seconds) {
         URI base = LocalEndpoint.validate(endpoint);

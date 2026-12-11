@@ -68,6 +68,11 @@ def graph(bundle, policy, report):
             else:
                 files[path] = content
         for node in artifact["nodes"]:
+            if flexible and step == "implementation-plan" and node["kind"] == "TASK":
+                if not node.get("role") or not node.get("artifactType") or node["artifactType"] in ("requirements", "implementation-plan"):
+                    report.add("TASK-ROLE", "sdd", "FAIL", node["id"], "Задаче декомпозиции нужны роль и тип результата.")
+            elif "role" in node or "artifactType" in node:
+                report.add("TASK-ROLE", "sdd", "FAIL", node["id"], "Метаданные назначения допустимы только для декомпозиции BPMN 3.0.")
             if node["id"] in nodes:
                 report.add("TRC-DUPLICATE", "sdd", "FAIL", step, "Повтор идентификатора: " + node["id"])
             nodes[node["id"]] = node
