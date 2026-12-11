@@ -37,7 +37,7 @@ public final class BpmnGitHubExecutor {
     public record Pull(int number,String url,String headSha){}
     public record Review(String decision,String feedback,String headSha){}
     private final Config config;private final String token;private final ObjectMapper mapper;private final String trustedPom;
-    private final HttpClient http=HttpClient.newBuilder().proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
+    private static final HttpClient http=HttpClient.newBuilder().proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
     private final String base;
     public BpmnGitHubExecutor(Config config,String token,ObjectMapper mapper,String trustedPom){
         this.config=config;this.token=token;this.mapper=mapper;this.trustedPom=trustedPom;base="https://api.github.com/repos/"+config.repository();
@@ -71,6 +71,14 @@ public final class BpmnGitHubExecutor {
         return repo.path("id").asLong(-1)==config.repositoryId()&&config.repository().equalsIgnoreCase(repo.path("full_name").asText())
             &&repo.path("private").isBoolean()&&repo.path("archived").isBoolean()&&!repo.path("archived").asBoolean()
             &&(repo.path("private").asBoolean()||config.allowPublicSynthetic());
+    }
+    /** Resolve immutable Git coordinates on the server. No user-supplied URL or Git credentials. */
+    Config resolveBase(){
+        JsonNode repo=get("");
+        var resolved=new Config(config.repository(),repo.path("id").asLong(-1),config.baseBranch(),
+            ref(config.baseBranch(),false),config.reviewers(),config.acceptance(),false);
+        if(!repositoryAdmitted(resolved,repo))throw ApiError.invalid("bpmn-git-repository-not-admitted");
+        return resolved;
     }
     public void verifyRepository(){
         if(!repositoryAdmitted(config,get("")))throw ApiError.invalid("bpmn-git-repository-not-admitted");

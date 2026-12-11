@@ -89,6 +89,11 @@ def main():
         role_path="/v1/bpmn/teams/"+team+"/roles"
         passports=get(role_path,operator)
         expected_roles={"analyst","architect","lead","developer","qa","sdet","devops","operations"}
+        catalog=get(root+"/runtime/passports",operator)
+        if (catalog["defaults"]["kaneo"]["teamId"]!=team or
+            set(catalog["defaults"]["models"])!=expected_roles or catalog["profile"]!=passports["executionProfile"]):
+            raise RuntimeError("Project catalog differs from deployed configuration")
+        get(root+"/runtime/passports",analyst,403)
         def digest(value):
             return hashlib.sha256(value.encode("utf-8")).hexdigest()
         if (passports["teamId"]!=team or len(passports["roles"])!=8 or

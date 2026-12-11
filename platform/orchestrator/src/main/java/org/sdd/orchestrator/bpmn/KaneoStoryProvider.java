@@ -71,9 +71,13 @@ public final class KaneoStoryProvider {
         return new Story(storyId,projectId,title,description,Workflow.hash(team+"\n"+projectId+"\n"+storyId+"\n"+title+"\n"+description));
     }
     public Map<String,Object> execute(String team,String pinnedStory,Map<String,Object> input){
+        return execute(team,pinnedStory,input,null);
+    }
+    Map<String,Object> execute(String team,String pinnedStory,Map<String,Object> input,String project){
         if(!input.keySet().equals(java.util.Set.of("storyId"))||!pinnedStory.equals(input.get("storyId")))
             throw ApiError.invalid("bpmn-story-binding");
         Story s=read(team,pinnedStory);
+        if(project!=null&&!project.equals(s.projectId()))throw ApiError.invalid("bpmn-kaneo-task-outside-project");
         return Map.of("story",s.title()+"\n\n"+s.description(),"revision",s.sha256());
     }
 }

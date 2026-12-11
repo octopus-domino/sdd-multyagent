@@ -42,10 +42,15 @@ public final class BpmnProductService {
     private final BpmnProductEvidence evidence;private final String admissionDigest;
     private final Map<String,ModelPin> modelPins;
     private final RoleRegistry roleRegistry;
+    private final OrchestratorSettings settings;
+    private final LocalJsonClient client;
+    private final String gitToken,kaneoToken,buildPom;
+    @org.springframework.beans.factory.annotation.Autowired
     public BpmnProductService(OrchestratorSettings settings,Access.Settings access,LocalJsonClient client,ObjectMapper mapper,KaneoStoryProvider story,
         @Value("${sdd.bpmn.product.config:}") String raw,@Value("${sdd.bpmn.product.kaneo-write-token:}") String kaneoToken,
         @Value("${sdd.bpmn.product.github-token:}") String gitToken,@Value("${sdd.bpmn.product.sandbox-token:}") String sandboxToken){
         this.mapper=mapper;this.story=story;
+        this.client=client;this.settings=settings;this.gitToken=gitToken;this.kaneoToken=kaneoToken;
         try{
             config=mapper.readValue(raw,Config.class);
             if(!"demo".equals(config.scope())||!settings.scope().equals(config.scope())||!"calculator".equals(config.service())||
@@ -77,6 +82,7 @@ public final class BpmnProductService {
             try(var in=getClass().getResourceAsStream("/bpmn-product/pom.xml")){
                 if(in==null)throw new IllegalArgumentException();pom=new String(in.readNBytes(12001),StandardCharsets.UTF_8);
             }
+            buildPom=pom;
             var canonical=mapper.copy().enable(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
             com.fasterxml.jackson.databind.node.ObjectNode manifest=canonical.valueToTree(config);
             var reviewers=((com.fasterxml.jackson.databind.node.ObjectNode)manifest.get("github")).putArray("reviewers");
@@ -99,6 +105,42 @@ public final class BpmnProductService {
             sandbox=new BpmnSandboxExecutor(settings,client,mapper,sandboxToken,config.sandboxImageId());
             evidence=new BpmnProductEvidence(mapper);
         }catch(Exception invalid){throw new IllegalStateException("Product admission configuration invalid");}
+    }
+    Config defaults(){return config;}
+    Map<String,ModelPin> pins(){return modelPins;}
+    int maxTokens(){return settings.maxOutputTokens();}
+    BpmnGitHubExecutor.Config resolveRepository(String repository,String branch,Set<String> reviewers){
+        var base=config.github();
+        if(repository.equalsIgnoreCase(base.repository())&&branch.equals(base.baseBranch())&&reviewers.equals(base.reviewers()))
+            return base;
+        var probe=new BpmnGitHubExecutor.Config(repository,1,branch,"0".repeat(40),reviewers,BpmnGitHubExecutor.Acceptance.REVIEW);
+        return new BpmnGitHubExecutor(probe,gitToken,mapper,buildPom).resolveBase();
+    }
+    void verifyTarget(){
+        tracker.verifyBoard(team());
+        git.verifyAdmission();
+    }
+    /** Each operation gets an isolated view. Never mutate the shared product bean. */
+    BpmnProductService forProject(ProjectRegistry.Settings project){
+        return new BpmnProductService(this,project);
+    }
+    private BpmnProductService(BpmnProductService base,ProjectRegistry.Settings p){
+        mapper=base.mapper;story=base.story;client=base.client;settings=base.settings;
+        gitToken=base.gitToken;kaneoToken=base.kaneoToken;buildPom=base.buildPom;
+        admissionDigest=base.admissionDigest;verifier=base.verifier;sandbox=base.sandbox;evidence=base.evidence;
+        var root=base.config;
+        if(!base.team().equals(p.kaneo().teamId()))throw ApiError.invalid("bpmn-team-forbidden");
+        modelPins=p.models();
+        if(!base.modelPins.keySet().equals(modelPins.keySet())||!base.modelPins.values().containsAll(modelPins.values()))
+            throw ApiError.invalid("project-model-changed");
+        Map<String,String> profiles=new TreeMap<>();
+        modelPins.forEach((role,pin)->profiles.put(role,pin.profile()));
+        roleRegistry=base.roleRegistry.specialize(profiles,p.focus());
+        config=new Config(root.scope(),root.teamId(),p.kaneo().projectId(),p.service(),p.query(),null,null,
+            root.sandboxImageId(),p.kaneo(),p.github(),root.humans(),root.admissionPolicySha256(),root.automaticDispatch(),modelPins);
+        agents=new BpmnAgentExecutor(settings,roleRegistry,client,mapper);
+        tracker=new KaneoTaskExecutor(client,mapper,config.kaneo(),kaneoToken);
+        git=new BpmnGitHubExecutor(config.github(),gitToken,mapper,buildPom.replace("<artifactId>calculator</artifactId>","<artifactId>"+p.service()+"</artifactId>"));
     }
     /** Readback of the exact immutable role instructions used by the current product executor. */
     public Map<String,Object> rolePassports(){
@@ -182,7 +224,7 @@ public final class BpmnProductService {
             var value=accepted.get(type);if(value==null)throw blocked();
             evidence.requireAccepted(x.history(),type,value.content());
         }
-        return new BpmnOpenSpec(mapper).render(x.run(),x.story(),accepted);
+        return new BpmnOpenSpec(mapper,config.service()).render(x.run(),x.story(),accepted);
     }
     private Map<String,String> requireOpenSpec(Context x,String commit){
         var files=openSpec(x);
@@ -323,7 +365,7 @@ public final class BpmnProductService {
         String type=n.settings().getOrDefault("artifactType",""),key=n.operationKey();
         var in=x.input();var history=x.history();
         switch(key){
-            case "kaneo.story.read":return result(story.execute(x.team(),x.story(),in));
+            case "kaneo.story.read":return result(story.execute(x.team(),x.story(),in,config.projectId()));
             case "knowledge.pin":{
                 if(!x.team().equals(value(in,"team")))throw ApiError.invalid("bpmn-work-team");
                 var ctx=agents.pin(x.story(),config.service(),config.query());

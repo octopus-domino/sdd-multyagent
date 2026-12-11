@@ -35,6 +35,10 @@ class BpmnOpenSpecTest {
         assertTrue(spec.contains("## ADDED Requirements"));assertTrue(spec.contains("### Requirement: REQ_SUM"));assertTrue(spec.contains("#### Scenario: AC_SUM"));
         assertTrue(spec.contains("**WHEN**"));assertTrue(spec.contains("**THEN** 2 + 3 = 5"));
         assertTrue(files.get(root+"tasks.md").contains("[ ] 1.6 TASK_CODE"));
+        var other=new BpmnOpenSpec(mapper,"orders").render(run,"story-2",accepted);
+        assertTrue(other.containsKey(root+"specs/orders/spec.md"));
+        assertFalse(other.get(root+"proposal.md").contains("calculator"));
+        assertThrows(RuntimeException.class,()->new BpmnOpenSpec(mapper,"../orders"));
         accepted.remove("api");assertThrows(RuntimeException.class,()->exporter.render(run,"story-1",accepted));
     }
     @Test void unlinkedCriterionCannotBecomeSpecification()throws Exception{

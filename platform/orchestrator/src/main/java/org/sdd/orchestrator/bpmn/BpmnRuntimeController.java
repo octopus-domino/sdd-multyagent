@@ -23,6 +23,24 @@ public class BpmnRuntimeController {
         if(!settings.scope().equals(a.scope()))throw new ApiError(HttpStatus.FORBIDDEN,"scope-not-served");
         teams.require(a,team,write);return a;
     }
+    @GetMapping("/passports")
+    public Map<String,Object> catalog(@PathVariable String teamId,HttpServletRequest request){
+        return runtime.catalog(actor(request,teamId,true),teamId);
+    }
+    @GetMapping("/passports/{id}")
+    public List<ProjectRegistry.Revision> revisions(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        return runtime.revisions(actor(request,teamId,true),teamId,id);
+    }
+    @PostMapping("/passports")
+    public ProjectRegistry.Revision saveProject(@PathVariable String teamId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);
+        Input.only(b,"id","expectedVersion","publicationId","settings","synthetic");
+        int version=Input.integer(b,"expectedVersion",-1,0,10000);
+        if(version<0||!b.path("synthetic").isBoolean()||!b.path("synthetic").asBoolean()||!b.path("settings").isObject())
+            throw ApiError.invalid("project-invalid");
+        return runtime.saveProject(a,teamId,uuid(Input.text(b,"id",36)),version,
+            uuid(Input.text(b,"publicationId",36)),b.path("settings"));
+    }
     @GetMapping("/projects") public List<KaneoStoryProvider.Project> projects(@PathVariable String teamId,HttpServletRequest request){
         actor(request,teamId,false);return kaneo.projects(teamId);
     }
@@ -70,7 +88,9 @@ public class BpmnRuntimeController {
     }
     @PostMapping("/instances")
     public BpmnProcessRuntime.Detail start(@PathVariable String teamId,HttpServletRequest request){
-        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"id","publicationId","storyId");
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"id","publicationId","storyId","projectId","version");
+        if(b.has("projectId")||b.has("version"))return runtime.start(a,teamId,uuid(Input.text(b,"publicationId",36)),
+            uuid(Input.text(b,"id",36)),Input.id(b,"storyId"),uuid(Input.text(b,"projectId",36)),Input.integer(b,"version",-1,1,10000));
         return runtime.start(a,teamId,uuid(Input.text(b,"publicationId",36)),uuid(Input.text(b,"id",36)),Input.id(b,"storyId"));
     }
     @GetMapping("/instances/{id}")
@@ -89,7 +109,7 @@ public class BpmnRuntimeController {
         Object material=work.result().get("artifact");
         if(!(material instanceof String))material=work.inputs().get("artifact");
         if(!(material instanceof String raw))throw ApiError.invalid("bpmn-openspec-invalid");
-        return Map.of("markdown",new BpmnOpenSpec(mapper).specification(raw),"sha256",org.sdd.orchestrator.Workflow.hash(raw),
+        return Map.of("markdown",new BpmnOpenSpec(mapper,detail.project()==null?"calculator":detail.project().snapshot().settings().service()).specification(raw),"sha256",org.sdd.orchestrator.Workflow.hash(raw),
             "state","PREVIEW_ONLY","changeId",BpmnOpenSpec.changeId(id));
     }
     @PostMapping("/instances/{id}/work/{taskId}/dispatch")

@@ -1,0 +1,65 @@
+.projects {
+  max-width: 1120px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.projects fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.projects .panel {
+  margin: 16px 0;
+  padding: 20px;
+}
+.projects h2 {
+  margin-bottom: 14px;
+}
+.projects details {
+  border-top: 1px solid #e0e7eb;
+  padding: 12px 0;
+}
+.projects summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.project-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 16px;
+  margin: 12px 0;
+}
+.project-fields label,
+.project-fields small {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  color: #42596c;
+  font-size: 13px;
+}
+.project-fields :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 14px;
+}
+.project-fields > * {
+  min-width: 0;
+}
+.projects label.project-confirm {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+}
+.projects .project-confirm input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.project-summary {
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  font-size: 14px;
+}

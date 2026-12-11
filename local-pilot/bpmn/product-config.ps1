@@ -68,7 +68,7 @@ function Get-BpmnProductConfig {
     $humans=@{analyst='analyst-reviewer'}
     $grants=@{operator=@($TeamId);'analyst-reviewer'=@($TeamId)}
     $clients=@(
-        @{id='operator';token=[string]$Session.operator;scope='demo';permissions=@('read','process:edit')},
+        @{id='operator';token=[string]$Session.operator;scope='demo';permissions=@('read','process:edit','projects:manage')},
         @{id='analyst-reviewer';token=[string]$Session.analyst;scope='demo';permissions=@('read','approve:analyst')}
     )
     foreach($role in $roleTokens.Keys){
@@ -103,7 +103,7 @@ function Get-BpmnProductConfig {
         }
         pilot=@{access=@{clients=$clients}}
         sdd=@{bpmn=@{authoring=@{'team-grants'=($grants|ConvertTo-Json -Compress -Depth 5)};product=@{
-            enabled=$true;config=($product|ConvertTo-Json -Compress -Depth 15);'kaneo-write-token'=$kaneo;'github-token'=$github;'sandbox-token'=$toolExec
+            enabled=$true;'source-commit'=$sha;config=($product|ConvertTo-Json -Compress -Depth 15);'kaneo-write-token'=$kaneo;'github-token'=$github;'sandbox-token'=$toolExec
         }}}
     }|ConvertTo-Json -Compress -Depth 20)
 }
