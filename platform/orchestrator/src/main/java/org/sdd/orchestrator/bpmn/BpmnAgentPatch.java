@@ -108,6 +108,6 @@ public final class BpmnAgentPatch {
         if(content.length()>8000||content.replace("\\","\\\\").replace("@","\\u0040").length()>9200)
             throw ApiError.invalid("bpmn-agent-assembled-artifact-limit");
         if(changed.isEmpty()&&!"team-review".equals(scope.actor()))throw ApiError.invalid("bpmn-agent-patch-no-change");
-        return new Applied(content,List.copyOf(changed),Workflow.hash(patch));
+        return new Applied(changed.isEmpty()?previous:content,List.copyOf(changed),Workflow.hash(patch));
     }
 }

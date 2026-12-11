@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Pilot_Team_Overview_definitions" targetNamespace="urn:sdd:authoring">
+<bpmn:process id="SDD_Pilot_Team_Overview" name="CALC-PILOT · команда цифровых двойников v3" isExecutable="false">
+<bpmn:startEvent id="start" name="Начало"/>
+<bpmn:endEvent id="success" name="Готово" sdd:endOutcome="SUCCESS"/>
+<bpmn:serviceTask id="read" name="Прочитать историю Kaneo" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.story.read" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;storyId&quot;,&quot;source&quot;:&quot;storyId&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;story&quot;,&quot;target&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;revision&quot;,&quot;target&quot;:&quot;storyRevision&quot;}]" sdd:outputName="Прочитать историю Kaneo" sdd:settings="{}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Прочитать историю Kaneo"/>
+<bpmn:serviceTask id="pin" name="Закрепить контекст знаний" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="knowledge.pin" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;query&quot;,&quot;source&quot;:&quot;query&quot;},{&quot;port&quot;:&quot;team&quot;,&quot;source&quot;:&quot;team&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;contextPackage&quot;,&quot;target&quot;:&quot;context&quot;}]" sdd:outputName="Закрепить контекст знаний" sdd:settings="{}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Закрепить контекст знаний"/>
+<bpmn:callActivity id="requirements" name="ТЗ · командное ревью" calledElement="SDD_Pilot_requirements_team" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;reqTitle&quot;,&quot;source&quot;:&quot;reqTitle&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:callActivity id="decomposition" name="Декомпозиция и задачи" calledElement="SDD_Pilot_implementation_plan" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;planTitle&quot;,&quot;source&quot;:&quot;planTitle&quot;}]" sdd:callOutputs="[{&quot;port&quot;:&quot;taskIds&quot;,&quot;target&quot;:&quot;taskIds&quot;}]"/>
+<bpmn:callActivity id="design" name="Проектирование" calledElement="SDD_Pilot_Design" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:callActivity id="implementation" name="Разработка и PR" calledElement="SDD_Pilot_Implementation" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;},{&quot;port&quot;:&quot;baseSha&quot;,&quot;source&quot;:&quot;baseSha&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:callActivity id="release" name="Подготовка выпуска" calledElement="SDD_Pilot_Release" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:serviceTask id="ready" name="Проверить доказательства готовности" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="product.ready" sdd:operationRevision="1" sdd:inputMappings="[]" sdd:outputMappings="[{&quot;port&quot;:&quot;package&quot;,&quot;target&quot;:&quot;releasePackage&quot;},{&quot;port&quot;:&quot;verdict&quot;,&quot;target&quot;:&quot;readyVerdict&quot;}]" sdd:outputName="Проверить доказательства готовности" sdd:settings="{}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Проверить доказательства готовности"/>
+<bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="read"/>
+<bpmn:sequenceFlow id="f2" sourceRef="read" targetRef="pin"/>
+<bpmn:sequenceFlow id="f3" sourceRef="pin" targetRef="requirements"/>
+<bpmn:sequenceFlow id="f4" sourceRef="requirements" targetRef="decomposition"/>
+<bpmn:sequenceFlow id="f5" sourceRef="decomposition" targetRef="design"/>
+<bpmn:sequenceFlow id="f6" sourceRef="design" targetRef="implementation"/>
+<bpmn:sequenceFlow id="f7" sourceRef="implementation" targetRef="release"/>
+<bpmn:sequenceFlow id="f8" sourceRef="release" targetRef="ready"/>
+<bpmn:sequenceFlow id="f9" sourceRef="ready" targetRef="success"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="SDD_Pilot_Team_Overview_diagram"><bpmndi:BPMNPlane id="SDD_Pilot_Team_Overview_plane" bpmnElement="SDD_Pilot_Team_Overview">
+<bpmndi:BPMNShape id="di_start" bpmnElement="start"><dc:Bounds x="119" y="250" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_read" bpmnElement="read"><dc:Bounds x="265" y="224" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_pin" bpmnElement="pin"><dc:Bounds x="470" y="224" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_requirements" bpmnElement="requirements" isExpanded="false"><dc:Bounds x="675" y="224" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_decomposition" bpmnElement="decomposition" isExpanded="false"><dc:Bounds x="880" y="224" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_design" bpmnElement="design" isExpanded="false"><dc:Bounds x="1085" y="224" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_implementation" bpmnElement="implementation" isExpanded="false"><dc:Bounds x="1290" y="224" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_release" bpmnElement="release" isExpanded="false"><dc:Bounds x="1495" y="224" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_ready" bpmnElement="ready"><dc:Bounds x="1700" y="224" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_success" bpmnElement="success"><dc:Bounds x="1964" y="250" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="di_f1" bpmnElement="f1"><di:waypoint x="155" y="268"/><di:waypoint x="265" y="268"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f2" bpmnElement="f2"><di:waypoint x="419" y="268"/><di:waypoint x="470" y="268"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f3" bpmnElement="f3"><di:waypoint x="624" y="268"/><di:waypoint x="675" y="268"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f4" bpmnElement="f4"><di:waypoint x="829" y="268"/><di:waypoint x="880" y="268"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f5" bpmnElement="f5"><di:waypoint x="1034" y="268"/><di:waypoint x="1085" y="268"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f6" bpmnElement="f6"><di:waypoint x="1239" y="268"/><di:waypoint x="1290" y="268"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f7" bpmnElement="f7"><di:waypoint x="1444" y="268"/><di:waypoint x="1495" y="268"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f8" bpmnElement="f8"><di:waypoint x="1649" y="268"/><di:waypoint x="1700" y="268"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f9" bpmnElement="f9"><di:waypoint x="1854" y="268"/><di:waypoint x="1964" y="268"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>

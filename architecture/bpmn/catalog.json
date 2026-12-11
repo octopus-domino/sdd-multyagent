@@ -574,5 +574,38 @@
     "tasks": 8,
     "roles": [],
     "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_requirements_team",
+    "name": "Требования / ТЗ · командное ревью v3",
+    "description": "Два независимых заключения цифровых специалистов, ограниченная доработка аналитиком, валидация и решения людей.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v3 · командное ревью",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "analyst",
+      "architect",
+      "qa",
+      "product"
+    ],
+    "revision": 3
+  },
+  {
+    "id": "SDD_Pilot_Team_Overview",
+    "name": "CALC-PILOT · команда цифровых двойников v3",
+    "description": "Полный маршрут CALC с предварительным архитектурным и QA-ревью ТЗ.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v3 · командное ревью",
+    "children": [
+      "SDD_Pilot_requirements_team",
+      "SDD_Pilot_implementation_plan",
+      "SDD_Pilot_Design",
+      "SDD_Pilot_Implementation",
+      "SDD_Pilot_Release"
+    ],
+    "tasks": 8,
+    "roles": [],
+    "revision": 3
   }
 ]

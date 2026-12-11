@@ -131,7 +131,8 @@ public final class BpmnAgentExecutor {
         // Transport formatting only: keep the exact pinned semantic contract, evidence and model.
         var systemMessage=(ObjectNode)messages.get(0);
         systemMessage.put("content",systemMessage.path("content").asText()+"\n"+
-            (rework?BpmnAgentPatch.instruction():BpmnAgentOutputBudget.instruction(type)));
+            (rework?BpmnAgentPatch.instruction():BpmnAgentOutputBudget.instruction(type))+
+            (rework&&"team-review".equals(scope.actor())?"\nЕсли не требуется ни одной обоснованной правки, допустим пустой PATCH с правильным baseSha256; не придумывай изменение.":""));
         messages.addObject().put("role","user").put("content",data.toString());
         String exactRequest=body.toString();
         int requestBytes=Input.utf8Bytes(exactRequest);
