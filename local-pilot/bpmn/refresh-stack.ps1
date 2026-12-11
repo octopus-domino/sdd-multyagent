@@ -88,9 +88,11 @@ function Initialize-PilotRefresh([string]$Root,[string]$Path) {
         !(Test-ExecutionAuth 8089 '/v1/tools/execute' $env:SDD_TOOL_EXEC_TOKEN)) {throw 'Knowledge / tool service preflight failed.'}
     $version=& codex.cmd --version
     if ($LASTEXITCODE -ne 0 -or "$version".Trim() -cne 'codex-cli 0.170.0') {throw 'Adapter requires the admitted Codex CLI 0.170.0.'}
-    & codex.cmd login status
-    if ($LASTEXITCODE -ne 0) {throw 'Codex login required.'}
-    & python.exe -B -m unittest discover -s local-pilot/codex-adapter -p test_limits.py
+    # Both login status and unittest write success messages to stderr.
+    # Merge streams inside cmd before Windows PowerShell 5.1 applies Stop.
+    cmd.exe /d /c 'codex.cmd login status 2>&1'
+    if ($LASTEXITCODE -ne 0) {throw "Codex login status failed (exit $LASTEXITCODE). Check codex.cmd login status."}
+    cmd.exe /d /c 'python.exe -B -m unittest discover -s local-pilot/codex-adapter -p test_limits.py 2>&1'
     if ($LASTEXITCODE -ne 0) {throw 'Adapter tests failed.'}
 }
 
