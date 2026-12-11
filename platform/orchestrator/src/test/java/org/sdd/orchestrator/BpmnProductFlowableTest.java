@@ -31,6 +31,10 @@ class BpmnProductFlowableTest {
         try{
             var deployment=engine.getRepositoryService().createDeployment().addString("product.bpmn20.xml",compiled.xml()).deploy();
             var def=engine.getRepositoryService().createProcessDefinitionQuery().deploymentId(deployment.getId()).singleResult();
+            var route=BpmnRuntimeRoute.read(engine.getRepositoryService().getBpmnModel(def.getId()),compiled.nodes());
+            assertEquals(compiled.nodes().size(),route.steps().stream().filter(s->!s.operation().isBlank()).count());
+            assertTrue(route.steps().stream().anyMatch(s->"agent.execute".equals(s.operation())&&"analyst".equals(s.role())&&"requirements".equals(s.artifactType())));
+            assertTrue(route.edges().stream().anyMatch(e->"Согласовано".equals(e.condition())));
             Map<String,Object> initial=new HashMap<>();
             for(String input:BpmnProductRuntimeSupport.START_INPUTS)initial.put(DraftProcessCompiler.variable(input),input);
             var pi=engine.getRuntimeService().startProcessInstanceById(def.getId(),initial);

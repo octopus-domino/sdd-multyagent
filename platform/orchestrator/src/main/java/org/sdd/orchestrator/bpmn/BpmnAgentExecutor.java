@@ -28,7 +28,10 @@ public final class BpmnAgentExecutor {
             .put("mode",settings.searchMode()).put("limit",8).put("maxChars",6000);
         return context(client.post(settings.knowledgeEndpoint(),"/v1/context-packages",body,settings.knowledgeToken(),settings.timeoutSeconds()).body(),storyId,null);
     }
-    private Context read(UUID id,String storyId){return context(client.getContextPackage(settings.knowledgeEndpoint(),id,settings.knowledgeToken(),settings.timeoutSeconds()).body(),storyId,id);}
+    private Context read(UUID id,String storyId){
+        try{return context(client.getContextPackage(settings.knowledgeEndpoint(),id,settings.knowledgeToken(),settings.timeoutSeconds()).body(),storyId,id);}
+        catch(ApiError error){throw new ApiError(error.status(),"agent-context-"+error.code());}
+    }
     private Context context(JsonNode row,String story,UUID expected){
         UUID id;
         try{id=UUID.fromString(row.path("id").asText());}catch(RuntimeException invalid){throw ApiError.unavailable("invalid-context-package");}

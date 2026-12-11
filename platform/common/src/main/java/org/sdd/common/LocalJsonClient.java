@@ -147,9 +147,19 @@ public final class LocalJsonClient {
         if (token != null && !token.isBlank()) request.header("Authorization", "Bearer " + token);
         HttpRequest built=request.build();
         boolean kaneo="127.0.0.1".equals(built.uri().getHost())&&built.uri().getPort()==8095;
+        boolean gateway="127.0.0.1".equals(built.uri().getHost())&&built.uri().getPort()==8088&&"/v1/chat/completions".equals(built.uri().getPath());
         CompletableFuture<HttpResponse<JsonNode>> pending = client.sendAsync(built,
                 info -> HttpResponse.BodySubscribers.mapping(new LimitedBody(), bytes -> {
-                    if (info.statusCode() < 200 || info.statusCode() >= 300) return mapper.createObjectNode();
+                    if (info.statusCode() < 200 || info.statusCode() >= 300) {
+                        var safe=mapper.createObjectNode();
+                        if(gateway&&bytes.length<=4096){
+                            try{
+                                String code=mapper.readTree(bytes).path("code").asText("");
+                                if(SetOfGatewayErrors.contains(code))safe.put("code",code);
+                            }catch(Exception ignored){/* Never expose raw upstream errors. */}
+                        }
+                        return safe;
+                    }
                     final JsonNode result;
                     try {
                         result = mapper.readTree(bytes);
@@ -162,6 +172,12 @@ public final class LocalJsonClient {
                 }));
         try {
             HttpResponse<JsonNode> response = pending.get(seconds, TimeUnit.SECONDS);
+            if(gateway&&(response.statusCode()<200||response.statusCode()>=300)){
+                String safe=response.body().path("code").asText("");
+                HttpStatus status=HttpStatus.resolve(response.statusCode());
+                throw new ApiError(status==null?HttpStatus.BAD_GATEWAY:status,
+                    "model-gateway-http-"+response.statusCode()+(safe.isBlank()?"":"-"+safe));
+            }
             if (response.statusCode() == 429) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, "runtime-busy");
             if (response.statusCode() == 503) throw ApiError.unavailable("runtime-unavailable");
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -185,6 +201,11 @@ public final class LocalJsonClient {
         }
     }
 
+    /** Only the known local gateway's machine codes may appear in diagnostic evidence. */
+    private static final java.util.Set<String> SetOfGatewayErrors=java.util.Set.of(
+        "unauthorized","forbidden","model-input-limit","invalid-message","invalid-message-content","invalid-messages",
+        "invalid-token-request","runtime-rejected","runtime-unavailable","runtime-busy","runtime-timeout","runtime-unavailable-or-invalid",
+        "invalid-chat-result","internal-error","invalid-model","invalid-input","invalid-json","invalid-body","body-limit","invalid-length");
     /** Classify failures without exposing any raw HTTP body, token, or exception message. */
     static String kaneoFailureCode(Throwable failure){
         for(int depth=0;failure!=null&&depth<12;depth++,failure=failure.getCause()){
