@@ -148,14 +148,15 @@ public final class LocalJsonClient {
         HttpRequest built=request.build();
         boolean kaneo="127.0.0.1".equals(built.uri().getHost())&&built.uri().getPort()==8095;
         boolean gateway="127.0.0.1".equals(built.uri().getHost())&&built.uri().getPort()==8088&&"/v1/chat/completions".equals(built.uri().getPath());
+        boolean codex="127.0.0.1".equals(built.uri().getHost())&&built.uri().getPort()==8090&&"/v1/chat/completions".equals(built.uri().getPath());
         CompletableFuture<HttpResponse<JsonNode>> pending = client.sendAsync(built,
                 info -> HttpResponse.BodySubscribers.mapping(new LimitedBody(), bytes -> {
                     if (info.statusCode() < 200 || info.statusCode() >= 300) {
                         var safe=mapper.createObjectNode();
-                        if(gateway&&bytes.length<=4096){
+                        if((gateway||codex)&&bytes.length<=4096){
                             try{
                                 String code=mapper.readTree(bytes).path("code").asText("");
-                                if(SetOfGatewayErrors.contains(code))safe.put("code",code);
+                                if((gateway&&safeGatewayError(code))||(codex&&CODEX_ERRORS.contains(code)))safe.put("code",code);
                             }catch(Exception ignored){/* Never expose raw upstream errors. */}
                         }
                         return safe;
@@ -172,6 +173,11 @@ public final class LocalJsonClient {
                 }));
         try {
             HttpResponse<JsonNode> response = pending.get(seconds, TimeUnit.SECONDS);
+            if(codex&&(response.statusCode()<200||response.statusCode()>=300)){
+                String safe=response.body().path("code").asText("");
+                HttpStatus status=response.statusCode()==503?HttpStatus.SERVICE_UNAVAILABLE:response.statusCode()==504?HttpStatus.GATEWAY_TIMEOUT:HttpStatus.BAD_GATEWAY;
+                throw new ApiError(status,"codex-adapter-http-"+response.statusCode()+(safe.isBlank()?"":"-"+safe));
+            }
             if(gateway&&(response.statusCode()<200||response.statusCode()>=300)){
                 String safe=response.body().path("code").asText("");
                 HttpStatus status=HttpStatus.resolve(response.statusCode());
@@ -206,6 +212,17 @@ public final class LocalJsonClient {
         "unauthorized","forbidden","model-input-limit","invalid-message","invalid-message-content","invalid-messages",
         "invalid-token-request","runtime-rejected","runtime-unavailable","runtime-busy","runtime-timeout","runtime-unavailable-or-invalid",
         "invalid-chat-result","internal-error","invalid-model","invalid-input","invalid-json","invalid-body","body-limit","invalid-length");
+    private static final java.util.Set<String> CODEX_ERRORS=java.util.Set.of(
+        "unauthorized","unsupported-chat-fields","unsupported-profile","invalid-messages","invalid-message","invalid-message-content",
+        "invalid-token-request","input-limit","codex-timeout","codex-output-limit","codex-exit-error","codex-answer-missing-or-oversized",
+        "invalid-codex-answer","invalid-codex-events","unexpected-codex-tool-event","unexpected-codex-event","codex-result-unconfirmed",
+        "adapter-quarantined","io-unavailable","internal-error","invalid-length","body-limit","json-required","invalid-json",
+        "codex-answer-empty","codex-answer-too-long","codex-answer-invalid-utf8","codex-answer-key-material");
+    private static boolean safeGatewayError(String code){
+        if(SetOfGatewayErrors.contains(code))return true;
+        var match=java.util.regex.Pattern.compile("^codex-adapter-http-([45][0-9]{2})(?:-([a-z0-9-]+))?$").matcher(code);
+        return match.matches()&&(match.group(2)==null||CODEX_ERRORS.contains(match.group(2)));
+    }
     /** Classify failures without exposing any raw HTTP body, token, or exception message. */
     static String kaneoFailureCode(Throwable failure){
         for(int depth=0;failure!=null&&depth<12;depth++,failure=failure.getCause()){

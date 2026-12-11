@@ -40,3 +40,48 @@ export function artifactIssue(doc:ArtifactDocument):string{
  }
  return "";
 }
+
+export type Remark={target:string;text:string};
+export type RemarkEnvelope={schemaVersion:"sdd-review-1";remarks:Remark[];baseSha256?:string;role?:string;actor?:string};
+export function parseRemarks(raw:string):RemarkEnvelope|null{
+ try{
+  const x=JSON.parse(raw);
+  if(!x||x.schemaVersion!=="sdd-review-1"||!Array.isArray(x.remarks)||!x.remarks.length||
+     x.remarks.some((r:Remark)=>!r||typeof r.target!=="string"||typeof r.text!=="string"))return null;
+  return x;
+ }catch{return null;}
+}
+export function remarkFeedback(rows:Remark[]):string{
+ return JSON.stringify({schemaVersion:"sdd-review-1",remarks:rows});
+}
+export function validFeedback(raw:string,doc:ArtifactDocument|null):boolean{
+ if(!raw.trim()||raw.length>5600)return false;
+ const env=parseRemarks(raw);
+ if(!env)return !raw.trimStart().startsWith('{"schemaVersion":"sdd-review-1"');
+ const targets=new Set(["DOCUMENT",...(doc?.nodes.map(n=>n.id)??[]),...Object.keys(doc?.files??{}).map(f=>"FILE:"+f)]);
+ return env.remarks.length<=20&&new Set(env.remarks.map(r=>r.target)).size===env.remarks.length&&
+  env.remarks.every(r=>targets.has(r.target)&&!!r.text.trim()&&r.text.trim().length<=2000);
+}
+function sorted(v:unknown):unknown{
+ if(Array.isArray(v))return v.map(sorted);
+ if(v!==null&&typeof v==="object")return Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,x])=>[k,sorted(x)]));
+ return v;
+}
+const equal=(a:unknown,b:unknown)=>JSON.stringify(sorted(a))===JSON.stringify(sorted(b));
+export type ArtifactChange={target:string;title:string;kind:"ADDED"|"CHANGED"|"REMOVED";before:unknown;after:unknown};
+export function documentDiff(before:ArtifactDocument,after:ArtifactDocument):ArtifactChange[]{
+ if(before.stepId!==after.stepId)return [];
+ const out:ArtifactChange[]=[];
+ for(const key of ["title","summary","apiChange"] as const)if(!equal(before[key],after[key]))
+  out.push({target:"DOCUMENT:"+key,title:({title:"Название",summary:"Описание и вопросы",apiChange:"Изменение API"})[key],kind:"CHANGED",before:before[key],after:after[key]});
+ const old=new Map(before.nodes.map(n=>[n.id,n])),next=new Map(after.nodes.map(n=>[n.id,n]));
+ for(const id of new Set([...old.keys(),...next.keys()])){
+  const a=old.get(id),b=next.get(id);
+  if(!equal(a,b))out.push({target:id,title:b?.title??a?.title??id,kind:!a?"ADDED":!b?"REMOVED":"CHANGED",before:a,after:b});
+ }
+ for(const file of new Set([...Object.keys(before.files),...Object.keys(after.files)])){
+  const a=before.files[file],b=after.files[file];
+  if(a!==b)out.push({target:"FILE:"+file,title:file,kind:a===undefined?"ADDED":b===undefined?"REMOVED":"CHANGED",before:a,after:b});
+ }
+ return out;
+}

@@ -65,7 +65,7 @@ public final class BpmnAgentExecutor {
             data.set("previousArtifact",BpmnReviewFeedback.parse(mapper,previous));
             data.put("patchBaseSha256",scope.baseSha256());
             data.set("reviewRemarks",mapper.valueToTree(scope));
-        }else order.remove("inputs"); // originalStory is supplied independently from the real read receipt.
+        }else if(originalStory.equals(order.get("inputs")))order.remove("inputs"); // Deduplicate only the exact story.
         data.set("workOrder",mapper.valueToTree(order));
         var deps=data.putArray("acceptedDependencies");
         for(String dependency:dependencyArtifacts){
