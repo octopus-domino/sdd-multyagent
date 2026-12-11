@@ -14,14 +14,26 @@ import org.springframework.web.bind.annotation.*;
 @ConditionalOnProperty(name="sdd.bpmn.runtime.enabled",havingValue="true")
 public class BpmnRuntimeController {
     private final Access access;private final OrchestratorSettings settings;private final KaneoTeamDirectory teams;
-    private final BpmnProcessRuntime runtime;private final ObjectMapper mapper;
-    public BpmnRuntimeController(Access access,OrchestratorSettings settings,KaneoTeamDirectory teams,BpmnProcessRuntime runtime,ObjectMapper mapper){
-        this.access=access;this.settings=settings;this.teams=teams;this.runtime=runtime;this.mapper=mapper;
+    private final BpmnProcessRuntime runtime;private final ObjectMapper mapper;private final KaneoStoryProvider kaneo;
+    public BpmnRuntimeController(Access access,OrchestratorSettings settings,KaneoTeamDirectory teams,BpmnProcessRuntime runtime,ObjectMapper mapper,KaneoStoryProvider kaneo){
+        this.access=access;this.settings=settings;this.teams=teams;this.runtime=runtime;this.mapper=mapper;this.kaneo=kaneo;
     }
     private Access.Identity actor(HttpServletRequest request,String team,boolean write){
         var a=access.authenticate(request);a.require("read");
         if(!settings.scope().equals(a.scope()))throw new ApiError(HttpStatus.FORBIDDEN,"scope-not-served");
         teams.require(a,team,write);return a;
+    }
+    @GetMapping("/projects") public List<KaneoStoryProvider.Project> projects(@PathVariable String teamId,HttpServletRequest request){
+        actor(request,teamId,false);return kaneo.projects(teamId);
+    }
+    @GetMapping("/projects/{projectId}/stories") public KaneoStoryProvider.StoryPage stories(@PathVariable String teamId,@PathVariable String projectId,@RequestParam(defaultValue="1") int page,HttpServletRequest request){
+        actor(request,teamId,false);Input.identifier(projectId);if(page<1||page>10000)throw ApiError.invalid("bpmn-page");
+        return kaneo.stories(teamId,projectId,page);
+    }
+    @PostMapping("/instances/{id}/work/{taskId}/recover")
+    public BpmnProcessRuntime.Detail recover(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));
+        return runtime.recover(a,teamId,id,Input.identifier(taskId));
     }
     @GetMapping("/drafts/{id}/check")
     public RuntimeAdmission.Check check(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){

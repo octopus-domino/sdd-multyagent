@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_KaneoIntakeCheck_def" targetNamespace="urn:sdd:authoring">
+<bpmn:process id="SDD_KaneoIntakeCheck" name="Проверка чтения истории Kaneo" isExecutable="false">
+<bpmn:documentation>Диагностика подключения и исполнения BPMN. Никакого утверждения истории, запуска модели, создания задачи или изменения Kaneo.</bpmn:documentation>
+<bpmn:startEvent id="begin" name="История выбрана"/>
+<bpmn:serviceTask id="read_story" name="Прочитать историю Kaneo" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.story.read" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;storyId&quot;,&quot;source&quot;:&quot;storyId&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;story&quot;,&quot;target&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;revision&quot;,&quot;target&quot;:&quot;storyRevision&quot;}]" sdd:outputName="Исходная история и хеш" sdd:instruction="Прочитать историю Kaneo" sdd:settings="{}" sdd:taskBinding="EXISTING"/>
+<bpmn:userTask id="inspect_story" name="Проверить полученный текст" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.work" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;storyId&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;story&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;inspectionNote&quot;}]" sdd:outputName="Замечание к чтению, не согласование" sdd:instruction="Проверить полученный текст" sdd:settings="{}" sdd:taskBinding="EXISTING"/>
+<bpmn:endEvent id="end" name="Диагностика завершена"/>
+<bpmn:sequenceFlow id="f0" sourceRef="begin" targetRef="read_story"/>
+<bpmn:sequenceFlow id="f1" sourceRef="read_story" targetRef="inspect_story"/>
+<bpmn:sequenceFlow id="f2" sourceRef="inspect_story" targetRef="end"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="diagram"><bpmndi:BPMNPlane id="plane" bpmnElement="SDD_KaneoIntakeCheck">
+<bpmndi:BPMNShape id="begin_di" bpmnElement="begin"><dc:Bounds x="40" y="106" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="8" y="147" width="100" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="read_di" bpmnElement="read_story"><dc:Bounds x="138" y="84" width="165" height="80"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="inspect_di" bpmnElement="inspect_story"><dc:Bounds x="378" y="84" width="180" height="80"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="end_di" bpmnElement="end"><dc:Bounds x="630" y="106" width="36" height="36"/><bpmndi:BPMNLabel><dc:Bounds x="585" y="147" width="126" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="f0_di" bpmnElement="f0"><di:waypoint x="76" y="124"/><di:waypoint x="138" y="124"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="f1_di" bpmnElement="f1"><di:waypoint x="303" y="124"/><di:waypoint x="378" y="124"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="f2_di" bpmnElement="f2"><di:waypoint x="558" y="124"/><di:waypoint x="630" y="124"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>

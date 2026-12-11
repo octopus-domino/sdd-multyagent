@@ -268,6 +268,21 @@ public class BpmnProcessRuntime {
             throw ApiError.unavailable("bpmn-operation-unknown");
         }
     }
+    /** Read-only operation recovery: a stale claim is UNKNOWN, never auto-replayed or completed. */
+    public Detail recover(Access.Identity actor,String team,UUID id,String taskId){
+        actor.require("process:edit");
+        return scoped(actor,team,()->{
+            lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());
+            var w=work(actor.scope(),team,id,taskId);activeTask(row,w,b);
+            if(!"kaneo.story.read".equals(w.operation()))throw conflict();
+            int changed=jdbc.update("""
+                UPDATE orchestration.bpmn_work_order SET state='UNKNOWN',actor=?,updated_at=now()
+                WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED'
+                AND updated_at<now()-interval '2 minutes'
+                """,actor.id(),actor.scope(),team,id,taskId);
+            if(changed!=1)throw conflict();return detailIn(actor,team,id);
+        });
+    }
     public Detail cancel(Access.Identity actor,String team,UUID id){
         actor.require("process:edit");
         return scoped(actor,team,()->{

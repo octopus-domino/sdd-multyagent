@@ -65,6 +65,21 @@ public final class LocalJsonClient {
         return execute(request,token,15,false,true).body();
     }
 
+    /** Read project directory and one bounded board page. No arbitrary URL or method. */
+    public JsonNode kaneoProjects(String team,String token) {
+        Input.identifier(team);
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095/api/project?workspaceId="+team))
+                .timeout(Duration.ofSeconds(15)).GET();
+        return execute(request,token,15,false,true).body();
+    }
+    public JsonNode kaneoBoard(String project,int page,String token) {
+        Input.identifier(project);
+        if(page<1||page>10000)throw new IllegalArgumentException("Invalid board page");
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095/api/task/tasks/"+project+"?page="+page+"&limit=30"))
+                .timeout(Duration.ofSeconds(15)).GET();
+        return execute(request,token,15).body();
+    }
+
     /** Read one Kaneo task detail or project. Fixed host and resource path. */
     public JsonNode kaneoRead(String resource,String id,String token) {
         if(!List.of("task","project").contains(resource))throw new IllegalArgumentException("Invalid Kaneo resource");

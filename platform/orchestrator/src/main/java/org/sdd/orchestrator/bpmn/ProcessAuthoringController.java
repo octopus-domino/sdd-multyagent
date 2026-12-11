@@ -24,6 +24,9 @@ public final class ProcessAuthoringController {
         if(!settings.scope().equals(a.scope()))throw new ApiError(HttpStatus.FORBIDDEN,"scope-not-served");return a;
     }
     private Access.Identity team(HttpServletRequest request,String id,boolean write){var a=actor(request);teams.require(a,id,write);return a;}
+    @GetMapping("/me") public Map<String,Object> me(HttpServletRequest request){
+        var a=actor(request);return Map.of("id",a.id(),"scope",a.scope(),"permissions",a.permissions());
+    }
     @GetMapping("/teams") public List<KaneoTeamDirectory.Team> teams(HttpServletRequest request){return teams.list(actor(request));}
     @GetMapping("/templates") public List<TemplateCatalog.Template> templates(HttpServletRequest request){actor(request);return templates.list();}
     @GetMapping("/teams/{teamId}/drafts") public List<ProcessDraftStore.Draft> list(@PathVariable String teamId,HttpServletRequest request){return store.list(team(request,teamId,false),teamId);}

@@ -48,7 +48,13 @@ public final class RuntimeAdmission {
             if(issues.isEmpty()){
                 // A fixed server assignment for this technical profile; never arbitrary identities from XML.
                 var compiled=new DraftProcessCompiler(definitions()).compileQueued(xml,"Admission",Map.of("analyst","analyst-reviewer"));
-                for(Node n:compiled.nodes().values())produced.addAll(n.outputs().values());
+                for(Node n:compiled.nodes().values()){
+                    for(String variable:n.outputs().values()){
+                        if(variable.equals(DraftProcessCompiler.variable("storyId")))
+                            issues.add(new Issue(n.activityId(),"Нельзя изменять идентификатор исходной истории."));
+                    }
+                    produced.addAll(n.outputs().values());
+                }
                 for(Node n:compiled.nodes().values())inputs.addAll(n.inputs().values());
                 inputs.removeAll(produced);
                 if(compiled.nodes().isEmpty())issues.add(new Issue("","Нужен хотя бы один рабочий шаг."));
