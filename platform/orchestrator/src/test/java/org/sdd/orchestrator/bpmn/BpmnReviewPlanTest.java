@@ -75,6 +75,21 @@ class BpmnReviewPlanTest {
         decide(h,"human.decide",base,"architect","REWORK");
         assertThrows(ApiError.class,()->evidence.approved(h,"requirements",base));
     }
+    @Test void migrationReusesOnlyTheExactPreviouslyReviewedAndValidatedRevision(){
+        List<Work> h=new ArrayList<>();produce(h,"agent.execute",base);
+        Work legacy=row("human.review",base,"analyst",Map.of("artifact",base),Map.of("artifact",base,"decision","APPROVE","feedback",""),Map.of());
+        // The helper uses HUMAN and records a real assignee separately in production.
+        legacy=new Work(legacy.taskId(),legacy.activityId(),legacy.operation(),legacy.kind(),"analyst-reviewer",legacy.state(),
+            legacy.inputs(),legacy.inputSha256(),legacy.result(),"analyst-reviewer");
+        h.add(legacy);validate(h,base,"PASS");
+        String proof=legacy.taskId();
+        assertEquals("ANALYST",planner.plan(h,"requirements",base,scopes).nextRole());
+        assertEquals("ARCHITECT",planner.plan(h,"requirements",base,scopes,proof).nextRole());
+        decide(h,"human.decide",base,"architect","REWORK");
+        produce(h,"agent.rework",base);validate(h,base,"PASS");
+        assertEquals("ARCHITECT",planner.plan(h,"requirements",base,scopes,proof).nextRole());
+        assertEquals("REQUIRED",planner.plan(h,"requirements",base,scopes,proof).roles().stream().filter(r->r.role().equals("analyst")).findFirst().orElseThrow().state());
+    }
     @Test void rejectUnknownOrEmptyScopeAndMissingMandatoryRole(){
         assertFalse(BpmnReviewPlan.validScope("KINDS:UNKNOWN"));
         assertThrows(ApiError.class,()->planner.parts(base,"KINDS:ADR"));

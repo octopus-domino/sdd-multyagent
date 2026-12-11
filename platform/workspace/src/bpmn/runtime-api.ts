@@ -8,7 +8,9 @@ export type Work={taskId:string;activityId:string;operation:string;kind:string;a
 export type ArtifactRevisionView={revision:{id:string;type:string;version:number;sha256:string;author:string;sourceTaskId:string;createdAt:string};status:string;controls:{kind:string;actor:string;sequence:number;evidence:Record<string,unknown>;dependencies:Record<string,{revisionId:string;sha256:string}>}[]};
 export type RouteStep={id:string;name:string;kind:string;role:string;operation:string;artifactType:string;assignee:string};
 export type Route={steps:RouteStep[];edges:{from:string;to:string;condition:string}[]};
-export type Detail={instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route};
+export type Migration={id:string;sourcePublicationId:string;targetPublicationId:string;oldTaskId:string;newTaskId:string;legacyReviewTaskId:string;validationTaskId:string;artifactSha256:string;actor:string;reason:string;createdAt:string};
+export type MigrationPreview={sourcePublicationId:string;targetPublicationId:string;oldActivityId:string;targetActivityId:string;oldTaskId:string;reviewTaskId:string;validationTaskId:string;artifactSha256:string;kaneoTaskId:string;completedCount:number;nextRole:string;initiator:string;token:string};
+export type Detail={instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
 export type Project={id:string;name:string};
 export type StoryPage={rows:{id:string;title:string;status:string}[];page:number;totalPages:number};
 const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id)+"/runtime";
@@ -33,3 +35,6 @@ export const retryAgent=(c:AuthoringConnection,id:string,task:string,inputSha256
 
 export type OpenSpecPreview={markdown:string;sha256:string;state:"PREVIEW_ONLY";changeId:string};
 export const openSpecPreview=(c:AuthoringConnection,id:string,task:string)=>api<OpenSpecPreview>(c.token,workPath(c,id,task)+"/openspec");
+
+export const prepareMigration=(c:AuthoringConnection,id:string)=>api<MigrationPreview>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/migration/prepare",{});
+export const executeMigration=(c:AuthoringConnection,id:string,preview:MigrationPreview,reason:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/migration/execute",{targetPublicationId:preview.targetPublicationId,previewToken:preview.token,reason,confirm:true});
