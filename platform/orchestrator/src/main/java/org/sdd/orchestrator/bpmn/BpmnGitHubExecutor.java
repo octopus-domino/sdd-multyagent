@@ -17,11 +17,16 @@ import org.sdd.orchestrator.Workflow;
 /** Real Git data / PR API, restricted to an explicitly admitted synthetic repository. No merge or delete operation. */
 public final class BpmnGitHubExecutor {
     public enum Acceptance { REVIEW, MERGE }
-    public record Config(String repository,long repositoryId,String baseBranch,String baseSha,Set<String> reviewers,Acceptance acceptance){
+    public record Config(String repository,long repositoryId,String baseBranch,String baseSha,Set<String> reviewers,Acceptance acceptance,boolean allowPublicSynthetic){
+        public Config(String repository,long repositoryId,String baseBranch,String baseSha,Set<String> reviewers,Acceptance acceptance){
+            this(repository,repositoryId,baseBranch,baseSha,reviewers,acceptance,false);
+        }
         public Config{
             if(repository==null||!repository.matches("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")||repositoryId<=0||
                 baseBranch==null||!baseBranch.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")||!sha(baseSha)||acceptance==null)
                 throw new IllegalArgumentException("Invalid GitHub admission");
+            if(allowPublicSynthetic&&(!"octopus-domino/sdd-calculator-pilot".equalsIgnoreCase(repository)||repositoryId!=1492867049L))
+                throw new IllegalArgumentException("Public synthetic repository not allowlisted");
             reviewers=Set.copyOf(reviewers);
             if(reviewers.isEmpty()||reviewers.size()>10||reviewers.stream().anyMatch(x->!x.matches("[A-Za-z0-9-]{1,39}")))throw new IllegalArgumentException("GitHub reviewers required");
         }
@@ -59,11 +64,14 @@ public final class BpmnGitHubExecutor {
     }
     private JsonNode get(String path){return request("GET",path,null,false);}
     private JsonNode post(String path,JsonNode data){return request("POST",path,data,false);}
+    /** Fail closed on unknown visibility, changed repository identity or archived state. */
+    static boolean repositoryAdmitted(Config config,JsonNode repo){
+        return repo.path("id").asLong(-1)==config.repositoryId()&&config.repository().equalsIgnoreCase(repo.path("full_name").asText())
+            &&repo.path("private").isBoolean()&&repo.path("archived").isBoolean()&&!repo.path("archived").asBoolean()
+            &&(repo.path("private").asBoolean()||config.allowPublicSynthetic());
+    }
     public void verifyRepository(){
-        JsonNode repo=get("");
-        if(repo.path("id").asLong(-1)!=config.repositoryId()||!config.repository().equalsIgnoreCase(repo.path("full_name").asText())
-                ||!repo.path("private").asBoolean(false)||repo.path("archived").asBoolean(false))
-            throw ApiError.invalid("bpmn-git-repository-not-admitted");
+        if(!repositoryAdmitted(config,get("")))throw ApiError.invalid("bpmn-git-repository-not-admitted");
     }
     private String branch(UUID run){return "sdd/"+run.toString();}
     public void verifyAdmission(){
