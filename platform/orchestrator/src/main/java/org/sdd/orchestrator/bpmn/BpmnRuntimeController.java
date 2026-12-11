@@ -77,6 +77,21 @@ public class BpmnRuntimeController {
     public BpmnProcessRuntime.Detail detail(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         return runtime.detail(actor(request,teamId,false),teamId,id);
     }
+    /** Read-only preview from the exact stored work material, including unapproved drafts. */
+    @GetMapping("/instances/{id}/work/{taskId}/openspec")
+    public Map<String,Object> openSpecPreview(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var detail=runtime.detail(actor(request,teamId,false),teamId,id);
+        if(!detail.publication().profile().startsWith("PRODUCT_"))throw ApiError.invalid("bpmn-openspec-invalid");
+        var work=detail.work().stream().filter(w->Input.identifier(taskId).equals(w.taskId())).findFirst()
+            .orElseThrow(()->new ApiError(HttpStatus.NOT_FOUND,"bpmn-runtime-not-found"));
+        if(detail.route().steps().stream().noneMatch(s->s.id().equals(work.activityId())&&"requirements".equals(s.artifactType())))
+            throw ApiError.invalid("bpmn-openspec-invalid");
+        Object material=work.result().get("artifact");
+        if(!(material instanceof String))material=work.inputs().get("artifact");
+        if(!(material instanceof String raw))throw ApiError.invalid("bpmn-openspec-invalid");
+        return Map.of("markdown",new BpmnOpenSpec(mapper).specification(raw),"sha256",org.sdd.orchestrator.Workflow.hash(raw),
+            "state","PREVIEW_ONLY","changeId",BpmnOpenSpec.changeId(id));
+    }
     @PostMapping("/instances/{id}/work/{taskId}/dispatch")
     public BpmnProcessRuntime.Detail dispatch(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256");

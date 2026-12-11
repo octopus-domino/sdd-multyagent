@@ -30,3 +30,6 @@ export const cancel=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(
 export const reconcile=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Detail>(c.token,workPath(c,id,task)+"/reconcile",{inputSha256});
 
 export const retryAgent=(c:AuthoringConnection,id:string,task:string,inputSha256:string,reason:string)=>api<Detail>(c.token,workPath(c,id,task)+"/retry-agent",{inputSha256,reason,confirm:true});
+
+export type OpenSpecPreview={markdown:string;sha256:string;state:"PREVIEW_ONLY";changeId:string};
+export const openSpecPreview=(c:AuthoringConnection,id:string,task:string)=>api<OpenSpecPreview>(c.token,workPath(c,id,task)+"/openspec");

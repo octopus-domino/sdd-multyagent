@@ -130,12 +130,16 @@ public final class BpmnGitHubExecutor {
             !message.equals(commit.path("message").asText())||commit.path("parents").size()!=1||
             !requestedBase.equals(commit.path("parents").path(0).path("sha").asText()))throw ApiError.unavailable("bpmn-openspec-commit-unconfirmed");
         verifyOpenSpec(head,files);
-        // Initial specification commit must not carry code, build changes or workflows.
+        // Everything outside the new OpenSpec directory must remain byte-identical to the base.
+        Map<String,String> before=new TreeMap<>(),after=new TreeMap<>();
+        for(JsonNode entry:tree(requestedBase).path("tree")){
+            if(!"tree".equals(entry.path("type").asText()))before.put(entry.path("path").asText(),entry.path("mode").asText()+":"+hash(entry));
+        }
         for(JsonNode entry:tree(head).path("tree")){
             String path=entry.path("path").asText();
-            if(path.equals("src")||path.startsWith("src/")||path.equals("pom.xml")||path.equals(".github")||path.startsWith(".github/"))
-                throw ApiError.invalid("bpmn-openspec-unexpected-source");
+            if(!path.startsWith("openspec/")&&!"tree".equals(entry.path("type").asText()))after.put(path,entry.path("mode").asText()+":"+hash(entry));
         }
+        if(!before.equals(after))throw ApiError.invalid("bpmn-openspec-unexpected-source");
         return new Checkout(config.repository(),branch,head);
     }
     public void verifyOpenSpec(String commit,Map<String,String> expected){
