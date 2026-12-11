@@ -41,9 +41,11 @@ def main():
             if npm_cli is None:
                 raise RuntimeError("Native npm-cli.js not found; install official Node/npm distribution")
             directory.mkdir(parents=True, exist_ok=True)
-            config = home/"npmrc"
-            config.write_text("", encoding="utf-8")
-            env.update({"NPM_CONFIG_USERCONFIG":str(config),"NPM_CONFIG_GLOBALCONFIG":str(config),
+            user_config = home/"user.npmrc"
+            global_config = home/"global.npmrc"
+            user_config.write_text("", encoding="utf-8")
+            global_config.write_text("", encoding="utf-8")
+            env.update({"NPM_CONFIG_USERCONFIG":str(user_config),"NPM_CONFIG_GLOBALCONFIG":str(global_config),
                         "NPM_CONFIG_REGISTRY":"https://registry.npmjs.org/","NPM_CONFIG_CACHE":str(home/"npm-cache")})
             result = run([npm_cli,"install","--prefix",directory,"--ignore-scripts","--no-audit",
                           "--no-fund","--save-exact","@fission-ai/openspec@"+VERSION], home, 240)
@@ -71,8 +73,16 @@ def main():
             target.write_text("## ADDED Requirements\n\n### Requirement: REQ_SUM\n\nThe calculator SHALL add integers.\n", encoding="utf-8")
             if run([cli,"validate","probe-calculator","--no-interactive"],project).returncode == 0:
                 raise RuntimeError("OpenSpec negative CLI smoke did not reject missing scenario")
-        print(json.dumps({"node":str(node),"cli":str(cli.resolve()),"lockSha256":hashlib.sha256(lock.read_bytes()).hexdigest(),"version":VERSION,
-                          "smoke":"NOT_RUN" if args.verify_only else "PASS"}))
+        lock_sha = hashlib.sha256(lock.read_bytes()).hexdigest()
+        admission_path = directory/"admission.json"
+        admission = {"version":VERSION,"lockSha256":lock_sha,"positiveAndNegativeSmoke":"PASS"}
+        if args.verify_only:
+            if not admission_path.is_file() or json.loads(admission_path.read_text(encoding="utf-8")) != admission:
+                raise RuntimeError("OpenSpec lock differs from local smoke admission; rerun explicit preparation")
+        else:
+            admission_path.write_text(json.dumps(admission,indent=2)+"\n",encoding="utf-8")
+        print(json.dumps({"node":str(node),"cli":str(cli.resolve()),"lockSha256":lock_sha,"version":VERSION,
+                          "smoke":"PREVIOUSLY_ADMITTED" if args.verify_only else "PASS"}))
 if __name__=="__main__":
     try: main()
     except RuntimeError as error:
