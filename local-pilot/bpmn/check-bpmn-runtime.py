@@ -3,20 +3,47 @@ import json
 import hashlib
 import os
 import re
+import time
+from email.utils import parsedate_to_datetime
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 opener=build_opener(ProxyHandler({}),NoRedirect())
 base="http://127.0.0.1:5180"
+# A finite budget for the entire read-only acceptance, not unlimited polling.
+RETRY_BUDGET=180
+remaining_retry_seconds=RETRY_BUDGET
+def retry_delay(header):
+    if header:
+        try:
+            if header.isdigit():
+                return max(1,int(header))
+            return max(1,int(parsedate_to_datetime(header).timestamp()-time.time()+1))
+        except (ValueError,TypeError,OverflowError):
+            pass
+    return 60
+
 def get(path,token="",expected=200):
     headers={"Accept":"application/json"}
     if token:headers["Authorization"]="Bearer "+token
-    try:
-        with opener.open(Request(base+path,headers=headers),timeout=30) as resp:
-            code=resp.status;raw=resp.read(2097153)
-    except HTTPError as exc:
-        code=exc.code;raw=exc.read(65536)
+    global remaining_retry_seconds
+    for attempt in range(3):
+        retry_after=None
+        try:
+            with opener.open(Request(base+path,headers=headers,method="GET"),timeout=30) as resp:
+                code=resp.status;raw=resp.read(2097153)
+        except HTTPError as exc:
+            with exc:
+                code=exc.code;raw=exc.read(65536);retry_after=exc.headers.get("Retry-After")
+        if code!=429 or expected==429 or attempt==2:
+            break
+        delay=retry_delay(retry_after)
+        if delay>remaining_retry_seconds:
+            break
+        remaining_retry_seconds-=delay
+        print(f"RETRY: GET {path} -> 429; backoff {delay}s; remaining retry budget {remaining_retry_seconds}s",flush=True)
+        time.sleep(delay)
     if len(raw)>2097152:raise RuntimeError(f"{path}: response too large")
     try:
         payload=json.loads(raw)
@@ -37,6 +64,8 @@ def main():
         areas=get("/v1/bpmn/teams",token)
         if len(areas)!=1 or areas[0]["editable"]!=(actor=="operator"):raise RuntimeError("Unexpected team grant")
         team=areas[0]["id"]
+        if os.environ.get("SDD_BPMN_ACCEPTANCE_TEAM") and team!=os.environ["SDD_BPMN_ACCEPTANCE_TEAM"]:
+            raise RuntimeError("Team differs from the admitted manifest")
         catalog=get("/v1/bpmn/templates",token)
         if not any(x["id"]=="SDD_KaneoIntakeCheck" for x in catalog):raise RuntimeError("Diagnostic template missing")
         root="/v1/bpmn/teams/"+team
