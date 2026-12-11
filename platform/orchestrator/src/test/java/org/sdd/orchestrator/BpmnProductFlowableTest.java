@@ -1,0 +1,93 @@
+package org.sdd.orchestrator;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.*;
+import org.flowable.engine.impl.cfg.StandaloneInMemProcessEngineConfiguration;
+import org.junit.jupiter.api.Test;
+import org.sdd.orchestrator.bpmn.*;
+import org.sdd.orchestrator.bpmn.BpmnOperationContract.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Executes the actual authored/expanded graph. Provider results are fixtures, not integration evidence. */
+class BpmnProductFlowableTest {
+    private static DraftProcessCompiler.Compiled compile()throws Exception{
+        var catalog=new TemplateCatalog(new ObjectMapper());
+        var sources=catalog.packageFor("SDD_Pilot_Overview").stream().map(t->new BpmnPackageCompiler.Source(
+            UUID.randomUUID(),t.id(),t.revision(),Workflow.hash(catalog.xml(t.id())),catalog.xml(t.id()))).toList();
+        var expanded=new BpmnPackageCompiler().expand(sources.getFirst(),sources);
+        var assignments=new HashMap<String,String>();
+        for(String role:List.of("product","analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security"))assignments.put(role,role+"-reviewer");
+        var admitted=BpmnProductRuntimeSupport.check(expanded.xml(),assignments);
+        assertTrue(admitted.ready(),()->admitted.issues().toString());
+        return new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(expanded.xml(),"ActualCalculatorGraph",assignments);
+    }
+    private record Trace(List<String> operations,int commits,int prReviews,Set<String> reworkedTasks,boolean ready){}
+    private Trace walk(boolean reject,boolean rework)throws Exception{
+        var compiled=compile();
+        var cfg=new StandaloneInMemProcessEngineConfiguration();
+        cfg.setJdbcUrl("jdbc:h2:mem:product-"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
+        cfg.setDatabaseSchemaUpdate("true");cfg.setAsyncExecutorActivate(false);
+        var engine=cfg.buildProcessEngine();
+        try{
+            var deployment=engine.getRepositoryService().createDeployment().addString("product.bpmn20.xml",compiled.xml()).deploy();
+            var def=engine.getRepositoryService().createProcessDefinitionQuery().deploymentId(deployment.getId()).singleResult();
+            Map<String,Object> initial=new HashMap<>();
+            for(String input:BpmnProductRuntimeSupport.START_INPUTS)initial.put(DraftProcessCompiler.variable(input),input);
+            var pi=engine.getRuntimeService().startProcessInstanceById(def.getId(),initial);
+            List<String> operations=new ArrayList<>();Set<String> reworkedTasks=new HashSet<>();
+            int commits=0,prReviews=0;boolean returnedRequirements=false,ready=false;
+            for(int step=0;step<500;step++){
+                if(engine.getRuntimeService().createProcessInstanceQuery().processInstanceId(pi.getId()).singleResult()==null)
+                    return new Trace(List.copyOf(operations),commits,prReviews,Set.copyOf(reworkedTasks),ready);
+                var task=engine.getTaskService().createTaskQuery().processInstanceId(pi.getId()).singleResult();
+                assertNotNull(task,"No work order at step "+step);
+                Node node=compiled.nodes().get(task.getTaskDefinitionKey());assertNotNull(node);
+                assertEquals(node.kind()==Kind.HUMAN?node.role()+"-reviewer":RuntimeAdmission.WORKER,task.getAssignee());
+                Map<String,Object> in=new HashMap<>();
+                node.inputs().forEach((port,variable)->{
+                    Object value=engine.getTaskService().getVariable(task.getId(),variable);
+                    assertNotNull(value,()->node.activityId()+" missing "+port);in.put(port,value);
+                });
+                String key=node.operationKey(),type=node.settings().getOrDefault("artifactType","");
+                operations.add(key+":"+type);
+                Map<String,Object> output=new HashMap<>();
+                for(var entry:node.outputs().entrySet())output.put(entry.getValue(),entry.getKey()+"-"+type);
+                if("human.review".equals(key)||"human.decide".equals(key)){
+                    String decision="APPROVE";
+                    if("human.review".equals(key)&&"requirements".equals(type)&&!returnedRequirements){
+                        if(reject)decision="REJECT";
+                        else if(rework)decision="REWORK";
+                        returnedRequirements=true;
+                    }
+                    output.put(node.outputs().get("decision"),decision);
+                    output.put(node.outputs().get("feedback"),"fixture feedback");
+                    if(node.outputs().containsKey("artifact"))output.put(node.outputs().get("artifact"),in.get("artifact"));
+                }
+                if("artifact.validate".equals(key)||"sandbox.test".equals(key))output.put(node.outputs().get("verdict"),"PASS");
+                if("artifact.accept".equals(key))output.put(node.outputs().get("artifactRevision"),in.get("artifact"));
+                if("git.commit".equals(key)){commits++;output.put(node.outputs().get("headSha"),"commit-"+commits);}
+                if("git.pr.upsert".equals(key)){output.put(node.outputs().get("headSha"),in.get("headSha"));output.put(node.outputs().get("prRef"),"same-pr");}
+                if("git.pr.await".equals(key)){prReviews++;output.put(node.outputs().get("decision"),rework&&prReviews==1?"REWORK":"APPROVE");output.put(node.outputs().get("feedback"),"fixture PR feedback");}
+                if("kaneo.task.rework".equals(key))reworkedTasks.add((String)in.get("taskId"));
+                if("product.ready".equals(key)){output.put(node.outputs().get("verdict"),"READY");ready=true;}
+                engine.getTaskService().complete(task.getId(),output);
+            }
+            fail("Product graph failed to terminate within bounded fixture steps");return null;
+        }finally{engine.close();}
+    }
+    @Test void fullSuccessAndSameTaskRework(){
+        assertDoesNotThrow(()->{
+            var trace=walk(false,true);
+            assertTrue(trace.ready());assertEquals(2,trace.commits());assertEquals(2,trace.prReviews());
+            assertTrue(trace.reworkedTasks().contains("taskId-requirements"));
+            assertTrue(trace.reworkedTasks().contains("taskId-code"));
+            assertTrue(trace.operations().contains("agent.rework:code"));
+            assertTrue(trace.operations().contains("kaneo.task.completePr:"));
+        });
+    }
+    @Test void rejectedRequirementsTerminateWithoutReadiness()throws Exception{
+        var trace=walk(true,false);
+        assertFalse(trace.ready());assertEquals(0,trace.commits());
+        assertFalse(trace.operations().contains("kaneo.task.createMany:"));
+    }
+}
