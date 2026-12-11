@@ -1,0 +1,110 @@
+# Actual authoring/runtime integration sidecar. Read-only Kaneo profile; no Codex, no old runtime stop.
+[CmdletBinding()]
+param([switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly)
+$ErrorActionPreference='Stop'
+$root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+Push-Location $root
+$secretNames=@('SDD_BPMN_DB_PASSWORD','SDD_BPMN_KANEO_TOKEN','SDD_BPMN_TEAM_GRANTS','SDD_BPMN_OPERATOR_TOKEN','SDD_BPMN_ANALYST_TOKEN')
+$previous=@{}
+foreach($name in $secretNames){$previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
+$oldInfra=$env:SDD_LOCAL_INFRA
+$oldKaneo=$env:KANEO_API_KEY
+try {
+    if ((git branch --show-current).Trim() -cne 'main') {throw 'Use main.'}
+    $dirty=@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot/bpmn database/orchestrator)
+    if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) {throw 'Tracked sources differ. Inspect changes before deployment.'}
+    Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe -ErrorAction Stop|Out-Null
+    if ((Get-PSDrive -Name ([IO.Path]::GetPathRoot($root).Substring(0,1))).Free -lt 2GB){throw 'Need at least 2 GiB free for isolated candidate build.'}
+    if (@(Get-ChildItem Env: | Where-Object {$_.Name -match '^(SPRING_|FLOWABLE_|SERVER_|MANAGEMENT_|PILOT_|ORCHESTRATOR_|JAVA_TOOL_OPTIONS$|JDK_JAVA_OPTIONS$|_JAVA_OPTIONS$)'}).Count){throw 'Unexpected application configuration overrides.'}
+    if (-not $BuildOnly -and (Get-NetTCPConnection -LocalPort 5180,5181 -State Listen -ErrorAction SilentlyContinue)){throw 'BPMN runtime port already occupied. Do not stop unknown processes.'}
+    Write-Host ('Candidate: '+(git rev-parse HEAD).Trim())
+    cmd.exe /d /c 'python.exe -B local-pilot/bpmn/check-templates.py 2>&1'
+    if($LASTEXITCODE -ne 0){throw 'Template checks failed.'}
+    Push-Location (Join-Path $root 'platform\workspace')
+    try{
+        if(-not (Test-Path 'node_modules\bpmn-js\package.json')){throw 'Use prepare-preview.ps1 -InstallDependencies -BuildOnly first.'}
+        cmd.exe /d /c 'npm.cmd test 2>&1'
+        if($LASTEXITCODE -ne 0){throw 'Workspace unit tests failed.'}
+        cmd.exe /d /c 'npm.cmd run bpmn:pilot 2>&1'
+        if($LASTEXITCODE -ne 0){throw 'BPMN integrated UI build failed.'}
+    }finally{Pop-Location}
+    $started=[DateTime]::UtcNow
+    cmd.exe /d /c 'mvn.cmd -o -f platform/pom.xml -pl orchestrator -am -P bpmn-pilot package 2>&1'
+    if($LASTEXITCODE -ne 0){throw 'BPMN candidate build/tests failed. Old runtime unchanged.'}
+    $jar=Join-Path $root 'platform\orchestrator\target-bpmn\orchestrator-0.1.0-SNAPSHOT.jar'
+    if(-not (Test-Path -LiteralPath $jar -PathType Leaf)){throw 'Isolated candidate JAR missing.'}
+    $report=Join-Path $root 'platform\orchestrator\target-bpmn\surefire-reports\TEST-org.sdd.orchestrator.BpmnQueuedExecutionTest.xml'
+    if(-not (Test-Path -LiteralPath $report)){throw 'Native wait-state test report missing.'}
+    if((Get-Item -LiteralPath $report).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw 'Stale native wait-state report.'}
+    [xml]$result=Get-Content -LiteralPath $report -Raw
+    if([int]$result.testsuite.tests -lt 2 -or [int]$result.testsuite.failures -ne 0 -or [int]$result.testsuite.errors -ne 0 -or [int]$result.testsuite.skipped -ne 0){throw 'Native wait-state tests incomplete.'}
+    Write-Host 'PASS: integrated UI and candidate Maven tests. No existing JAR replaced.'
+    if($BuildOnly){return}
+    if(-not $env:KANEO_API_KEY){
+        $secure=Read-Host 'Kaneo API key (workspace:read, project:read, task:read)' -AsSecureString
+        $env:KANEO_API_KEY=(New-Object System.Net.NetworkCredential('', $secure)).Password
+    }
+    if($env:KANEO_API_KEY -cnotmatch '^[!-~]{16,1024}$'){throw 'Invalid Kaneo read credential.'}
+    $areaJson=& python.exe -B .\local-pilot\bpmn\read-kaneo-areas.py --json
+    if($LASTEXITCODE -ne 0){throw 'Actual Kaneo directory unavailable.'}
+    $areas=@((($areaJson -join [Environment]::NewLine)|ConvertFrom-Json))
+    if($areas.Count -eq 0){throw 'No visible Kaneo areas.'}
+    if(-not $TeamId){
+        if($areas.Count -eq 1){$TeamId=[string]$areas[0].id}
+        else {
+            for($i=0;$i -lt $areas.Count;$i++){Write-Host ("{0}. {1}" -f ($i+1),$areas[$i].name)}
+            $choice=Read-Host 'Choose the synthetic pilot area number'
+            if($choice -notmatch '^[0-9]{1,3}$' -or [int]$choice -lt 1 -or [int]$choice -gt $areas.Count){throw 'Invalid team selection.'}
+            $TeamId=[string]$areas[([int]$choice-1)].id
+        }
+    }
+    if($TeamId -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' -or @($areas|Where-Object {$_.id -ceq $TeamId}).Count -ne 1){throw 'Selected team not confirmed by Kaneo.'}
+    $env:SDD_LOCAL_INFRA='podman'
+    if($ApplySchema){& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py --apply}
+    else{& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py}
+    if($LASTEXITCODE -ne 0){throw 'BPMN schema verification failed. Do not reset the existing database.'}
+    $db=@{}
+    foreach($line in (Get-Content -LiteralPath (Join-Path $root 'local-pilot\database\.env.orchestrator'))){
+        if($line -notmatch '^(SDD_ORCHESTRATOR_DB_PASSWORD|SDD_FLOWABLE_BOOTSTRAP_DB_PASSWORD)=([a-f0-9]{64})$'){throw 'Malformed local DB credential file.'}
+        $db[$Matches[1]]=$Matches[2]
+    }
+    if($db.Count -ne 2){throw 'Existing DB credentials incomplete.'}
+    . (Join-Path $PSScriptRoot 'session.ps1')
+    $session=Get-BpmnSession -Create
+    $env:SDD_BPMN_DB_PASSWORD=$db['SDD_ORCHESTRATOR_DB_PASSWORD']
+    $env:SDD_BPMN_KANEO_TOKEN=$env:KANEO_API_KEY
+    $env:SDD_BPMN_TEAM_GRANTS=(@{operator=@($TeamId);'analyst-reviewer'=@($TeamId)}|ConvertTo-Json -Compress)
+    $env:SDD_BPMN_OPERATOR_TOKEN=[string]$session.operator
+    $env:SDD_BPMN_ANALYST_TOKEN=[string]$session.analyst
+    $dir=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\bpmn-runtime'
+    New-Item -ItemType Directory -Force -Path $dir|Out-Null
+    $stamp=[guid]::NewGuid().ToString('N')
+    $args=@('-Xms128m','-Xmx512m','-Dloader.main=org.sdd.bpmnpilot.BpmnPilotApplication','-cp',('"'+$jar+'"'),'org.springframework.boot.loader.launch.PropertiesLauncher','--spring.config.location=classpath:/bpmn-pilot.yml')
+    $proc=Start-Process -FilePath (Get-Command java.exe).Source -ArgumentList $args -WorkingDirectory $root -RedirectStandardOutput (Join-Path $dir "$stamp.out.log") -RedirectStandardError (Join-Path $dir "$stamp.err.log") -PassThru
+    Write-Host ('BPMN runtime PID: '+$proc.Id+'; logs: '+$dir)
+    $deadline=(Get-Date).AddSeconds(90)
+    $healthy=$false
+    do{
+        if($proc.HasExited){throw 'Candidate process exited. Inspect its own logs.'}
+        try{
+            $request=[System.Net.HttpWebRequest][System.Net.WebRequest]::Create('http://127.0.0.1:5181/actuator/health')
+            $request.Proxy=$null;$request.AllowAutoRedirect=$false;$request.Timeout=1500
+            $response=$request.GetResponse()
+            try{$reader=New-Object IO.StreamReader($response.GetResponseStream());try{$health=$reader.ReadToEnd()|ConvertFrom-Json}finally{$reader.Dispose()};$healthy=([int]$response.StatusCode -eq 200 -and $health.status -ceq 'UP')}finally{$response.Dispose()}
+        }catch{}
+        if($healthy){break}
+        Start-Sleep -Seconds 2
+    }while((Get-Date) -lt $deadline)
+    if(-not $healthy){throw 'Candidate health not confirmed. Inspect only the candidate process; no automatic restart.'}
+    & python.exe -B .\local-pilot\bpmn\check-bpmn-runtime.py
+    if($LASTEXITCODE -ne 0){throw 'Candidate HTTP acceptance failed. Do not begin product run.'}
+    Set-Clipboard -Value ([string]$session.operator)
+    Write-Host 'PASS: real BPMN runtime and authoring API readiness; operator token copied to clipboard.'
+    Write-Host 'Open http://127.0.0.1:5180/bpmn-pilot.html'
+    Write-Host 'Only Kaneo read diagnostics admitted. Full product/agents/PR remain NO-GO.'
+}finally{
+    foreach($name in $secretNames){[Environment]::SetEnvironmentVariable($name,$previous[$name],'Process')}
+    $env:SDD_LOCAL_INFRA=$oldInfra
+    $env:KANEO_API_KEY=$oldKaneo
+    Pop-Location
+}

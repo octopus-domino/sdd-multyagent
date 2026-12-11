@@ -1,0 +1,58 @@
+"""Additive local BPMN migrations. Never initialize, reset, restore or drop existing data."""
+import argparse
+import importlib.util
+import os
+from pathlib import Path
+
+HERE=Path(__file__).resolve().parent
+ROOT=HERE.parents[1]
+spec=importlib.util.spec_from_file_location("existing_pg",HERE.parent/"orchestrator"/"prepare-db.py")
+pg=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pg)
+MIGRATIONS=[
+ ("005-bpmn-authoring.sql",("bpmn_draft","bpmn_draft_revision")),
+ ("006-bpmn-runtime.sql",("bpmn_publication","bpmn_instance","bpmn_work_order")),
+]
+LEGACY=("run","transition","workspace_note","approval_policy","approval_active","approval_state","approval_event")
+def quoted(names):
+    return ",".join("'"+n+"'" for n in names)
+def count(names,restricted=False):
+    where=f"n.nspname='orchestration' AND c.relname IN ({quoted(names)}) AND c.relkind='r'"
+    if restricted:
+        where+=" AND c.relrowsecurity AND c.relforcerowsecurity AND c.relowner=(SELECT oid FROM pg_roles WHERE rolname='orchestration_owner')"
+    return int(pg.sql(pg.DATABASE,f"SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE {where};"))
+def validate(names):
+    if count(names)!=len(names) or count(names,True)!=len(names):
+        raise RuntimeError("Missing or incorrectly protected BPMN tables")
+    for name in names:
+        policy=pg.sql(pg.DATABASE,f"""SELECT count(*) FROM pg_policies WHERE schemaname='orchestration' AND tablename='{name}' AND policyname='team_access'
+AND qual LIKE '%sdd.scope%' AND qual LIKE '%sdd.team%' AND with_check LIKE '%sdd.scope%' AND with_check LIKE '%sdd.team%';""")
+        if policy!="1":raise RuntimeError("Missing team policy")
+        if pg.sql(pg.DATABASE,f"SELECT has_table_privilege('orchestration_app','orchestration.{name}','SELECT') AND has_table_privilege('orchestration_app','orchestration.{name}','INSERT');")!="t":
+            raise RuntimeError("Missing restricted application grants")
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--apply",action="store_true")
+    args=parser.parse_args()
+    if os.environ.get("SDD_LOCAL_INFRA")!="podman":raise RuntimeError("Expected existing Podman pilot")
+    pg.check_podman_target()
+    pg.credentials(False)
+    if count(LEGACY,True)!=len(LEGACY):raise RuntimeError("Legacy domain schema not verified")
+    if pg.sql(pg.DATABASE,"SELECT count(*) FROM pg_tables WHERE schemaname='flowable';")=="0":
+        raise RuntimeError("Existing Flowable schema missing")
+    if pg.sql(pg.DATABASE,"SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname='orchestration_app';")!="t":
+        raise RuntimeError("Unexpected privileged runtime role")
+    for filename,names in MIGRATIONS:
+        exists=count(names)
+        if exists==len(names):
+            validate(names);print("REUSE:",filename);continue
+        if exists!=0:raise RuntimeError("Partial migration; inspect, do not reset")
+        if not args.apply:
+            raise RuntimeError("Missing BPMN migration. Use -ApplySchema explicitly after candidate tests.")
+        sql=(ROOT/"database"/"orchestrator"/filename).read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        validate(names)
+        print("PASS:",filename)
+    if count(LEGACY,True)!=len(LEGACY):raise RuntimeError("Legacy schema verification failed")
+    print("PASS: additive BPMN schema; original tables retained")
+if __name__=="__main__":main()

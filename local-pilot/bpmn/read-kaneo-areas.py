@@ -1,4 +1,5 @@
 """Read-only M0 probe; prints only visible workspace IDs and names, never API keys."""
+import argparse
 import getpass
 import json
 import os
@@ -10,6 +11,9 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
 def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--json',action='store_true')
+    args=parser.parse_args()
     key=os.environ.get("KANEO_API_KEY") or getpass.getpass("Kaneo API key (workspace:read; hidden): ")
     if not re.fullmatch(r"[!-~]{16,1024}",key):raise RuntimeError("Invalid API key format")
     opener=build_opener(ProxyHandler({}),NoRedirect())
@@ -31,5 +35,5 @@ def main():
         areas.append({"id":row["id"],"name":row["name"]})
     if len({a["id"] for a in areas})!=len(areas):raise RuntimeError("Duplicate workspace ID")
     print(json.dumps(areas,ensure_ascii=True,indent=2))
-    print("PASS: Kaneo named areas directory; read only. No roles inferred.")
+    if not args.json:print("PASS: Kaneo named areas directory; read only. No roles inferred.")
 if __name__=="__main__":main()
