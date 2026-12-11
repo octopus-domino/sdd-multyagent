@@ -164,9 +164,15 @@ public final class BpmnProductService {
     }
     private BpmnArtifactProtection.Locks locks(List<Work> history,String type){
         BpmnArtifactProtection.Locks result=BpmnArtifactProtection.Locks.empty();
-        for(Work w:history)if("COMPLETE".equals(w.state())&&"human.review".equals(w.operation())&&type.equals(evidence.type(w))){
-            String before=value(w.inputs(),"artifact"),after=value(w.result(),"artifact");
-            result=BpmnArtifactProtection.edited(json(before),json(after),result);
+        for(Work w:history)if("COMPLETE".equals(w.state())&&type.equals(evidence.type(w))){
+            if("human.review".equals(w.operation())){
+                String before=value(w.inputs(),"artifact"),after=value(w.result(),"artifact");
+                result=BpmnArtifactProtection.edited(json(before),json(after),result);
+            }else if("agent.rework".equals(w.operation())&&evidence.meta(w).path("humanEditApplied").asBoolean(false)){
+                String before=value(w.inputs(),"previousRevision"),after=value(w.result(),"artifact");
+                // Metadata is emitted only by the verified human edit provider branch.
+                result=BpmnArtifactProtection.edited(json(before),json(after),result);
+            }
         }
         return result;
     }
@@ -229,6 +235,18 @@ public final class BpmnProductService {
             case "kaneo.task.assign":return result(Map.of("taskRevision",(reconcile?tracker.reconcileAssign(x.run(),value(in,"taskId"),value(in,"assignment")):tracker.assign(x.run(),value(in,"taskId"),value(in,"assignment")))));
             case "agent.execute","agent.rework":{
                 tracker.verifyTask(x.run(),value(in,"task"),n.role(),type);
+                if("agent.rework".equals(key)&&BpmnHumanEdit.reference(mapper,value(in,"feedback"))){
+                    // The authored BPMN already routes REWORK -> Kaneo -> rework -> validate.
+                    // This admitted provider mode applies a real human proposal, not a model result.
+                    var applied=BpmnHumanEdit.resolve(mapper,evidence,history,type,value(in,"previousRevision"),
+                        value(in,"feedback"),config.humans(),locks(history,type));
+                    var proposal=applied.proposal();
+                    Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,proposal.artifact(),proposal.role()));
+                    m.put("humanEditApplied",true);m.put("humanEditAuthor",proposal.actor());m.put("humanEditSourceTaskId",applied.sourceTaskId());
+                    m.put("humanEditBaseSha256",proposal.baseSha256());m.put("changedTargets",proposal.changedTargets());
+                    m.put("executionMode","EXACT_HUMAN_EDIT_NO_MODEL");
+                    return result(Map.of("artifact",proposal.artifact(),"outcome","COMPLETED"),m);
+                }
                 UUID ctx=UUID.fromString(value(in,"context"));
                 ModelPin pin=modelPins.get(n.role());if(pin==null)throw blocked();
                 String originalStory=history.stream().filter(w->"COMPLETE".equals(w.state())&&"kaneo.story.read".equals(w.operation()))
@@ -347,9 +365,25 @@ public final class BpmnProductService {
             BpmnArtifactProtection.verify(json(artifact),locks(history,type));
             return result(Map.of("artifact",artifact,"outcome","COMPLETED"),artifactMeta(type,artifact,n.role()));
         }
-        if(!Set.of("APPROVE","REWORK","REJECT").contains(decision)||(!"APPROVE".equals(decision)&&feedback.isBlank()))throw ApiError.invalid("bpmn-human-decision");
+        if(!Set.of("APPROVE","REWORK","REJECT").contains(decision)||BpmnHumanEdit.reference(mapper,feedback))
+            throw ApiError.invalid("bpmn-human-decision");
         String before=value(in,"artifact");
         if(!type.equals(evidence.artifactType(before)))throw blocked();
+        boolean reviewerEdit="human.decide".equals(n.operationKey())&&!artifact.isBlank()&&!artifact.equals(before);
+        if(reviewerEdit){
+            // Only the v2 scoped artifact decision can submit an exact human-authored amendment.
+            // It is a return for revalidation, not APPROVE on the old or the unvalidated new material.
+            String scope=n.settings().getOrDefault("approvalScope","");
+            if(!"REWORK".equals(decision)||scope.isBlank()||feedback.length()>1000)
+                throw ApiError.invalid("bpmn-human-edit-requires-rework");
+            evidence.validation(history,type,before);
+            var proposal=BpmnHumanEdit.prepare(mapper,before,artifact,n.role(),actor.id(),feedback,locks(history,type));
+            Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,before,n.role()));
+            meta.putAll(new BpmnReviewPlan(mapper,evidence).decisionMeta(history,type,before,scope));
+            meta.put("humanEditProposal",proposal);
+            return result(Map.of("decision","REWORK","feedback",BpmnHumanEdit.reference(mapper,proposal)),meta);
+        }
+        if(!"APPROVE".equals(decision)&&feedback.isBlank())throw ApiError.invalid("bpmn-human-decision");
         if("human.review".equals(n.operationKey())){
             evidence.currentIndex(history,type,before);
             if(artifact.isBlank())artifact=before;

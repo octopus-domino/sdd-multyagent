@@ -1,0 +1,68 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import org.sdd.common.ApiError;
+import org.sdd.orchestrator.Workflow;
+import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
+import static org.junit.jupiter.api.Assertions.*;
+
+class BpmnHumanEditTest {
+    private final ObjectMapper mapper=new ObjectMapper();
+    private final BpmnProductEvidence evidence=new BpmnProductEvidence(mapper);
+    private final String base="""
+        {"schemaVersion":"1.0","stepId":"requirements","title":"Calculator","summary":"Scope","nodes":[
+        {"id":"REQ_SUM","kind":"REQUIREMENT","title":"Sum","statement":"Add numbers","links":[]},
+        {"id":"AC_SUM","kind":"CRITERION","title":"Example","statement":"2+3=5","links":["REQ_SUM"]}],"files":{},"apiChange":"NONE"}
+        """.strip();
+    private final String after=base.replace("Add numbers","Add decimals exactly as specified by the architect");
+    private Map<String,Object> meta(String role,String content){
+        return new LinkedHashMap<>(Map.of("artifactType","requirements","artifactSha256",Workflow.hash(content),"role",role,"dependencies",Map.of()));
+    }
+    private Work row(String id,String op,String role,Map<String,Object> in,Map<String,Object> out,Map<String,Object> meta){
+        String actor=role+"-reviewer";
+        return new Work(id,"activity",op,op.startsWith("human.")?"HUMAN":"SERVICE",actor,"COMPLETE",in,"hash",
+            BpmnProductRuntimeSupport.storedResult(out,meta),actor);
+    }
+    private List<Work> history(BpmnHumanEdit.Proposal proposal){
+        List<Work> history=new ArrayList<>();
+        history.add(row("producer","agent.execute","analyst",Map.of(),Map.of("artifact",base),meta("analyst",base)));
+        history.add(row("validation","artifact.validate","",Map.of("artifact",base),Map.of("verdict","PASS"),meta("",base)));
+        Map<String,Object> metadata=meta("architect",base);metadata.put("approvalScope","ALL");metadata.put("humanEditProposal",proposal);
+        history.add(row("reviewer-edit","human.decide","architect",Map.of("artifact",base),
+            Map.of("decision","REWORK","feedback",BpmnHumanEdit.reference(mapper,proposal)),metadata));
+        return history;
+    }
+    @Test void exactHumanWordingAppliedWithOriginalAuthorAndLocks()throws Exception{
+        var locks=BpmnArtifactProtection.Locks.empty();
+        var proposal=BpmnHumanEdit.prepare(mapper,base,after,"architect","architect-reviewer","Clarify",locks);
+        var reference=BpmnHumanEdit.reference(mapper,proposal);
+        assertFalse(reference.contains("Add decimals"));
+        var result=BpmnHumanEdit.resolve(mapper,evidence,history(proposal),"requirements",base,reference,Map.of("architect","architect-reviewer"),locks);
+        assertEquals(after,result.proposal().artifact());assertEquals("reviewer-edit",result.sourceTaskId());
+        assertEquals(List.of("REQ_SUM"),result.proposal().changedTargets());
+        var nextLocks=BpmnArtifactProtection.edited(mapper.readTree(base),mapper.readTree(after),locks);
+        assertThrows(IllegalArgumentException.class,()->BpmnArtifactProtection.verify(mapper.readTree(base),nextLocks));
+    }
+    @Test void refusesUnprovenReferenceWrongActorOrNewerProducer(){
+        var locks=BpmnArtifactProtection.Locks.empty();
+        var proposal=BpmnHumanEdit.prepare(mapper,base,after,"architect","architect-reviewer","",locks);
+        String ref=BpmnHumanEdit.reference(mapper,proposal);
+        var h=history(proposal);
+        assertThrows(ApiError.class,()->BpmnHumanEdit.resolve(mapper,evidence,h,"requirements",base,ref,Map.of("architect","different"),locks));
+        assertThrows(ApiError.class,()->BpmnHumanEdit.resolve(mapper,evidence,h,"requirements",base,ref.replace("architect-reviewer","other"),Map.of("architect","architect-reviewer"),locks));
+        h.add(row("new-producer","agent.rework","analyst",Map.of(),Map.of("artifact",base),meta("analyst",base)));
+        assertThrows(ApiError.class,()->BpmnHumanEdit.resolve(mapper,evidence,h,"requirements",base,ref,Map.of("architect","architect-reviewer"),locks));
+    }
+    @Test void canAddNewRequirementAndCriterionWithoutChangingExistingIds()throws Exception{
+        var doc=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(base);
+        var nodes=(com.fasterxml.jackson.databind.node.ArrayNode)doc.path("nodes");
+        nodes.addObject().put("id","REQ_MORE").put("kind","REQUIREMENT").put("title","More").put("statement","More requirements").putArray("links");
+        nodes.addObject().put("id","AC_MORE").put("kind","CRITERION").put("title","More example").put("statement","Expected result").putArray("links").add("REQ_MORE");
+        var proposal=BpmnHumanEdit.prepare(mapper,base,doc.toString(),"architect","architect-reviewer","",BpmnArtifactProtection.Locks.empty());
+        assertEquals(List.of("AC_MORE","REQ_MORE"),proposal.changedTargets());
+        nodes.remove(0);
+        assertThrows(ApiError.class,()->BpmnHumanEdit.prepare(mapper,base,doc.toString(),"architect","architect-reviewer","",BpmnArtifactProtection.Locks.empty()));
+    }
+}

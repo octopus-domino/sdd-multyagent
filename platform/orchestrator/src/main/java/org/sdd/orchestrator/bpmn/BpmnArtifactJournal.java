@@ -46,10 +46,16 @@ public final class BpmnArtifactJournal {
                 WHERE scope=? AND team_id=? AND instance_id=? AND artifact_type=?
                 """,Integer.class,scope,team,run,type);
             if(version==null)throw invalid();
+            String author=actor;
+            if("agent.rework".equals(work.operation())&&meta.path("humanEditApplied").asBoolean(false)){
+                author=meta.path("humanEditAuthor").asText("");
+                if(author.isBlank()||meta.path("humanEditSourceTaskId").asText("").isBlank()||
+                    !"EXACT_HUMAN_EDIT_NO_MODEL".equals(meta.path("executionMode").asText()))throw invalid();
+            }
             jdbc.update("""
                 INSERT INTO orchestration.bpmn_artifact_revision(scope,team_id,instance_id,id,artifact_type,revision_no,source_task_id,content,sha256,author,metadata)
                 VALUES(?,?,?,?,?,?,?,?,?,?,CAST(? AS jsonb))
-                """,scope,team,run,BpmnProductRuntimeSupport.operationId(run,work.taskId()),type,version,work.taskId(),content,sha,actor,json(evidence));
+                """,scope,team,run,BpmnProductRuntimeSupport.operationId(run,work.taskId()),type,version,work.taskId(),content,sha,author,json(evidence));
             return;
         }
         Revision latest=latest(scope,team,run,type);
