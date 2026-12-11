@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Append-only revision and control evidence. All calls run inside the scoped engine transaction. */
 public final class BpmnArtifactJournal {
-    private static final Set<String> PRODUCERS=Set.of("agent.execute","agent.rework","human.produce","human.rework","human.review");
+    private static final Set<String> PRODUCERS=Set.of("agent.execute","agent.rework","agent.integrate","human.produce","human.rework","human.review");
     private static final Set<String> CONTROLS=Set.of("artifact.validate","approval.plan","human.decide","artifact.accept","kaneo.task.publish","kaneo.task.completePr");
     public record Pin(UUID revisionId,String sha256){}
     public record Revision(UUID id,String type,int version,String sha256,String author,String sourceTaskId,String createdAt){}

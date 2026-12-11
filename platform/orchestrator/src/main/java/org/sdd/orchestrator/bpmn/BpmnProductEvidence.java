@@ -26,7 +26,7 @@ public final class BpmnProductEvidence {
     public int currentIndex(List<Work> history,String type,String content){
         for(int i=history.size()-1;i>=0;i--){
             Work w=history.get(i);
-            if(!done(w)||!type.equals(type(w))||!Set.of("agent.execute","agent.rework","human.produce","human.rework","human.review").contains(w.operation()))continue;
+            if(!done(w)||!type.equals(type(w))||!Set.of("agent.execute","agent.rework","agent.integrate","human.produce","human.rework","human.review").contains(w.operation()))continue;
             if(!content.equals(string(w.result(),"artifact")))throw blocked();return i;
         }
         throw blocked();
@@ -35,7 +35,7 @@ public final class BpmnProductEvidence {
         Map<String,Accepted> map=new LinkedHashMap<>();
         Map<String,Work> producers=new HashMap<>();
         for(Work w:history)if(done(w)){
-            if(Set.of("agent.execute","agent.rework","human.produce","human.rework","human.review").contains(w.operation()))producers.put(type(w),w);
+            if(Set.of("agent.execute","agent.rework","agent.integrate","human.produce","human.rework","human.review").contains(w.operation()))producers.put(type(w),w);
             if(!"artifact.accept".equals(w.operation()))continue;
             JsonNode m=meta(w);String type=m.path("artifactType").asText(""),content=string(w.result(),"artifactRevision"),sha=m.path("artifactSha256").asText("");
             if(!BpmnProductOperations.artifactType(type)||!Workflow.hash(content).equals(sha))throw blocked();

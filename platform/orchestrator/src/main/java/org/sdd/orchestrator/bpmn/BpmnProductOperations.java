@@ -20,6 +20,9 @@ public final class BpmnProductOperations {
             op("kaneo.task.rework",Kind.SERVICE,"taskId,feedback,revision","taskRevision"),
             op("agent.execute",Kind.AGENT,"task,context,inputs","artifact,outcome"),
             op("agent.rework",Kind.AGENT,"task,previousRevision,feedback,context","artifact,outcome"),
+            op("agent.review",Kind.AGENT,"artifact","opinion"),
+            op("agent.integrate",Kind.AGENT,"artifact","artifact,outcome"),
+            op("review.plan",Kind.SERVICE,"artifact","reviewAction"),
             op("human.produce",Kind.HUMAN,"task,context,inputs","artifact,outcome"),
             op("human.rework",Kind.HUMAN,"task,previousRevision,feedback,context","artifact,outcome"),
             op("human.review",Kind.HUMAN,"artifact","artifact,decision,feedback"),
@@ -42,9 +45,10 @@ public final class BpmnProductOperations {
     public static Set<String> artifactTypes(){return ARTIFACT_TYPES;}
     public static void validateSettings(Node node){
         Set<String> allowed=switch(node.operationKey()){
-            case "agent.execute","agent.rework"->Set.of("artifactType","profile","maxOutputTokens");
+            case "agent.execute","agent.rework","agent.review","agent.integrate"->Set.of("artifactType","profile","maxOutputTokens");
+            case "review.plan"->Set.of("artifactType");
             case "human.review","human.decide"->Set.of("artifactType","profile","approvalScope");
-            case "approval.plan"->Set.of("artifactType","roleScopes");
+            case "approval.plan"->Set.of("artifactType","roleScopes","teamReview");
             case "human.produce","human.rework","artifact.validate","artifact.accept","kaneo.task.publish"->Set.of("artifactType","profile");
             case "kaneo.task.create"->Set.of("title","artifactType","role");
             case "kaneo.task.pick"->Set.of("artifactType");
@@ -52,6 +56,14 @@ public final class BpmnProductOperations {
             default->Set.of();
         };
         if(!allowed.containsAll(node.settings().keySet()))throw new IllegalArgumentException("operation settings not admitted");
+        if(Set.of("agent.review","agent.integrate","review.plan").contains(node.operationKey())&&
+            (!"requirements".equals(node.settings().get("artifactType"))||
+             "agent.review".equals(node.operationKey())&&!BpmnPeerReview.ROLES.contains(node.role())||
+             "agent.integrate".equals(node.operationKey())&&!"analyst".equals(node.role())))
+            throw new IllegalArgumentException("team review operation not admitted");
+        if(node.settings().containsKey("teamReview")&&
+            (!"requirements".equals(node.settings().get("artifactType"))||!"REQUIRED".equals(node.settings().get("teamReview"))))
+            throw new IllegalArgumentException("team review setting");
         String scope=node.settings().get("approvalScope");
         if(scope!=null&&!scope.isBlank()&&!BpmnReviewPlan.validScope(scope))throw new IllegalArgumentException("invalid approval scope");
         if("approval.plan".equals(node.operationKey()))BpmnReviewPlan.scopes(node.settings().get("roleScopes"),node.settings().get("artifactType"));
