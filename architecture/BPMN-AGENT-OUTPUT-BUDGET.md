@@ -1,0 +1,7 @@
+# CALC agent output budget — compatibility correction
+
+The existing admitted Codex adapter rejects an empty answer, invalid UTF-8, over-6000-character answer or private-key material with the same invalid-codex-answer code. Two full-work-order failures and a direct synthetic diagnostic establish that the adapter rejected an answer, but not which branch. Oversize is a plausible hypothesis, not verified historical evidence; rejected temporary answers were not retained.
+
+This correction adds a transport-formatting instruction to BpmnAgentExecutor. The pinned role files, ArtifactValidation.instructionForType, model profile, policies, dependencies and BPMN are unchanged. No output limits, secret checks, validation or approval rules are relaxed. The prompt envelope changes, which is not independently fingerprinted by the current publication digest; treat this as an explicitly documented compatibility correction, not an identical model request. The existing run can retain its original semantic pins. Compact output may still fail if the required material cannot fit. Do not retry blindly after the existing budget is exhausted. A future general solution needs separately versioned model transport admission, larger/partitioned artifacts and persisted inference evidence, not silently replacing the admitted adapter.
+
+No local compilation, live model calls or runtime deployment performed by the source edit.

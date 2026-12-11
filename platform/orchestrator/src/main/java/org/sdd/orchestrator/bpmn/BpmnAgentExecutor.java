@@ -69,6 +69,9 @@ public final class BpmnAgentExecutor {
             "Запрещены команды, сетевые обращения, секреты и вымышленные доказательства. Используй executionEvidence как фактический результат проверок, не заменяй его собственными предположениями. Сохраняй защищённые человеческие пункты.\n"+
             roles.teamContract()+"\n"+role.contract()+"\nЗадание BPMN: "+node.instruction()+"\n"+ArtifactValidation.instructionForType(type)+
             ("implementation-plan".equals(type)?"\nДля декомпозиции CALC pilot создай по одному TASK каждого типа: architecture, architecture-model, api, test-plan, contract-tests, code, automated-tests, quality-review, developer-review, architecture-review, pr-review, deployment, runbook, release-review. Назначь роли: architecture/architecture-model/api/architecture-review — architect; test-plan/quality-review — qa; contract-tests/automated-tests — sdet; code/developer-review — developer; pr-review/release-review — lead; deployment — devops; runbook — operations. У каждого TASK укажи role и artifactType. Не придумывай идентификаторы будущих задач Kaneo.":""));
+        // Transport formatting only: keep the exact pinned semantic contract, evidence and model.
+        var systemMessage=(ObjectNode)messages.get(0);
+        systemMessage.put("content",systemMessage.path("content").asText()+"\n"+BpmnAgentOutputBudget.instruction(type));
         messages.addObject().put("role","user").put("content",data.toString());
         if(Input.utf8Bytes(body.toString())>60000)throw ApiError.unavailable("context-budget-exceeded");
         var response=client.post(settings.gatewayEndpoint(),"/v1/chat/completions",body,settings.gatewayToken(),settings.timeoutSeconds());
