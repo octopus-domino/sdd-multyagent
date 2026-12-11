@@ -45,6 +45,7 @@ public final class BpmnProductService {
             config=mapper.readValue(raw,Config.class);
             if(!"demo".equals(config.scope())||!settings.scope().equals(config.scope())||!"calculator".equals(config.service())||
                 !config.teamId().equals(config.kaneo().teamId())||!config.projectId().equals(config.kaneo().projectId())||
+                "octopus-domino/sdd-multyagent".equalsIgnoreCase(config.github().repository())||
                 !settings.validationPolicySha256().equals(config.admissionPolicySha256())||config.query().isBlank())throw new IllegalArgumentException();
             Map<String,Access.Client> identities=new HashMap<>();for(var a:access.clients())identities.put(a.id(),a);
             Set<String> distinct=new HashSet<>();
@@ -101,7 +102,7 @@ public final class BpmnProductService {
     public boolean matches(String team,String profile){return config.teamId().equals(team)&&profile().equals(profile);}
     public Map<String,Object> startVariables(String team,String storyId){
         if(!config.teamId().equals(team))throw new ApiError(HttpStatus.FORBIDDEN,"bpmn-team-forbidden");
-        tracker.verifyProject(team,storyId);git.verifyRepository();
+        tracker.verifyProject(team,storyId);git.verifyAdmission();
         return Map.of(DraftProcessCompiler.variable("storyId"),storyId,DraftProcessCompiler.variable("team"),team,
             DraftProcessCompiler.variable("query"),config.query(),DraftProcessCompiler.variable("baseSha"),config.github().baseSha(),
             DraftProcessCompiler.variable("reqTitle"),"Подготовить ТЗ",DraftProcessCompiler.variable("planTitle"),"Декомпозиция согласованного ТЗ");

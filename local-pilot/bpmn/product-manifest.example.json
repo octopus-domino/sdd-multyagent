@@ -1,0 +1,82 @@
+{
+  "sourceCommit": "REPLACE_WITH_EXACT_GIT_HEAD",
+  "scope": "demo",
+  "service": "calculator",
+  "teamId": "REPLACE",
+  "projectId": "REPLACE",
+  "query": "calculator API requirements, engineering and quality standards",
+  "admissionPolicySha256": "REPLACE_WITH_ADMITTED_POLICY",
+  "sandboxImageId": "sha256:REPLACE_WITH_ADMITTED_MAVEN_IMAGE",
+  "maxOutputTokens": 4096,
+  "modelPins": {
+    "analyst": {
+      "profile": "reasoning",
+      "revision": "REPLACE_FROM_MODEL_CATALOG",
+      "sha256": "REPLACE_WITH_64_HEX"
+    },
+    "architect": {
+      "profile": "reasoning",
+      "revision": "REPLACE_FROM_MODEL_CATALOG",
+      "sha256": "REPLACE_WITH_64_HEX"
+    },
+    "lead": {
+      "profile": "reasoning",
+      "revision": "REPLACE_FROM_MODEL_CATALOG",
+      "sha256": "REPLACE_WITH_64_HEX"
+    },
+    "developer": {
+      "profile": "reasoning",
+      "revision": "REPLACE_FROM_MODEL_CATALOG",
+      "sha256": "REPLACE_WITH_64_HEX"
+    },
+    "qa": {
+      "profile": "reasoning",
+      "revision": "REPLACE_FROM_MODEL_CATALOG",
+      "sha256": "REPLACE_WITH_64_HEX"
+    },
+    "sdet": {
+      "profile": "reasoning",
+      "revision": "REPLACE_FROM_MODEL_CATALOG",
+      "sha256": "REPLACE_WITH_64_HEX"
+    },
+    "devops": {
+      "profile": "reasoning",
+      "revision": "REPLACE_FROM_MODEL_CATALOG",
+      "sha256": "REPLACE_WITH_64_HEX"
+    },
+    "operations": {
+      "profile": "reasoning",
+      "revision": "REPLACE_FROM_MODEL_CATALOG",
+      "sha256": "REPLACE_WITH_64_HEX"
+    }
+  },
+  "kaneo": {
+    "teamId": "REPLACE",
+    "projectId": "REPLACE",
+    "openStatus": "REPLACE",
+    "reworkStatus": "REPLACE",
+    "doneStatus": "REPLACE",
+    "assignees": {
+      "analyst": "REPLACE_WITH_KANEO_USER_ID",
+      "lead": "REPLACE_WITH_KANEO_USER_ID",
+      "architect": "REPLACE_WITH_KANEO_USER_ID",
+      "developer": "REPLACE_WITH_KANEO_USER_ID",
+      "qa": "REPLACE_WITH_KANEO_USER_ID",
+      "sdet": "REPLACE_WITH_KANEO_USER_ID",
+      "devops": "REPLACE_WITH_KANEO_USER_ID",
+      "operations": "REPLACE_WITH_KANEO_USER_ID",
+      "peer": "REPLACE_WITH_KANEO_USER_ID",
+      "security": "REPLACE_WITH_KANEO_USER_ID"
+    }
+  },
+  "github": {
+    "repository": "REPLACE_OWNER/REPLACE_DEDICATED_PRIVATE_REPO",
+    "repositoryId": 0,
+    "baseBranch": "main",
+    "baseSha": "REPLACE_WITH_EXACT_SHA",
+    "reviewers": [
+      "REPLACE_WITH_INDEPENDENT_REVIEWER"
+    ],
+    "acceptance": "REVIEW"
+  }
+}

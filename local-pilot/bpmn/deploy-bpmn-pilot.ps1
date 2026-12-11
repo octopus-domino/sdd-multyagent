@@ -1,17 +1,26 @@
 # Actual authoring/runtime integration sidecar. Read-only Kaneo profile; no Codex, no old runtime stop.
 [CmdletBinding()]
-param([switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly)
+param([switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly,[string]$ProductManifest='',[switch]$AdmitSyntheticProduct)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
-$secretNames=@('SDD_BPMN_DB_PASSWORD','SDD_BPMN_KANEO_TOKEN','SDD_BPMN_TEAM_GRANTS','SDD_BPMN_OPERATOR_TOKEN','SDD_BPMN_ANALYST_TOKEN')
+$secretNames=@('SDD_BPMN_DB_PASSWORD','SDD_BPMN_KANEO_TOKEN','SDD_BPMN_TEAM_GRANTS','SDD_BPMN_OPERATOR_TOKEN','SDD_BPMN_ANALYST_TOKEN','SPRING_APPLICATION_JSON')
 $previous=@{}
 foreach($name in $secretNames){$previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
 $oldInfra=$env:SDD_LOCAL_INFRA
 $oldKaneo=$env:KANEO_API_KEY
 try {
     $branch=(git branch --show-current).Trim()
-    if ($branch -cne 'main' -and (-not $BuildOnly -or $branch -cne 'candidate/bpmn-product-runtime-p0')) {throw 'Use main for deployment; the product candidate permits BuildOnly.'}
+    if($AdmitSyntheticProduct -and ($BuildOnly -or -not $ProductManifest)){throw 'Product admission requires the explicit external manifest and a live launch.'}
+    if($ProductManifest -and -not $AdmitSyntheticProduct){throw 'A product manifest alone is not consent to start product execution.'}
+    if($branch -cne 'main' -and ($branch -cne 'candidate/bpmn-product-runtime-p0' -or (-not $BuildOnly -and -not $AdmitSyntheticProduct))){throw 'Candidate allows BuildOnly or explicitly admitted isolated synthetic product deployment.'}
+    if($AdmitSyntheticProduct){
+        $ProductManifest=(Resolve-Path -LiteralPath $ProductManifest).Path
+        $manifestTeam=(Get-Content -LiteralPath $ProductManifest -Raw|ConvertFrom-Json).teamId
+        if($TeamId -and $TeamId -cne $manifestTeam){throw 'TeamId differs from product manifest.'}
+        $TeamId=[string]$manifestTeam
+        if(-not $TeamId){throw 'Product team must be explicit.'}
+    }
     $dirty=@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot/bpmn database/orchestrator)
     if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) {throw 'Tracked sources differ. Inspect changes before deployment.'}
     Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe -ErrorAction Stop|Out-Null
@@ -84,6 +93,10 @@ try {
     $env:SDD_BPMN_TEAM_GRANTS=(@{operator=@($TeamId);'analyst-reviewer'=@($TeamId)}|ConvertTo-Json -Compress)
     $env:SDD_BPMN_OPERATOR_TOKEN=[string]$session.operator
     $env:SDD_BPMN_ANALYST_TOKEN=[string]$session.analyst
+    if($AdmitSyntheticProduct){
+        . (Join-Path $PSScriptRoot 'product-config.ps1')
+        $env:SPRING_APPLICATION_JSON=Get-BpmnProductConfig -ManifestPath $ProductManifest -Root $root -TeamId $TeamId -Session $session
+    }
     $dir=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\bpmn-runtime'
     New-Item -ItemType Directory -Force -Path $dir|Out-Null
     $stamp=[guid]::NewGuid().ToString('N')
@@ -109,7 +122,8 @@ try {
     Set-Clipboard -Value ([string]$session.operator)
     Write-Host 'PASS: real BPMN runtime and authoring API readiness; operator token copied to clipboard.'
     Write-Host 'Open http://127.0.0.1:5180/bpmn-pilot.html'
-    Write-Host 'Only Kaneo read diagnostics admitted. Full product/agents/PR remain NO-GO.'
+    if($AdmitSyntheticProduct){Write-Host 'Synthetic product profile enabled for the explicitly admitted resources. E01–E16 still require real acceptance.'}
+    else{Write-Host 'Only Kaneo read diagnostics admitted. Full product/agents/PR remain NO-GO.'}
 }finally{
     foreach($name in $secretNames){[Environment]::SetEnvironmentVariable($name,$previous[$name],'Process')}
     $env:SDD_LOCAL_INFRA=$oldInfra

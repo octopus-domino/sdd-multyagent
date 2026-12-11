@@ -66,6 +66,10 @@ public final class BpmnGitHubExecutor {
             throw ApiError.invalid("bpmn-git-repository-not-admitted");
     }
     private String branch(UUID run){return "sdd/"+run.toString();}
+    public void verifyAdmission(){
+        verifyRepository();verifyDedicatedBase();
+        if(!config.baseSha().equals(ref(config.baseBranch(),false)))throw ApiError.invalid("bpmn-git-base-changed");
+    }
     private String ref(String branch,boolean optional){
         var value=request("GET","/git/ref/heads/"+branch,null,optional);
         if(value==null)return null;
@@ -134,7 +138,7 @@ public final class BpmnGitHubExecutor {
     private void verifyDedicatedBase(){
         for(JsonNode entry:tree(config.baseSha()).path("tree")){
             String path=entry.path("path").asText();
-            if(path.equals("src")||path.startsWith("src/")||path.equals("pom.xml"))
+            if(path.equals("src")||path.startsWith("src/")||path.equals("pom.xml")||path.equals(".github")||path.startsWith(".github/"))
                 throw ApiError.invalid("bpmn-git-base-not-empty");
         }
     }

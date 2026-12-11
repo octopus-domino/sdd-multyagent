@@ -34,5 +34,17 @@ def main():
         get(root+"/runtime/instances",token)
         get("/v1/bpmn/teams/nonexistent-team/drafts",token,403)
         if actor=="operator":get(root+"/runtime/projects",token)
-    print("PASS: isolated BPMN HTTP; real Kaneo areas/projects; two identities; cross-team access refused")
+    extra = json.loads(os.environ.get("SPRING_APPLICATION_JSON","{}"))
+    if extra.get("sdd",{}).get("bpmn",{}).get("product",{}).get("enabled"):
+        clients=extra["pilot"]["access"]["clients"]
+        if len(clients)!=12:raise RuntimeError("Product identity count mismatch")
+        for client in clients:
+            token=client["token"]
+            who=get("/v1/bpmn/me",token)
+            if who["id"]!=client["id"] or set(who["permissions"])!=set(client["permissions"]):raise RuntimeError("Product identity mismatch")
+            teams=get("/v1/bpmn/teams",token)
+            if len(teams)!=1 or teams[0]["id"]!=team or teams[0]["editable"]!=(client["id"]=="operator"):
+                raise RuntimeError("Product team grant mismatch")
+        print("PASS: product identity/grant readback (12 identities); no product work invoked")
+    print("PASS: isolated BPMN HTTP; real Kaneo areas/projects; two baseline identities; cross-team access refused")
 if __name__=="__main__":main()
