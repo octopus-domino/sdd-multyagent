@@ -1,0 +1,223 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import org.sdd.common.*;
+import org.sdd.orchestrator.*;
+import org.sdd.orchestrator.bpmn.BpmnOperationContract.*;
+import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+
+/** Real product provider registry. Feature remains OFF until local admission. No route decisions outside Flowable. */
+@Component
+@ConditionalOnProperty(name="sdd.bpmn.product.enabled",havingValue="true")
+public final class BpmnProductService {
+    public static final String PROFILE="PRODUCT_SYNTHETIC_V1";
+    public record Config(String scope,String teamId,String projectId,String service,String query,String modelRevision,String modelSha256,
+                         String sandboxImageId,KaneoTaskExecutor.Config kaneo,BpmnGitHubExecutor.Config github,Map<String,String> humans,
+                         String admissionPolicySha256,boolean automaticDispatch){}
+    public record Context(UUID run,UUID operation,String team,String story,String creator,Node node,Map<String,Object> input,List<Work> history){}
+    public record Result(Map<String,Object> outputs,Map<String,Object> evidence,boolean waiting){
+        public Result{outputs=Map.copyOf(outputs);evidence=Map.copyOf(evidence);}
+    }
+    private final Config config;private final ObjectMapper mapper;private final BpmnAgentExecutor agents;
+    private final BpmnArtifactVerifier verifier;private final KaneoTaskExecutor tracker;
+    private final BpmnGitHubExecutor git;private final BpmnSandboxExecutor sandbox;private final KaneoStoryProvider story;
+    private final BpmnProductEvidence evidence;private final String admissionDigest;
+    public BpmnProductService(OrchestratorSettings settings,Access.Settings access,LocalJsonClient client,ObjectMapper mapper,KaneoStoryProvider story,
+        @Value("${sdd.bpmn.product.config:}") String raw,@Value("${sdd.bpmn.product.kaneo-write-token:}") String kaneoToken,
+        @Value("${sdd.bpmn.product.github-token:}") String gitToken,@Value("${sdd.bpmn.product.sandbox-token:}") String sandboxToken){
+        this.mapper=mapper;this.story=story;
+        try{
+            config=mapper.readValue(raw,Config.class);
+            if(!"demo".equals(config.scope())||!settings.scope().equals(config.scope())||!"calculator".equals(config.service())||
+                !config.teamId().equals(config.kaneo().teamId())||!config.projectId().equals(config.kaneo().projectId())||
+                !config.modelSha256().matches("[a-f0-9]{64}")||!config.modelRevision().matches("[A-Za-z0-9._-]{1,128}")||
+                !settings.validationPolicySha256().equals(config.admissionPolicySha256())||config.query().isBlank())throw new IllegalArgumentException();
+            Map<String,Access.Client> identities=new HashMap<>();for(var a:access.clients())identities.put(a.id(),a);
+            Set<String> distinct=new HashSet<>();
+            for(var e:config.humans().entrySet()){
+                var identity=identities.get(e.getValue());
+                if(identity==null||!identity.scope().equals(config.scope())||!identity.permissions().contains("approve:"+e.getKey())||!distinct.add(identity.id()))
+                    throw new IllegalArgumentException();
+            }
+            if(!config.humans().keySet().containsAll(Set.of("product","analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security")))throw new IllegalArgumentException();
+            admissionDigest=Workflow.hash(mapper.writeValueAsString(config));
+            String pom;
+            try(var in=getClass().getResourceAsStream("/bpmn-product/pom.xml")){
+                if(in==null)throw new IllegalArgumentException();pom=new String(in.readNBytes(12001),StandardCharsets.UTF_8);
+            }
+            agents=new BpmnAgentExecutor(settings,new RoleRegistry(settings),client,mapper);
+            verifier=new BpmnArtifactVerifier(settings,client,mapper);
+            tracker=new KaneoTaskExecutor(client,mapper,config.kaneo(),kaneoToken);
+            git=new BpmnGitHubExecutor(config.github(),gitToken,mapper,pom);
+            sandbox=new BpmnSandboxExecutor(settings,client,mapper,sandboxToken,config.sandboxImageId());
+            evidence=new BpmnProductEvidence(mapper);
+        }catch(Exception invalid){throw new IllegalStateException("Product admission configuration invalid");}
+    }
+    public String team(){return config.teamId();}
+    public String scope(){return config.scope();}
+    public boolean automaticDispatch(){return config.automaticDispatch();}
+    public String profile(){return PROFILE+":"+admissionDigest;}
+    public Map<String,String> assignments(){return Map.copyOf(config.humans());}
+    public boolean matches(String team,String profile){return config.teamId().equals(team)&&profile().equals(profile);}
+    public Map<String,Object> startVariables(String team,String storyId){
+        if(!config.teamId().equals(team))throw new ApiError(HttpStatus.FORBIDDEN,"bpmn-team-forbidden");
+        tracker.verifyProject(team,storyId);git.verifyRepository();
+        return Map.of(DraftProcessCompiler.variable("storyId"),storyId,DraftProcessCompiler.variable("team"),team,
+            DraftProcessCompiler.variable("query"),config.query(),DraftProcessCompiler.variable("baseSha"),config.github().baseSha(),
+            DraftProcessCompiler.variable("reqTitle"),"Подготовить ТЗ",DraftProcessCompiler.variable("planTitle"),"Декомпозиция согласованного ТЗ");
+    }
+    private static String value(Map<String,Object> input,String key){
+        Object v=input.get(key);if(!(v instanceof String s)||s.isBlank()||s.length()>24000)throw ApiError.invalid("bpmn-work-input");return s;
+    }
+    private JsonNode json(String text){try{return mapper.readTree(text);}catch(Exception invalid){throw ApiError.invalid("bpmn-work-json");}}
+    private String encode(Object value){try{return mapper.writeValueAsString(value);}catch(Exception invalid){throw ApiError.invalid("bpmn-work-json");}}
+    private static Result result(Map<String,Object> output,Map<String,Object> evidence){return new Result(output,evidence,false);}
+    private static Result result(Map<String,Object> output){return result(output,Map.of());}
+    private Map<String,Object> artifactMeta(String type,String content,String role){return Map.of("artifactType",type,"artifactSha256",Workflow.hash(content),"role",role);}
+    private List<String> dependencyContent(List<Work> history,String type){return evidence.dependencies(history,type).values().stream().map(BpmnProductEvidence.Accepted::content).toList();}
+    private BpmnArtifactProtection.Locks locks(List<Work> history,String type){
+        BpmnArtifactProtection.Locks result=BpmnArtifactProtection.Locks.empty();
+        for(Work w:history)if("COMPLETE".equals(w.state())&&"human.review".equals(w.operation())&&type.equals(evidence.type(w))){
+            String before=value(w.inputs(),"artifact"),after=value(w.result(),"artifact");
+            result=BpmnArtifactProtection.edited(json(before),json(after),result);
+        }
+        return result;
+    }
+    public Result dispatch(Context x){
+        if(!config.teamId().equals(x.team())||x.node().kind()==Kind.HUMAN)throw ApiError.invalid("bpmn-product-dispatch");
+        Node n=x.node();BpmnProductOperations.validateSettings(n);
+        String type=n.settings().getOrDefault("artifactType",""),key=n.operationKey();
+        var in=x.input();var history=x.history();
+        switch(key){
+            case "kaneo.story.read":return result(story.execute(x.team(),x.story(),in));
+            case "knowledge.pin":{
+                if(!x.team().equals(value(in,"team")))throw ApiError.invalid("bpmn-work-team");
+                var ctx=agents.pin(x.story(),config.service(),config.query());
+                return result(Map.of("contextPackage",ctx.id().toString()),Map.of("contextId",ctx.id().toString()));
+            }
+            case "kaneo.task.create":{
+                String role=n.settings().get("role");
+                if("implementation-plan".equals(type)){
+                    var accepted=evidence.accepted(history).get("requirements");
+                    if(accepted==null||!history.stream().anyMatch(w->"COMPLETE".equals(w.state())&&"kaneo.task.publish".equals(w.operation())&&"requirements".equals(evidence.type(w))&&accepted.sha256().equals(evidence.meta(w).path("artifactSha256").asText())))throw blocked();
+                }
+                var ref=tracker.create(x.run(),x.operation(),x.team(),x.story(),value(in,"title"),n.instruction(),role,type);
+                return result(Map.of("taskId",ref.id()),Map.of("artifactType",type,"task",ref));
+            }
+            case "kaneo.task.createMany":{
+                String plan=value(in,"decomposition");evidence.requireAccepted(history,"implementation-plan",plan);
+                var refs=tracker.createMany(x.run(),x.operation(),x.team(),x.story(),json(plan));
+                return result(Map.of("taskIds",encode(refs)),Map.of("tasks",refs));
+            }
+            case "kaneo.task.pick":{
+                JsonNode ref=json(value(in,"taskIds")).path(type);
+                String id=Input.text(ref,"id",128),role=Input.text(ref,"role",32);
+                if(!type.equals(ref.path("artifactType").asText()))throw blocked();
+                boolean produced=history.stream().anyMatch(w->"COMPLETE".equals(w.state())&&"kaneo.task.createMany".equals(w.operation())&&value(in,"taskIds").equals(w.result().get("taskIds")));
+                if(!produced)throw blocked();
+                tracker.verifyTask(x.run(),id,role,type);
+                return result(Map.of("taskId",id),Map.of("artifactType",type,"role",role));
+            }
+            case "kaneo.task.assign":return result(Map.of("taskRevision",tracker.assign(x.run(),value(in,"taskId"),value(in,"assignment"))));
+            case "agent.execute","agent.rework":{
+                tracker.verifyTask(x.run(),value(in,"task"),n.role(),type);
+                UUID ctx=UUID.fromString(value(in,"context"));
+                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),config.modelRevision(),config.modelSha256());
+                Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());
+                return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
+            }
+            case "artifact.validate":{
+                String material=value(in,"artifact");
+                if(!type.equals(evidence.artifactType(material)))throw blocked();
+                evidence.currentIndex(history,type,material);
+                var deps=evidence.dependencies(history,type);
+                var checked=verifier.verify(x.operation(),x.run(),Workflow.hash(encode(new TreeMap<>(in))+"|"+encode(evidence.hashes(deps))),x.story(),config.service(),type,
+                    deps.values().stream().map(BpmnProductEvidence.Accepted::content).toList(),material);
+                Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));m.put("receipt",checked);m.put("dependencies",evidence.hashes(deps));
+                return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),m);
+            }
+            case "artifact.accept":{
+                String material=value(in,"artifact");evidence.approved(history,type,material);
+                Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));m.put("dependencies",evidence.hashes(evidence.dependencies(history,type)));
+                return result(Map.of("artifactRevision",material),m);
+            }
+            case "kaneo.task.publish":{
+                String material=value(in,"artifact");evidence.requireAccepted(history,type,material);
+                if("code".equals(type))throw blocked(); // PR is the only closure of implementation.
+                String revision=tracker.publish(x.run(),x.operation(),value(in,"taskId"),material,Workflow.hash(material));
+                return result(Map.of("taskRevision",revision,"resultRef",material),artifactMeta(type,material,""));
+            }
+            case "kaneo.task.rework":return result(Map.of("taskRevision",tracker.rework(x.run(),x.operation(),value(in,"taskId"),value(in,"feedback"),value(in,"revision"))));
+            case "git.checkout":{
+                if(!evidence.accepted(history).keySet().containsAll(Set.of("requirements","implementation-plan","architecture","architecture-model","api","test-plan","contract-tests")))throw blocked();
+                var checkout=git.checkout(x.run(),value(in,"baseSha"));
+                return result(Map.of("repoRef",checkout.repository(),"branch",checkout.branch(),"headSha",checkout.headSha()));
+            }
+            case "git.commit":{
+                String changes=value(in,"changes"),tests=value(in,"tests");
+                evidence.requireAccepted(history,"code",changes);evidence.requireAccepted(history,"automated-tests",tests);
+                String sha=git.commit(x.run(),x.operation(),value(in,"branch"),value(in,"baseSha"),changes,tests);
+                return result(Map.of("headSha",sha),Map.of("codeSha256",Workflow.hash(changes),"testsSha256",Workflow.hash(tests)));
+            }
+            case "git.pr.upsert":{
+                var pr=git.upsert(x.run(),value(in,"taskId"),value(in,"branch"),value(in,"headSha"));
+                return result(Map.of("prRef",Integer.toString(pr.number()),"headSha",pr.headSha()),Map.of("url",pr.url(),"headSha",pr.headSha()));
+            }
+            case "sandbox.test":{
+                String sha=value(in,"artifact");
+                if(history.stream().noneMatch(w->"COMPLETE".equals(w.state())&&"git.pr.upsert".equals(w.operation())&&sha.equals(w.result().get("headSha"))))throw blocked();
+                var checked=sandbox.execute(x.operation(),x.run(),Workflow.hash(x.run()+"|"+sha),sha,git.readFiles(sha));
+                return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),Map.of("commitSha",sha,"receipt",checked));
+            }
+            case "git.pr.await":{
+                String pr=value(in,"prRef"),sha=value(in,"headSha");
+                var reviewed=git.review(x.run(),Integer.parseInt(pr),sha);
+                if("WAITING".equals(reviewed.decision()))return new Result(Map.of(),Map.of("waiting",reviewed.feedback()),true);
+                if("APPROVE".equals(reviewed.decision())&&history.stream().noneMatch(w->"COMPLETE".equals(w.state())&&"sandbox.test".equals(w.operation())&&sha.equals(evidence.meta(w).path("commitSha").asText())&&"PASS".equals(w.result().get("verdict"))))throw blocked();
+                return result(Map.of("decision",reviewed.decision(),"feedback",reviewed.feedback()),Map.of("commitSha",sha));
+            }
+            case "kaneo.task.completePr":{
+                String pr=value(in,"prRef"),sha=value(in,"headSha");evidence.prAccepted(history,pr,sha);
+                var latest=git.review(x.run(),Integer.parseInt(pr),sha);if(!"APPROVE".equals(latest.decision()))throw blocked();
+                String accepted="PR "+pr+" · "+sha;
+                String rev=tracker.publish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted));
+                return result(Map.of("taskRevision",rev,"resultRef",accepted),Map.of("commitSha",sha));
+            }
+            case "product.ready":{
+                evidence.completeProduct(history);
+                return result(Map.of("package","Подтверждённые артефакты и PR проекта "+config.service(),"verdict","READY"),Map.of("scope","RELEASE_PREPARATION_ONLY"));
+            }
+            default:throw ApiError.invalid("bpmn-operation-not-admitted");
+        }
+    }
+    private static ApiError blocked(){return new ApiError(HttpStatus.CONFLICT,"bpmn-evidence-required");}
+    public Result human(Context x,Access.Identity actor,String artifact,String decision,String feedback){
+        Node n=x.node();String type=n.settings().getOrDefault("artifactType","");
+        if(n.kind()!=Kind.HUMAN||!actor.id().equals(config.humans().get(n.role())))throw new ApiError(HttpStatus.FORBIDDEN,"forbidden");
+        actor.require("approve:"+n.role());var in=x.input();var history=x.history();
+        if("human.work".equals(n.operationKey()))throw ApiError.invalid("bpmn-untyped-human-work");
+        if("human.produce".equals(n.operationKey())||"human.rework".equals(n.operationKey())){
+            if(!type.equals(evidence.artifactType(artifact)))throw blocked();
+            BpmnArtifactProtection.verify(json(artifact),locks(history,type));
+            return result(Map.of("artifact",artifact,"outcome","COMPLETED"),artifactMeta(type,artifact,n.role()));
+        }
+        if(!Set.of("APPROVE","REWORK","REJECT").contains(decision)||(!"APPROVE".equals(decision)&&feedback.isBlank()))throw ApiError.invalid("bpmn-human-decision");
+        String before=value(in,"artifact");
+        if(!type.equals(evidence.artifactType(before)))throw blocked();
+        if("human.review".equals(n.operationKey())){
+            if(artifact.isBlank())artifact=before;
+            BpmnArtifactProtection.edited(json(before),json(artifact),locks(history,type));
+            return result(Map.of("artifact",artifact,"decision",decision,"feedback",feedback),artifactMeta(type,artifact,n.role()));
+        }
+        if(!"human.decide".equals(n.operationKey())||!artifact.isBlank()&&!artifact.equals(before))throw blocked();
+        if("APPROVE".equals(decision))evidence.validation(history,type,before);
+        return result(Map.of("decision",decision,"feedback",feedback),artifactMeta(type,before,n.role()));
+    }
+}

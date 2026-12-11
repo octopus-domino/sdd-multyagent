@@ -53,6 +53,12 @@ public final class KaneoTaskExecutor {
         if(!Boolean.FALSE.equals(columns.get(config.openStatus()))||!Boolean.FALSE.equals(columns.get(config.reworkStatus()))||
                 !Boolean.TRUE.equals(columns.get(config.doneStatus())))throw ApiError.invalid("bpmn-kaneo-columns");
     }
+    public void verifyTask(UUID run,String id,String role,String type){
+        JsonNode row=owned(run,id);
+        String description=row.path("description").asText("");
+        if(!description.contains("\nSDD-ARTIFACT:"+type+"\n")||!description.contains("\nSDD-ROLE:"+role+"\n")
+            ||!assignee(role).equals(row.path("userId").asText()))throw ApiError.invalid("bpmn-kaneo-task-binding");
+    }
     private String assignee(String role){
         String user=config.assignees().get(role);if(user==null)throw ApiError.invalid("bpmn-kaneo-role-unassigned");return user;
     }
