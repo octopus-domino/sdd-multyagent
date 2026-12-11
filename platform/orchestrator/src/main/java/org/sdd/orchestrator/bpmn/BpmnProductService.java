@@ -28,7 +28,11 @@ public final class BpmnProductService {
                 throw new IllegalArgumentException("Invalid model pin");
         }
     }
-    public record Context(UUID run,UUID operation,String team,String story,String creator,Node node,Map<String,Object> input,List<Work> history){}
+    public record Context(UUID run,UUID operation,String team,String story,String creator,Node node,Map<String,Object> input,List<Work> history,String legacyReviewTaskId){
+        public Context(UUID run,UUID operation,String team,String story,String creator,Node node,Map<String,Object> input,List<Work> history){
+            this(run,operation,team,story,creator,node,input,history,"");
+        }
+    }
     public record Result(Map<String,Object> outputs,Map<String,Object> evidence,boolean waiting){
         public Result{outputs=Map.copyOf(outputs);evidence=Map.copyOf(evidence);}
     }
@@ -248,9 +252,10 @@ public final class BpmnProductService {
             case "approval.plan":{
                 String material=value(in,"artifact");
                 var scopes=BpmnReviewPlan.scopes(n.settings().get("roleScopes"),type);
-                var plan=new BpmnReviewPlan(mapper,evidence).plan(history,type,material,scopes);
+                var plan=new BpmnReviewPlan(mapper,evidence).plan(history,type,material,scopes,x.legacyReviewTaskId());
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));
                 m.put("roleScopes",n.settings().get("roleScopes"));m.put("approvalPlan",plan);
+                if(!x.legacyReviewTaskId().isBlank())m.put("legacyReviewTaskId",x.legacyReviewTaskId());
                 m.put("dependencies",evidence.hashes(evidence.dependencies(history,type)));
                 m.put("validationTaskId",evidence.validation(history,type,material).taskId());
                 return result(Map.of("nextRole",plan.nextRole()),m);

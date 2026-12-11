@@ -109,7 +109,7 @@ public final class BpmnProductEvidence {
                 !Workflow.hash(content).equals(meta(last).path("artifactSha256").asText())||
                 !validated.taskId().equals(meta(last).path("validationTaskId").asText()))throw blocked();
             var scopes=BpmnReviewPlan.scopes(meta(last).path("roleScopes").asText(),type);
-            var plan=new BpmnReviewPlan(mapper,this).plan(history,type,content,scopes);
+            var plan=new BpmnReviewPlan(mapper,this).plan(history,type,content,scopes,meta(last).path("legacyReviewTaskId").asText(""));
             if(!"COMPLETE".equals(plan.nextRole())||!mapper.valueToTree(plan).equals(meta(last).path("approvalPlan")))throw blocked();
             return;
         }

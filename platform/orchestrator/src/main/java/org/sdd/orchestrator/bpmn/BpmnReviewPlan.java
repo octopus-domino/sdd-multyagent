@@ -111,6 +111,11 @@ public final class BpmnReviewPlan {
         return false;
     }
     public Plan plan(List<Work> history,String type,String material,Map<String,String> scopes){
+        return plan(history,type,material,scopes,"");
+    }
+    /** The only legacy decision eligible is the exact reviewed/validated revision named in a migration journal.
+     * It never carries to a new producer, even when the new producer returns byte-identical content. */
+    public Plan plan(List<Work> history,String type,String material,Map<String,String> scopes,String legacyReviewTaskId){
         // No plan, even a carried-forward one, may replace validation of this exact current revision.
         evidence.validation(history,type,material);
         if(!scopes.keySet().containsAll(BpmnProductEvidence.requiredRoles(type)))throw invalid();
@@ -153,6 +158,16 @@ public final class BpmnReviewPlan {
                         if(!approvedActors.add(actor))throw invalid();
                         state=previous.equals(material)?"APPROVED":"CARRIED";
                     }else state="CHANGED";
+                }else if(!legacyReviewTaskId.isBlank()&&legacyReviewTaskId.equals(w.taskId())&&
+                    "requirements".equals(type)&&"analyst".equals(role)&&"ALL".equals(scope)&&
+                    "human.review".equals(w.operation())&&"HUMAN".equals(w.kind())&&
+                    "APPROVE".equals(value(w.result(),"decision"))&&material.equals(previous)&&
+                    meta.path("approvalScope").asText("").isBlank()&&Workflow.hash(material).equals(meta.path("artifactSha256").asText())&&
+                    w.actor()!=null&&w.actor().equals(w.assignee())&&
+                    history.get(evidence.currentIndex(history,type,material)).taskId().equals(w.taskId())&&
+                    checkedDecision(history,index,type,material)){
+                    if(!approvedActors.add(w.actor()))throw invalid();
+                    source=w.taskId();actor=w.actor();retained.addAll(current.keySet());pending.clear();state="APPROVED";
                 }
             }
             states.add(new RoleState(role,scope,state,source,actor,List.copyOf(retained),List.copyOf(pending)));

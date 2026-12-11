@@ -78,6 +78,17 @@ def main():
     validate(journal)
     if pg.sql(pg.DATABASE,"SELECT count(*) FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name='completion_no';")!="1":
         raise RuntimeError("Missing durable completion sequence")
+    migration=("bpmn_instance_migration",)
+    exists=count(migration)
+    if exists==0:
+        if not args.apply:raise RuntimeError("Missing BPMN instance migration journal. Use -ApplySchema explicitly.")
+        sql=(ROOT/"database"/"orchestrator"/"010-bpmn-instance-migration.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 010-bpmn-instance-migration.sql")
+    elif exists!=1:raise RuntimeError("Partial instance migration journal")
+    validate(migration)
+    if pg.sql(pg.DATABASE,"SELECT NOT has_table_privilege('orchestration_app','orchestration.bpmn_instance_migration','UPDATE') AND NOT has_table_privilege('orchestration_app','orchestration.bpmn_instance_migration','DELETE') AND has_column_privilege('orchestration_app','orchestration.bpmn_instance','publication_id','UPDATE') AND has_column_privilege('orchestration_app','orchestration.bpmn_work_order','activity_id','UPDATE');")!="t":
+        raise RuntimeError("Incorrect migration journal grants")
     if count(LEGACY,True)!=len(LEGACY):raise RuntimeError("Legacy schema verification failed")
     print("PASS: additive BPMN schema; original tables retained")
 if __name__=="__main__":main()
