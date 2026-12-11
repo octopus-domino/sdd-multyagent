@@ -22,7 +22,7 @@ export function TemplateLibrary({templates,saved,busy,onClone,onOpen,onDelete}:{
  return <div className="template-library">
  <div className="template-tabs"><button className={tab==="templates"?"active":""} onClick={()=>setTab("templates")}>Готовые шаблоны <span>{templates.length}</span></button><button className={tab==="drafts"?"active":""} onClick={()=>setTab("drafts")}>Мои копии <span>{groups.length}</span></button><input aria-label="Поиск процессов" placeholder="Найти процесс…" value={query} onChange={e=>setQuery(e.target.value)}/></div>
  {tab==="templates"?<>
- <div className="template-filters">{["Основные","Проектирование","Поставка","Каталог","Все"].map(cat=><button key={cat} className={category===cat?"active":""} onClick={()=>setCategory(cat)}>{cat}</button>)}</div>
+ <div className="template-filters">{["Основные","Проектирование","Поставка","Каталог","Диагностика","Все"].map(cat=><button key={cat} className={category===cat?"active":""} onClick={()=>setCategory(cat)}>{cat}</button>)}</div>
  <div className="template-grid">{filtered.map(t=><article className={"template-card "+(t.id==="SDD_Overview"?"featured":"")} key={t.id}>
   <div className="template-meta"><span>{t.category}</span><span>Ред. {t.revision}</span></div><h2>{t.name}</h2><Mini template={t}/><p>{t.description}</p><small>{t.tasks} шагов{t.children.length?" · "+t.children.length+" подпроцессов":""}</small><small className="template-status">{t.status}</small><button className="primary" disabled={busy} onClick={()=>onClone(t)}>Создать копию и открыть →</button>
  </article>)}</div>{filtered.length===0&&<p className="muted">Нет подходящих шаблонов.</p>}

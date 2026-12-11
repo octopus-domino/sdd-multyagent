@@ -1,0 +1,51 @@
+import {useEffect,useRef,useState} from "react";
+import {errorText} from "../api";
+import {listDrafts,type AuthoringConnection,type ServerDraft} from "./authoring-api";
+import * as R from "./runtime-api";
+const states:Record<string,string>={ACTIVE:"Выполняется",ENDED:"Завершён (диагностика)",CANCELLED:"Отменён",PENDING:"Ожидает",CLAIMED:"Вызов начат",COMPLETE:"Завершено",UNKNOWN:"Исход неизвестен"};
+const opName=(key:string)=>key==="kaneo.story.read"?"Прочитать историю Kaneo":key==="human.work"?"Проверить прочитанный текст":key;
+export default function RuntimePanel({connection,onClose}:{connection:AuthoringConnection;onClose:()=>void}){
+ const [identity,setIdentity]=useState<R.Identity|null>(null),[drafts,setDrafts]=useState<ServerDraft[]>([]),[pubs,setPubs]=useState<R.Publication[]>([]),[runs,setRuns]=useState<R.Instance[]>([]);
+ const [projects,setProjects]=useState<R.Project[]>([]),[project,setProject]=useState(""),[page,setPage]=useState(1),[stories,setStories]=useState<R.StoryPage|null>(null),[story,setStory]=useState(""),[publication,setPublication]=useState("");
+ const [active,setActive]=useState<R.Detail|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[note,setNote]=useState("");
+ const started=useRef<{publication:string;story:string;id:string}|null>(null);
+ const edit=identity?.permissions.includes("process:edit")??false;
+ async function refresh(){setBusy(true);setError("");try{
+  const [actor,p,r,d]=await Promise.all([R.me(connection.token),R.publications(connection),R.instances(connection),listDrafts(connection)]);
+  setIdentity(actor);setPubs(p);setRuns(r);setDrafts(d);
+  if(actor.permissions.includes("process:edit"))setProjects(await R.projects(connection));
+  if(active)setActive(await R.detail(connection,active.instance.id));
+ }catch(e){setError(errorText(e));}finally{setBusy(false);}}
+ useEffect(()=>{void refresh();},[]);
+ useEffect(()=>{if(!project){setStories(null);return;}let live=true;setStories(null);setStory("");void R.stories(connection,project,page).then(x=>{if(live)setStories(x);}).catch(e=>{if(live)setError(errorText(e));});return()=>{live=false;};},[project,page]);
+ const draftName=(id:string)=>drafts.find(x=>x.id===id)?.name??"Сохранённая редакция";
+ async function action(fn:()=>Promise<R.Detail>){setBusy(true);setError("");try{const row=await fn();setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNote("");}catch(e){setError(errorText(e));}finally{setBusy(false);}}
+ function startRun(){if(!publication||!story||busy)return;const old=started.current,id=old?.publication===publication&&old.story===story?old.id:crypto.randomUUID();started.current={publication,story,id};void action(()=>R.start(connection,id,publication,story));}
+ return <section className="runtime-panel">
+ <header className="page-heading"><div><span className="eyebrow">BPMN · исполнение</span><h1>{connection.team.name}</h1><p>Настоящие экземпляры Flowable и сохраняемые задания. Текущий профиль — диагностика чтения Kaneo.</p></div><div className="actions"><button disabled={busy} onClick={()=>void refresh()}>Обновить</button><button disabled={busy} onClick={onClose}>← Назад</button></div></header>
+ <p className="notice">Это не запуск создания продукта. Не изменяет задачи Kaneo, не вызывает цифровых двойников и не подтверждает согласования.</p>
+ {error&&<p role="alert" className="notice error">{error}</p>}
+ {edit&&<section className="panel"><h2>Запустить опубликованную схему</h2><div className="runtime-fields">
+  <label>Процесс<select value={publication} disabled={busy} onChange={e=>setPublication(e.target.value)}><option value="">Выберите редакцию</option>{pubs.map(p=><option key={p.id} value={p.id}>{draftName(p.draftId)} · ред. {p.draftVersion}</option>)}</select></label>
+  <label>Проект Kaneo<select value={project} disabled={busy} onChange={e=>{setPage(1);setProject(e.target.value);}}><option value="">Выберите проект</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+  <label>История / задача<select value={story} disabled={busy||!stories} onChange={e=>setStory(e.target.value)}><option value="">Выберите историю</option>{stories?.rows.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
+  {stories&&<div className="actions"><button disabled={page<=1||busy} onClick={()=>setPage(x=>x-1)}>←</button><small>{page} / {Math.max(1,stories.totalPages)}</small><button disabled={page>=stories.totalPages||busy} onClick={()=>setPage(x=>x+1)}>→</button></div>}
+  <button className="primary" disabled={busy||!publication||!story} onClick={startRun}>Запустить диагностику</button>
+ </div>{pubs.length===0&&<p className="muted">Сначала создайте и опубликуйте шаблон из категории «Диагностика».</p>}</section>}
+ <div className="runtime-grid"><section className="panel"><h2>Запуски команды</h2>{runs.length===0?<p className="muted">Нет экземпляров.</p>:runs.map(row=><button key={row.id} className={"runtime-run "+(active?.instance.id===row.id?"active":"")} disabled={busy} onClick={()=>void action(()=>R.detail(connection,row.id))}><strong>{draftName(pubs.find(p=>p.id===row.publicationId)?.draftId??"")}</strong><span>{states[row.state]??row.state}</span><small>{row.updatedAt.slice(0,16).replace("T"," ")}</small></button>)}</section>
+ <section className="panel">{active?<><div className="panel-heading"><div><h2>Задания процесса</h2><p>Редакция {active.publication.draftVersion} · {states[active.instance.state]}</p></div>{edit&&active.instance.state==="ACTIVE"&&<button disabled={busy||active.work.some(w=>w.state==="CLAIMED")} onClick={()=>{if(window.confirm("Отменить этот диагностический экземпляр?"))void action(()=>R.cancel(connection,active.instance.id));}}>Отменить</button>}</div>
+  {active.work.map(w=><article className="runtime-work" key={w.taskId}><div className="panel-heading"><strong>{opName(w.operation)}</strong><small>{states[w.state]??w.state}</small></div>
+  <small>{w.kind==="HUMAN"?"Исполнитель: "+w.assignee:"Операция внешней системы"}</small>
+  {typeof w.inputs.inputs==="string"&&<div className="runtime-story"><strong>Полученная история</strong><pre>{w.inputs.inputs}</pre></div>}
+  {typeof w.result.story==="string"&&<div className="runtime-story"><strong>Фактический результат чтения</strong><pre>{w.result.story}</pre></div>}
+  {typeof w.result.artifact==="string"&&<p className="runtime-story">{w.result.artifact}</p>}
+  {w.state==="PENDING"&&w.kind==="SERVICE"&&edit&&<button className="primary" disabled={busy} onClick={()=>void action(()=>R.dispatch(connection,active.instance.id,w.taskId,w.inputSha256))}>Получить историю</button>}
+  {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&<><label>Комментарий к проверке<textarea value={note} maxLength={6000} onChange={e=>setNote(e.target.value)} rows={4}/></label><button className="primary" disabled={busy||!note.trim()} onClick={()=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,note))}>Завершить проверку текста</button></>}
+  {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id!==w.assignee&&<p className="muted">Войдите под назначенным аналитиком. Оператор не может завершить его задание.</p>}
+  {w.state==="CLAIMED"&&edit&&<button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Зафиксировать неизвестный исход (после 2 минут)</button>}
+  {w.state==="UNKNOWN"&&<p className="notice error">Продолжение заблокировано. Автоматического повтора нет.</p>}
+  </article>)}
+  <details><summary>Технические доказательства</summary><p>Экземпляр Flowable: <code>{active.instance.engineId}</code></p><p>Редакция: <code>{active.publication.sourceSha256}</code></p>{active.work.map(w=><p key={w.taskId}>{opName(w.operation)} · <code>{w.inputSha256}</code></p>)}</details>
+ </>:<p className="muted">Выберите запуск для просмотра фактических заданий.</p>}</section></div>
+ </section>;
+}

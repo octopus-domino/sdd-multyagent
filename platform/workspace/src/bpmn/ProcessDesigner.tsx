@@ -7,6 +7,8 @@ import moddle from "./sdd-moddle.json";
 import {templates,templateNames,templateById,packageIds,type Template} from "./template-library";
 import {TemplateLibrary} from "./TemplateLibrary";
 import {BusinessRoute} from "./BusinessRoute";
+import {PublicationPanel} from "./PublicationPanel";
+import RuntimePanel from "./RuntimePanel";
 import {errorText,ApiFailure} from "../api";
 import {listDrafts,getDraft,cloneDraft,saveServerDraft,listRevisions,getRevision,archivePackage,type AuthoringConnection,type Revision} from "./authoring-api";
 import type {RouteNode,RouteEdge} from "./business-route";
@@ -122,6 +124,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam}:{prev
  const [draft,setDraft]=useState<DraftHeader>({id:emptyId(),name:"Новый процесс",templateId:null});
  const [saved,setSaved]=useState<Draft[]>(()=>server?[]:readLocal()),[library,setLibrary]=useState(true),[trail,setTrail]=useState<string[]>([]),[properties,setProperties]=useState(true),[wide,setWide]=useState(false);
  const [libraryBusy,setLibraryBusy]=useState(false);
+ const [runtimeOpen,setRuntimeOpen]=useState(false),[publicationOpen,setPublicationOpen]=useState(false);
  const [directoryLoading,setDirectoryLoading]=useState(!!server),[conflict,setConflict]=useState(false),[history,setHistory]=useState<Revision[]|null>(null);
  const savedRef=useRef(saved);savedRef.current=saved;
  const saving=useRef<Promise<boolean>|null>(null);
@@ -183,7 +186,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam}:{prev
   try {
    if(xml)checkXmlText(xml);previous=await xmlOf(m);
    if(xml)await m.importXML(nonExecutableXml(xml));else await m.createDiagram();
-   current.current=next;savedGeneration.current=-1;setDraft(next);setSelected(null);setReady(true);setLibrary(false);setView("diagram");setTechnical(false);setConflict(false);setHistory(null);updateDirty(!persisted);
+   current.current=next;savedGeneration.current=-1;setDraft(next);setSelected(null);setReady(true);setLibrary(false);setView("diagram");setTechnical(false);setConflict(false);setHistory(null);setPublicationOpen(false);updateDirty(!persisted);
    requestAnimationFrame(()=>{if(alive.current&&model.current===m){service(m,"canvas").resized();colorRoles(m);readableFit(m);}});
    return true;
   }catch(e){setError(message(e));if(previous)try{await m.importXML(previous);service(m,"canvas").zoom("fit-viewport");}catch{setReady(false);}return false;}
@@ -216,6 +219,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam}:{prev
   setNotice(unresolved?("Перестроено "+changes.length+" соединений. Остальные "+unresolved+" оставлены без изменений: недостаточно места или тип соединения не поддерживается."):"Стрелки перестроены в обход блоков. Ctrl+Z отменяет всю операцию.");
  });}
 
+ async function openRuntime(){if(dirtyRef.current&&!await saveDraft())return;setRuntimeOpen(true);}
  function changeName(name:string){const next={...current.current,name};current.current=next;setDraft(next);updateDirty(true);schedule();}
  function execute(fn:(m:Modeler)=>void){const m=model.current;if(!m||!ready||busy)return;try{setError("");fn(m);refresh(x=>x+1);}catch(e){setError(message(e));}}
  function shape(m:Modeler,b:Block){const factory=service(m,"elementFactory");const e=b.type==="bpmn:Participant"?factory.createParticipantShape():factory.createShape({type:b.type,...(b.type==="bpmn:SubProcess"?{isExpanded:false}:{}),...(b.eventDefinitionType?{eventDefinitionType:b.eventDefinitionType}:{})});if(b.kind){for(const [key,value] of Object.entries(defaults(b.kind)))e.businessObject.set("sdd:"+key,value);e.businessObject.set("name",b.label);}return e;}
@@ -343,9 +347,9 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam}:{prev
  const elements=engine&&ready?service(engine,"elementRegistry").getAll().filter(e=>!e.labelTarget):[];
  const routeNodes:RouteNode[]=elements.filter(e=>/Task$|Event$|Gateway$|SubProcess$|CallActivity$/.test(e.type)).map(e=>({id:e.id,type:e.type,name:e.businessObject.name??"",kind:isTask(e)?kindOf(e):"",role:text(e.businessObject,"sdd:roleKey"),operation:text(e.businessObject,"sdd:operationKey"),output:text(e.businessObject,"sdd:outputName"),child:e.type==="bpmn:CallActivity"?text(e.businessObject,"calledElement"):undefined}));
  const routeEdges:RouteEdge[]=elements.filter(e=>e.type==="bpmn:SequenceFlow"&&e.source&&e.target).map(e=>({id:e.id,from:e.source!.id,to:e.target!.id,name:e.businessObject.name??"",condition:text(e.businessObject,"sdd:condition"),isDefault:e.source?.businessObject.default?.id===e.id}));
- return <section className={"sdd-modeler "+(wide&&!library?"bpmn-wide":"")} data-revision={tick}>
-  <header className="bpmn-heading"><div><span className="eyebrow">Инженерные процессы · BPMN 2.0</span><h1>{library?"Библиотека процессов":draft.name}</h1><p>{library?"Выберите готовый маршрут, затем настройте его для команды.":"Изменения относятся только к этой копии процесса."}</p></div><div className="bpmn-actions">{library&&onChangeTeam&&<button onClick={onChangeTeam}>← Команды</button>}{!library&&<button disabled={busy} onClick={()=>void backToLibrary()}>← Библиотека</button>}<button disabled={busy||!ready||libraryBusy} onClick={()=>void newBlank()}>+ Пустая схема</button><button disabled={busy||!ready} onClick={()=>file.current?.click()}>Импорт BPMN</button><input ref={file} type="file" accept=".bpmn,.xml,application/xml" hidden onChange={importFile}/></div></header>
-  {preview?<p className="bpmn-preview-note">Учебные черновики · сохранение в браузере · без публикации и запуска агентов. Только синтетические данные.</p>:<p className="bpmn-preview-note">Команда: {server?.team.name} · Серверные черновики · публикация и исполнение пока недоступны.</p>}
+ return <><section hidden={runtimeOpen} className={"sdd-modeler "+(wide&&!library?"bpmn-wide":"")} data-revision={tick}>
+  <header className="bpmn-heading"><div><span className="eyebrow">Инженерные процессы · BPMN 2.0</span><h1>{library?"Библиотека процессов":draft.name}</h1><p>{library?"Выберите готовый маршрут, затем настройте его для команды.":"Изменения относятся только к этой копии процесса."}</p></div><div className="bpmn-actions">{server&&<button disabled={busy||libraryBusy} onClick={()=>void openRuntime()}>Исполнение</button>}{library&&onChangeTeam&&<button onClick={onChangeTeam}>← Команды</button>}{!library&&<button disabled={busy} onClick={()=>void backToLibrary()}>← Библиотека</button>}<button disabled={busy||!ready||libraryBusy} onClick={()=>void newBlank()}>+ Пустая схема</button><button disabled={busy||!ready} onClick={()=>file.current?.click()}>Импорт BPMN</button><input ref={file} type="file" accept=".bpmn,.xml,application/xml" hidden onChange={importFile}/></div></header>
+  {preview?<p className="bpmn-preview-note">Учебные черновики · сохранение в браузере · без публикации и запуска агентов. Только синтетические данные.</p>:<p className="bpmn-preview-note">Команда: {server?.team.name} · Серверные черновики · допуск к исполнению проверяется отдельно.</p>}
   {library&&<TemplateLibrary templates={templates} saved={saved} busy={!ready||busy||libraryBusy||directoryLoading} onClone={t=>void cloneTemplate(t)} onOpen={row=>{setTrail([]);void openSaved(row);}} onDelete={id=>void removeLocal(id)}/>}
   <div hidden={library} className="bpmn-edit-screen">
   <div className="bpmn-breadcrumb"><button onClick={()=>void backToLibrary()}>Все процессы</button>{trail.length>0&&<button onClick={()=>void backToParent()}>← Родительский процесс</button>}<span>{sourceMeta?"Копия шаблона · "+sourceMeta.name:"Пользовательская схема"}</span>{groupRows.length>1&&<label>Подпроцесс<select value={draft.id} onChange={e=>{const row=groupRows.find(x=>x.id===e.target.value);if(row){setTrail([]);void openSaved(row);}}}>{groupRows.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}</div>
@@ -365,10 +369,12 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam}:{prev
    <button disabled={!ready||busy} onClick={validate}>Проверить</button>
    <button disabled={!ready||busy||conflict} onClick={()=>void saveDraft()}>Сохранить</button>
    {server&&draft.version!==undefined&&<button onClick={()=>void showHistory()}>История редакций</button>}
+   {server&&<button className="primary" disabled={busy||dirty||draft.version===undefined} onClick={()=>setPublicationOpen(v=>!v)}>Публикация</button>}
    {conflict&&<button onClick={()=>void reloadConflict()}>Открыть серверную редакцию</button>}
    <button className="primary" disabled={!ready||busy} onClick={()=>void exportDiagram()}>Экспорт BPMN</button>
   </div>
   {view==="diagram"&&<div className="bpmn-diagram-legend"><span><i className="legend-agent"/> Цифровой двойник</span><span><i className="legend-human"/> Человек</span><span><i className="legend-service"/> Автоматически</span><span><i className="legend-stage"/> Подпроцесс</span><small>Перетаскивание пустого места — перемещение холста</small></div>}
+  {server&&publicationOpen&&<PublicationPanel key={draft.id} connection={server} draftId={draft.id} version={draft.version} dirty={dirty} onClose={()=>setPublicationOpen(false)} onFocus={focus}/>}
   <datalist id="bpmn-input-sources">{Array.from(new Set(["story","task","context","feedback","previousRevision",...(ready&&engine?service(engine,"elementRegistry").getAll().filter(x=>isTask(x)).flatMap(x=>[text(x.businessObject,"sdd:outputName"),...outputReferences(x)]).filter(Boolean):[])])).map(value=><option key={value} value={value}/>)}</datalist>
   <div className={"bpmn-editor "+(!properties?"without-properties ":"")+(view==="route"?"route-mode":"")}>
    {view==="route"&&<BusinessRoute nodes={routeNodes} edges={routeEdges} selected={selected?.id??null} onSelect={focus} onOpenChild={id=>void openChildByKey(id)} onShowDiagram={showDiagram} disabled={busy}/>}
@@ -411,5 +417,5 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam}:{prev
   {error&&<p className="notice error" role="alert">{error}</p>}
   {history&&<section className="panel"><div className="panel-heading"><h3>История сохранений</h3><button onClick={()=>setHistory(null)}>Закрыть</button></div>{history.map(row=><div key={row.version} className="draft-row"><span>Ред. {row.version} · {row.name} · {row.author} · {row.createdAt.slice(0,16).replace("T"," ")}</span><button disabled={row.version===draft.version||busy} onClick={()=>void restoreRevision(row.version)}>Восстановить</button></div>)}</section>}
   {issues.length>0&&<section className="panel"><h3>Замечания ({issues.length})</h3>{issues.map((i,n)=><div key={n} className="bpmn-issue"><span>{i.message}</span>{i.id&&<button onClick={()=>focus(i.id)}>Показать</button>}</div>)}</section>}
- </section>;
+ </section>{runtimeOpen&&server&&<RuntimePanel connection={server} onClose={()=>setRuntimeOpen(false)}/>}</>;
 }

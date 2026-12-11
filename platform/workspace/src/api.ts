@@ -3,6 +3,10 @@ export class ApiFailure extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
 }
 const labels: Record<string,string> = {
+  "bpmn-admission-blocked":"Модель не допущена к исполнению. Проверьте незавершённые интеграции.",
+  "bpmn-runtime-conflict":"Состояние задания или редакция изменились. Обновите данные.",
+  "bpmn-story-outside-team":"История не относится к выбранной области Kaneo.",
+  "bpmn-operation-unknown":"Внешний результат не подтверждён. Повторный запуск автоматически не выполняется.",
   "bpmn-draft-conflict":"Черновик изменён другим пользователем. Экспортируйте несохранённую схему или откройте текущую серверную редакцию.",
   "bpmn-template-changed":"Редакция шаблона изменилась. Обновите интерфейс.",
   "bpmn-team-forbidden":"Нет доступа к этой области Kaneo.",

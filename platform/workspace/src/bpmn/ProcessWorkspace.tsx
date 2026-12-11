@@ -1,13 +1,15 @@
 import {useEffect,useState} from "react";
 import {ApiFailure,errorText} from "../api";
 import ProcessDesigner from "./ProcessDesigner";
+import RuntimePanel from "./RuntimePanel";
 import {listTeams,type Team} from "./authoring-api";
 
 export default function ProcessWorkspace({token}:{token:string}){
  const [teams,setTeams]=useState<Team[]>([]),[chosen,setChosen]=useState<Team|null>(null),[error,setError]=useState(""),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
- useEffect(()=>{let alive=true;setLoading(true);setError("");void listTeams(token).then(rows=>{if(alive){setTeams(rows);if(rows.length===1&&rows[0].editable)setChosen(rows[0]);}}).catch(e=>{if(alive)setError(e instanceof ApiFailure&&e.status===404?"Серверный каталог процессов ещё не развёрнут. Откройте отдельный учебный редактор для просмотра схем.":errorText(e));}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[token,reload]);
+ useEffect(()=>{let alive=true;setLoading(true);setError("");void listTeams(token).then(rows=>{if(alive){setTeams(rows);if(rows.length===1)setChosen(rows[0]);}}).catch(e=>{if(alive)setError(e instanceof ApiFailure&&e.status===404?"Серверный каталог процессов ещё не развёрнут. Откройте отдельный учебный редактор для просмотра схем.":errorText(e));}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[token,reload]);
+ if(chosen&&!chosen.editable)return <RuntimePanel connection={{token,team:chosen}} onClose={()=>setChosen(null)}/>;
  if(chosen)return <ProcessDesigner key={chosen.id} preview={false} server={{token,team:chosen}} onChangeTeam={()=>setChosen(null)}/>;
  return <section><header className="page-heading"><div><span className="eyebrow">Инженерные процессы</span><h1>Выберите команду</h1><p>Команды получены из именованных областей Kaneo. Роли и исполнители настраиваются отдельно.</p></div><button disabled={loading} onClick={()=>setReload(x=>x+1)}>Обновить</button></header>
- {loading?<p>Получаем области Kaneo…</p>:error?<p role="alert" className="notice error">{error}</p>:teams.length===0?<p className="notice">Нет доступных областей Kaneo. Проверьте назначение доступа.</p>:<div className="template-grid">{teams.map(t=><article className="template-card" key={t.id}><h2>{t.name}</h2><p>{t.editable?"Настройка процесса команды":"Нет полномочий редактирования"}</p><button className="primary" disabled={!t.editable} onClick={()=>setChosen(t)}>Открыть процессы →</button></article>)}</div>}
+ {loading?<p>Получаем области Kaneo…</p>:error?<p role="alert" className="notice error">{error}</p>:teams.length===0?<p className="notice">Нет доступных областей Kaneo. Проверьте назначение доступа.</p>:<div className="template-grid">{teams.map(t=><article className="template-card" key={t.id}><h2>{t.name}</h2><p>{t.editable?"Настройка процесса команды":"Нет полномочий редактирования"}</p><button className="primary" onClick={()=>setChosen(t)}>{t.editable?"Открыть процессы →":"Открыть задания →"}</button></article>)}</div>}
  </section>;
 }
