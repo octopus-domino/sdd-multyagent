@@ -6,7 +6,9 @@ export type Publication={id:string;draftId:string;draftVersion:number;sourceSha2
 export type Instance={id:string;publicationId:string;engineId:string;storyId:string;creator:string;state:"ACTIVE"|"ENDED"|"CANCELLED";updatedAt:string};
 export type Work={taskId:string;activityId:string;operation:string;kind:string;assignee:string;state:string;inputs:Record<string,unknown>;inputSha256:string;result:Record<string,unknown>;actor:string|null;attempts?:number;failureCode?:string|null};
 export type ArtifactRevisionView={revision:{id:string;type:string;version:number;sha256:string;author:string;sourceTaskId:string;createdAt:string};status:string;controls:{kind:string;actor:string;sequence:number;evidence:Record<string,unknown>;dependencies:Record<string,{revisionId:string;sha256:string}>}[]};
-export type Detail={instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[]};
+export type RouteStep={id:string;name:string;kind:string;role:string;operation:string;artifactType:string;assignee:string};
+export type Route={steps:RouteStep[];edges:{from:string;to:string;condition:string}[]};
+export type Detail={instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route};
 export type Project={id:string;name:string};
 export type StoryPage={rows:{id:string;title:string;status:string}[];page:number;totalPages:number};
 const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id)+"/runtime";
@@ -26,3 +28,5 @@ export const recover=(c:AuthoringConnection,id:string,task:string)=>api<Detail>(
 export const cancel=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/cancel",{});
 
 export const reconcile=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Detail>(c.token,workPath(c,id,task)+"/reconcile",{inputSha256});
+
+export const retryAgent=(c:AuthoringConnection,id:string,task:string,inputSha256:string,reason:string)=>api<Detail>(c.token,workPath(c,id,task)+"/retry-agent",{inputSha256,reason,confirm:true});

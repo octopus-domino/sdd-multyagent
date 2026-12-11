@@ -30,6 +30,12 @@ public class BpmnRuntimeController {
         actor(request,teamId,false);Input.identifier(projectId);if(page<1||page>10000)throw ApiError.invalid("bpmn-page");
         return kaneo.stories(teamId,projectId,page);
     }
+    @PostMapping("/instances/{id}/work/{taskId}/retry-agent")
+    public BpmnProcessRuntime.Detail retryAgent(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256","reason","confirm");
+        if(!b.path("confirm").isBoolean()||!b.path("confirm").booleanValue())throw ApiError.invalid("bpmn-agent-retry-confirmation-required");
+        return runtime.retryAgent(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),Input.text(b,"reason",1000));
+    }
     @PostMapping("/instances/{id}/work/{taskId}/recover")
     public BpmnProcessRuntime.Detail recover(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));

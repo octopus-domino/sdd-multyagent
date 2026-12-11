@@ -38,7 +38,7 @@ public class BpmnProcessRuntime {
             this(taskId,activityId,operation,kind,assignee,state,inputs,inputSha256,result,actor,0,null);
         }
     }
-    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts){}
+    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route){}
     private record Bound(Publication publication,Map<String,Node> nodes){}
     private record Claim(BpmnProductService.Context context,UUID token,int attempt,String operation,boolean productMode){}
     private record Ready(UUID run,String task,String inputHash){}
@@ -187,9 +187,9 @@ public class BpmnProcessRuntime {
     }
     private Detail detailIn(Access.Identity actor,String team,UUID id){
         var row=instance(actor.scope(),team,id);
-        var publication=bound(actor.scope(),team,row.publicationId()).publication();
+        var b=bound(actor.scope(),team,row.publicationId());var publication=b.publication();
         return new Detail(row,publication,history(actor,team,id),product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
-            artifactJournal.views(actor.scope(),team,id));
+            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()));
     }
     private List<Work> history(Access.Identity actor,String team,UUID id){
         return jdbc.query("SELECT "+WORK+" FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? ORDER BY CASE WHEN state='COMPLETE' THEN 0 ELSE 1 END,completion_no NULLS FIRST,updated_at,task_id",
@@ -278,7 +278,8 @@ public class BpmnProcessRuntime {
             if(!(value instanceof String s)||s.length()>24000)throw ApiError.invalid("bpmn-output-contract");
             vars.put(variable,value);
         });
-        String raw=encode(evidence.isEmpty()?output:BpmnProductRuntimeSupport.storedResult(output,evidence));
+        Map<String,Object> recordedEvidence=BpmnAgentRetry.preserve(work.result(),evidence);
+        String raw=encode(recordedEvidence.isEmpty()?output:BpmnProductRuntimeSupport.storedResult(output,recordedEvidence));
         Long sequence=jdbc.queryForObject("SELECT coalesce(max(completion_no),0)+1 FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=?",
             Long.class,actor.scope(),team,row.id());
         if(sequence==null)throw conflict();
@@ -287,7 +288,7 @@ public class BpmnProcessRuntime {
             WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state=?
             """,raw,actor.id(),sequence,actor.scope(),team,row.id(),work.taskId(),requiredState);
         if(changed!=1)throw conflict();
-        if(productProfile(actor,team,bound.publication()))artifactJournal.append(actor.scope(),team,row.id(),work,actor.id(),sequence,output,evidence);
+        if(productProfile(actor,team,bound.publication()))artifactJournal.append(actor.scope(),team,row.id(),work,actor.id(),sequence,output,recordedEvidence);
         tasks.complete(work.taskId(),vars);
         synchronize(actor,team,row,bound);
         jdbc.update("UPDATE orchestration.bpmn_instance SET updated_at=now() WHERE scope=? AND team_id=? AND id=?",actor.scope(),team,row.id());
@@ -449,6 +450,24 @@ public class BpmnProcessRuntime {
                 """,BpmnDispatchPolicy.failureCode(failure),actor.scope(),team,id,taskId,claim.token());return null;});
             throw ApiError.unavailable("bpmn-reconciliation-unconfirmed");
         }
+    }
+    /** Explicit retry of text inference only. Existing Kaneo/GitHub work is never replayed. */
+    public Detail retryAgent(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,String reason){
+        actor.require("process:edit");
+        return scoped(actor,team,()->{
+            lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
+            if(!productProfile(actor,team,b.publication())||!product.automaticDispatch()||!expectedHash.equals(w.inputSha256())||!BpmnAgentRetry.allowed(w))throw conflict();
+            activeTask(row,w,b);
+            Integer others=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND task_id<>? AND state IN ('CLAIMED','UNKNOWN')",Integer.class,actor.scope(),team,id,taskId);
+            if(!Integer.valueOf(0).equals(others))throw conflict();
+            String audit=encode(BpmnAgentRetry.record(w,actor.id(),reason));
+            int changed=jdbc.update("""
+                UPDATE orchestration.bpmn_work_order SET state='PENDING',actor=?,updated_at=now(),
+                    result_data=CAST(? AS jsonb),next_attempt_at=now(),failure_code=NULL
+                WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='UNKNOWN' AND claim_token IS NULL
+                """,actor.id(),audit,actor.scope(),team,id,taskId);
+            if(changed!=1)throw conflict();return detailIn(actor,team,id);
+        });
     }
     /** Expired claims are fenced; no external write is reissued by this endpoint. */
     public Detail recover(Access.Identity actor,String team,UUID id,String taskId){
