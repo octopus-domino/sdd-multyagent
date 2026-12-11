@@ -72,10 +72,26 @@ const patchErrors:Record<string,string>={
  "source":"Исходная редакция не соответствует заданию. Проверьте версию документа.",
  "no-change":"Двойник вернул документ без требуемых изменений."
 };
+const collectiveErrors:Record<string,string>={
+ "bpmn-collective-contract":"Проверка командного обсуждения остановлена. Старая версия не сохранила точную причину. При повторе двойник получит шаблон и подсказки по прошлым попыткам.",
+ "bpmn-collective-stored-opinion":"Сохранённое заключение не соответствует редакции или роли. Нужна проверка истории процесса.",
+ "bpmn-collective-resolution-unproven":"Двойник отметил замечание как исправленное, но соответствующий пункт не изменился.",
+ "bpmn-collective-reply-count":"Число решений не совпало с числом замечаний. Нужен отдельный ответ на каждое замечание.",
+ "bpmn-collective-reply-id":"В списке решений пропущен, повторён или подменён идентификатор замечания.",
+ "bpmn-collective-reply-rationale":"Обоснование решения отсутствует или превышает 240 символов.",
+ "bpmn-collective-reply-status":"Статус решения или состав его полей не прошёл проверку.",
+ "bpmn-collective-reply-question":"Двойник попытался закрыть вопрос, требующий решения человека.",
+ "bpmn-collective-reply-binding":"Заключение не соответствует роли, типу документа или его редакции.",
+ "bpmn-collective-reply-findings":"Проверьте структуру замечаний, ссылки на пункты и количество замечаний в заключении.",
+ "bpmn-collective-reply-length":"Текст заключения или замечания пуст либо превышает ограничение длины.",
+ "bpmn-collective-reply-format":"Заключение двойника не соответствует ожидаемой структуре.",
+ "bpmn-collective-reply-checks":"Проверка ранее внесённых правок не соответствует списку замечаний."
+};
 export function patchRejected(code?:string|null){
- return !!code&&(code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");
+ return !!code&&(code.startsWith("bpmn-collective-reply-")||code==="bpmn-collective-resolution-unproven"||code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");
 }
 export function failureMessage(code:string){
+ if(Object.hasOwn(collectiveErrors,code))return collectiveErrors[code];
  if(code.startsWith("bpmn-agent-patch-"))return patchErrors[code.slice("bpmn-agent-patch-".length)]??"Правки не прошли проверку.";
  if(code==="bpmn-agent-protected-human-content")return "Двойник попытался изменить защищённую правку человека.";
  if(code==="bpmn-agent-assembled-artifact-limit")return "Собранный документ превышает лимит 16 000 символов.";

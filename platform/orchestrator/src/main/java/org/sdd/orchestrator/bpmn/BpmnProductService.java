@@ -447,7 +447,7 @@ public final class BpmnProductService {
                     return result(Map.of("opinion",raw),old);
                 }
                 var candidate=agents.collectiveOpinion(n.role(),type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
-                    pin.revision(),pin.sha256(),dependencyContent(history,type),actualFacts,messages,"",shared,assignment.checks());
+                    pin.revision(),pin.sha256(),dependencyContent(history,type),withCorrection(x,actualFacts),messages,"",shared,assignment.checks());
                 meta.putAll(inferenceMeta(candidate,n.role()));meta.put("opinionSha256",candidate.sha256());
                 meta.put("receivedOpinionTaskIds",messages.stream().map(m->m.get("taskId")).toList());
                 return result(Map.of("opinion",candidate.content()),meta);

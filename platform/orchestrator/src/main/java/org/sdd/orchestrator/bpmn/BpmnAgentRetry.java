@@ -20,13 +20,18 @@ public final class BpmnAgentRetry {
         return new ArrayList<>();
     }
     static String correction(Map<String,Object> result){
-        var history=previous(result);
-        if(history.isEmpty()||!(history.getLast() instanceof Map<?,?> last))return "";
-        return BpmnAgentPatch.correction(Objects.toString(last.get("failureCode"),""));
+        Set<String> hints=new LinkedHashSet<>();
+        for(Object entry:previous(result))if(entry instanceof Map<?,?> row){
+            String code=Objects.toString(row.get("failureCode"),"");
+            hints.add(BpmnAgentPatch.correction(code));
+            hints.add(BpmnCollectiveReview.correction(code));
+        }
+        hints.remove("");
+        return String.join(" ",hints);
     }
     static Map<String,Object> automatic(int attempt,String failure,String inputHash){
         return Map.of("_sdd",Map.of("agentRetryHistory",List.of(Map.of("previousAttempt",attempt,"failureCode",failure,
-            "actor",RuntimeAdmission.WORKER,"time",Instant.now().toString(),"inputSha256",inputHash,"decision","CORRECT_REJECTED_PATCH"))));
+            "actor",RuntimeAdmission.WORKER,"time",Instant.now().toString(),"inputSha256",inputHash,"decision",failure.startsWith("bpmn-collective-")?"CORRECT_COLLECTIVE_RESPONSE":"CORRECT_REJECTED_PATCH"))));
     }
     public static Map<String,Object> record(Work work,String actor,String reason){
         if(!allowed(work)||reason==null||reason.isBlank()||reason.length()>1000)throw ApiError.invalid("bpmn-agent-retry-not-admitted");
@@ -34,7 +39,8 @@ public final class BpmnAgentRetry {
         List<Object> history=previous(work.result());
         if(history.size()>=BpmnDispatchPolicy.MAX_ATTEMPTS-1)throw ApiError.invalid("bpmn-agent-retry-not-admitted");
         history.add(Map.of("previousAttempt",work.attempts(),"failureCode",Objects.toString(work.failureCode(),"unknown"),
-            "actor",actor,"reason",reason,"time",Instant.now().toString(),"inputSha256",work.inputSha256(),"decision",BpmnAgentPatch.correction(work.failureCode()).isEmpty()?"DISCARD_UNKNOWN_RESULT_AND_RETRY_INFERENCE":"CORRECT_REJECTED_PATCH"));
+            "actor",actor,"reason",reason,"time",Instant.now().toString(),"inputSha256",work.inputSha256(),"decision",!BpmnAgentPatch.correction(work.failureCode()).isEmpty()?"CORRECT_REJECTED_PATCH":
+            !BpmnCollectiveReview.correction(work.failureCode()).isEmpty()?"RETRY_COLLECTIVE_RESPONSE":"DISCARD_UNKNOWN_RESULT_AND_RETRY_INFERENCE"));
         return Map.of("_sdd",Map.of("agentRetryHistory",List.copyOf(history)));
     }
     public static Map<String,Object> preserve(Map<String,Object> prior,Map<String,Object> evidence){

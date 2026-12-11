@@ -88,4 +88,53 @@ class BpmnCollectiveReviewTest {
         assertTrue(body.contains("Sandbox: PASS"));assertTrue(body.contains(receipt.toString()));assertTrue(body.contains("openspec/changes/"));
         assertThrows(ApiError.class,()->BpmnGitHubExecutor.checkedBody(run,"task-1","unknown","b".repeat(64),"c".repeat(64),receipt.toString()));
     }
+    @Test void ownerGetsExactIdsAndSeparateResponsesEvenForSameTarget(){
+        var issues=List.of(
+            new BpmnCollectiveReview.Issue("architect-1","a","architect","analyst","REQ_SUM","QUESTION","A","B"),
+            new BpmnCollectiveReview.Issue("qa-1","q","qa","analyst","REQ_SUM","MAJOR","C","D"));
+        var scope=BpmnReviewFeedback.read(mapper,BpmnCollectiveReview.feedback(mapper,base,issues),base);
+        var patch=mapper.createObjectNode().put("schemaVersion",BpmnAgentPatch.VERSION).put("baseSha256",Workflow.hash(base));
+        patch.putObject("fields");patch.putArray("nodes");patch.putObject("files");
+        BpmnCollectiveReview.resolutionTemplate(patch,issues);
+        var rows=patch.withArray("resolutions");
+        var first=(com.fasterxml.jackson.databind.node.ObjectNode)rows.get(0);
+        var second=(com.fasterxml.jackson.databind.node.ObjectNode)rows.get(1);
+        assertEquals("architect-1",first.path("id").asText());
+        assertEquals("OPEN",first.path("status").asText());
+        assertEquals("qa-1",second.path("id").asText());
+        first.put("rationale","Need product decision");
+        second.put("status","REJECTED").put("rationale","Already covered");
+        java.util.function.Supplier<BpmnCollectiveReview.Integrated> submit=()->BpmnCollectiveReview.apply(mapper,base,
+            patch.toString(),scope,BpmnArtifactProtection.Locks.empty(),"requirements",issues);
+        assertEquals(2,submit.get().resolutions().size());
+        first.put("status","APPLIED");
+        assertEquals("bpmn-collective-reply-question",assertThrows(ApiError.class,submit::get).code());
+        first.put("status","OPEN");
+        second.put("rationale","x".repeat(241));
+        assertEquals("bpmn-collective-reply-rationale",assertThrows(ApiError.class,submit::get).code());
+        second.put("rationale","Already covered").put("id","architect-1");
+        assertEquals("bpmn-collective-reply-id",assertThrows(ApiError.class,submit::get).code());
+        rows.remove(1);
+        var rejected=assertThrows(ApiError.class,submit::get);
+        assertEquals("bpmn-collective-reply-count",rejected.code());
+        assertTrue(BpmnDispatchPolicy.retry("collective.integrate",1,rejected));
+        assertFalse(BpmnDispatchPolicy.retry("collective.integrate",2,rejected));
+        assertFalse(BpmnDispatchPolicy.retry("kaneo.task.create",1,rejected));
+    }
+    @Test void onlyFreshModelErrorsAllowAnAutomaticRetry(){
+        var error=assertThrows(ApiError.class,()->BpmnCollectiveReview.reviewReply(mapper,"{}",List.of(),base,"requirements","qa"));
+        assertTrue(BpmnDispatchPolicy.retry("collective.review",1,error));
+        var stored=assertThrows(ApiError.class,()->BpmnCollectiveReview.parse(mapper,"{}",base,"requirements","qa"));
+        assertFalse(BpmnDispatchPolicy.retry("collective.review",1,stored));
+        assertFalse(BpmnDispatchPolicy.retry("collective.integrate",1,ApiError.invalid("bpmn-collective-contract")));
+        assertFalse(BpmnDispatchPolicy.retry("collective.review",1,ApiError.unavailable(error.code())));
+    }
+    @Test void manualThirdAttemptRetainsBothLegacyCorrections(){
+        var prior=Map.<String,Object>of("_sdd",Map.of("agentRetryHistory",List.of(
+            Map.of("failureCode","bpmn-agent-patch-invalid"),Map.of("failureCode","bpmn-collective-contract","reason","untrusted"))));
+        String hint=BpmnAgentRetry.correction(prior);
+        assertTrue(hint.contains("PATCH"));
+        assertTrue(hint.contains("шаблоном"));
+        assertFalse(hint.contains("untrusted"));
+    }
 }

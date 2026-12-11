@@ -77,26 +77,72 @@ public final class BpmnCollectiveReview {
         for(String op:List.of("collective.plan","collective.integrate","artifact.accept","agent.execute","agent.rework","artifact.validate"))
             if(related.stream().filter(n->op.equals(n.operationKey())).count()!=1)throw invalid();
     }
+    /** Only rejection of a fresh model reply can trigger a correction. Stored evidence errors stay separate. */
+    private static ApiError rejected(String reason){return ApiError.invalid("bpmn-collective-reply-"+reason);}
+    static String correction(String code){
+        return switch(Objects.toString(code,"")){
+            case "bpmn-collective-contract" -> "Сверь ответ с шаблоном текущего задания, проверь идентификаторы, допустимые статусы и длину текстов.";
+            case "bpmn-collective-reply-count","bpmn-collective-reply-id" -> "Скопируй все строки patchTemplate.resolutions с их id, без пропусков, повторов и объединения.";
+            case "bpmn-collective-reply-rationale" -> "В каждом rationale нужна одна короткая непустая причина до 240 символов.";
+            case "bpmn-collective-reply-status" -> "В каждой строке оставь только id, status и rationale. Выбери один статус APPLIED, REJECTED или OPEN.";
+            case "bpmn-collective-reply-question" -> "У каждого QUESTION обязательно OPEN. Не вноси правок по вопросам, требующим решения человека.";
+            case "bpmn-collective-resolution-unproven" -> "APPLIED требует реальной правки указанного объекта или связанного пункта. Иначе обоснуй REJECTED или OPEN.";
+            case "bpmn-collective-reply-binding" -> "Скопируй из opinionTemplate точные schemaVersion, artifactType, artifactSha256 и role.";
+            case "bpmn-collective-reply-findings" -> "Не более четырёх findings. Проверь target по текущему документу, значения severity и формат topic.";
+            case "bpmn-collective-reply-length" -> "Непустое summary до 500 символов, observation и recommendation до 240 символов каждое.";
+            case "bpmn-collective-reply-format" -> "Верни ровно один JSON по opinionTemplate без пояснений и дополнительных полей.";
+            case "bpmn-collective-reply-checks" -> "Для checks используй ID из verifyIds, статус VERIFIED или OPEN и непустую reason до 240 символов.";
+            default -> "";
+        };
+    }
+    static void resolutionTemplate(ObjectNode template,List<Issue> issues){
+        var rows=template.putArray("resolutions");
+        for(var issue:issues)rows.addObject().put("id",issue.id())
+            .put("status","QUESTION".equals(issue.severity())?"OPEN":"").put("rationale","");
+    }
+    static CollaborationEngine.Review reviewReply(ObjectMapper mapper,String raw,List<Issue> checks,String material,String type,String role){
+        try{
+            var reviewed=CollaborationEngine.verify(mapper,raw,checks);
+            var opinion=parseOpinion(mapper,reviewed.opinion(),material,type,role);
+            return new CollaborationEngine.Review(mapper.valueToTree(opinion).toString(),reviewed.checks());
+        }catch(ApiError e){
+            if("bpmn-change-verification".equals(e.code()))throw rejected("checks");
+            if("bpmn-review-remarks-invalid".equals(e.code()))throw rejected("format");
+            throw e;
+        }
+    }
     private static String text(JsonNode n,String key,int max){
         JsonNode v=n.path(key);
-        if(!v.isTextual()||v.asText().isBlank()||v.asText().length()>max)throw invalid();
+        if(!v.isTextual()||v.asText().isBlank()||v.asText().length()>max)throw rejected(switch(key){
+            case "id","status","rationale" -> key;
+            case "summary","observation","recommendation" -> "length";
+            default -> "findings";
+        });
         Input.rejectKeyMaterial(v.asText());return v.asText();
     }
     public static Opinion parse(ObjectMapper mapper,String raw,String material,String type,String role){
+        try{return parseOpinion(mapper,raw,material,type,role);}
+        catch(ApiError ex){
+            if(ex.code().startsWith("bpmn-collective-reply-"))throw ApiError.invalid("bpmn-collective-stored-opinion");
+            throw ex;
+        }
+    }
+    private static Opinion parseOpinion(ObjectMapper mapper,String raw,String material,String type,String role){
         if(!AGENTS.contains(role)||!BpmnProductOperations.artifactType(type)||raw.length()>16000)throw invalid();
         JsonNode doc=BpmnReviewFeedback.parse(mapper,material),result=BpmnReviewFeedback.parse(mapper,raw);
-        if(!type.equals(doc.path("stepId").asText())||!doc.path("nodes").isArray()||!doc.path("files").isObject()||
-            result.size()!=6||!OPINION.equals(result.path("schemaVersion").asText())||!type.equals(result.path("artifactType").asText())||
-            !Workflow.hash(material).equals(result.path("artifactSha256").asText())||!role.equals(result.path("role").asText())||
-            !result.path("findings").isArray()||result.path("findings").size()>4)throw invalid();
+        if(!type.equals(doc.path("stepId").asText())||!doc.path("nodes").isArray()||!doc.path("files").isObject())throw invalid();
+        if(result.size()!=6)throw rejected("format");
+        if(!OPINION.equals(result.path("schemaVersion").asText())||!type.equals(result.path("artifactType").asText())||
+            !Workflow.hash(material).equals(result.path("artifactSha256").asText())||!role.equals(result.path("role").asText()))throw rejected("binding");
+        if(!result.path("findings").isArray()||result.path("findings").size()>4)throw rejected("findings");
         Set<String> ids=new HashSet<>();ids.add("DOCUMENT");doc.path("nodes").forEach(n->ids.add(n.path("id").asText()));
         doc.path("files").fieldNames().forEachRemaining(f->ids.add("FILE:"+f));
         List<Finding> findings=new ArrayList<>();
         for(JsonNode f:result.path("findings")){
             String target=text(f,"target",165),severity=text(f,"severity",16);
             String topic=f.has("topic")?text(f,"topic",48):"";
-            if(!topic.isEmpty()&&!topic.matches("[A-Z][A-Z0-9_]{0,47}"))throw invalid();
-            if(f.size()!=(topic.isEmpty()?4:5)||!ids.contains(target)||!Set.of("BLOCKER","MAJOR","MINOR","QUESTION").contains(severity))throw invalid();
+            if(!topic.isEmpty()&&!topic.matches("[A-Z][A-Z0-9_]{0,47}"))throw rejected("findings");
+            if(f.size()!=(topic.isEmpty()?4:5)||!ids.contains(target)||!Set.of("BLOCKER","MAJOR","MINOR","QUESTION").contains(severity))throw rejected("findings");
             findings.add(new Finding(target,severity,text(f,"observation",240),text(f,"recommendation",240),topic));
         }
         return new Opinion(OPINION,type,Workflow.hash(material),role,text(result,"summary",500),findings);
@@ -248,7 +294,10 @@ public final class BpmnCollectiveReview {
     public static String integrationInstruction(){
         return """
             Выполни синтез от имени ответственного владельца артефакта. executionEvidence.collectiveIssues содержит полный список замечаний с ID.
-            Верни обычный PATCH sdd-artifact-patch-1 и дополнительно поле resolutions: [{"id":"architect-1","status":"APPLIED|REJECTED|OPEN","rationale":"краткая причина"}].
+            Заполни patchTemplate. В resolutions уже есть все id текущего раунда. Не используй ID из предыдущих обсуждений.
+            В каждой строке только id, status и rationale. Выбери ровно один status из APPLIED, REJECTED, OPEN.
+            Для каждой строки напиши непустой rationale до 240 символов, предпочтительно одно предложение до 120 символов.
+            Сохрани отдельные строки даже для дублей. Если замечаний нет, верни resolutions: [] и пустые fields, nodes и files.
             Ровно одна запись для КАЖДОГО входного замечания. APPLIED только если соответствующий объект действительно изменён; REJECTED — аргументированное несогласие, не автоматическое разрешение блокера; OPEN — требуется решение человека, защищённый текст, недостаток информации.
             Объедини дубли по смыслу, сохрани ответ каждому ID. Сам выбери совместимое техническое решение, внеси изменения и критерии проверки.
             Не перекладывай на человека выбор реализации. OPEN только при нехватке полномочий, конфликте обязательных ограничений или защищённой правке.
@@ -262,21 +311,22 @@ public final class BpmnCollectiveReview {
         if(raw.length()>16000)throw invalid();
         var delta=(ObjectNode)BpmnAgentPatch.parseAnswer(mapper,raw);
         JsonNode dispositions=delta.remove("resolutions");
-        if(dispositions==null||!dispositions.isArray()||dispositions.size()!=issues.size())throw invalid();
+        if(dispositions==null||!dispositions.isArray()||dispositions.size()!=issues.size())throw rejected("count");
         var applied=BpmnAgentPatch.apply(mapper,previous,delta.toString(),scope,locks,type);
-        if(issues.stream().noneMatch(f->!"QUESTION".equals(f.severity()))&&!applied.changedTargets().isEmpty())throw invalid();
+        if(issues.stream().noneMatch(f->!"QUESTION".equals(f.severity()))&&!applied.changedTargets().isEmpty())throw rejected("question");
         Map<String,Issue> required=new LinkedHashMap<>();
         for(Issue f:issues)if(required.put(f.id(),f)!=null)throw invalid();
         List<Resolution> result=new ArrayList<>();
         for(JsonNode d:dispositions){
             String id=text(d,"id",40),status=text(d,"status",16),reason=text(d,"rationale",240);
             Issue issue=required.remove(id);
-            if(d.size()!=3||issue==null||!Set.of("APPLIED","REJECTED","OPEN").contains(status)||
-                "QUESTION".equals(issue.severity())&&!"OPEN".equals(status))throw invalid();
+            if(issue==null)throw rejected("id");
+            if(d.size()!=3||!Set.of("APPLIED","REJECTED","OPEN").contains(status))throw rejected("status");
+            if("QUESTION".equals(issue.severity())&&!"OPEN".equals(status))throw rejected("question");
             if("APPLIED".equals(status)&&!touches(mapper,previous,applied,issue.target()))throw ApiError.invalid("bpmn-collective-resolution-unproven");
             result.add(new Resolution(id,status,reason));
         }
-        if(!required.isEmpty())throw invalid();
+        if(!required.isEmpty())throw rejected("count");
         return new Integrated(applied,List.copyOf(result));
     }
     private static boolean touches(ObjectMapper mapper,String before,BpmnAgentPatch.Applied patch,String target){

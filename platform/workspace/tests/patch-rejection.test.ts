@@ -10,3 +10,12 @@ test("local rejection differs from an uncertain gateway response",()=>{
  assert.equal(patchRejected("model-gateway-http-502"),false);
  assert.equal(patchRejected(null),false);
 });
+
+test("collective failures distinguish fresh rejections from ambiguous old errors",()=>{
+ assert.match(failureMessage("bpmn-collective-contract"),/точную причину/);
+ assert.equal(patchRejected("bpmn-collective-contract"),false);
+ assert.equal(patchRejected("bpmn-collective-stored-opinion"),false);
+ assert.equal(patchRejected("bpmn-collective-reply-rationale"),true);
+ assert.match(failureMessage("bpmn-collective-reply-rationale"),/240/);
+ assert.match(failureMessage("bpmn-collective-reply-count"),/отдельный ответ/);
+});
