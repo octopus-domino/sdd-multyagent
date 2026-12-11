@@ -1,6 +1,6 @@
 # Actual authoring/runtime integration sidecar. Read-only Kaneo profile; no Codex, no old runtime stop.
 [CmdletBinding()]
-param([switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly,[string]$ProductManifest='',[switch]$AdmitSyntheticProduct)
+param([switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly,[string]$ProductManifest='',[switch]$AdmitSyntheticProduct,[switch]$AdmitDiagnosticCandidate)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
@@ -11,9 +11,10 @@ $oldInfra=$env:SDD_LOCAL_INFRA
 $oldKaneo=$env:KANEO_API_KEY
 try {
     $branch=(git branch --show-current).Trim()
+    if($AdmitDiagnosticCandidate -and ($AdmitSyntheticProduct -or $ProductManifest -or $BuildOnly)){throw 'Diagnostic admission must be separate from product admission and BuildOnly.'}
     if($AdmitSyntheticProduct -and ($BuildOnly -or -not $ProductManifest)){throw 'Product admission requires the explicit external manifest and a live launch.'}
     if($ProductManifest -and -not $AdmitSyntheticProduct){throw 'A product manifest alone is not consent to start product execution.'}
-    if($branch -cne 'main' -and ($branch -cne 'candidate/bpmn-product-runtime-p0' -or (-not $BuildOnly -and -not $AdmitSyntheticProduct))){throw 'Candidate allows BuildOnly or explicitly admitted isolated synthetic product deployment.'}
+    if($branch -cne 'main' -and ($branch -cne 'candidate/bpmn-product-runtime-p0' -or (-not $BuildOnly -and -not $AdmitSyntheticProduct -and -not $AdmitDiagnosticCandidate))){throw 'Candidate allows BuildOnly, explicit diagnostic admission or explicitly admitted synthetic product deployment.'}
     if($AdmitSyntheticProduct){
         $ProductManifest=(Resolve-Path -LiteralPath $ProductManifest).Path
         $manifestTeam=(Get-Content -LiteralPath $ProductManifest -Raw|ConvertFrom-Json).teamId
