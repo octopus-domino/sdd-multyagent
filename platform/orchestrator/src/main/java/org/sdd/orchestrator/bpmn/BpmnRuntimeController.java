@@ -1,0 +1,69 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.*;
+import org.sdd.common.*;
+import org.sdd.orchestrator.OrchestratorSettings;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/v1/bpmn/teams/{teamId}/runtime")
+@ConditionalOnProperty(name="sdd.bpmn.runtime.enabled",havingValue="true")
+public class BpmnRuntimeController {
+    private final Access access;private final OrchestratorSettings settings;private final KaneoTeamDirectory teams;
+    private final BpmnProcessRuntime runtime;private final ObjectMapper mapper;
+    public BpmnRuntimeController(Access access,OrchestratorSettings settings,KaneoTeamDirectory teams,BpmnProcessRuntime runtime,ObjectMapper mapper){
+        this.access=access;this.settings=settings;this.teams=teams;this.runtime=runtime;this.mapper=mapper;
+    }
+    private Access.Identity actor(HttpServletRequest request,String team,boolean write){
+        var a=access.authenticate(request);a.require("read");
+        if(!settings.scope().equals(a.scope()))throw new ApiError(HttpStatus.FORBIDDEN,"scope-not-served");
+        teams.require(a,team,write);return a;
+    }
+    @GetMapping("/drafts/{id}/check")
+    public RuntimeAdmission.Check check(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        return runtime.check(actor(request,teamId,false),teamId,id);
+    }
+    @GetMapping("/publications")
+    public List<BpmnProcessRuntime.Publication> publications(@PathVariable String teamId,HttpServletRequest request){
+        return runtime.publications(actor(request,teamId,false),teamId);
+    }
+    @PostMapping("/drafts/{id}/publish")
+    public BpmnProcessRuntime.Publication publish(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"id","expectedVersion");
+        int expected=Input.integer(b,"expectedVersion",-1,0,1000);if(expected<0)throw ApiError.invalid("bpmn-draft-version");
+        return runtime.publish(a,teamId,id,expected,uuid(Input.text(b,"id",36)));
+    }
+    @GetMapping("/instances")
+    public List<BpmnProcessRuntime.Instance> instances(@PathVariable String teamId,HttpServletRequest request){
+        return runtime.instances(actor(request,teamId,false),teamId);
+    }
+    @PostMapping("/instances")
+    public BpmnProcessRuntime.Detail start(@PathVariable String teamId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"id","publicationId","storyId");
+        return runtime.start(a,teamId,uuid(Input.text(b,"publicationId",36)),uuid(Input.text(b,"id",36)),Input.id(b,"storyId"));
+    }
+    @GetMapping("/instances/{id}")
+    public BpmnProcessRuntime.Detail detail(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        return runtime.detail(actor(request,teamId,false),teamId,id);
+    }
+    @PostMapping("/instances/{id}/work/{taskId}/dispatch")
+    public BpmnProcessRuntime.Detail dispatch(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256");
+        return runtime.dispatch(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)));
+    }
+    @PostMapping("/instances/{id}/work/{taskId}/complete")
+    public BpmnProcessRuntime.Detail complete(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","artifact");
+        return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),Input.text(b,"artifact",6000));
+    }
+    @PostMapping("/instances/{id}/cancel")
+    public BpmnProcessRuntime.Detail cancel(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));return runtime.cancel(a,teamId,id);
+    }
+    private static String hash(String value){if(!value.matches("[a-f0-9]{64}"))throw ApiError.invalid("bpmn-input-hash");return value;}
+    private static UUID uuid(String value){try{return UUID.fromString(value);}catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-runtime-id");}}
+}
