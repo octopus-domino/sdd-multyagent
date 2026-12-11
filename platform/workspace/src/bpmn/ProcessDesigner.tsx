@@ -1,3 +1,4 @@
+import {StorySettings} from "./StoryContextPanel";
 import {useEffect,useRef,useState,type ChangeEvent,type MouseEvent as ReactMouseEvent,type DragEvent as ReactDragEvent} from "react";
 import Modeler from "bpmn-js/lib/Modeler";
 import "bpmn-js/dist/assets/diagram-js.css";
@@ -458,6 +459,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
       <label>Исполнитель<select value={kind} onChange={e=>changeKind(e.target.value as Kind)}><option value="HUMAN">Человек</option><option value="AGENT">Цифровой двойник</option><option value="SERVICE">Автоматическая операция</option></select></label>
       <label>Роль<select value={text(bo,"sdd:roleKey")} onChange={e=>attr("roleKey",e.target.value)}><option value="">Выбрать роль</option>{supportedRoles(kind).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       {<label>{kind==="HUMAN"?"Вид работы":kind==="AGENT"?"Работа двойника":"Действие"}<select value={text(bo,"sdd:operationKey")} onChange={e=>setOperation(e.target.value)}><option value="">Выбрать действие</option>{Array.from(new Set(catalog.filter(o=>o.kinds.includes(kind)).map(o=>o.provider))).map(provider=><optgroup key={provider} label={provider}>{catalog.filter(o=>o.provider===provider&&o.kinds.includes(kind)).map(o=><option key={o.key} value={o.key}>{o.title}</option>)}</optgroup>)}</select></label>}
+      {operation?.key==="knowledge.pin"&&<StorySettings settings={settings} onChange={next=>attr("settings",JSON.stringify(next))}/>}
       <label>Что нужно сделать<textarea rows={3} maxLength={3000} value={text(bo,"sdd:instruction")} onChange={e=>attr("instruction",e.target.value)}/></label>
       <label>Результат<input value={text(bo,"sdd:outputName")} maxLength={200} onChange={e=>attr("outputName",e.target.value)}/></label>
       <button className="text-button" onClick={()=>setTechnical(v=>!v)}>{technical?"Скрыть технические настройки":"Дополнительные настройки"}</button>

@@ -1,0 +1,142 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import org.sdd.common.ApiError;
+import org.sdd.orchestrator.bpmn.BpmnCollectiveReview.Issue;
+import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpResponse;
+import com.fasterxml.jackson.databind.JsonNode;
+import org.sdd.common.LocalJsonClient;
+import org.sdd.orchestrator.OrchestratorSettings;
+import org.sdd.orchestrator.RoleRegistry;
+import org.sdd.orchestrator.Workflow;
+
+class SharedStoryContextTest {
+    private final ObjectMapper mapper=new ObjectMapper();
+    private final BpmnProductEvidence evidence=new BpmnProductEvidence(mapper);
+    private final UUID context=UUID.randomUUID();
+    private final SharedStoryContext.Policy compact=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","inputBytes","16000"));
+    private final SharedStoryContext story=new SharedStoryContext(compact,"snapshot",Map.of("stage","requirements"));
+    private Work row(String id,String op,Map<String,Object> result,Map<String,Object> meta) {
+        return new Work(id,id,op,"SERVICE","","COMPLETE",Map.of(),"hash",BpmnProductRuntimeSupport.storedResult(result,meta),"");
+    }
+    @Test void onlyExactPinAndCurrentProducerDecisionsEnterBoard() {
+        var pin=row("pin","knowledge.pin",Map.of("contextPackage",context.toString()),Map.of("storySettings",Map.of("contextMode","COMPACT","fullStages","requirements")));
+        var history=new ArrayList<>(List.of(pin));
+        var meta=Map.<String,Object>of("artifactType","requirements","role","qa");
+        history.add(row("draft","agent.execute",Map.of(),meta));
+        history.add(row("qa","human.decide",Map.of("decision","REWORK"),meta));
+        var before=SharedStoryContext.snapshot(mapper,evidence,history,context,"requirements");
+        assertEquals("FULL",before.policy().mode());
+        assertEquals(Map.of("qa","REWORK"),before.board().get("humanDecisions"));
+        history.add(row("new","agent.rework",Map.of(),meta));
+        var after=SharedStoryContext.snapshot(mapper,evidence,history,context,"requirements");
+        assertEquals(Map.of("requirements","RETURNED"),before.board().get("progress"));
+        assertEquals(Map.of("requirements","DRAFT"),after.board().get("progress"));
+        assertNotEquals(before.revision(),after.revision());
+        assertFalse(after.board().containsKey("humanDecisions"));
+        assertEquals(after,SharedStoryContext.snapshot(mapper,evidence,history,context,"requirements"));
+        assertThrows(ApiError.class,()->SharedStoryContext.snapshot(mapper,evidence,history,UUID.randomUUID(),"requirements"));
+        assertNull(SharedStoryContext.snapshot(mapper,evidence,List.of(row("pin","knowledge.pin",Map.of("contextPackage",context.toString()),Map.of())),context,"requirements"));
+    }
+    @Test void invalidConfigurationIsRejectedBeforeDispatch() {
+        for(var bad:List.of(Map.of("reviewTokens","2048"),Map.of("contextMode","FULL","reviewTokens","8200"),
+            Map.of("contextMode","FULL","inputBytes","0"),Map.of("contextMode","COMPACT","verifyChanges","no"),
+            Map.of("contextMode","UNKNOWN"))) assertThrows(IllegalArgumentException.class,()->SharedStoryContext.Policy.read(bad));
+    }
+    @Test void compactPreservesLinkedClosureAndRoleFocusAndHardLimit() throws Exception {
+        ObjectNode data=(ObjectNode)mapper.readTree("""
+            {"acceptedDependencies":[{"stepId":"api","nodes":[{"id":"D","links":["T"]}]},
+             {"stepId":"architecture","projection":"TRACEABILITY_ONLY","nodes":[
+              {"id":"T","links":["X"],"statement":"first"},
+              {"id":"X","links":["T"],"statement":"recursive"},
+              {"id":"A","kind":"ADR","statement":"decision"},
+              {"id":"Q","kind":"TEST","statement":"QA owns the test focus and needs the full statement."},
+              {"id":"Z","kind":"TASK","statement":"This otherwise irrelevant and unlinked description is long enough to index."}]}]}
+            """);
+        var other=data.deepCopy();
+        var body=mapper.createObjectNode().put("max_tokens",8192);
+        var messages=body.putArray("messages");
+        messages.addObject().put("content","role");
+        messages.addObject().put("content",data.toString());
+        var metrics=ContextManager.prepare(story,body,data,"qa",true);
+        assertEquals(1,metrics.get("indexedNodes"));
+        var actual=mapper.readTree(messages.get(1).path("content").asText());
+        assertEquals("requirements",actual.at("/sharedStory/stage").asText());
+        assertEquals(2048,body.path("max_tokens").asInt());
+        for(int i=0;i<4;i++)assertEquals(other.at("/acceptedDependencies/1/nodes/"+i),actual.at("/acceptedDependencies/1/nodes/"+i));
+        assertEquals("INDEX_ONLY",actual.at("/acceptedDependencies/1/nodes/4/projection").asText());
+        ContextManager.project(other,"developer");
+        assertTrue(other.at("/acceptedDependencies/1/nodes/4/statement").isTextual());
+        assertTrue(other.at("/acceptedDependencies/1/nodes/3/statement").isMissingNode());
+        data.put("originalStory","Я".repeat(9000));
+        assertThrows(ApiError.class,()->ContextManager.prepare(story,body,data,"qa",false));
+    }
+    @Test void onlyAuthorCanConfirmAndMissingCheckBecomesBlocker() {
+        var mine=new Issue("qa-1","review1","qa","analyst","A","MAJOR","Missing","Fix");
+        var other=new Issue("architect-1","review2","architect","analyst","B","MINOR","Missing","Fix");
+        var owner=Map.<String,Object>of("kind","OWNER_INTEGRATION","issues",List.of(mine,other),"resolutions",
+            List.of(Map.of("id","qa-1","status","APPLIED"),Map.of("id","architect-1","status","APPLIED")));
+        var a=CollaborationEngine.assign(mapper,story,"qa",List.of(owner));
+        assertEquals(List.of(mine),a.checks());
+        assertEquals(List.of(mine),a.messages().getFirst().get("issues"));
+        var missing=CollaborationEngine.verify(mapper,"{}",a.checks());
+        var issues=new ArrayList<Issue>();
+        CollaborationEngine.appendOpen(issues,mapper.valueToTree(missing),"qa","analyst","review3",mapper.createObjectNode());
+        assertEquals("BLOCKER",issues.getFirst().severity());
+        assertEquals("DOCUMENT",issues.getFirst().target());
+        String raw="""
+            {"checks":[{"id":"qa-1","status":"VERIFIED","reason":"Explicit example in A"}]}
+            """;
+        var confirmed=CollaborationEngine.verify(mapper,raw,a.checks());
+        assertEquals("{}",confirmed.opinion());
+        assertEquals("VERIFIED",confirmed.checks().getFirst().get("status"));
+        assertThrows(ApiError.class,()->CollaborationEngine.verify(mapper,raw.replace("qa-1","architect-1"),a.checks()));
+    }
+    @Test @SuppressWarnings("unchecked")
+    void everyArtifactPassesThroughTheBoundedGatewayAndReturnsAuthorEvidence() throws Exception {
+        var settings=mock(OrchestratorSettings.class);
+        when(settings.maxOutputTokens()).thenReturn(8192);
+        var roles=mock(RoleRegistry.class);
+        when(roles.role("qa")).thenReturn(new RoleRegistry.Role("qa","Check coverage","hash","qa-model"));
+        when(roles.teamContract()).thenReturn("Team");
+        var client=mock(LocalJsonClient.class);
+        HttpResponse<JsonNode> knowledge=mock(HttpResponse.class), response=mock(HttpResponse.class);
+        String hash="a".repeat(64);
+        when(knowledge.body()).thenReturn(mapper.valueToTree(Map.of("id",context.toString(),"storyId","CALC",
+            "items",List.of(Map.of("content","standard","documentId","guide","revision","1","approvalRef","ref","sha256",hash)))));
+        when(client.getContextPackage(null,context,null,0)).thenReturn(knowledge);
+        when(response.headers()).thenReturn(HttpHeaders.of(Map.of("X-Model-Revision",List.of("rev"),"X-Model-Sha256",List.of(hash)),(k,v)->true));
+        when(client.post(isNull(),eq("/v1/chat/completions"),any(),isNull(),eq(0))).thenAnswer(call->{
+            JsonNode request=call.getArgument(2);
+            assertEquals(2048,request.path("max_tokens").asInt());
+            var data=mapper.readTree(request.at("/messages/1/content").asText());
+            assertEquals(data.path("artifactType"),data.at("/sharedStory/stage"));
+            assertEquals("qa-1",data.at("/verifyIds/0").asText());
+            return response;
+        });
+        var executor=new BpmnAgentExecutor(settings,roles,client,mapper);
+        var check=new Issue("qa-1","first","qa","analyst","DOCUMENT","MAJOR","Missing","Fix");
+        for(String type:BpmnProductOperations.artifactTypes()){
+            String material=mapper.valueToTree(Map.of("stepId",type,"nodes",List.of(),"files",Map.of())).toString();
+            var opinion=mapper.valueToTree(Map.of("schemaVersion",BpmnCollectiveReview.OPINION,"role","qa",
+                "artifactType",type,"artifactSha256",Workflow.hash(material),"summary","Checked","findings",List.of(),
+                "checks",List.of(Map.of("id","qa-1","status","VERIFIED","reason","Checked the boundary case"))));
+            when(response.body()).thenReturn(mapper.valueToTree(Map.of("choices",List.of(Map.of("finish_reason","stop",
+                "message",Map.of("content",opinion.toString()))))));
+            var candidate=executor.collectiveOpinion("qa",type,"CALC","calculator",context,material,"original","rev",hash,
+                List.of(),Map.of(),List.of(),"",new SharedStoryContext(compact,"snapshot",Map.of("stage",type)),List.of(check));
+            var proof=mapper.valueToTree(candidate.inference());
+            assertEquals("VERIFIED",proof.at("/checks/0/status").asText());
+            assertEquals("snapshot",proof.at("/context/storyRevision").asText());
+            assertEquals("Checked",BpmnCollectiveReview.parse(mapper,candidate.content(),material,type,"qa").summary());
+        }
+        verify(client,times(16)).post(isNull(),any(),any(),isNull(),eq(0));
+    }
+}

@@ -1,0 +1,72 @@
+import {changePolicy,contextSummary,defaults} from "./story-context";
+import {artifactNames,roles} from "./RuntimeRoute";
+import type {Detail} from "./runtime-api";
+import "./story-context.css";
+
+export const artifactStates:Record<string,string>={DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Опубликовано",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"};
+
+export function StorySettings({settings,onChange}:{settings:Record<string,unknown>;onChange:(next:Record<string,unknown>)=>void}){
+ const mode=String(settings.contextMode??"LEGACY");
+ const stages=new Set(String(settings.fullStages??"").split(",").filter(Boolean));
+ const change=(key:string,value:string)=>onChange(changePolicy(settings,key,value));
+ return <fieldset className="story-config"><legend>Совместная работа · SDLC</legend>
+  <small>Для коллективной подготовки SDLC v4</small>
+  <label>Контекст всей истории<select value={mode} onChange={e=>change("contextMode",e.target.value)}>
+   <option value="LEGACY">Исходные настройки процесса</option>
+   <option value="COMPACT">Компактный по роли и связям</option>
+   <option value="FULL">Полный с общей памятью</option>
+  </select></label>
+  {mode!=="LEGACY"&&<>
+   <small>{mode==="COMPACT"?"Для дальних связей остаётся индекс. Задача, требования, решения и прямые зависимости сохраняются.":"Все доступные материалы передаются без сокращения зависимостей."}</small>
+   {mode==="COMPACT"&&<details><summary>Всегда полный контекст · {stages.size} из {Object.keys(artifactNames).length}</summary>
+    {Object.entries(artifactNames).map(([id,title])=><label key={id} className="story-stage">
+     <input type="checkbox" checked={stages.has(id)} onChange={e=>{
+      const next=new Set(stages);
+      if(e.target.checked)next.add(id);else next.delete(id);
+      change("fullStages",[...next].sort().join(","));
+     }}/>{title}
+    </label>)}
+   </details>}
+   <label>Лимит запроса, байт UTF-8<select value={String(settings.inputBytes??defaults.inputBytes)} onChange={e=>change("inputBytes",e.target.value)}>
+    {[32000,64000,120000,180000,240000].map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}
+   </select></label>
+   <small>При превышении лимита вызов остановится. Обязательные данные сохранятся.</small>
+   <label>Ответ на ревью или консультацию, токенов<select value={String(settings.reviewTokens??defaults.reviewTokens)} onChange={e=>change("reviewTokens",e.target.value)}>
+    {[512,1024,2048,4096,8192].map(n=><option key={n}>{n}</option>)}
+   </select></label>
+   <label>История правок для рецензента<select value={String(settings.targetedReview??defaults.targetedReview)} onChange={e=>change("targetedReview",e.target.value)}>
+    <option value="true">Свои правки и общие вопросы</option><option value="false">Все правки команды</option>
+   </select></label>
+   <label>Подтверждение исправлений<select value={String(settings.verifyChanges??defaults.verifyChanges)} onChange={e=>change("verifyChanges",e.target.value)}>
+    <option value="true">Требовать от автора замечания</option><option value="false">Обычное повторное ревью</option>
+   </select></label>
+   <small>Обязательные роли и согласования остаются. Настройки действуют с новой публикации.</small>
+  </>}
+ </fieldset>;
+}
+
+export function StoryContextPanel({detail}:{detail:Detail}){
+ const s=contextSummary(detail.work);
+ if(!s.policy||s.policy.contextMode==="LEGACY")return null;
+ const n=(v:number)=>v.toLocaleString("ru-RU");
+ return <details className="story-board">
+  <summary>Общая память · {s.policy.contextMode==="COMPACT"?"по ролям":"полная"} · {s.calls.length} вызовов · {n(s.bytes)} Б</summary>
+  <p>История {detail.instance.storyId} · {detail.artifacts.length} редакций · повторно использовано заключений {s.reused}</p>
+  <details><summary>Редакции и зависимости</summary>
+   {detail.artifacts.length===0&&<p>Пока нет редакций.</p>}
+   {detail.artifacts.slice().reverse().map(({revision:r,controls,status})=>{
+    const deps=new Set(controls.flatMap(c=>Object.keys(c.dependencies??{})));
+    return <p key={r.id}><strong>{artifactNames[r.type]??r.type} · v{r.version}</strong> · {artifactStates[status]??status} · {r.sha256.slice(0,10)}
+      {deps.size>0&&<><br/>Зависит от {[...deps].map(t=>artifactNames[t]??t).join(", ")}</>}
+    </p>;
+   })}
+  </details>
+  <p>Запросы до обработки {n(s.original)} Б, после {n(s.bytes)} Б. Узлов в виде индекса {s.indexed}. Учтены успешные задания агентов без консультаций.</p>
+  <small>Лимит запроса {s.policy.inputBytes??defaults.inputBytes} Б · ответ рецензента до {s.policy.reviewTokens??defaults.reviewTokens} токенов. Размеры запросов измерены в байтах.</small>
+  {s.calls.slice().reverse().map(c=><details key={c.task}>
+    <summary>{artifactNames[c.type]??c.type} · {roles[c.role]??c.role} · {n(c.requestBytes)} Б {c.checks.length>0&&"· проверок "+c.checks.length}</summary>
+    <p>{c.mode==="FULL"?"Полный":"Компактный"} · снимок {c.storyRevision.slice(0,12)} · исходный запрос {n(c.originalBytes)} Б · лимит ответа {c.outputBudget} токенов</p>
+    {c.checks.map(v=><p key={v.id}><strong>{v.target} · {v.status==="VERIFIED"?"Подтверждено":"Открыто"}</strong> — {v.reason}</p>)}
+  </details>)}
+ </details>;
+}

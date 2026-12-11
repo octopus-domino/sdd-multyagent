@@ -1,0 +1,102 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.*;
+import org.sdd.orchestrator.Workflow;
+import org.sdd.common.ApiError;
+import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
+
+/** A run-local read model. The ordered work ledger and the original artifacts remain authoritative. */
+record SharedStoryContext(Policy policy, String revision, Map<String,Object> board) {
+    record Policy(String mode, int inputBytes, int reviewTokens, boolean verify, boolean targeted) {
+        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages");
+        static Policy read(Map<String,String> s) {
+            String mode = s.getOrDefault("contextMode","LEGACY");
+            if (!Set.of("LEGACY","FULL","COMPACT").contains(mode) || !KEYS.containsAll(s.keySet()))
+                throw new IllegalArgumentException("Invalid context policy");
+            if ("LEGACY".equals(mode) && s.keySet().stream().anyMatch(k -> !"contextMode".equals(k)))
+                throw new IllegalArgumentException("Inactive context policy");
+            if (s.containsKey("fullStages")) {
+                var stages=List.of(s.get("fullStages").split(",",-1));
+                if (!"COMPACT".equals(mode) || !BpmnProductOperations.artifactTypes().containsAll(stages)
+                    || new HashSet<>(stages).size()!=stages.size()) throw new IllegalArgumentException("Invalid full stages");
+            }
+            return new Policy(mode, number(s,"inputBytes",240000,16000,240000),
+                number(s,"reviewTokens",2048,512,8192), flag(s,"verifyChanges"), flag(s,"targetedReview"));
+        }
+        private static boolean flag(Map<String,String> s,String key) {
+            return switch (s.getOrDefault(key,"true")) {
+                case "true" -> true;
+                case "false" -> false;
+                default -> throw new IllegalArgumentException(key);
+            };
+        }
+        private static int number(Map<String,String> s,String key,int fallback,int low,int high) {
+            String raw=s.getOrDefault(key,Integer.toString(fallback));
+            if (!raw.matches("[1-9][0-9]{2,5}")) throw new IllegalArgumentException(key);
+            int value=Integer.parseInt(raw);
+            if(value<low || value>high) throw new IllegalArgumentException(key);
+            return value;
+        }
+    }
+    static SharedStoryContext snapshot(ObjectMapper mapper, BpmnProductEvidence evidence, List<Work> history,
+                                       UUID context, String type) {
+        Work pin=history.stream().filter(w -> "COMPLETE".equals(w.state()) && "knowledge.pin".equals(w.operation())
+            && context.toString().equals(w.result().get("contextPackage"))).reduce((a,b)->b).orElseThrow(()->ApiError.invalid("bpmn-story-context-not-pinned"));
+        JsonNode config=evidence.meta(pin).path("storySettings");
+        if(config.isMissingNode()) return null; // Existing publications retain the previous wire contract.
+        Map<String,String> settings=new TreeMap<>();
+        config.fields().forEachRemaining(e -> settings.put(e.getKey(),e.getValue().asText()));
+        Policy policy=Policy.read(settings);
+        if("LEGACY".equals(policy.mode())) return null;
+        if (Arrays.asList(settings.getOrDefault("fullStages","").split(",")).contains(type)) {
+            policy=new Policy("FULL",policy.inputBytes(),policy.reviewTokens(),policy.verify(),policy.targeted());
+        }
+        var board=new TreeMap<String,Object>();
+        var dependencies=evidence.dependencies(history,type);
+        board.put("stage",type);
+        board.put("acceptedRevisions",new TreeMap<>(evidence.revisions(dependencies)));
+        var decisions=new TreeMap<String,String>();
+        var progress=new TreeMap<String,String>();
+        for(Work w:history) {
+            if(!"COMPLETE".equals(w.state())) continue;
+            if("kaneo.story.read".equals(w.operation())) board.put("storyRevision",Objects.toString(w.result().get("revision"),""));
+            String artifact=evidence.type(w);
+            if(!BpmnProductOperations.artifactType(artifact)) continue;
+            // Publish progress, never the contents of unrelated or superseded drafts.
+            switch(w.operation()) {
+                case "agent.execute","agent.rework","human.produce","human.rework","human.review","collective.integrate" -> {
+                    progress.put(artifact,"DRAFT");
+                    for(String later:new ArrayList<>(progress.keySet())) {
+                        if(BpmnArtifactPolicy.current().dependencies(later).contains(artifact)) progress.put(later,"STALE");
+                    }
+                }
+                case "artifact.accept" -> progress.put(artifact,"ACCEPTED");
+                case "collective.plan" -> progress.put(artifact,"HUMAN".equals(w.result().get("reviewAction"))?"REVIEW":"REVISING");
+                case "human.decide" -> {
+                    if(!"APPROVE".equals(w.result().get("decision"))) progress.put(artifact,"RETURNED");
+                }
+                default -> { }
+            }
+            if(!type.equals(artifact)) continue;
+            switch(w.operation()) {
+                case "agent.execute","agent.rework","human.produce","human.rework","human.review","collective.integrate" -> {
+                    decisions.clear();
+                    board.remove("openDecisions");
+                    board.put("currentProducer",w.taskId());
+                }
+                case "human.decide" -> decisions.put(evidence.meta(w).path("role").asText(),String.valueOf(w.result().get("decision")));
+                case "collective.plan" -> {
+                    JsonNode pending=evidence.meta(w).path("decisions");
+                    if(pending.isArray() && !pending.isEmpty()) board.put("openDecisions",pending);
+                }
+                default -> { }
+            }
+        }
+        board.put("progress",progress);
+        if(!decisions.isEmpty()) board.put("humanDecisions",decisions);
+        String revision=Workflow.hash(context+"|"+settings+"|"+mapper.valueToTree(board));
+        return new SharedStoryContext(policy,revision,Collections.unmodifiableMap(board));
+    }
+}
