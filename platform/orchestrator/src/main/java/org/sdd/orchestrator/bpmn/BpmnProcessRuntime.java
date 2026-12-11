@@ -524,9 +524,10 @@ public class BpmnProcessRuntime {
     private BpmnProductService.Context consultationContext(Access.Identity actor,String team,UUID id,String task,String hash){
         var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,task);
         Node n=b.nodes().get(w.activityId());
-        if(!productProfile(actor,team,b.publication())||!b.nodes().values().stream().anyMatch(x->"agent.review".equals(x.operationKey()))||
-            n==null||n.kind()!=Kind.HUMAN||!Set.of("human.review","human.decide").contains(n.operationKey())||
-            !"requirements".equals(n.settings().get("artifactType"))||!Set.of("analyst","architect","qa").contains(n.role())||
+        if(!productProfile(actor,team,b.publication())||n==null||n.kind()!=Kind.HUMAN||!Set.of("human.review","human.decide").contains(n.operationKey())||
+            (BpmnCollectiveReview.policyOf(n).isBlank()?
+                !b.nodes().values().stream().anyMatch(x->"agent.review".equals(x.operationKey()))||!"requirements".equals(n.settings().get("artifactType"))||!Set.of("analyst","architect","qa").contains(n.role()):
+                !BpmnProductOperations.artifactType(n.settings().get("artifactType")))||
             !actor.id().equals(w.assignee())||!actor.id().equals(product.assignments().get(n.role()))||
             !"PENDING".equals(w.state())||!w.inputSha256().equals(hash))throw new ApiError(HttpStatus.FORBIDDEN,"forbidden");
         actor.require("approve:"+n.role());activeTask(row,w,b);
@@ -549,7 +550,7 @@ public class BpmnProcessRuntime {
         var call=scoped(actor,team,()->{
             lockTeam(actor,team);
             var ctx=consultationContext(actor,team,id,task,hash);
-            String recipient=BpmnTeamDiscussion.recipient(ctx.node().role(),targetRole,teamDiscussion);
+            String recipient=BpmnTeamDiscussion.recipient(ctx.node(),targetRole,teamDiscussion);
             var rows=consultationRows(actor,team,id,task,hash);
             var existing=rows.stream().filter(r->r.id().equals(requestId)).findFirst();
             if(existing.isPresent()){
@@ -568,12 +569,12 @@ public class BpmnProcessRuntime {
                 VALUES(?,?,?,?,?,?,?,?,?,?,'CLAIMED') ON CONFLICT DO NOTHING
                 """,actor.scope(),team,id,task,requestId,actor.id(),recipient,hash,Workflow.hash((String)ctx.input().get("artifact")),question);
             if(inserted!=1)throw conflict();
-            var messages=BpmnTeamDiscussion.context(rows,question,recipient,teamDiscussion);
+            var messages=BpmnTeamDiscussion.context(rows,question,recipient,teamDiscussion,BpmnTeamDiscussion.roles(ctx.node()));
             return new ConsultationCall(ctx,null,messages);
         });
         if(call.existing()!=null)return call.existing();
         try{
-            String recipient=BpmnTeamDiscussion.recipient(call.context().node().role(),targetRole,teamDiscussion);
+            String recipient=BpmnTeamDiscussion.recipient(call.context().node(),targetRole,teamDiscussion);
             var answer=product.consult(call.context(),actor,question,call.conversation(),recipient,teamDiscussion);
             Map<String,Object> meta=Map.of("modelRevision",answer.modelRevision(),"modelSha256",answer.modelSha256(),
                 "roleSha256",answer.roleSha256(),"contextId",answer.contextId().toString(),"responseSha256",answer.sha256(),"inference",answer.inference(),
@@ -598,6 +599,32 @@ public class BpmnProcessRuntime {
                 return consultationRows(actor,team,id,task,hash).stream().filter(r->r.id().equals(requestId)).findFirst().orElseThrow(BpmnProcessRuntime::missing);
             });
         }
+    }
+    /** Convert the owner's actual synthesis into a real rework decision, with immutable provenance.
+     * No model call or external write is performed in this transaction. Flowable schedules the existing rework route. */
+    public Detail applyDiscussion(Access.Identity actor,String team,UUID id,String task,String hash,UUID ownerAnswer){
+        return scoped(actor,team,()->{
+            lockTeam(actor,team);
+            var ctx=consultationContext(actor,team,id,task,hash);
+            noClaim(actor,team,id);
+            String material=(String)ctx.input().get("artifact");
+            var round=BpmnTeamDiscussion.completedRound(consultationRows(actor,team,id,task,hash),
+                BpmnTeamDiscussion.roles(ctx.node()),ownerAnswer,Workflow.hash(material));
+            var synthesis=round.getLast();
+            String feedback="Учти итог реального командного обсуждения по текущей редакции. Вопрос: "+synthesis.question()+
+                "\nСинтез ответственного "+synthesis.role()+":\n"+synthesis.answer()+
+                "\nНе меняй защищённый человеческий текст и не принимай неподтверждённые решения за человека.";
+            if(feedback.length()>6000)throw ApiError.invalid("bpmn-discussion-feedback-limit");
+            Input.rejectKeyMaterial(feedback);
+            var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,task);
+            var result=product.human(ctx,actor,"","REWORK",feedback);
+            var meta=new LinkedHashMap<>(result.evidence());
+            meta.put("discussionTurnIds",round.stream().map(r->r.id().toString()).toList());
+            meta.put("discussionAnswerSha256",Workflow.hash(synthesis.answer()));
+            meta.put("discussionArtifactSha256",Workflow.hash(material));
+            finish(actor,team,row,b,w,result.outputs(),meta,"PENDING");
+            return detailIn(actor,team,id);
+        });
     }
     private List<Migration> migrationHistory(Access.Identity actor,String team,UUID id){
         return jdbc.query("""

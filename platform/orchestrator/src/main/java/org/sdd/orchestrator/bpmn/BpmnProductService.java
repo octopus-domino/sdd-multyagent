@@ -257,17 +257,30 @@ public final class BpmnProductService {
             "roleSha256",candidate.roleSha256(),"contextId",candidate.contextId().toString(),"inference",candidate.inference());
     }
     public BpmnAgentExecutor.Candidate consult(Context x,Access.Identity actor,String question,List<Map<String,Object>> conversation,String recipient,boolean teamDiscussion){
-        Node n=x.node();String role=n.role();
+        Node n=x.node();String role=n.role(),type=n.settings().get("artifactType");
+        String rawPolicy=BpmnCollectiveReview.policyOf(n);
         if(n.kind()!=Kind.HUMAN||!Set.of("human.review","human.decide").contains(n.operationKey())||
-            !"requirements".equals(n.settings().get("artifactType"))||!actor.id().equals(config.humans().get(role))||
-            !Set.of("analyst","architect","qa").contains(role))throw new ApiError(HttpStatus.FORBIDDEN,"forbidden");
+            !actor.id().equals(config.humans().get(role))||
+            (rawPolicy.isBlank()?!"requirements".equals(type)||!Set.of("analyst","architect","qa").contains(role):!BpmnProductOperations.artifactType(type)))
+            throw new ApiError(HttpStatus.FORBIDDEN,"forbidden");
         actor.require("approve:"+role);
-        String material=value(x.input(),"artifact");evidence.currentIndex(x.history(),"requirements",material);
-        var ctx=reviewContext(x.history());
-        recipient=BpmnTeamDiscussion.recipient(role,recipient,teamDiscussion);
+        String material=value(x.input(),"artifact");evidence.currentIndex(x.history(),type,material);
+        var ctx=rawPolicy.isBlank()?reviewContext(x.history()):collectiveContext(x.history(),type,material);
+        recipient=BpmnTeamDiscussion.recipient(n,recipient,teamDiscussion);
         var pin=modelPins.get(recipient);
         if(pin==null)throw blocked();
         var contextRows=new ArrayList<Map<String,Object>>();
+        if(!rawPolicy.isBlank()){
+            var p=BpmnCollectiveReview.policy(rawPolicy);
+            // Consultation can follow a failed validation at the owner; never manufacture a final review.
+            var reviews=BpmnCollectiveReview.currentReviews(mapper,evidence,x.history(),type,material,p);
+            for(Work w:reviews)contextRows.add(Map.of("kind","EXACT_REVISION_OPINION","role",evidence.meta(w).path("role").asText(),
+                "taskId",w.taskId(),"opinion",w.result().get("opinion")));
+            contextRows.addAll(conversation);
+            contextRows.add(Map.of("kind","CONSULTATION_ROLE","recipient",recipient,"owner",p.owner(),"teamDiscussion",teamDiscussion));
+            return agents.collectiveOpinion(recipient,type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),
+                dependencyContent(x.history(),type),factualEvidence(x.history()),contextRows,question);
+        }
         var opinions=BpmnPeerReview.latest(mapper,evidence,x.history(),material);
         for(var e:opinions.entrySet())if(teamDiscussion||"analyst".equals(recipient)||recipient.equals(e.getKey()))
             contextRows.add(Map.of("kind","EXACT_REVISION_OPINION","role",e.getKey(),"opinion",e.getValue().result().get("opinion")));

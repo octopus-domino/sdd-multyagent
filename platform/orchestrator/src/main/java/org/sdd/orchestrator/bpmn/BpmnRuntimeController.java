@@ -114,6 +114,11 @@ public class BpmnRuntimeController {
         return runtime.consult(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),
             uuid(Input.text(b,"id",36)),Input.text(b,"question",1500),optional(b,"targetRole",32),b.path("teamDiscussion").asBoolean(false));
     }
+    @PostMapping("/instances/{id}/work/{taskId}/consultations/apply")
+    public BpmnProcessRuntime.Detail applyDiscussion(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","ownerAnswerId");
+        return runtime.applyDiscussion(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),uuid(Input.text(b,"ownerAnswerId",36)));
+    }
     @PostMapping("/instances/{id}/migration/prepare")
     public BpmnProcessRuntime.MigrationPreview prepareMigration(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));
