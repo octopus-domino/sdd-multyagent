@@ -64,7 +64,7 @@ export function Approval({token,me,details,onChanged}:{token:string;me:Identity;
       onChanged();
     }catch(e){setError(errorText(e));}finally{setBusy(false);}
   }
-  if(s.graphVersion===3&&s.approvalPhase!=="GATE")return <section className="panel"><h2>Утверждение этапа пока недоступно</h2><p>Сначала завершите индивидуальное согласование истории и каждого инженерного артефакта. Переход к зависимым заданиям выполняется автоматически.</p></section>;
+  if((s.graphVersion??0)>=3&&s.approvalPhase!=="GATE")return <section className="panel"><h2>Утверждение этапа пока недоступно</h2><p>Сначала завершите ревью постановки и индивидуальное согласование инженерных артефактов. Переход к зависимым заданиям выполняется автоматически.</p></section>;
   return <section className="panel approval-panel"><span className="eyebrow">Контрольная точка · {s.stage==="DESIGN"?"G-DESIGN":s.stage==="IMPLEMENT"?"G-IMPLEMENT":"G-RELEASE"}</span>
     <h2>{stageNames[s.stage]}</h2><p className="muted">Редакция процесса {s.version} · снимок <span className="mono wrap">{s.snapshotSha256}</span></p>
     {s.stage==="IMPLEMENT"&&<div className="notice"><strong>Владелец технической готовности — ИТ-лид.</strong><p>QA подтверждает проверки отдельно. ИТ-лид не может утвердить этап без независимого QA_PASS по той же квитанции. Архитектор участвует по применимости.</p><p>Оценка QA: <strong>{qa?qa.decision+" · "+qa.actor:"Не зафиксирована"}</strong></p></div>}

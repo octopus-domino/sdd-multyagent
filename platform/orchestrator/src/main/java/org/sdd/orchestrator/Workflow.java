@@ -56,7 +56,7 @@ public final class Workflow {
                       Integer graphVersion,List<Draft> reuse,Boolean stageGate) {
         public Run {
             graphVersion=graphVersion==null?1:graphVersion;
-            if(graphVersion<1||graphVersion>3)throw new IllegalArgumentException("Unknown graph version");
+            if(graphVersion<1||graphVersion>4)throw new IllegalArgumentException("Unknown graph version");
             stageGate=graphVersion<3?status==Status.WAITING_HUMAN:Boolean.TRUE.equals(stageGate);
             reuse=reuse==null?List.of():List.copyOf(reuse);
         }
@@ -66,7 +66,16 @@ public final class Workflow {
         public String approvalPhase() {
             if(status!=Status.WAITING_HUMAN)return "NONE";
             if(graphVersion<3||stageGate)return "GATE";
+            if(graphVersion==4&&step==0&&!current.isEmpty()&&!requirementsReviewed())return "REVIEW";
             return current.isEmpty()?"STORY":"ARTIFACT";
+        }
+        /** Review belongs to this exact revision, not merely the step or content hash. */
+        public boolean requirementsReviewed() {
+            if(current.isEmpty()||!"requirements".equals(current.getFirst().stepId()))return false;
+            Draft draft=current.getFirst();
+            String key="artifact:requirements:"+draft.attempt()+":"+draft.sha256();
+            return decisions.stream().anyMatch(d->"REVIEWED".equals(d.decision())&&key.equals(d.evidenceRef()));
+
         }
         /** Архитектурное ревью по умолчанию обязательно; исключение утверждается человеком на этапе проектирования. */
         public boolean requiresArchitectureReview() {
@@ -144,11 +153,18 @@ public final class Workflow {
     /** Вспомогательный класс не имеет экземпляров. */
     private Workflow() {}
 
-    /** Создаёт новый процесс без выполнения моделей. */
+    /** Версия 3 начинает работу с отдельного согласования истории. */
     public static Run create(UUID id, String storyId, String service, String story, String query,
                              boolean external, String creator, String workflowSha256) {
         return new Run(id,storyId,service,story,query,external,creator,workflowSha256,null,0,
                 Status.WAITING_HUMAN,0,0,null,List.of(),List.of(),List.of(),3,List.of(),false);
+    }
+
+    /** Версия 4 принимает историю от владельца продукта и требует первичного ревью ТЗ. */
+    public static Run createProductStory(UUID id, String storyId, String service, String story, String query,
+                                         boolean external, String creator, String workflowSha256) {
+        return new Run(id,storyId,service,story,query,external,creator,workflowSha256,null,0,
+                Status.READY,0,0,null,List.of(),List.of(),List.of(),4,List.of(),false);
     }
 
     /** Захватывает одну попытку до внешнего вызова. */
@@ -169,7 +185,7 @@ public final class Workflow {
         require(packageId != null && (run.contextPackageId()==null || run.contextPackageId().equals(packageId)), "context-changed");
         List<Draft> current = append(run.current(),draft);
         List<Draft> history = append(run.history(),draft);
-        if(run.graphVersion()==3)
+        if(run.graphVersion()>=3)
             return copy(run,Status.WAITING_HUMAN,run.step(),run.attempts(),null,packageId,current,history,
                 run.decisions(),withoutReuse(run,step.id()),false);
         int next = run.step()+1;
@@ -184,9 +200,9 @@ public final class Workflow {
     /** Called only by ApprovalEngine after all current immutable BPMN rounds are proven APPROVED.
      * No human task or model may call this transition directly. */
     public static Run afterArtifactApproval(Run run) {
-        require(run.graphVersion()==3&&run.status()==Status.WAITING_HUMAN&&!run.stageGate(),"artifact-approval-conflict");
+        require(run.graphVersion()>=3&&run.status()==Status.WAITING_HUMAN&&!run.stageGate()&&!"REVIEW".equals(run.approvalPhase()),"artifact-approval-conflict");
         if(run.current().isEmpty()) {
-            require(run.step()==0&&run.attempts()==0,"story-approval-conflict");
+            require(run.graphVersion()==3&&run.step()==0&&run.attempts()==0,"story-approval-conflict");
             return copy(run,Status.READY,0,run.attempts(),null,run.contextPackageId(),run.current(),
                 run.history(),run.decisions(),run.reuse(),false);
         }
@@ -201,10 +217,23 @@ public final class Workflow {
             run.contextPackageId(),run.current(),run.history(),run.decisions(),run.reuse(),gate);
     }
 
+    /** The analyst explicitly hands the exact reviewed revision to the formal approval route. */
+    public static Run submitRequirementsReview(Run run,String actor,String snapshot,int attempt,String sha,String comment) {
+        require(run.graphVersion()==4&&"REVIEW".equals(run.approvalPhase())&&!run.creator().equals(actor)
+            &&run.snapshotSha256().equals(snapshot),"requirements-review-conflict");
+        Draft draft=run.current().getFirst();
+        require(draft.attempt()==attempt&&draft.sha256().equals(sha)&&draft.validation()!=null
+            &&"PASS".equals(draft.validation().status()),"requirements-review-revision");
+        Decision reviewed=new Decision(Stage.DESIGN,"REVIEWED",actor,snapshot,
+            "artifact:requirements:"+attempt+":"+sha,null,comment,null);
+        return copy(run,Status.WAITING_HUMAN,0,run.attempts(),null,run.contextPackageId(),
+            run.current(),run.history(),append(run.decisions(),reviewed),run.reuse(),false);
+    }
+
     /** Explicit human revision of the requirements, after a real validator receipt.
      * Requirements are upstream of the design; all later current results become historical. */
     static Run editRequirements(Run run,String actor,Draft original,Draft edited,String reason) {
-        require(run.graphVersion()==3&&run.stage()==Stage.DESIGN
+        require(run.graphVersion()>=3&&run.stage()==Stage.DESIGN
             &&(run.status()==Status.WAITING_HUMAN||run.status()==Status.BLOCKED),"requirements-edit-state");
         require(!run.creator().equals(actor)&&run.attempts()<MAX_ATTEMPTS&&reason!=null&&!reason.isBlank(),
             "requirements-edit-identity");

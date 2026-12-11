@@ -30,7 +30,7 @@ public final class ApprovalArtifacts {
     public List<ApprovalGraph.Revision> revisions(Workflow.Run run,ApprovalState.Policy policy,boolean security) {
         try {
             List<Part> parts=new ArrayList<>();
-            parts.add(new Part("story","STORY","story",0,Workflow.hash(mapper.writeValueAsString(List.of(
+            if(run.graphVersion()<4)parts.add(new Part("story","STORY","story",0,Workflow.hash(mapper.writeValueAsString(List.of(
                 run.storyId(),run.service(),run.story(),run.query(),run.externalApprovalRequired()))),mapper.createArrayNode()));
             Map<String,List<String>> stepKeys=new LinkedHashMap<>();
             Map<String,String> nodeKeys=new LinkedHashMap<>();
@@ -70,7 +70,7 @@ public final class ApprovalArtifacts {
             for(Part part:parts) {
                 if(!policy.config().rules().containsKey(part.type()))throw new IllegalArgumentException("unknown-artifact-type");
                 LinkedHashSet<String> deps=new LinkedHashSet<>();
-                if("requirements".equals(part.step()))deps.add("story");
+                if(run.graphVersion()<4&&"requirements".equals(part.step()))deps.add("story");
                 if("architecture-model".equals(part.key()))deps.add("architecture");
                 if("api".equals(part.key())){deps.add("architecture");deps.add("architecture-model");}
                 // Явные ссылки обязательны. Дополнительно учитываем фактически переданные входы роли.
@@ -93,7 +93,7 @@ public final class ApprovalArtifacts {
                     architectureImpact(run,unit),run.externalApprovalRequired(),security));
                 units.add(new ApprovalGraph.Unit(part.key(),part.type(),part.step(),part.attempt(),part.digest(),route,List.copyOf(deps)));
             }
-            if(run.graphVersion()==3) {
+            if(run.graphVersion()>=3) {
                 Map<String,String> contexts=new LinkedHashMap<>();
                 for(var unit:units)if(!"story".equals(unit.key())) {
                     if(run.contextPackageId()==null)throw new IllegalArgumentException("context-missing");
@@ -102,7 +102,10 @@ public final class ApprovalArtifacts {
                     if(draft.editedBy()!=null)context+="|human:"+draft.editedBy()+":"+draft.attempt();
                     contexts.put(unit.key(),context);
                 }
-                return ApprovalGraph.revisions(units,policy.id()+"|"+policy.sha256()+"|"+run.workflowSha256(),contexts);
+                String root=policy.id()+"|"+policy.sha256()+"|"+run.workflowSha256();
+                if(run.graphVersion()==4)root+="|story:"+Workflow.hash(mapper.writeValueAsString(List.of(
+                    run.storyId(),run.service(),run.story(),run.query(),run.externalApprovalRequired(),run.creator())));
+                return ApprovalGraph.revisions(units,root,contexts);
             }
             return ApprovalGraph.revisions(units,policy.id()+"|"+policy.sha256()+"|"+run.workflowSha256()+"|"+run.contextPackageId());
         }catch(Exception e){throw ApiError.unavailable("approval-artifact-graph-invalid");}

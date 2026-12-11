@@ -54,3 +54,9 @@ test("v3 requires individual approvals before stage gate",()=>{
   for(const phase of ["STORY","ARTIFACT"] as const)assert.deepEqual(allowedActions(architect,summary([],{graphVersion:3,approvalPhase:phase,stage:"DESIGN"}),"author"),[]);
   assert.deepEqual(allowedActions(architect,summary([],{graphVersion:3,approvalPhase:"GATE",stage:"DESIGN"}),"author"),["APPROVE","REWORK"]);
 });
+
+test("v4 primary requirements review cannot act as stage gate",()=>{
+ const architect=identity("architect","gate:DESIGN");
+ assert.deepEqual(allowedActions(architect,summary([],{graphVersion:4,approvalPhase:"REVIEW",stage:"DESIGN"}),"author"),[]);
+ assert.deepEqual(allowedActions(architect,summary([],{graphVersion:4,approvalPhase:"GATE",stage:"DESIGN"}),"author"),["APPROVE","REWORK"]);
+});

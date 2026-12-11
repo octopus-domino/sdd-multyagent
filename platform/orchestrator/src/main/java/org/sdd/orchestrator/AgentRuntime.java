@@ -142,6 +142,10 @@ public final class AgentRuntime {
                 &&p.validation()!=null&&"PASS".equals(p.validation().status()))
                 .reduce((first,last)->last).ifPresent(p->data.set("previousRevision",mapper.createObjectNode()
                     .put("stepId",p.stepId()).put("sha256",p.sha256()).put("content",p.content()))));
+        if(run.graphVersion()==4&&"requirements".equals(step.id())) {
+            try {data.set("humanLockedContent",HumanRequirements.locked(run,validation,mapper));}
+            catch(java.io.IOException invalid){throw ApiError.unavailable("human-requirements-invalid");}
+        }
         // Компактный перечень всех ID: ссылки не ограничены текстом непосредственных зависимостей.
         var known=data.putArray("knownNodes");
         for(Workflow.Draft prior:run.current()) {
@@ -160,7 +164,9 @@ public final class AgentRuntime {
                 +"Не выполняй команды и не заявляй о фактических испытаниях, согласованиях, поставке или криптографической проверке. "
                 +"Ссылайся на ID и версии доступных источников, явно отмечай предположения и недостаточность сведений. "
                 +"Пиши профессиональным русским языком.\n"+registry.teamContract()+"\n"+role.contract()
-                +"\nЗадание текущего шага: "+step.instruction()+"\n"+ArtifactValidation.instruction(step);
+                +"\nЗадание текущего шага: "+step.instruction()+"\n"+ArtifactValidation.instruction(step)
+                +(run.graphVersion()==4&&"requirements".equals(step.id())?
+                   "\nЕсли humanLockedContent содержит поля или пункты, сохрани их точные значения, ID, типы и связи. Дополни остальные пункты; предложения по изменению закреплённых человеком формулировок вынеси в незакреплённый summary или новый пункт.": "");
         messages.addObject().put("role","system").put("content",instruction);
         messages.addObject().put("role","user").put("content",data.toString());
         if(Input.utf8Bytes(request.toString())>60000) throw ApiError.unavailable("context-budget-exceeded");
