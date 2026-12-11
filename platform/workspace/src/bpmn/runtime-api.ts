@@ -1,8 +1,8 @@
 import {api} from "../api";
 import type {AuthoringConnection} from "./authoring-api";
 export type Identity={id:string;scope:string;permissions:string[]};
-export type Admission={ready:boolean;issues:{activity:string;message:string}[];requiredInputs:string[]};
-export type Publication={id:string;draftId:string;draftVersion:number;sourceSha256:string;definitionId:string;compiledSha256:string;profile:string;author:string;createdAt:string};
+export type Admission={ready:boolean;issues:{draftId?:string;activity:string;message:string}[];requiredInputs:string[];versions:Record<string,number>};
+export type Publication={id:string;draftId:string;draftVersion:number;sourceSha256:string;definitionId:string;compiledSha256:string;profile:string;author:string;createdAt:string;sourceMembers:{draftId:string;version:number;sha256:string;key:string}[]};
 export type Instance={id:string;publicationId:string;engineId:string;storyId:string;creator:string;state:"ACTIVE"|"ENDED"|"CANCELLED";updatedAt:string};
 export type Work={taskId:string;activityId:string;operation:string;kind:string;assignee:string;state:string;inputs:Record<string,unknown>;inputSha256:string;result:Record<string,unknown>;actor:string|null};
 export type Detail={instance:Instance;publication:Publication;work:Work[]};
@@ -11,7 +11,7 @@ export type StoryPage={rows:{id:string;title:string;status:string}[];page:number
 const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id)+"/runtime";
 export const me=(token:string)=>api<Identity>(token,"/v1/bpmn/me");
 export const checkAdmission=(c:AuthoringConnection,id:string)=>api<Admission>(c.token,base(c)+"/drafts/"+encodeURIComponent(id)+"/check");
-export const publish=(c:AuthoringConnection,draft:string,id:string,expectedVersion:number)=>api<Publication>(c.token,base(c)+"/drafts/"+encodeURIComponent(draft)+"/publish",{id,expectedVersion});
+export const publish=(c:AuthoringConnection,draft:string,id:string,expectedVersion:number,expectedVersions:Record<string,number>)=>api<Publication>(c.token,base(c)+"/drafts/"+encodeURIComponent(draft)+"/publish",{id,expectedVersion,expectedVersions});
 export const publications=(c:AuthoringConnection)=>api<Publication[]>(c.token,base(c)+"/publications");
 export const instances=(c:AuthoringConnection)=>api<Instance[]>(c.token,base(c)+"/instances");
 export const projects=(c:AuthoringConnection)=>api<Project[]>(c.token,base(c)+"/projects");

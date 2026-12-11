@@ -53,6 +53,13 @@ def main():
         pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
         validate(names)
         print("PASS:",filename)
+    cols=pg.sql(pg.DATABASE,"SELECT count(*) FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_publication' AND column_name IN ('source_members','node_origins');")
+    if cols=="0":
+        if not args.apply:raise RuntimeError("Missing BPMN package publication migration")
+        sql=(ROOT/"database"/"orchestrator"/"007-bpmn-publication-members.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 007-bpmn-publication-members.sql")
+    elif cols!="2":raise RuntimeError("Partial publication membership migration")
     if count(LEGACY,True)!=len(LEGACY):raise RuntimeError("Legacy schema verification failed")
     print("PASS: additive BPMN schema; original tables retained")
 if __name__=="__main__":main()

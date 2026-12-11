@@ -36,7 +36,7 @@ public class BpmnRuntimeController {
         return runtime.recover(a,teamId,id,Input.identifier(taskId));
     }
     @GetMapping("/drafts/{id}/check")
-    public RuntimeAdmission.Check check(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+    public BpmnPackageAdmission.Check check(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         return runtime.check(actor(request,teamId,false),teamId,id);
     }
     @GetMapping("/publications")
@@ -45,9 +45,13 @@ public class BpmnRuntimeController {
     }
     @PostMapping("/drafts/{id}/publish")
     public BpmnProcessRuntime.Publication publish(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
-        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"id","expectedVersion");
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"id","expectedVersion","expectedVersions");
         int expected=Input.integer(b,"expectedVersion",-1,0,1000);if(expected<0)throw ApiError.invalid("bpmn-draft-version");
-        return runtime.publish(a,teamId,id,expected,uuid(Input.text(b,"id",36)));
+        var versions=b.path("expectedVersions");
+        if(!versions.isObject()||versions.isEmpty()||versions.size()>40)throw ApiError.invalid("bpmn-package-versions");
+        Map<UUID,Integer> pins=new HashMap<>();
+        versions.fields().forEachRemaining(e->{if(!e.getValue().isIntegralNumber()||!e.getValue().canConvertToInt()||e.getValue().intValue()<0||e.getValue().intValue()>1000)throw ApiError.invalid("bpmn-package-versions");pins.put(uuid(e.getKey()),e.getValue().intValue());});
+        return runtime.publish(a,teamId,id,expected,uuid(Input.text(b,"id",36)),pins);
     }
     @GetMapping("/instances")
     public List<BpmnProcessRuntime.Instance> instances(@PathVariable String teamId,HttpServletRequest request){

@@ -55,6 +55,16 @@ public class ProcessDraftStore {
         return scoped(actor,team,()->jdbc.query("SELECT "+META+" FROM orchestration.bpmn_draft WHERE scope=? AND team_id=? AND NOT archived ORDER BY updated_at DESC,id LIMIT 200",
             (rs,i)->row(rs,false),actor.scope(),team));
     }
+    public List<Draft> packageSnapshot(Access.Identity actor,String team,UUID root){
+        return scoped(actor,team,()->{
+            var first=getCurrent(actor.scope(),team,root);
+            if(!first.id().equals(first.groupId()))throw ApiError.invalid("bpmn-publish-package-root");
+            var rows=jdbc.query("SELECT "+META+",xml FROM orchestration.bpmn_draft WHERE scope=? AND team_id=? AND group_id=? AND NOT archived ORDER BY id",
+                (rs,i)->row(rs,true),actor.scope(),team,root);
+            if(rows.isEmpty()||rows.size()>40)throw ApiError.invalid("bpmn-package-size");
+            return List.copyOf(rows);
+        });
+    }
     public record ApprovalView(UUID draftId,UUID groupId,String name,int version,String sha256,List<BpmnApprovalProjection.Step> steps){}
     public List<ApprovalView> approvals(Access.Identity actor,String team,UUID group){
         return scoped(actor,team,()->{

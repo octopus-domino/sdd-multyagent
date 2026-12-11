@@ -27,7 +27,8 @@ import org.sdd.orchestrator.bpmn.BpmnOperationContract.*;
 @ConditionalOnProperty(name="sdd.bpmn.runtime.enabled",havingValue="true")
 public class BpmnProcessRuntime {
     public record Publication(UUID id,UUID draftId,int draftVersion,String sourceSha256,String definitionId,
-                              String compiledSha256,String profile,String author,String createdAt){}
+                              String compiledSha256,String profile,String author,String createdAt,List<SourceMember> sourceMembers){}
+    public record SourceMember(UUID draftId,int version,String sha256,String key){}
     public record Instance(UUID id,UUID publicationId,String engineId,String storyId,String creator,String state,String updatedAt){}
     public record Work(String taskId,String activityId,String operation,String kind,String assignee,String state,
                        Map<String,Object> inputs,String inputSha256,Map<String,Object> result,String actor){}
@@ -41,7 +42,7 @@ public class BpmnProcessRuntime {
     private final RuntimeService runtime;
     private final TaskService tasks;
     private final KaneoStoryProvider kaneo;
-    private static final String PUB="id,draft_id,draft_version,source_sha256,definition_id,compiled_sha256,profile,author,created_at";
+    private static final String PUB="id,draft_id,draft_version,source_sha256,definition_id,compiled_sha256,profile,author,created_at,source_members::text AS members_text";
     private static final String RUN="id,publication_id,engine_id,story_id,creator,state,updated_at";
     private static final String WORK="task_id,activity_id,operation,executor_kind,assignee,state,input_data::text,input_sha256,result_data::text,actor";
     public BpmnProcessRuntime(JdbcTemplate jdbc,PlatformTransactionManager manager,ObjectMapper mapper,ProcessDraftStore drafts,
@@ -78,10 +79,13 @@ public class BpmnProcessRuntime {
     private Map<String,Node> contract(String value){
         try{return mapper.readValue(value,new TypeReference<Map<String,Node>>(){});}catch(Exception ex){throw new IllegalStateException("BPMN contract storage");}
     }
+    private List<SourceMember> members(String raw){
+        try{return mapper.readValue(raw,new TypeReference<List<SourceMember>>(){});}catch(Exception invalid){throw new IllegalStateException("Invalid package membership");}
+    }
     private Publication pub(java.sql.ResultSet rs)throws java.sql.SQLException{
         return new Publication(rs.getObject("id",UUID.class),rs.getObject("draft_id",UUID.class),rs.getInt("draft_version"),
             rs.getString("source_sha256"),rs.getString("definition_id"),rs.getString("compiled_sha256"),rs.getString("profile"),
-            rs.getString("author"),rs.getTimestamp("created_at").toInstant().toString());
+            rs.getString("author"),rs.getTimestamp("created_at").toInstant().toString(),members(rs.getString("members_text")));
     }
     private Instance inst(java.sql.ResultSet rs)throws java.sql.SQLException{
         return new Instance(rs.getObject("id",UUID.class),rs.getObject("publication_id",UUID.class),rs.getString("engine_id"),
@@ -92,8 +96,8 @@ public class BpmnProcessRuntime {
             decode(rs.getString(7)),rs.getString(8),decode(rs.getString(9)),rs.getString(10));
     }
     private Bound bound(String scope,String team,UUID id){
-        var rows=jdbc.query("SELECT "+PUB+",contract::text FROM orchestration.bpmn_publication WHERE scope=? AND team_id=? AND id=?",
-            (rs,i)->new Bound(pub(rs),contract(rs.getString(10))),scope,team,id);
+        var rows=jdbc.query("SELECT "+PUB+",contract::text AS contract_text FROM orchestration.bpmn_publication WHERE scope=? AND team_id=? AND id=?",
+            (rs,i)->new Bound(pub(rs),contract(rs.getString("contract_text"))),scope,team,id);
         if(rows.isEmpty())throw missing();return rows.getFirst();
     }
     private Instance instance(String scope,String team,UUID id){
@@ -106,13 +110,13 @@ public class BpmnProcessRuntime {
             (rs,i)->work(rs),scope,team,id,taskId);
         if(rows.isEmpty())throw missing();return rows.getFirst();
     }
-    public RuntimeAdmission.Check check(Access.Identity actor,String team,UUID draftId){
-        return RuntimeAdmission.check(drafts.get(actor,team,draftId).xml());
+    public BpmnPackageAdmission.Check check(Access.Identity actor,String team,UUID draftId){
+        return BpmnPackageAdmission.prepare(draftId,drafts.packageSnapshot(actor,team,draftId)).check();
     }
     public List<Publication> publications(Access.Identity actor,String team){
         return scoped(actor,team,()->jdbc.query("SELECT "+PUB+" FROM orchestration.bpmn_publication WHERE scope=? AND team_id=? ORDER BY created_at DESC LIMIT 200",(rs,i)->pub(rs),actor.scope(),team));
     }
-    public Publication publish(Access.Identity actor,String team,UUID draftId,int expected,UUID id){
+    public Publication publish(Access.Identity actor,String team,UUID draftId,int expected,UUID id,Map<UUID,Integer> expectedVersions){
         actor.require("process:edit");
         return scoped(actor,team,()->{
             lockTeam(actor,team);
@@ -120,20 +124,25 @@ public class BpmnProcessRuntime {
                 (rs,i)->pub(rs),actor.scope(),team,id);
             if(!prior.isEmpty()){
                 var row=prior.getFirst();
-                if(!row.draftId().equals(draftId)||row.draftVersion()!=expected)throw conflict();return row;
+                if(!row.draftId().equals(draftId)||row.draftVersion()!=expected)throw conflict();
+                Map<UUID,Integer> actual=new HashMap<>();row.sourceMembers().forEach(m->actual.put(m.draftId(),m.version()));
+                if(!actual.equals(expectedVersions))throw conflict();return row;
             }
             var draft=drafts.get(actor,team,draftId);
             if(draft.version()!=expected||!Workflow.hash(draft.xml()).equals(draft.sha256()))throw conflict();
-            if(!RuntimeAdmission.check(draft.xml()).ready())throw new ApiError(HttpStatus.CONFLICT,"bpmn-admission-blocked");
+            var candidate=BpmnPackageAdmission.prepare(draftId,drafts.packageSnapshot(actor,team,draftId));
+            if(!candidate.check().versions().equals(expectedVersions))throw conflict();
+            if(!candidate.check().ready()||candidate.expanded()==null)throw new ApiError(HttpStatus.CONFLICT,"bpmn-admission-blocked");
             String key="sddq_"+id.toString().replace("-","");
-            var compiled=new DraftProcessCompiler(RuntimeAdmission.definitions()).compileQueued(draft.xml(),key,Map.of("analyst","analyst-reviewer"));
+            var compiled=new DraftProcessCompiler(RuntimeAdmission.definitions()).compileQueued(candidate.expanded().xml(),key,Map.of("analyst","analyst-reviewer"));
+            List<SourceMember> members=candidate.expanded().sources().stream().map(s->new SourceMember(s.id(),s.version(),s.sha256(),s.key())).toList();
             var deployment=repository.createDeployment().name(key).addString(key+".bpmn20.xml",compiled.xml()).deploy();
             var definition=repository.createProcessDefinitionQuery().deploymentId(deployment.getId()).singleResult();
             if(definition==null||!key.equals(definition.getKey()))throw new IllegalStateException("BPMN definition binding");
             jdbc.update("""
-                INSERT INTO orchestration.bpmn_publication(scope,team_id,id,draft_id,draft_version,source_sha256,definition_id,compiled_sha256,contract,profile,author)
-                VALUES (?,?,?,?,?,?,?,?,CAST(? AS jsonb),?,?)
-                """,actor.scope(),team,id,draftId,expected,draft.sha256(),definition.getId(),Workflow.hash(compiled.xml()),encode(compiled.nodes()),RuntimeAdmission.PROFILE,actor.id());
+                INSERT INTO orchestration.bpmn_publication(scope,team_id,id,draft_id,draft_version,source_sha256,definition_id,compiled_sha256,contract,profile,author,source_members,node_origins)
+                VALUES (?,?,?,?,?,?,?,?,CAST(? AS jsonb),?,?,CAST(? AS jsonb),CAST(? AS jsonb))
+                """,actor.scope(),team,id,draftId,expected,draft.sha256(),definition.getId(),Workflow.hash(compiled.xml()),encode(compiled.nodes()),RuntimeAdmission.PROFILE,actor.id(),encode(members),encode(candidate.expanded().origins()));
             return bound(actor.scope(),team,id).publication();
         });
     }

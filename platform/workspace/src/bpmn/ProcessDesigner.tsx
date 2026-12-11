@@ -384,12 +384,12 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
    <button disabled={!ready||busy} onClick={validate}>Проверить</button>
    <button disabled={!ready||busy||conflict} onClick={()=>void saveDraft()}>Сохранить</button>
    {server&&draft.version!==undefined&&<button onClick={()=>void showHistory()}>История редакций</button>}
-   {server&&<button className="primary" disabled={busy||dirty||draft.version===undefined} onClick={()=>setPublicationOpen(v=>!v)}>Публикация</button>}
+   {server&&<button className="primary" disabled={busy||dirty||draft.version===undefined||!!draft.groupId&&draft.id!==draft.groupId} onClick={()=>setPublicationOpen(v=>!v)}>Публикация</button>}
    {conflict&&<button onClick={()=>void reloadConflict()}>Открыть серверную редакцию</button>}
    <button className="primary" disabled={!ready||busy} onClick={()=>void exportDiagram()}>Экспорт BPMN</button>
   </div>
   {view==="diagram"&&<div className="bpmn-diagram-legend"><span><i className="legend-agent"/> Цифровой двойник</span><span><i className="legend-human"/> Человек</span><span><i className="legend-service"/> Автоматически</span><span><i className="legend-stage"/> Подпроцесс</span><small>Перетаскивание пустого места — перемещение холста</small></div>}
-  {server&&publicationOpen&&<PublicationPanel key={draft.id} connection={server} draftId={draft.id} version={draft.version} dirty={dirty} onClose={()=>setPublicationOpen(false)} onFocus={focus}/>}
+  {server&&publicationOpen&&<PublicationPanel key={draft.id} connection={server} draftId={draft.id} version={draft.version} dirty={dirty} onClose={()=>setPublicationOpen(false)} onFocus={(activity,child)=>{if(!child||child===draft.id){focus(activity);return;}const row=savedRef.current.find(x=>x.id===child);if(row)void openSaved(row).then(ok=>{if(ok)requestAnimationFrame(()=>{const m=model.current,e=m?service(m,"elementRegistry").get(activity):undefined;if(m&&e){service(m,"canvas").scrollToElement(e);service(m,"selection").select(e);setSelected(e);}});});}}/>}
   <datalist id="bpmn-input-sources">{Array.from(new Set(["story","task","context","feedback","previousRevision",...(ready&&engine?service(engine,"elementRegistry").getAll().filter(x=>isTask(x)).flatMap(x=>[text(x.businessObject,"sdd:outputName"),...outputReferences(x)]).filter(Boolean):[])])).map(value=><option key={value} value={value}/>)}</datalist>
   <div className={"bpmn-editor "+(!properties?"without-properties ":"")+(view==="route"?"route-mode":"")}>
    {view==="route"&&<BusinessRoute nodes={routeNodes} edges={routeEdges} selected={selected?.id??null} onSelect={focus} onOpenChild={id=>void openChildByKey(id)} onShowDiagram={showDiagram} disabled={busy}/>}
