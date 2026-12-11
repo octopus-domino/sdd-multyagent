@@ -22,6 +22,12 @@ public final class BpmnProductRuntimeSupport {
             }
             if(!available.containsAll(required)||!operations.containsAll(Set.of("kaneo.story.read","product.ready")))
                 throw new IllegalArgumentException("Missing input or product readiness gate");
+            var pins=compiled.nodes().values().stream().filter(n->"knowledge.pin".equals(n.operationKey())).toList();
+            boolean shared=pins.stream().anyMatch(n->!"LEGACY".equals(n.settings().getOrDefault("contextMode","LEGACY")));
+            if(shared && (pins.size()!=1 || !operations.contains("collective.plan"))) {
+                return new RuntimeAdmission.Check(false,List.of(new RuntimeAdmission.Issue("",
+                    "Общая память требует одного шага закрепления знаний и коллективного процесса v4")),List.of());
+            }
             var dataflow=BpmnDataflowAdmission.check(compiled,initial);
             if(!dataflow.isEmpty())return new RuntimeAdmission.Check(false,dataflow.stream()
                 .map(problem->new RuntimeAdmission.Issue(problem.activity(),problem.message())).toList(),List.of());

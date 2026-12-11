@@ -343,7 +343,7 @@ public final class BpmnProductService {
             contextRows.addAll(conversation);
             contextRows.add(Map.of("kind","CONSULTATION_ROLE","recipient",recipient,"owner",p.owner(),"teamDiscussion",teamDiscussion));
             return agents.collectiveOpinion(recipient,type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),
-                dependencyContent(x.history(),type),factualEvidence(x.history()),contextRows,question);
+                dependencyContent(x.history(),type),factualEvidence(x.history()),contextRows,question,SharedStoryContext.snapshot(mapper,evidence,x.history(),ctx.contextId(),type),List.of());
         }
         var opinions=BpmnPeerReview.latest(mapper,evidence,x.history(),material);
         for(var e:opinions.entrySet())if(teamDiscussion||"analyst".equals(recipient)||recipient.equals(e.getKey()))
@@ -369,7 +369,7 @@ public final class BpmnProductService {
             case "knowledge.pin":{
                 if(!x.team().equals(value(in,"team")))throw ApiError.invalid("bpmn-work-team");
                 var ctx=agents.pin(x.story(),config.service(),config.query());
-                return result(Map.of("contextPackage",ctx.id().toString()),Map.of("contextId",ctx.id().toString()));
+                return result(Map.of("contextPackage",ctx.id().toString()),n.settings().isEmpty()?Map.of("contextId",ctx.id().toString()):Map.of("contextId",ctx.id().toString(),"storySettings",n.settings()));
             }
             case "kaneo.task.create":{
                 String role=n.settings().get("role");
@@ -407,7 +407,10 @@ public final class BpmnProductService {
                 var actualFacts=factualEvidence(history);
                 String factsHash=Workflow.hash(encode(new TreeMap<>(actualFacts)));
                 meta.put("collectiveFactsSha256",factsHash);
-                var messages=collectiveMessages(history,type,material,reviews);
+                var shared=SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type);
+                var assignment=CollaborationEngine.assign(mapper,shared,n.role(),collectiveMessages(history,type,material,reviews));
+                var messages=assignment.messages();
+                if(shared!=null) meta.put("storyContextRevision",shared.revision());
                 String conversationHash=Workflow.hash(mapper.valueToTree(messages).toString());
                 meta.put("conversationSha256",conversationHash);
                 // Reuse only an exact prior opinion with identical accepted dependency revisions, policy and pinned role/model/context.
@@ -416,6 +419,7 @@ public final class BpmnProductService {
                     Work w=history.get(i);
                     if(!"COMPLETE".equals(w.state())||!"collective.review".equals(w.operation())||!type.equals(evidence.type(w))||!material.equals(w.inputs().get("artifact")))continue;
                     var m=evidence.meta(w);
+                    if(shared!=null && !shared.revision().equals(m.path("storyContextRevision").asText()))continue;
                     if(!n.role().equals(m.path("role").asText())||!policy.canonical().equals(m.path("collectivePolicy").asText())||
                         !mapper.valueToTree(meta.get("dependencyHashes")).equals(m.path("dependencyHashes"))||
                         !mapper.valueToTree(meta.get("dependencyRevisions")).equals(m.path("dependencyRevisions"))||
@@ -430,7 +434,7 @@ public final class BpmnProductService {
                     return result(Map.of("opinion",raw),old);
                 }
                 var candidate=agents.collectiveOpinion(n.role(),type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
-                    pin.revision(),pin.sha256(),dependencyContent(history,type),actualFacts,messages,"");
+                    pin.revision(),pin.sha256(),dependencyContent(history,type),actualFacts,messages,"",shared,assignment.checks());
                 meta.putAll(inferenceMeta(candidate,n.role()));meta.put("opinionSha256",candidate.sha256());
                 meta.put("receivedOpinionTaskIds",messages.stream().map(m->m.get("taskId")).toList());
                 return result(Map.of("opinion",candidate.content()),meta);
@@ -463,7 +467,7 @@ public final class BpmnProductService {
                 ownerFacts.put("priorOwnerContext",collectiveMessages(history,type,material,List.of()));
                 var candidate=agents.execute(adapter,x.story(),config.service(),ctx.contextId(),Map.of("task",ctx.taskId(),"previousRevision",material,
                     "feedback",feedback,"context",ctx.contextId().toString()),dependencyContent(history,type),locks(history,type),
-                    pin.revision(),pin.sha256(),ownerFacts,ctx.story(),round.issues());
+                    pin.revision(),pin.sha256(),ownerFacts,ctx.story(),round.issues(),SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type));
                 Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),policy.owner()));
                 meta.putAll(inferenceMeta(candidate,policy.owner()));meta.put("collectivePolicy",policy.canonical());
                 meta.put("collectiveBaseSha256",Workflow.hash(material));meta.put("producerTaskId",round.producer().taskId());
@@ -558,7 +562,7 @@ public final class BpmnProductService {
                         break;
                     }
                 }
-                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),pin.revision(),pin.sha256(),facts,originalStory);
+                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),pin.revision(),pin.sha256(),facts,originalStory,null,SharedStoryContext.snapshot(mapper,evidence,history,ctx,type));
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
                 return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
             }

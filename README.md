@@ -38,3 +38,7 @@
 ## Artifact Approval
 
 [Настройки и запуск P0/P1](platform/orchestrator/APPROVALS.md) · [ADR](architecture/ADR-platform-006.md) · [API](contracts/artifact-approval-api.yaml) · [приёмка](evaluation/approval-acceptance.md). Flowable BPMN/DMN, согласования 17 типов артефактов, сроки, уведомления, эскалация, делегирование, версия политики, настройки и просмотр в Workspace. Состояние PARTIAL / NOT ACCEPTED.
+
+## Совместная работа агентов в BPMN v4
+
+[Общая память, контекст по ролям и проверка исправлений в Team Workspace](architecture/STORY-CONTEXT.md)

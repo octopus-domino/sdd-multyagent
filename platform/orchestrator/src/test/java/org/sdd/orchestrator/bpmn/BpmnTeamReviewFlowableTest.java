@@ -25,9 +25,20 @@ class BpmnTeamReviewFlowableTest {
         assertEquals(18,members.size());
         var sources=members.stream().map(t->new BpmnPackageCompiler.Source(UUID.randomUUID(),t.id(),t.revision(),Workflow.hash(catalog.xml(t.id())),catalog.xml(t.id()))).toList();
         var expanded=new BpmnPackageCompiler().expand(sources.getFirst(),sources);
-        var admission=BpmnProductRuntimeSupport.check(expanded.xml(),humans);
+        String xml=expanded.xml();
+        if("StorySettings".equals(key)) {
+            xml=xml.replaceFirst("(sdd:operationKey=\"knowledge.pin\"[^>]*sdd:settings=\")\\{\\}", "$1{&quot;contextMode&quot;:&quot;COMPACT&quot;}");
+        }
+        var admission=BpmnProductRuntimeSupport.check(xml,humans);
         assertTrue(admission.ready(),()->admission.issues().toString());
-        return new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(expanded.xml(),key,humans);
+        return new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(xml,key,humans);
+    }
+    @Test void sharedSettingsSurvivePackageCompilationForAllSixteenCycles()throws Exception{
+        var process=compile("SDD_Pilot_Collective_Overview","StorySettings");
+        var nodes=process.nodes().values();
+        assertEquals("COMPACT",nodes.stream().filter(n->n.operationKey().equals("knowledge.pin")).findFirst().orElseThrow().settings().get("contextMode"));
+        assertEquals(BpmnProductOperations.artifactTypes(),nodes.stream().filter(n->n.operationKey().equals("collective.integrate"))
+            .map(n->n.settings().get("artifactType")).collect(java.util.stream.Collectors.toSet()));
     }
     @Test void v3HasRealAgentRolesAndNativeBoundedReviewRoute()throws Exception{
         var v3=compile("SDD_Pilot_Team_Overview","TeamReview");

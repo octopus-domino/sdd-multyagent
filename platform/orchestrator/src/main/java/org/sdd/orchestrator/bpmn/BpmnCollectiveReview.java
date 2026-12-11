@@ -38,6 +38,7 @@ public final class BpmnCollectiveReview {
     }
     public record Issue(String id,String sourceTaskId,String from,String to,String target,String severity,String observation,String recommendation,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY) String topic){
+        public Issue { topic=Objects.toString(topic,""); }
         public Issue(String id,String sourceTaskId,String from,String to,String target,String severity,String observation,String recommendation){
             this(id,sourceTaskId,from,to,target,severity,observation,recommendation,"");
         }
@@ -155,6 +156,8 @@ public final class BpmnCollectiveReview {
             for(Finding f:opinion.findings()){
                 rows.add(new Issue(role+"-"+(++i),w.taskId(),role,p.owner(),f.target(),f.severity(),f.observation(),f.recommendation(),f.topic()));
             }
+            JsonNode inference=evidence.meta(w).path("inference");
+            if(inference.has("checks")) CollaborationEngine.appendOpen(rows,inference,role,p.owner(),w.taskId(),BpmnReviewFeedback.parse(mapper,material));
         }
         return List.copyOf(rows);
     }
@@ -178,7 +181,8 @@ public final class BpmnCollectiveReview {
         // First synthesis always produces an explicit owner disposition, even if it is an empty patch.
         // A no-op can mean disagreement. Allow the configured second pass with fresh peer evidence.
         // Never rewrite an exact human edition, or cycle solely on authority questions.
-        boolean can=modelCycle&&count<p.rounds()&&(count==0||findings.stream().anyMatch(f->!"QUESTION".equals(f.severity())));
+        // Keep the existing bounded PATCH contract. Excess findings remain visible to the human.
+        boolean can=modelCycle&&findings.size()<=16&&count<p.rounds()&&(count==0||findings.stream().anyMatch(f->!"QUESTION".equals(f.severity())));
         return new Round(producer,reviews,findings,count,can);
     }
     /** Carry unresolved authority decisions across owner passes, even if a reviewer goes silent.
