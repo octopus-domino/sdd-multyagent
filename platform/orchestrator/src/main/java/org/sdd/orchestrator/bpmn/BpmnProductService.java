@@ -227,8 +227,10 @@ public final class BpmnProductService {
                 tracker.verifyTask(x.run(),value(in,"task"),n.role(),type);
                 UUID ctx=UUID.fromString(value(in,"context"));
                 ModelPin pin=modelPins.get(n.role());if(pin==null)throw blocked();
-                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),pin.revision(),pin.sha256(),factualEvidence(history));
-                Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());
+                String originalStory=history.stream().filter(w->"COMPLETE".equals(w.state())&&"kaneo.story.read".equals(w.operation()))
+                    .map(w->w.result().get("story")).filter(String.class::isInstance).map(String.class::cast).findFirst().orElseThrow(BpmnProductService::blocked);
+                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),pin.revision(),pin.sha256(),factualEvidence(history),originalStory);
+                Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
                 return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
             }
             case "artifact.validate":{
@@ -338,10 +340,12 @@ public final class BpmnProductService {
             if(artifact.isBlank())artifact=before;
             if(!type.equals(evidence.artifactType(artifact)))throw blocked();
             BpmnArtifactProtection.edited(json(before),json(artifact),locks(history,type));
-            return result(Map.of("artifact",artifact,"decision",decision,"feedback",feedback),artifactMeta(type,artifact,n.role()));
+            String boundFeedback=BpmnReviewFeedback.bind(mapper,feedback,artifact,n.role(),actor.id());
+            return result(Map.of("artifact",artifact,"decision",decision,"feedback",boundFeedback),artifactMeta(type,artifact,n.role()));
         }
         if(!"human.decide".equals(n.operationKey())||!artifact.isBlank()&&!artifact.equals(before))throw blocked();
         if("APPROVE".equals(decision))evidence.validation(history,type,before);
-        return result(Map.of("decision",decision,"feedback",feedback),artifactMeta(type,before,n.role()));
+        String boundFeedback=BpmnReviewFeedback.bind(mapper,feedback,before,n.role(),actor.id());
+        return result(Map.of("decision",decision,"feedback",boundFeedback),artifactMeta(type,before,n.role()));
     }
 }

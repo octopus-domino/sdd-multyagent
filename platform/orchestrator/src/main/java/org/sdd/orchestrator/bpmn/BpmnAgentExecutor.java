@@ -17,7 +17,7 @@ import org.sdd.orchestrator.bpmn.BpmnOperationContract.Node;
  */
 public final class BpmnAgentExecutor {
     public record Context(UUID id,String storyId,JsonNode items){}
-    public record Candidate(String content,String sha256,String modelRevision,String modelSha256,String roleSha256,UUID contextId){}
+    public record Candidate(String content,String sha256,String modelRevision,String modelSha256,String roleSha256,UUID contextId,Map<String,Object> inference){}
     private final OrchestratorSettings settings;private final RoleRegistry roles;private final LocalJsonClient client;private final ObjectMapper mapper;
     public BpmnAgentExecutor(OrchestratorSettings settings,RoleRegistry roles,LocalJsonClient client,ObjectMapper mapper){
         this.settings=settings;this.roles=roles;this.client=client;this.mapper=mapper;
@@ -46,14 +46,27 @@ public final class BpmnAgentExecutor {
         return new Context(id,story,items);
     }
     public Candidate execute(Node node,String storyId,String service,UUID contextId,Map<String,Object> inputs,
-                             List<String> dependencyArtifacts,BpmnArtifactProtection.Locks locks,String pinnedModelRevision,String pinnedModelHash,Map<String,Object> factualEvidence){
+                             List<String> dependencyArtifacts,BpmnArtifactProtection.Locks locks,String pinnedModelRevision,String pinnedModelHash,Map<String,Object> factualEvidence,String originalStory){
         if(!Set.of("agent.execute","agent.rework").contains(node.operationKey()))throw ApiError.invalid("bpmn-agent-operation");
         BpmnProductOperations.validateSettings(node);
         var role=roles.role(node.role());if(role==null)throw ApiError.invalid("unknown-role");
         String type=node.settings().get("artifactType");
         var context=read(contextId,storyId);
         ObjectNode data=mapper.createObjectNode().put("storyId",storyId).put("service",service).put("contextPackageId",context.id().toString());
-        data.set("knowledgeCandidates",context.items());data.set("workOrder",mapper.valueToTree(inputs));
+        data.set("knowledgeCandidates",context.items());
+        if(originalStory==null||originalStory.isBlank())throw ApiError.invalid("bpmn-agent-story-missing");
+        data.put("originalStory",originalStory);
+        boolean rework="agent.rework".equals(node.operationKey());
+        String previous=rework?String.valueOf(inputs.getOrDefault("previousRevision","")):"";
+        BpmnReviewFeedback.Scope scope=rework?BpmnReviewFeedback.read(mapper,String.valueOf(inputs.getOrDefault("feedback","")),previous):null;
+        var order=new TreeMap<>(inputs);
+        if(rework){
+            order.remove("previousRevision");order.remove("feedback");
+            data.set("previousArtifact",BpmnReviewFeedback.parse(mapper,previous));
+            data.put("patchBaseSha256",scope.baseSha256());
+            data.set("reviewRemarks",mapper.valueToTree(scope));
+        }else order.remove("inputs"); // originalStory is supplied independently from the real read receipt.
+        data.set("workOrder",mapper.valueToTree(order));
         var deps=data.putArray("acceptedDependencies");
         for(String dependency:dependencyArtifacts){
             Input.rejectKeyMaterial(dependency);
@@ -61,7 +74,13 @@ public final class BpmnAgentExecutor {
         }
         data.set("protectedHumanContent",mapper.valueToTree(locks));
         data.set("executionEvidence",mapper.valueToTree(factualEvidence));
-        ObjectNode body=mapper.createObjectNode().put("model",role.profile()).put("max_tokens",settings.maxOutputTokens()).put("stream",false);
+        int tokenBudget=settings.maxOutputTokens();
+        String configured=node.settings().get("maxOutputTokens");
+        if(configured!=null&&!configured.isBlank()){
+            try{tokenBudget=Integer.parseInt(configured);}catch(NumberFormatException e){throw ApiError.invalid("bpmn-agent-token-budget");}
+            if(tokenBudget<256||tokenBudget>settings.maxOutputTokens())throw ApiError.invalid("bpmn-agent-token-budget");
+        }
+        ObjectNode body=mapper.createObjectNode().put("model",role.profile()).put("max_tokens",tokenBudget).put("stream",false);
         var messages=body.putArray("messages");
         messages.addObject().put("role","system").put("content",
             "Ты цифровой двойник. Ответ — только проект артефакта, не решение, не результат фактической проверки. "+
@@ -71,9 +90,12 @@ public final class BpmnAgentExecutor {
             ("implementation-plan".equals(type)?"\nДля декомпозиции CALC pilot создай по одному TASK каждого типа: architecture, architecture-model, api, test-plan, contract-tests, code, automated-tests, quality-review, developer-review, architecture-review, pr-review, deployment, runbook, release-review. Назначь роли: architecture/architecture-model/api/architecture-review — architect; test-plan/quality-review — qa; contract-tests/automated-tests — sdet; code/developer-review — developer; pr-review/release-review — lead; deployment — devops; runbook — operations. У каждого TASK укажи role и artifactType. Не придумывай идентификаторы будущих задач Kaneo.":""));
         // Transport formatting only: keep the exact pinned semantic contract, evidence and model.
         var systemMessage=(ObjectNode)messages.get(0);
-        systemMessage.put("content",systemMessage.path("content").asText()+"\n"+BpmnAgentOutputBudget.instruction(type));
+        systemMessage.put("content",systemMessage.path("content").asText()+"\n"+
+            (rework?BpmnAgentPatch.instruction():BpmnAgentOutputBudget.instruction(type)));
         messages.addObject().put("role","user").put("content",data.toString());
-        if(Input.utf8Bytes(body.toString())>60000)throw ApiError.unavailable("context-budget-exceeded");
+        String exactRequest=body.toString();
+        int requestBytes=Input.utf8Bytes(exactRequest);
+        if(requestBytes>60000)throw ApiError.unavailable("context-budget-exceeded");
         var response=client.post(settings.gatewayEndpoint(),"/v1/chat/completions",body,settings.gatewayToken(),settings.timeoutSeconds());
         JsonNode choice=response.body().path("choices").path(0),text=choice.path("message").path("content");
         if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>6000)
@@ -84,7 +106,16 @@ public final class BpmnAgentExecutor {
             throw ApiError.unavailable("model-version-changed");
         Input.rejectKeyMaterial(text.asText());
         String content;
-        try(var parser=mapper.getFactory().createParser(text.asText())){
+        Map<String,Object> inference=new LinkedHashMap<>();
+        inference.put("requestSha256",Workflow.hash(exactRequest));inference.put("requestBytes",requestBytes);
+        inference.put("responseSha256",Workflow.hash(text.asText()));inference.put("responseChars",text.asText().length());
+        inference.put("requestedTokens",tokenBudget);inference.put("mode",rework?"PATCH":"FULL");
+        if(rework){
+            var applied=BpmnAgentPatch.apply(mapper,previous,text.asText(),scope,locks,type);
+            content=applied.content();inference.put("patchSha256",applied.patchSha256());
+            inference.put("baseSha256",scope.baseSha256());inference.put("changedTargets",applied.changedTargets());
+            inference.put("reviewerRole",scope.role());inference.put("legacyRemarkScope",scope.legacy());
+        }else try(var parser=mapper.getFactory().createParser(text.asText())){
             parser.enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
             JsonNode artifact=mapper.readTree(parser);
             if(artifact==null||!artifact.isObject()||parser.nextToken()!=null||!type.equals(artifact.path("stepId").asText()))
@@ -94,6 +125,6 @@ public final class BpmnAgentExecutor {
         }catch(Exception invalid){throw ApiError.invalid("bpmn-agent-artifact-invalid");}
         var confirmed=read(contextId,storyId);
         if(!context.items().equals(confirmed.items()))throw ApiError.unavailable("context-package-changed");
-        return new Candidate(content,Workflow.hash(content),revision,sha,role.contractSha256(),contextId);
+        return new Candidate(content,Workflow.hash(content),revision,sha,role.contractSha256(),contextId,Map.copyOf(inference));
     }
 }

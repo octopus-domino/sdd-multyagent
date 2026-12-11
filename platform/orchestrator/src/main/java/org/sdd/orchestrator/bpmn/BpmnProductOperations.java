@@ -41,13 +41,17 @@ public final class BpmnProductOperations {
     public static Set<String> artifactTypes(){return ARTIFACT_TYPES;}
     public static void validateSettings(Node node){
         Set<String> allowed=switch(node.operationKey()){
-            case "agent.execute","agent.rework","human.produce","human.rework","human.review","human.decide","artifact.validate","artifact.accept","kaneo.task.publish"->Set.of("artifactType","profile");
+            case "agent.execute","agent.rework"->Set.of("artifactType","profile","maxOutputTokens");
+            case "human.produce","human.rework","human.review","human.decide","artifact.validate","artifact.accept","kaneo.task.publish"->Set.of("artifactType","profile");
             case "kaneo.task.create"->Set.of("title","artifactType","role");
             case "kaneo.task.pick"->Set.of("artifactType");
             case "sandbox.test"->Set.of("profile");
             default->Set.of();
         };
         if(!allowed.containsAll(node.settings().keySet()))throw new IllegalArgumentException("operation settings not admitted");
+        String budget=node.settings().get("maxOutputTokens");
+        if(budget!=null&&!budget.isBlank()&&(!budget.matches("[0-9]{3,4}")||Integer.parseInt(budget)<256||Integer.parseInt(budget)>8192))
+            throw new IllegalArgumentException("invalid agent token budget");
         if(Set.of("agent.execute","agent.rework","human.produce","human.rework","human.review","human.decide","artifact.validate","artifact.accept","kaneo.task.publish","kaneo.task.create","kaneo.task.pick").contains(node.operationKey())
             &&!artifactType(node.settings().getOrDefault("artifactType","")))throw new IllegalArgumentException("artifact type required");
         if("kaneo.task.create".equals(node.operationKey())&&!Set.of("analyst","lead","architect","developer","qa","sdet","devops","operations","peer","security").contains(node.settings().getOrDefault("role","")))throw new IllegalArgumentException("task role required");
