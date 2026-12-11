@@ -1,0 +1,34 @@
+package org.sdd.bpmnpilot;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.sdd.common.Access;
+import org.sdd.common.ApiErrors;
+import org.sdd.common.LocalJsonClient;
+import org.sdd.common.RequestAudit;
+import org.sdd.orchestrator.OrchestratorSettings;
+import org.sdd.orchestrator.WorkspaceHeaders;
+import org.sdd.orchestrator.bpmn.*;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+
+/** Separate local BPMN integration runtime. No component scan of the legacy workflow or worker. */
+@Configuration
+@EnableAutoConfiguration
+@EnableConfigurationProperties({Access.Settings.class,OrchestratorSettings.class})
+@Import({ApiErrors.class,WorkspaceHeaders.class,TemplateCatalog.class,KaneoTeamDirectory.class,
+    ProcessDraftStore.class,ProcessAuthoringController.class,KaneoStoryProvider.class,
+    BpmnProcessRuntime.class,BpmnRuntimeController.class})
+public class BpmnPilotApplication {
+    public static void main(String[] args) {
+        if(args.length!=1||!"--spring.config.location=classpath:/bpmn-pilot.yml".equals(args[0]))
+            throw new IllegalStateException("Explicit BPMN pilot configuration required");
+        SpringApplication.run(BpmnPilotApplication.class,args);
+    }
+    @Bean Access access(Access.Settings settings){return new Access(settings);}
+    @Bean LocalJsonClient localJsonClient(ObjectMapper mapper){return new LocalJsonClient(mapper);}
+    @Bean RequestAudit requestAudit(){return new RequestAudit();}
+}

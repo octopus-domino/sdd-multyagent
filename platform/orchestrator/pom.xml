@@ -14,5 +14,10 @@
     <resource><directory>src/main/resources</directory></resource>
     <resource><directory>${project.basedir}/../../architecture/bpmn</directory><targetPath>bpmn-library</targetPath><includes><include>*.bpmn</include><include>catalog.json</include></includes><filtering>false</filtering></resource>
     <resource><directory>${project.basedir}/../workspace/dist</directory><targetPath>static</targetPath><filtering>false</filtering></resource>
+  </resources></build></profile>
+  <profile><id>bpmn-pilot</id><build><directory>${project.basedir}/target-bpmn</directory><resources>
+    <resource><directory>src/main/resources</directory></resource>
+    <resource><directory>${project.basedir}/../../architecture/bpmn</directory><targetPath>bpmn-library</targetPath><includes><include>*.bpmn</include><include>catalog.json</include></includes><filtering>false</filtering></resource>
+    <resource><directory>${project.basedir}/../workspace/dist-bpmn-pilot</directory><targetPath>static</targetPath><filtering>false</filtering></resource>
   </resources></build></profile></profiles>
 </project>

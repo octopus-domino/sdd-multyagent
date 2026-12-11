@@ -3,3 +3,5 @@ target/
 *.log
 .env
 application-local.yml
+
+orchestrator/target-bpmn/

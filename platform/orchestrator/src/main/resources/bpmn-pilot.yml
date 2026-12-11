@@ -1,0 +1,62 @@
+# Separate read-only integration profile. Never use as legacy Orchestrator configuration.
+server:
+  address: 127.0.0.1
+  port: 5180
+  error:
+    include-message: never
+    include-stacktrace: never
+  tomcat:
+    threads:
+      max: 8
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:55432/sdd_orchestrator_test?currentSchema=flowable
+    username: orchestration_app
+    password: ${SDD_BPMN_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 4
+      connection-timeout: 3000
+  liquibase:
+    enabled: false
+  sql:
+    init:
+      mode: never
+management:
+  server:
+    address: 127.0.0.1
+    port: 5181
+  endpoints:
+    web:
+      exposure:
+        include: health
+flowable:
+  database-schema-update: 'false'
+  async-executor-activate: false
+  check-process-definitions: false
+  history-level: full
+  idm:
+    enabled: false
+  eventregistry:
+    enabled: false
+orchestrator:
+  scope: demo
+  worker-enabled: false
+sdd:
+  bpmn:
+    authoring:
+      enabled: true
+      kaneo-token: ${SDD_BPMN_KANEO_TOKEN}
+      team-grants: ${SDD_BPMN_TEAM_GRANTS}
+    runtime:
+      enabled: true
+pilot:
+  access:
+    clients:
+      - id: operator
+        token: ${SDD_BPMN_OPERATOR_TOKEN}
+        scope: demo
+        permissions: ["read","process:edit"]
+      - id: analyst-reviewer
+        token: ${SDD_BPMN_ANALYST_TOKEN}
+        scope: demo
+        permissions: ["read","approve:analyst"]
