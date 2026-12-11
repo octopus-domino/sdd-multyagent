@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_C4_Release_definitions" targetNamespace="urn:sdd:authoring">
+<bpmn:process id="SDD_C4_Release" name="Подготовка выпуска · CALC pilot" isExecutable="false">
+<bpmn:startEvent id="start" name="Начало"/>
+<bpmn:endEvent id="success" name="Готово" sdd:endOutcome="SUCCESS"/>
+<bpmn:callActivity id="call_deployment" name="Комплект поставки" calledElement="SDD_C4_deployment" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:callActivity id="call_runbook" name="Runbook" calledElement="SDD_C4_runbook" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:callActivity id="call_release_review" name="Ревью выпуска" calledElement="SDD_C4_release_review" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="call_deployment"/>
+<bpmn:sequenceFlow id="f2" sourceRef="call_deployment" targetRef="call_runbook"/>
+<bpmn:sequenceFlow id="f3" sourceRef="call_runbook" targetRef="call_release_review"/>
+<bpmn:sequenceFlow id="f4" sourceRef="call_release_review" targetRef="success"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="SDD_C4_Release_diagram"><bpmndi:BPMNPlane id="SDD_C4_Release_plane" bpmnElement="SDD_C4_Release">
+<bpmndi:BPMNShape id="di_start" bpmnElement="start"><dc:Bounds x="119" y="170" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_call_deployment" bpmnElement="call_deployment" isExpanded="false"><dc:Bounds x="265" y="144" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_call_runbook" bpmnElement="call_runbook" isExpanded="false"><dc:Bounds x="470" y="144" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_call_release_review" bpmnElement="call_release_review" isExpanded="false"><dc:Bounds x="675" y="144" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_success" bpmnElement="success"><dc:Bounds x="939" y="170" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="di_f1" bpmnElement="f1"><di:waypoint x="155" y="188"/><di:waypoint x="265" y="188"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f2" bpmnElement="f2"><di:waypoint x="419" y="188"/><di:waypoint x="470" y="188"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f3" bpmnElement="f3"><di:waypoint x="624" y="188"/><di:waypoint x="675" y="188"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f4" bpmnElement="f4"><di:waypoint x="829" y="188"/><di:waypoint x="939" y="188"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>

@@ -4,17 +4,21 @@ export type Field={key:string;label:string;type:"text"|"select"|"integer";requir
 export type Operation={key:string;version:1;title:string;provider:string;kinds:Kind[];inputs:string[];outputs:string[];fields:Field[];availability:"PLANNED"|"EXISTING_COMPONENT"};
 const field=(key:string,label:string,required=true):Field=>({key,label,type:"text",required});
 const artifactField=field("artifactType","Тип артефакта");
+const collectiveField=field("collectivePolicy","Команда: владелец;участник1,участник2;раунды",false);
 const op=(key:string,title:string,provider:string,kinds:Kind[],inputs:string[],outputs:string[],fields:Field[]=[],availability:Operation["availability"]="PLANNED"):Operation=>({key,version:1,title,provider,kinds,inputs,outputs,fields,availability});
 export const catalog:Operation[]=[
  op("human.work","Выполнить работу","Человек",["HUMAN"],["task","inputs"],["artifact"],[field("assignment","Назначение",false)]),
  op("human.produce","Подготовить результат","Человек",["HUMAN"],["task","context","inputs"],["artifact","outcome"],[artifactField]),
  op("human.rework","Доработать результат","Человек",["HUMAN"],["task","previousRevision","feedback","context"],["artifact","outcome"],[artifactField]),
- op("human.review","Ревью / ручная правка","Человек",["HUMAN"],["artifact"],["artifact","decision","feedback"],[artifactField,field("approvalScope","Область согласования: ALL или KINDS:...",false)]),
- op("human.decide","Согласовать / утвердить","Человек",["HUMAN"],["artifact"],["decision","feedback"],[artifactField,field("approvalScope","Область согласования: ALL или KINDS:...",false)]),
+ op("human.review","Ревью / ручная правка","Человек",["HUMAN"],["artifact"],["artifact","decision","feedback"],[artifactField,field("approvalScope","Область согласования: ALL или KINDS:...",false),collectiveField]),
+ op("human.decide","Согласовать / утвердить","Человек",["HUMAN"],["artifact"],["decision","feedback"],[artifactField,field("approvalScope","Область согласования: ALL или KINDS:...",false),collectiveField]),
  op("agent.execute","Выдать задание агенту","Агенты",["AGENT"],["task","context","inputs"],["artifact","outcome"],[artifactField,field("profile","Профиль модели",false),field("maxOutputTokens","Бюджет ответа (токены)",false)],"EXISTING_COMPONENT"),
  op("agent.review","Заключение цифрового специалиста","Агенты",["AGENT"],["artifact"],["opinion"],[artifactField],"EXISTING_COMPONENT"),
  op("agent.integrate","Учесть замечания коллег","Агенты",["AGENT"],["artifact"],["artifact","outcome"],[artifactField],"EXISTING_COMPONENT"),
  op("review.plan","Определить необходимость доработки","Артефакты",["SERVICE"],["artifact"],["reviewAction"],[artifactField],"EXISTING_COMPONENT"),
+ op("collective.review","Коллективное ревью","Агенты",["AGENT"],["artifact"],["opinion"],[artifactField,{...collectiveField,required:true}],"EXISTING_COMPONENT"),
+ op("collective.plan","Оценить раунд обсуждения","Артефакты",["SERVICE"],["artifact"],["reviewAction"],[artifactField,{...collectiveField,required:true}],"EXISTING_COMPONENT"),
+ op("collective.integrate","Консолидировать редакцию","Агенты",["AGENT"],["artifact"],["artifact","outcome"],[artifactField,{...collectiveField,required:true},field("maxOutputTokens","Бюджет PATCH (токены)",false)],"EXISTING_COMPONENT"),
  op("agent.rework","Доработать с замечаниями","Агенты",["AGENT"],["task","previousRevision","feedback","context"],["artifact","outcome"],[artifactField,field("maxOutputTokens","Бюджет PATCH (токены)",false)],"EXISTING_COMPONENT"),
  op("kaneo.story.read","Прочитать историю","Kaneo",["SERVICE"],["storyId"],["story","revision"]),
  op("kaneo.task.create","Создать связанную задачу","Kaneo",["SERVICE"],["story","title"],["taskId"],[artifactField,field("role","Роль исполнителя"),field("title","Название задачи",false)]),
@@ -27,8 +31,8 @@ export const catalog:Operation[]=[
  op("kaneo.task.completePr","Завершить задачу по принятому PR","Kaneo",["SERVICE"],["taskId","prRef","headSha"],["taskRevision","resultRef"]),
  op("knowledge.pin","Получить и закрепить знания","База знаний",["SERVICE"],["query","team"],["contextPackage"],[],"EXISTING_COMPONENT"),
  op("artifact.validate","Проверить артефакт","Sandbox",["SERVICE"],["artifact"],["receipt","verdict"],[artifactField,field("profile","Профиль проверки",false)],"EXISTING_COMPONENT"),
- op("approval.plan","Определить необходимые согласования","Артефакты",["SERVICE"],["artifact"],["nextRole"],[artifactField,field("roleScopes","Роли и области: analyst=ALL;architect=ALL"),field("teamReview","Заключения двойников: REQUIRED",false)],"EXISTING_COMPONENT"),
- op("artifact.accept","Принять проверенную редакцию","Артефакты",["SERVICE"],["artifact"],["artifactRevision"],[artifactField]),
+ op("approval.plan","Определить необходимые согласования","Артефакты",["SERVICE"],["artifact"],["nextRole"],[artifactField,field("roleScopes","Роли и области: analyst=ALL;architect=ALL"),field("teamReview","Заключения двойников: REQUIRED",false),collectiveField],"EXISTING_COMPONENT"),
+ op("artifact.accept","Принять проверенную редакцию","Артефакты",["SERVICE"],["artifact"],["artifactRevision"],[artifactField,collectiveField]),
  op("product.ready","Проверить готовность комплекта","Артефакты",["SERVICE"],[],["package","verdict"]),
  op("artifact.publish","Сохранить редакцию","Артефакты",["SERVICE"],["artifact","receipt"],["artifactRevision"]),
  op("git.checkout","Подготовить рабочую ветку","GitHub",["SERVICE"],["task","baseSha"],["repoRef","branch","headSha"]),
