@@ -216,7 +216,12 @@ public final class BpmnProductService {
         String material=value(x.input(),"artifact");evidence.currentIndex(x.history(),"requirements",material);
         var ctx=reviewContext(x.history());var pin=modelPins.get(role);
         if(pin==null)throw blocked();
-        return agents.advise(role,x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),question,conversation);
+        var contextRows=new ArrayList<Map<String,Object>>();
+        var opinions=BpmnPeerReview.latest(mapper,evidence,x.history(),material);
+        for(var e:opinions.entrySet())if("analyst".equals(role)||role.equals(e.getKey()))
+            contextRows.add(Map.of("kind","EXACT_REVISION_OPINION","role",e.getKey(),"opinion",e.getValue().result().get("opinion")));
+        contextRows.addAll(conversation);
+        return agents.advise(role,x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),question,contextRows);
     }
     public Result dispatch(Context x){return execute(x,false);}
     /** Only independent readback or side-effect-free computation; never issues a second mutation. */
@@ -350,10 +355,12 @@ public final class BpmnProductService {
             case "approval.plan":{
                 String material=value(in,"artifact");
                 var scopes=BpmnReviewPlan.scopes(n.settings().get("roleScopes"),type);
-                if("REQUIRED".equals(n.settings().get("teamReview")))BpmnPeerReview.requireBoth(mapper,evidence,history,material);
+                boolean teamReview="REQUIRED".equals(n.settings().get("teamReview"));
+                if(teamReview)BpmnPeerReview.requireBoth(mapper,evidence,history,material);
                 var plan=new BpmnReviewPlan(mapper,evidence).plan(history,type,material,scopes,x.legacyReviewTaskId());
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));
                 m.put("roleScopes",n.settings().get("roleScopes"));m.put("approvalPlan",plan);
+                if(teamReview)m.put("teamReview","REQUIRED");
                 if(!x.legacyReviewTaskId().isBlank())m.put("legacyReviewTaskId",x.legacyReviewTaskId());
                 m.put("dependencies",evidence.hashes(evidence.dependencies(history,type)));
                 m.put("validationTaskId",evidence.validation(history,type,material).taskId());

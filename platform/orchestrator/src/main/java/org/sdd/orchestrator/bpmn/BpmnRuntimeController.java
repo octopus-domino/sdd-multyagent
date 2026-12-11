@@ -102,6 +102,17 @@ public class BpmnRuntimeController {
         var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","artifact","decision","feedback");
         return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),optional(b,"artifact",24000),optional(b,"decision",32),optional(b,"feedback",6000));
     }
+    @GetMapping("/instances/{id}/work/{taskId}/consultations")
+    public List<BpmnProcessRuntime.Consultation> consultations(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,
+            @RequestParam String inputSha256,HttpServletRequest request){
+        return runtime.consultations(actor(request,teamId,false),teamId,id,Input.identifier(taskId),hash(inputSha256));
+    }
+    @PostMapping("/instances/{id}/work/{taskId}/consultations")
+    public BpmnProcessRuntime.Consultation consult(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"id","inputSha256","question");
+        return runtime.consult(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),
+            uuid(Input.text(b,"id",36)),Input.text(b,"question",1500));
+    }
     @PostMapping("/instances/{id}/migration/prepare")
     public BpmnProcessRuntime.MigrationPreview prepareMigration(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));

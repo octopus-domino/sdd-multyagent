@@ -51,6 +51,8 @@ public class BpmnProcessRuntime {
     private record MigrationCheck(Instance row,Bound source,Bound target,BpmnMigrationCheckpoint.Proof proof,Node destination,
                                   List<Work> history,MigrationPreview preview){}
 
+    public record Consultation(UUID id,String role,String question,String state,String answer,String artifactSha256,Map<String,Object> evidence,String createdAt){}
+    private record ConsultationCall(BpmnProductService.Context context,Consultation existing,List<Map<String,Object>> conversation){}
     private record Bound(Publication publication,Map<String,Node> nodes){}
     private record Claim(BpmnProductService.Context context,UUID token,int attempt,String operation,boolean productMode){}
     private record Ready(UUID run,String task,String inputHash){}
@@ -335,6 +337,11 @@ public class BpmnProcessRuntime {
     private void noClaim(Access.Identity actor,String team,UUID id){
         Integer count=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND state IN ('CLAIMED','UNKNOWN')",Integer.class,actor.scope(),team,id);
         if(count==null||count>0)throw conflict();
+        Integer consultations=jdbc.queryForObject("""
+            SELECT count(*)::int FROM orchestration.bpmn_consultation
+            WHERE scope=? AND team_id=? AND instance_id=? AND state='CLAIMED' AND created_at>=now()-interval '5 minutes'
+            """,Integer.class,actor.scope(),team,id);
+        if(consultations==null||consultations>0)throw new ApiError(HttpStatus.CONFLICT,"consultation-busy");
     }
     private BpmnProductService.Context context(Access.Identity actor,String team,Instance row,Bound bound,Work w){
         Node node=bound.nodes().get(w.activityId());if(node==null)throw conflict();
@@ -504,6 +511,90 @@ public class BpmnProcessRuntime {
             if(changed!=1)throw conflict();return detailIn(actor,team,id);
         });
     }
+    private List<Consultation> consultationRows(Access.Identity actor,String team,UUID run,String task,String hash){
+        return jdbc.query("""
+            SELECT id,role,question,state,answer,artifact_sha256,evidence::text,created_at
+            FROM orchestration.bpmn_consultation
+            WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND actor=? AND input_sha256=?
+            ORDER BY created_at,id
+            """,(rs,n)->new Consultation(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),
+            rs.getString(5),rs.getString(6),decode(rs.getString(7)),rs.getTimestamp(8).toInstant().toString()),
+            actor.scope(),team,run,task,actor.id(),hash);
+    }
+    private BpmnProductService.Context consultationContext(Access.Identity actor,String team,UUID id,String task,String hash){
+        var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,task);
+        Node n=b.nodes().get(w.activityId());
+        if(!productProfile(actor,team,b.publication())||!b.nodes().values().stream().anyMatch(x->"agent.review".equals(x.operation()))||
+            n==null||n.kind()!=Kind.HUMAN||!Set.of("human.review","human.decide").contains(n.operationKey())||
+            !"requirements".equals(n.settings().get("artifactType"))||!Set.of("analyst","architect","qa").contains(n.role())||
+            !actor.id().equals(w.assignee())||!actor.id().equals(product.assignments().get(n.role()))||
+            !"PENDING".equals(w.state())||!w.inputSha256().equals(hash))throw new ApiError(HttpStatus.FORBIDDEN,"forbidden");
+        actor.require("approve:"+n.role());activeTask(row,w,b);
+        return context(actor,team,row,b,w);
+    }
+    public List<Consultation> consultations(Access.Identity actor,String team,UUID id,String task,String hash){
+        return scoped(actor,team,()->{
+            consultationContext(actor,team,id,task,hash);
+            return consultationRows(actor,team,id,task,hash);
+        });
+    }
+    /** Persist the claim before model invocation. No DB lock is held during the model request.
+     * Consultation never writes BPMN variables, decisions, or engineering artifacts. */
+    public Consultation consult(Access.Identity actor,String team,UUID id,String task,String hash,UUID requestId,String question){
+        if(question==null||question.isBlank()||question.length()>1500)throw ApiError.invalid("bpmn-consultation-question");
+        Input.rejectKeyMaterial(question);
+        var call=scoped(actor,team,()->{
+            lockTeam(actor,team);
+            var ctx=consultationContext(actor,team,id,task,hash);
+            var rows=consultationRows(actor,team,id,task,hash);
+            var existing=rows.stream().filter(r->r.id().equals(requestId)).findFirst();
+            if(existing.isPresent()){
+                if(!existing.get().question().equals(question))throw conflict();
+                return new ConsultationCall(ctx,existing.get(),List.of());
+            }
+            jdbc.update("""
+                UPDATE orchestration.bpmn_consultation SET state='UNKNOWN',updated_at=now(),
+                    evidence=jsonb_build_object('failureCode','consultation-claim-expired')
+                WHERE scope=? AND team_id=? AND instance_id=? AND state='CLAIMED' AND created_at<now()-interval '5 minutes'
+                """,actor.scope(),team,id);
+            noClaim(actor,team,id);
+            if(rows.size()>=12)throw ApiError.invalid("consultation-history-limit");
+            int inserted=jdbc.update("""
+                INSERT INTO orchestration.bpmn_consultation(scope,team_id,instance_id,task_id,id,actor,role,input_sha256,artifact_sha256,question,state)
+                VALUES(?,?,?,?,?,?,?,?,?,?,'CLAIMED') ON CONFLICT DO NOTHING
+                """,actor.scope(),team,id,task,requestId,actor.id(),ctx.node().role(),hash,Workflow.hash((String)ctx.input().get("artifact")),question);
+            if(inserted!=1)throw conflict();
+            var completed=rows.stream().filter(r->"COMPLETE".equals(r.state())).toList();
+            List<Map<String,Object>> messages=completed.subList(Math.max(0,completed.size()-2),completed.size()).stream()
+                .map(r->Map.<String,Object>of("kind","PREVIOUS_CONSULTATION","question",r.question(),"answer",r.answer())).toList();
+            return new ConsultationCall(ctx,null,messages);
+        });
+        if(call.existing()!=null)return call.existing();
+        try{
+            var answer=product.consult(call.context(),actor,question,call.conversation());
+            Map<String,Object> meta=Map.of("modelRevision",answer.modelRevision(),"modelSha256",answer.modelSha256(),
+                "roleSha256",answer.roleSha256(),"contextId",answer.contextId().toString(),"responseSha256",answer.sha256(),"inference",answer.inference());
+            return scoped(actor,team,()->{
+                lockTeam(actor,team);
+                int changed=jdbc.update("""
+                    UPDATE orchestration.bpmn_consultation SET state='COMPLETE',answer=?,evidence=CAST(? AS jsonb),updated_at=now()
+                    WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND id=? AND actor=? AND state='CLAIMED'
+                    """,answer.content(),encode(meta),actor.scope(),team,id,task,requestId,actor.id());
+                if(changed!=1)throw conflict();
+                return consultationRows(actor,team,id,task,hash).stream().filter(r->r.id().equals(requestId)).findFirst().orElseThrow(BpmnProcessRuntime::missing);
+            });
+        }catch(RuntimeException failure){
+            String code=BpmnDispatchPolicy.failureCode(failure);
+            return scoped(actor,team,()->{
+                lockTeam(actor,team);
+                jdbc.update("""
+                    UPDATE orchestration.bpmn_consultation SET state='UNKNOWN',evidence=CAST(? AS jsonb),updated_at=now()
+                    WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND id=? AND actor=? AND state='CLAIMED'
+                    """,encode(Map.of("failureCode",code)),actor.scope(),team,id,task,requestId,actor.id());
+                return consultationRows(actor,team,id,task,hash).stream().filter(r->r.id().equals(requestId)).findFirst().orElseThrow(BpmnProcessRuntime::missing);
+            });
+        }
+    }
     private List<Migration> migrationHistory(Access.Identity actor,String team,UUID id){
         return jdbc.query("""
             SELECT id,source_publication_id,target_publication_id,old_task_id,new_task_id,legacy_review_task_id,
@@ -549,6 +640,7 @@ public class BpmnProcessRuntime {
         }catch(java.io.IOException ex){throw BpmnMigrationCheckpoint.blocked("definition-read");}
     }
     private BpmnMigrationCheckpoint.Proof sourceProof(Access.Identity actor,String team,Instance row,Bound source,List<Work> history){
+        noClaim(actor,team,row.id());
         boolean upgrade=teamUpgrade(source);
         var migrations=migrationHistory(actor,team,row.id());
         if(!"ACTIVE".equals(row.state())||!productProfile(actor,team,source.publication())||
