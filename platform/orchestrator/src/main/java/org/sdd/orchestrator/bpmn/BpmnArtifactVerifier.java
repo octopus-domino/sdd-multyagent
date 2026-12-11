@@ -17,7 +17,7 @@ public final class BpmnArtifactVerifier {
     public BpmnArtifactVerifier(OrchestratorSettings settings,LocalJsonClient client,ObjectMapper mapper){this.settings=settings;this.client=client;this.mapper=mapper;}
     private JsonNode parse(String raw)throws java.io.IOException{
         try(var p=mapper.getFactory().createParser(raw)){p.enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-            var node=mapper.readTree(p);if(node==null||!node.isObject()||p.nextToken()!=null)throw new java.io.IOException();return node;}
+            JsonNode node=mapper.readTree(p);if(node==null||!node.isObject()||p.nextToken()!=null)throw new java.io.IOException();return node;}
     }
     public Evidence verify(UUID operationId,UUID runId,String snapshot,String storyId,String service,String type,List<String> dependencies,String candidate){
         if(!snapshot.matches("[a-f0-9]{64}")||!BpmnProductOperations.artifactType(type))throw ApiError.invalid("bpmn-artifact-contract");
