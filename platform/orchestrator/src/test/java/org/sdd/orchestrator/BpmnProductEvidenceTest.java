@@ -29,6 +29,19 @@ class BpmnProductEvidenceTest {
         history.add(work("agent.rework","requirements","requirements-v2","analyst",Map.of(),Map.of("artifact","requirements-v2"),Map.of()));
         assertThrows(ApiError.class,()->evidence.requireAccepted(history,"implementation-plan","plan-v1"));
     }
+    @Test void identicalContentInNewRevisionDoesNotReuseApprovalsOrDependencyPins(){
+        List<Work> history=new ArrayList<>();
+        produce(history,"requirements","requirements-v1",Map.of());
+        produce(history,"implementation-plan","plan-v1",Map.of("requirements",Workflow.hash("requirements-v1")));
+        assertDoesNotThrow(()->evidence.requireAccepted(history,"implementation-plan","plan-v1"));
+        history.add(work("agent.rework","requirements","requirements-v1","analyst",Map.of(),Map.of("artifact","requirements-v1"),Map.of()));
+        assertThrows(ApiError.class,()->evidence.requireAccepted(history,"requirements","requirements-v1"));
+        produce(history,"requirements","requirements-v1",Map.of());
+        assertDoesNotThrow(()->evidence.requireAccepted(history,"requirements","requirements-v1"));
+        assertThrows(ApiError.class,()->evidence.requireAccepted(history,"implementation-plan","plan-v1"));
+        produce(history,"implementation-plan","plan-v1",Map.of("requirements",Workflow.hash("requirements-v1")));
+        assertDoesNotThrow(()->evidence.requireAccepted(history,"implementation-plan","plan-v1"));
+    }
     @Test void newerFailedReceiptAndMissingProductOwnerCannotBeBypassed(){
         List<Work> history=new ArrayList<>();
         produce(history,"requirements","requirements-v1",Map.of());
