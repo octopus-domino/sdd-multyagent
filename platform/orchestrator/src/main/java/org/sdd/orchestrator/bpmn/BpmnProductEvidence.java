@@ -12,7 +12,7 @@ import org.springframework.http.HttpStatus;
 public final class BpmnProductEvidence {
     private final ObjectMapper mapper;
     public BpmnProductEvidence(ObjectMapper mapper){this.mapper=mapper;}
-    public record Accepted(String type,String content,String sha256,Map<String,String> dependencies){}
+    public record Accepted(String type,String content,String sha256,Map<String,String> dependencies,String sourceTaskId,Map<String,String> dependencyRevisions){}
     private static ApiError blocked(){return new ApiError(HttpStatus.CONFLICT,"bpmn-evidence-required");}
     public JsonNode meta(Work w){return mapper.valueToTree(w.result().getOrDefault("_sdd",Map.of()));}
     public String type(Work w){return meta(w).path("artifactType").asText("");}
@@ -33,11 +33,23 @@ public final class BpmnProductEvidence {
     }
     public Map<String,Accepted> accepted(List<Work> history){
         Map<String,Accepted> map=new LinkedHashMap<>();
-        for(Work w:history)if(done(w)&&"artifact.accept".equals(w.operation())){
+        Map<String,Work> producers=new HashMap<>();
+        for(Work w:history)if(done(w)){
+            if(Set.of("agent.execute","agent.rework","human.produce","human.rework","human.review").contains(w.operation()))producers.put(type(w),w);
+            if(!"artifact.accept".equals(w.operation()))continue;
             JsonNode m=meta(w);String type=m.path("artifactType").asText(""),content=string(w.result(),"artifactRevision"),sha=m.path("artifactSha256").asText("");
             if(!BpmnProductOperations.artifactType(type)||!Workflow.hash(content).equals(sha))throw blocked();
             Map<String,String> deps=new LinkedHashMap<>();m.path("dependencies").fields().forEachRemaining(e->deps.put(e.getKey(),e.getValue().asText()));
-            map.remove(type);map.put(type,new Accepted(type,content,sha,Map.copyOf(deps)));
+            Work producer=producers.get(type);
+            if(producer==null||!content.equals(string(producer.result(),"artifact")))throw blocked();
+            Map<String,String> revisionPins=new TreeMap<>();
+            for(var dep:deps.entrySet()){
+                Accepted pinned=map.get(dep.getKey());
+                Work current=producers.get(dep.getKey());
+                if(pinned==null||current==null||!pinned.sha256().equals(dep.getValue())||!pinned.sourceTaskId().equals(current.taskId()))throw blocked();
+                revisionPins.put(dep.getKey(),pinned.sourceTaskId());
+            }
+            map.remove(type);map.put(type,new Accepted(type,content,sha,Map.copyOf(deps),producer.taskId(),Map.copyOf(revisionPins)));
         }
         return map;
     }
@@ -48,14 +60,14 @@ public final class BpmnProductEvidence {
         for(String type:policy.dependencies(current)){
             Accepted a=all.get(type);
             if(a==null)throw blocked();
-            currentIndex(history,type,a.content());
-            Map<String,String> expected=new TreeMap<>();
+            if(!a.sourceTaskId().equals(history.get(currentIndex(history,type,a.content())).taskId()))throw blocked();
+            Map<String,String> expected=new TreeMap<>(),revisions=new TreeMap<>();
             for(String prerequisite:policy.dependencies(type)){
                 Accepted pinned=valid.get(prerequisite);
                 if(pinned==null)throw blocked();
-                expected.put(prerequisite,pinned.sha256());
+                expected.put(prerequisite,pinned.sha256());revisions.put(prerequisite,pinned.sourceTaskId());
             }
-            if(!expected.equals(a.dependencies()))throw blocked();
+            if(!expected.equals(a.dependencies())||!revisions.equals(a.dependencyRevisions()))throw blocked();
             valid.put(type,a);
         }
         return Collections.unmodifiableMap(valid);
@@ -64,13 +76,18 @@ public final class BpmnProductEvidence {
         Map<String,String> result=new TreeMap<>();dependencies.forEach((key,value)->result.put(key,value.sha256()));
         return Collections.unmodifiableMap(result);
     }
+    public Map<String,String> revisions(Map<String,Accepted> dependencies){
+        Map<String,String> result=new TreeMap<>();dependencies.forEach((key,value)->result.put(key,value.sourceTaskId()));
+        return Collections.unmodifiableMap(result);
+    }
     public Work validation(List<Work> history,String type,String content){
-        int current=currentIndex(history,type,content);Map<String,String> dependencies=hashes(dependencies(history,type));
+        int current=currentIndex(history,type,content);var pinned=dependencies(history,type);Map<String,String> dependencies=hashes(pinned);
         for(int i=history.size()-1;i>current;i--){
             Work w=history.get(i);if(!done(w)||!"artifact.validate".equals(w.operation())||!type.equals(type(w)))continue;
             JsonNode m=meta(w);
             if(!"PASS".equals(string(w.result(),"verdict"))||!Workflow.hash(content).equals(m.path("artifactSha256").asText())
                 ||!content.equals(string(w.inputs(),"artifact"))||!mapper.valueToTree(dependencies).equals(m.path("dependencies")))throw blocked();
+            if(!revisions(pinned).equals(revisions(dependencies(history.subList(0,i),type))))throw blocked();
             return w;
         }
         throw blocked();
@@ -93,8 +110,9 @@ public final class BpmnProductEvidence {
     public Accepted requireAccepted(List<Work> history,String type,String content){
         Accepted a=accepted(history).get(type);
         if(a==null||!a.content().equals(content))throw blocked();
-        currentIndex(history,type,content);
-        if(!a.dependencies().equals(hashes(dependencies(history,type))))throw blocked();
+        if(!a.sourceTaskId().equals(history.get(currentIndex(history,type,content)).taskId()))throw blocked();
+        var pinned=dependencies(history,type);
+        if(!a.dependencies().equals(hashes(pinned))||!a.dependencyRevisions().equals(revisions(pinned)))throw blocked();
         approved(history,type,content);
         return a;
     }
@@ -118,8 +136,16 @@ public final class BpmnProductEvidence {
             Accepted value=accepted.get(type);if(value==null)throw blocked();
             requireAccepted(history,type,value.content());
             String field="code".equals(type)?"codeSha256":"testsSha256";
-            if(!value.sha256().equals(meta(commit).path(field).asText()))throw blocked();
+            if(!value.sha256().equals(meta(commit).path(field).asText())||!sameAt(history,commit,value))throw blocked();
         }
+    }
+    private boolean sameAt(List<Work> history,Work operation,Accepted value){
+        Accepted previous=accepted(history.subList(0,history.indexOf(operation))).get(value.type());
+        return previous!=null&&value.sourceTaskId().equals(previous.sourceTaskId())&&value.dependencyRevisions().equals(previous.dependencyRevisions());
+    }
+    public boolean published(List<Work> history,Accepted value){
+        return history.stream().anyMatch(w->done(w)&&"kaneo.task.publish".equals(w.operation())&&value.type().equals(type(w))
+            &&value.sha256().equals(meta(w).path("artifactSha256").asText())&&sameAt(history,w,value));
     }
     public void completeProduct(List<Work> history){
         Map<String,Accepted> all=accepted(history);
@@ -130,11 +156,11 @@ public final class BpmnProductEvidence {
         prAccepted(history,pr,sha);
         Work commit=history.stream().filter(w->done(w)&&"git.commit".equals(w.operation())&&sha.equals(string(w.result(),"headSha"))).reduce((a,b)->b).orElseThrow(BpmnProductEvidence::blocked);
         if(!all.get("code").sha256().equals(meta(commit).path("codeSha256").asText())||!all.get("automated-tests").sha256().equals(meta(commit).path("testsSha256").asText()))throw blocked();
-        if(history.stream().noneMatch(w->done(w)&&"kaneo.task.completePr".equals(w.operation())&&pr.equals(string(w.inputs(),"prRef"))&&sha.equals(string(w.inputs(),"headSha"))))throw blocked();
+        if(history.stream().noneMatch(w->done(w)&&"kaneo.task.completePr".equals(w.operation())&&pr.equals(string(w.inputs(),"prRef"))&&sha.equals(string(w.inputs(),"headSha"))&&sameAt(history,w,all.get("code"))))throw blocked();
         Set<String> saved=new HashSet<>();
         for(Work w:history)if(done(w)&&"kaneo.task.publish".equals(w.operation())){
             String type=type(w);Accepted a=all.get(type);
-            if(a!=null&&a.sha256().equals(meta(w).path("artifactSha256").asText()))saved.add(type);
+            if(a!=null&&a.sha256().equals(meta(w).path("artifactSha256").asText())&&sameAt(history,w,a))saved.add(type);
         }
         Set<String> required=new HashSet<>(BpmnProductOperations.artifactTypes());required.remove("code");
         if(!saved.containsAll(required))throw blocked();

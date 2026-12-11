@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name="sdd.bpmn.product.enabled",havingValue="true")
 public final class BpmnProductService {
-    public static final String PROFILE="PRODUCT_SYNTHETIC_V1";
+    public static final String PROFILE="PRODUCT_SYNTHETIC_V2";
     public record Config(String scope,String teamId,String projectId,String service,String query,String modelRevision,String modelSha256,
                          String sandboxImageId,KaneoTaskExecutor.Config kaneo,BpmnGitHubExecutor.Config github,Map<String,String> humans,
                          String admissionPolicySha256,boolean automaticDispatch,Map<String,ModelPin> modelPins){}
@@ -174,7 +174,9 @@ public final class BpmnProductService {
                 String role=n.settings().get("role");
                 if("implementation-plan".equals(type)){
                     var accepted=evidence.accepted(history).get("requirements");
-                    if(accepted==null||!history.stream().anyMatch(w->"COMPLETE".equals(w.state())&&"kaneo.task.publish".equals(w.operation())&&"requirements".equals(evidence.type(w))&&accepted.sha256().equals(evidence.meta(w).path("artifactSha256").asText())))throw blocked();
+                    if(accepted==null)throw blocked();
+                    evidence.requireAccepted(history,"requirements",accepted.content());
+                    if(!evidence.published(history,accepted))throw blocked();
                 }
                 var ref=reconcile?tracker.reconcileCreate(x.run(),x.operation(),x.team(),x.story(),value(in,"title"),n.instruction(),role,type):tracker.create(x.run(),x.operation(),x.team(),x.story(),value(in,"title"),n.instruction(),role,type);
                 return result(Map.of("taskId",ref.id()),Map.of("artifactType",type,"task",ref));
@@ -207,7 +209,7 @@ public final class BpmnProductService {
                 if(!type.equals(evidence.artifactType(material)))throw blocked();
                 evidence.currentIndex(history,type,material);
                 var deps=evidence.dependencies(history,type);
-                String snapshot=Workflow.hash(encode(new TreeMap<>(in))+"|"+encode(evidence.hashes(deps)));
+                String snapshot=Workflow.hash(encode(new TreeMap<>(in))+"|"+history.get(evidence.currentIndex(history,type,material)).taskId()+"|"+encode(evidence.hashes(deps))+"|"+encode(evidence.revisions(deps)));
                 List<String> documents=deps.values().stream().map(BpmnProductEvidence.Accepted::content).toList();
                 var checked=reconcile?verifier.reconcile(x.operation(),x.run(),snapshot,x.story(),config.service(),type,documents,material)
                     :verifier.verify(x.operation(),x.run(),snapshot,x.story(),config.service(),type,documents,material);
@@ -297,6 +299,7 @@ public final class BpmnProductService {
         String before=value(in,"artifact");
         if(!type.equals(evidence.artifactType(before)))throw blocked();
         if("human.review".equals(n.operationKey())){
+            evidence.currentIndex(history,type,before);
             if(artifact.isBlank())artifact=before;
             if(!type.equals(evidence.artifactType(artifact)))throw blocked();
             BpmnArtifactProtection.edited(json(before),json(artifact),locks(history,type));
