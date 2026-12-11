@@ -67,6 +67,26 @@ public final class KaneoTaskExecutor {
         String user=config.assignees().get(role);if(user==null)throw ApiError.invalid("bpmn-kaneo-role-unassigned");return user;
     }
     private String revision(JsonNode task){return Workflow.hash(task.path("id").asText()+"|"+task.path("status").asText()+"|"+task.path("userId").asText()+"|"+task.path("description").asText());}
+    private static ApiError unconfirmed(){return ApiError.unavailable("bpmn-kaneo-reconciliation-unconfirmed");}
+    /** Positive readback only: a missing link is not proof that the create did not happen. */
+    private TaskRef readCreated(UUID run,UUID operation,String story,String title,String description,String role,String type){
+        String exact=tag(run,operation,type)+"\nSDD-ROLE:"+role+"\nИстория Kaneo: "+story+"\n\n"+description;
+        JsonNode links=client.kaneoRelated("task-relation",story,token);
+        if(!links.isArray()||links.size()>1000)throw unconfirmed();
+        Set<String> matches=new HashSet<>();
+        JsonNode confirmed=null;
+        for(var link:links){
+            if(!story.equals(link.path("sourceTaskId").asText())||!"subtask".equals(link.path("relationType").asText()))continue;
+            String id=Input.identifier(link.path("targetTaskId").asText());
+            JsonNode row=task(id);
+            if(!row.path("description").asText().startsWith(tag(run,operation,type)+"\n"))continue;
+            if(!matches.add(id)||!exact.equals(row.path("description").asText())||!title.equals(row.path("title").asText())||
+                !assignee(role).equals(row.path("userId").asText())||!config.openStatus().equals(row.path("status").asText()))throw unconfirmed();
+            confirmed=row;
+        }
+        if(matches.size()!=1||confirmed==null)throw unconfirmed();
+        return new TaskRef(matches.iterator().next(),role,type,revision(confirmed));
+    }
     private TaskRef createOne(UUID run,UUID operation,String story,String title,String description,String role,String type){
         String user=assignee(role);
         if(title.isBlank()||title.length()>300||description.length()>8000||!BpmnProductOperations.artifactType(type))throw ApiError.invalid("bpmn-kaneo-task-contract");
@@ -88,8 +108,17 @@ public final class KaneoTaskExecutor {
     public TaskRef create(UUID run,UUID operation,String team,String story,String title,String description,String role,String type){
         verifyProject(team,story);return createOne(run,operation,story,title,description,role,type);
     }
+    public TaskRef reconcileCreate(UUID run,UUID operation,String team,String story,String title,String description,String role,String type){
+        verifyProject(team,story);return readCreated(run,operation,story,title,description,role,type);
+    }
     /** A single approved decomposition may contain several tasks per role. One deliverable type per task in this pilot. */
     public Map<String,TaskRef> createMany(UUID run,UUID operation,String team,String story,JsonNode plan){
+        return createMany(run,operation,team,story,plan,false);
+    }
+    public Map<String,TaskRef> reconcileMany(UUID run,UUID operation,String team,String story,JsonNode plan){
+        return createMany(run,operation,team,story,plan,true);
+    }
+    private Map<String,TaskRef> createMany(UUID run,UUID operation,String team,String story,JsonNode plan,boolean reconcile){
         verifyProject(team,story);
         if(!"implementation-plan".equals(plan.path("stepId").asText())||!plan.path("nodes").isArray()||plan.path("nodes").isEmpty()||plan.path("nodes").size()>30)
             throw ApiError.invalid("bpmn-decomposition-invalid");
@@ -109,7 +138,7 @@ public final class KaneoTaskExecutor {
         Map<String,TaskRef> tasks=new LinkedHashMap<>();
         for(var item:items.values()){
             UUID sub=UUID.nameUUIDFromBytes((operation+"|"+item.type()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            tasks.put(item.type(),createOne(run,sub,story,item.title(),item.statement(),item.role(),item.type()));
+            tasks.put(item.type(),reconcile?readCreated(run,sub,story,item.title(),item.statement(),item.role(),item.type()):createOne(run,sub,story,item.title(),item.statement(),item.role(),item.type()));
         }
         return Map.copyOf(tasks);
     }
@@ -120,16 +149,43 @@ public final class KaneoTaskExecutor {
         if(!user.equals(confirmed.path("userId").asText()))throw ApiError.unavailable("bpmn-kaneo-assign-readback");
         return revision(confirmed);
     }
-    private void comment(UUID run,UUID operation,String id,String heading,String content){
-        owned(run,id);Input.rejectKeyMaterial(content);
-        // Keep exact revision in SDD; avoid accidental mention notifications from untrusted model text.
-        String text=marker(run)+"\nSDD-OP:"+operation+"\n"+heading+"\n\n"+content.replace("@","＠");
+    private String commentText(UUID run,UUID operation,String heading,String content){
+        Input.rejectKeyMaterial(content);
+        // Reversible escaping; avoids mentions without losing the exact original bytes.
+        String text=marker(run)+"\nSDD-OP:"+operation+"\n"+heading+"\nEncoding: SDD-escaped-v1\n\n"+
+            content.replace("\\","\\\\").replace("@","\\u0040");
         if(text.length()>10000)throw ApiError.invalid("bpmn-kaneo-comment-limit");
+        return text;
+    }
+    private void comment(UUID run,UUID operation,String id,String heading,String content){
+        owned(run,id);
+        String text=commentText(run,operation,heading,content);
         JsonNode created=client.kaneoWrite("comment",id,mapper.createObjectNode().put("content",text),token);
         String comment=Input.identifier(created.path("id").asText());
         JsonNode rows=client.kaneoRelated("comment",id,token);
         boolean found=false;for(var row:rows)if(comment.equals(row.path("id").asText())&&id.equals(row.path("taskId").asText())&&text.equals(row.path("content").asText()))found=true;
         if(!found)throw ApiError.unavailable("bpmn-kaneo-comment-readback");
+    }
+    private String reconcileComment(UUID run,UUID operation,String id,String heading,String content,String status){
+        JsonNode row=owned(run,id);
+        String exact=commentText(run,operation,heading,content);
+        JsonNode comments=client.kaneoRelated("comment",id,token);
+        if(!comments.isArray()||comments.size()>1000||!status.equals(row.path("status").asText()))throw unconfirmed();
+        int matched=0;for(var item:comments){
+            if(id.equals(item.path("taskId").asText())&&exact.equals(item.path("content").asText()))matched++;
+        }
+        if(matched!=1)throw unconfirmed();
+        return revision(row);
+    }
+    public String reconcilePublish(UUID run,UUID operation,String id,String artifact,String exactHash){
+        if(!Workflow.hash(artifact).equals(exactHash))throw unconfirmed();
+        return reconcileComment(run,operation,id,"Принятый результат · SHA-256 "+exactHash,artifact,config.doneStatus());
+    }
+    public String reconcileRework(UUID run,UUID operation,String id,String feedback,String exactRevision){
+        return reconcileComment(run,operation,id,"Доработка редакции "+exactRevision,feedback,config.reworkStatus());
+    }
+    public String reconcileAssign(UUID run,String id,String role){
+        JsonNode row=owned(run,id);if(!assignee(role).equals(row.path("userId").asText()))throw unconfirmed();return revision(row);
     }
     public String publish(UUID run,UUID operation,String id,String artifact,String exactHash){
         if(!Workflow.hash(artifact).equals(exactHash))throw ApiError.invalid("bpmn-artifact-hash");

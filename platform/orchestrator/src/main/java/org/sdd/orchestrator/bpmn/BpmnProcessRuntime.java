@@ -209,6 +209,11 @@ public class BpmnProcessRuntime {
             if(productProfile(actor,team,publication.publication())!=productMode)throw conflict();
             Integer active=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_instance WHERE scope=? AND team_id=? AND story_id=? AND state='ACTIVE'",Integer.class,actor.scope(),team,storyId);
             if(active==null||active>0)throw conflict();
+            Integer unresolved=jdbc.queryForObject("""
+                SELECT count(*)::int FROM orchestration.bpmn_instance i JOIN orchestration.bpmn_work_order w ON w.scope=i.scope AND w.team_id=i.team_id AND w.instance_id=i.id
+                WHERE i.scope=? AND i.team_id=? AND i.story_id=? AND w.state IN ('CLAIMED','UNKNOWN')
+                """,Integer.class,actor.scope(),team,storyId);
+            if(unresolved==null||unresolved>0)throw conflict();
             var started=runtime.startProcessInstanceById(publication.publication().definitionId(),id.toString(),
                 initial);
             jdbc.update("INSERT INTO orchestration.bpmn_instance(scope,team_id,id,publication_id,engine_id,story_id,creator,state) VALUES(?,?,?,?,?,?,?,'ACTIVE')",
@@ -406,6 +411,36 @@ public class BpmnProcessRuntime {
             catch(ApiError expected){/* Stable state and safe error code are persisted by dispatchInternal. */}
         }
     }
+    public Detail reconcile(Access.Identity actor,String team,UUID id,String taskId,String expectedHash){
+        actor.require("process:edit");
+        var claim=scoped(actor,team,()->{
+            lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
+            if(!productProfile(actor,team,b.publication())||!"UNKNOWN".equals(w.state())||!w.inputSha256().equals(expectedHash)||"HUMAN".equals(w.kind()))throw conflict();
+            activeTask(row,w,b);
+            UUID token=UUID.randomUUID();
+            int changed=jdbc.update("""
+                UPDATE orchestration.bpmn_work_order SET state='CLAIMED',actor=?,updated_at=now(),claim_token=?,
+                  lease_until=now()+interval '30 minutes',attempt_count=attempt_count+1
+                WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='UNKNOWN'
+                """,actor.id(),token,actor.scope(),team,id,taskId);
+            if(changed!=1)throw conflict();
+            return new Claim(context(actor,team,row,b,w),token,w.attempts()+1,w.operation(),true);
+        });
+        try{
+            var result=product.reconcile(claim.context());
+            return scoped(actor,team,()->{
+                lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
+                if(!ownsClaim(actor,team,id,taskId,claim.token())||!expectedHash.equals(w.inputSha256())||result.waiting())throw conflict();
+                finish(actor,team,row,b,w,result.outputs(),result.evidence(),"CLAIMED");return detailIn(actor,team,id);
+            });
+        }catch(RuntimeException failure){
+            scoped(actor,team,()->{lockTeam(actor,team);jdbc.update("""
+                UPDATE orchestration.bpmn_work_order SET state='UNKNOWN',claim_token=NULL,lease_until=NULL,updated_at=now(),failure_code=?
+                WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED' AND claim_token=?
+                """,BpmnDispatchPolicy.failureCode(failure),actor.scope(),team,id,taskId,claim.token());return null;});
+            throw ApiError.unavailable("bpmn-reconciliation-unconfirmed");
+        }
+    }
     /** Expired claims are fenced; no external write is reissued by this endpoint. */
     public Detail recover(Access.Identity actor,String team,UUID id,String taskId){
         actor.require("process:edit");
@@ -429,7 +464,7 @@ public class BpmnProcessRuntime {
             Integer claimed=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND state='CLAIMED'",Integer.class,actor.scope(),team,id);
             if(claimed==null||claimed>0)throw conflict();
             runtime.deleteProcessInstance(row.engineId(),"SDD explicit cancellation");
-            jdbc.update("UPDATE orchestration.bpmn_work_order SET state='CANCELLED',actor=?,updated_at=now() WHERE scope=? AND team_id=? AND instance_id=? AND state IN ('PENDING','UNKNOWN')",actor.id(),actor.scope(),team,id);
+            jdbc.update("UPDATE orchestration.bpmn_work_order SET state='CANCELLED',actor=?,updated_at=now() WHERE scope=? AND team_id=? AND instance_id=? AND state='PENDING'",actor.id(),actor.scope(),team,id);
             jdbc.update("UPDATE orchestration.bpmn_instance SET state='CANCELLED',updated_at=now() WHERE scope=? AND team_id=? AND id=?",actor.scope(),team,id);
             return detailIn(actor,team,id);
         });

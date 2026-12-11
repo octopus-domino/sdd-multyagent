@@ -35,6 +35,11 @@ public class BpmnRuntimeController {
         var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));
         return runtime.recover(a,teamId,id,Input.identifier(taskId));
     }
+    @PostMapping("/instances/{id}/work/{taskId}/reconcile")
+    public BpmnProcessRuntime.Detail reconcile(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256");
+        return runtime.reconcile(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)));
+    }
     @GetMapping("/drafts/{id}/check")
     public BpmnPackageAdmission.Check check(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         return runtime.check(actor(request,teamId,false),teamId,id);

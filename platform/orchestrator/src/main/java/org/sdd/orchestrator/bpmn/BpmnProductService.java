@@ -90,7 +90,14 @@ public final class BpmnProductService {
         }
         return result;
     }
-    public Result dispatch(Context x){
+    public Result dispatch(Context x){return execute(x,false);}
+    /** Only independent readback or side-effect-free computation; never issues a second mutation. */
+    public Result reconcile(Context x){return execute(x,true);}
+    private Result execute(Context x,boolean reconcile){
+        if(reconcile&&!Set.of("kaneo.story.read","kaneo.task.create","kaneo.task.createMany","kaneo.task.assign",
+            "kaneo.task.publish","kaneo.task.rework","kaneo.task.completePr","kaneo.task.pick","git.checkout","git.commit",
+            "git.pr.upsert","git.pr.await","artifact.accept","product.ready").contains(x.node().operationKey()))
+            throw ApiError.unavailable("bpmn-reconciliation-provider-not-supported");
         if(!config.teamId().equals(x.team())||x.node().kind()==Kind.HUMAN)throw ApiError.invalid("bpmn-product-dispatch");
         Node n=x.node();BpmnProductOperations.validateSettings(n);
         String type=n.settings().getOrDefault("artifactType",""),key=n.operationKey();
@@ -108,12 +115,12 @@ public final class BpmnProductService {
                     var accepted=evidence.accepted(history).get("requirements");
                     if(accepted==null||!history.stream().anyMatch(w->"COMPLETE".equals(w.state())&&"kaneo.task.publish".equals(w.operation())&&"requirements".equals(evidence.type(w))&&accepted.sha256().equals(evidence.meta(w).path("artifactSha256").asText())))throw blocked();
                 }
-                var ref=tracker.create(x.run(),x.operation(),x.team(),x.story(),value(in,"title"),n.instruction(),role,type);
+                var ref=reconcile?tracker.reconcileCreate(x.run(),x.operation(),x.team(),x.story(),value(in,"title"),n.instruction(),role,type):tracker.create(x.run(),x.operation(),x.team(),x.story(),value(in,"title"),n.instruction(),role,type);
                 return result(Map.of("taskId",ref.id()),Map.of("artifactType",type,"task",ref));
             }
             case "kaneo.task.createMany":{
                 String plan=value(in,"decomposition");evidence.requireAccepted(history,"implementation-plan",plan);
-                var refs=tracker.createMany(x.run(),x.operation(),x.team(),x.story(),json(plan));
+                var refs=reconcile?tracker.reconcileMany(x.run(),x.operation(),x.team(),x.story(),json(plan)):tracker.createMany(x.run(),x.operation(),x.team(),x.story(),json(plan));
                 return result(Map.of("taskIds",encode(refs)),Map.of("tasks",refs));
             }
             case "kaneo.task.pick":{
@@ -125,7 +132,7 @@ public final class BpmnProductService {
                 tracker.verifyTask(x.run(),id,role,type);
                 return result(Map.of("taskId",id),Map.of("artifactType",type,"role",role));
             }
-            case "kaneo.task.assign":return result(Map.of("taskRevision",tracker.assign(x.run(),value(in,"taskId"),value(in,"assignment"))));
+            case "kaneo.task.assign":return result(Map.of("taskRevision",(reconcile?tracker.reconcileAssign(x.run(),value(in,"taskId"),value(in,"assignment")):tracker.assign(x.run(),value(in,"taskId"),value(in,"assignment")))));
             case "agent.execute","agent.rework":{
                 tracker.verifyTask(x.run(),value(in,"task"),n.role(),type);
                 UUID ctx=UUID.fromString(value(in,"context"));
@@ -152,27 +159,27 @@ public final class BpmnProductService {
                 String material=value(in,"artifact");evidence.requireAccepted(history,type,material);
                 if("code".equals(type))throw blocked(); // PR is the only closure of implementation.
                 tracker.verifyType(x.run(),value(in,"taskId"),type);
-                String revision=tracker.publish(x.run(),x.operation(),value(in,"taskId"),material,Workflow.hash(material));
+                String revision=reconcile?tracker.reconcilePublish(x.run(),x.operation(),value(in,"taskId"),material,Workflow.hash(material)):tracker.publish(x.run(),x.operation(),value(in,"taskId"),material,Workflow.hash(material));
                 return result(Map.of("taskRevision",revision,"resultRef",material),artifactMeta(type,material,""));
             }
             case "kaneo.task.rework":{
                 String revision=value(in,"revision");
                 if(!revision.matches("[a-f0-9]{40}|[a-f0-9]{64}"))revision=Workflow.hash(revision);
-                return result(Map.of("taskRevision",tracker.rework(x.run(),x.operation(),value(in,"taskId"),value(in,"feedback"),revision)));
+                return result(Map.of("taskRevision",(reconcile?tracker.reconcileRework(x.run(),x.operation(),value(in,"taskId"),value(in,"feedback"),revision):tracker.rework(x.run(),x.operation(),value(in,"taskId"),value(in,"feedback"),revision))));
             }
             case "git.checkout":{
                 if(!evidence.accepted(history).keySet().containsAll(Set.of("requirements","implementation-plan","architecture","architecture-model","api","test-plan","contract-tests")))throw blocked();
-                var checkout=git.checkout(x.run(),value(in,"baseSha"));
+                var checkout=reconcile?git.reconcileCheckout(x.run(),value(in,"baseSha")):git.checkout(x.run(),value(in,"baseSha"));
                 return result(Map.of("repoRef",checkout.repository(),"branch",checkout.branch(),"headSha",checkout.headSha()));
             }
             case "git.commit":{
                 String changes=value(in,"changes"),tests=value(in,"tests");
                 evidence.requireAccepted(history,"code",changes);evidence.requireAccepted(history,"automated-tests",tests);
-                String sha=git.commit(x.run(),x.operation(),value(in,"branch"),value(in,"baseSha"),changes,tests);
+                String sha=reconcile?git.reconcileCommit(x.run(),x.operation(),value(in,"branch"),value(in,"baseSha"),changes,tests):git.commit(x.run(),x.operation(),value(in,"branch"),value(in,"baseSha"),changes,tests);
                 return result(Map.of("headSha",sha),Map.of("codeSha256",Workflow.hash(changes),"testsSha256",Workflow.hash(tests)));
             }
             case "git.pr.upsert":{
-                var pr=git.upsert(x.run(),value(in,"taskId"),value(in,"branch"),value(in,"headSha"));
+                var pr=reconcile?git.reconcilePull(x.run(),value(in,"taskId"),value(in,"branch"),value(in,"headSha")):git.upsert(x.run(),value(in,"taskId"),value(in,"branch"),value(in,"headSha"));
                 return result(Map.of("prRef",Integer.toString(pr.number()),"headSha",pr.headSha()),Map.of("url",pr.url(),"headSha",pr.headSha()));
             }
             case "sandbox.test":{
@@ -193,7 +200,7 @@ public final class BpmnProductService {
                 var latest=git.review(x.run(),Integer.parseInt(pr),sha);if(!"APPROVE".equals(latest.decision()))throw blocked();
                 tracker.verifyType(x.run(),value(in,"taskId"),"code");
                 String accepted="PR "+pr+" · "+sha;
-                String rev=tracker.publish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted));
+                String rev=reconcile?tracker.reconcilePublish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted)):tracker.publish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted));
                 return result(Map.of("taskRevision",rev,"resultRef",accepted),Map.of("commitSha",sha));
             }
             case "product.ready":{

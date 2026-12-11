@@ -83,6 +83,24 @@ public final class BpmnGitHubExecutor {
         if(!requestedBase.equals(head))throw ApiError.invalid("bpmn-git-branch-exists");
         return new Checkout(config.repository(),branch,head);
     }
+    public Checkout reconcileCheckout(UUID run,String requestedBase){
+        verifyRepository();
+        String branch=branch(run),head=ref(branch,true);
+        if(!config.baseSha().equals(requestedBase)||!requestedBase.equals(head)||!requestedBase.equals(ref(config.baseBranch(),false)))
+            throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
+        return new Checkout(config.repository(),branch,head);
+    }
+    public String reconcileCommit(UUID run,UUID operation,String branch,String expectedHead,String changes,String tests){
+        verifyRepository();verifyDedicatedBase();
+        if(!branch(run).equals(branch)||!sha(expectedHead))throw ApiError.invalid("bpmn-git-head-changed");
+        String head=ref(branch,false);
+        JsonNode row=get("/git/commits/"+head);
+        if(!head.equals(row.path("sha").asText())||!row.path("parents").isArray()||row.path("parents").size()!=1||
+            !expectedHead.equals(row.path("parents").path(0).path("sha").asText())||
+            !("SDD "+run+" / "+operation).equals(row.path("message").asText())||!artifacts(changes,tests).equals(readFiles(head)))
+            throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
+        return head;
+    }
     private static boolean sourcePath(String path){return path!=null&&path.length()<=160&&path.matches("src/(main|test)/java/([A-Za-z0-9][A-Za-z0-9_.-]{0,79}/)*[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\\.java");}
     private Map<String,String> artifacts(String changes,String tests){
         try{
@@ -174,7 +192,9 @@ public final class BpmnGitHubExecutor {
             throw ApiError.invalid("bpmn-git-pr-head-changed");
         return row;
     }
-    public Pull upsert(UUID run,String taskId,String branch,String head){
+    public Pull upsert(UUID run,String taskId,String branch,String head){return upsert(run,taskId,branch,head,false);}
+    public Pull reconcilePull(UUID run,String taskId,String branch,String head){return upsert(run,taskId,branch,head,true);}
+    private Pull upsert(UUID run,String taskId,String branch,String head,boolean reconcile){
         verifyRepository();Input.identifier(taskId);
         if(!branch(run).equals(branch)||!head.equals(ref(branch,false)))throw ApiError.invalid("bpmn-git-head-changed");
         String owner=config.repository().split("/")[0];
@@ -182,12 +202,13 @@ public final class BpmnGitHubExecutor {
         if(!list.isArray()||list.size()>1)throw ApiError.unavailable("bpmn-git-pr-ambiguous");
         int number;
         if(list.isEmpty()){
+            if(reconcile)throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
             var body=mapper.createObjectNode().put("title","SDD: "+taskId).put("head",branch).put("base",config.baseBranch())
                 .put("body","SDD-RUN:"+run+"\nKaneo: "+taskId);
             number=post("/pulls",body).path("number").asInt(-1);
         }else number=list.get(0).path("number").asInt(-1);
         JsonNode row=pr(run,number,head);
-        if(!"open".equals(row.path("state").asText())||!row.path("body").asText("").contains("SDD-RUN:"+run))throw ApiError.invalid("bpmn-git-pr-not-open");
+        if(!"open".equals(row.path("state").asText())||!row.path("body").asText("").equals("SDD-RUN:"+run+"\nKaneo: "+taskId))throw ApiError.invalid("bpmn-git-pr-not-open");
         return new Pull(number,"https://github.com/"+config.repository()+"/pull/"+number,head);
     }
     private List<JsonNode> pages(String path){
