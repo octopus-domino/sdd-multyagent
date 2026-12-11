@@ -102,6 +102,17 @@ public class BpmnRuntimeController {
         var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","artifact","decision","feedback");
         return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),optional(b,"artifact",24000),optional(b,"decision",32),optional(b,"feedback",6000));
     }
+    @PostMapping("/instances/{id}/migration/prepare")
+    public BpmnProcessRuntime.MigrationPreview prepareMigration(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));
+        return runtime.prepareMigration(a,teamId,id);
+    }
+    @PostMapping("/instances/{id}/migration/execute")
+    public BpmnProcessRuntime.Detail migrate(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"targetPublicationId","previewToken","reason","confirm");
+        if(!b.path("confirm").isBoolean()||!b.path("confirm").booleanValue())throw ApiError.invalid("bpmn-migration-confirmation-required");
+        return runtime.migrate(a,teamId,id,uuid(Input.text(b,"targetPublicationId",36)),hash(Input.text(b,"previewToken",64)),Input.text(b,"reason",1000));
+    }
     @PostMapping("/instances/{id}/cancel")
     public BpmnProcessRuntime.Detail cancel(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));return runtime.cancel(a,teamId,id);
