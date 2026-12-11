@@ -9,7 +9,7 @@ import {OpenSpecPreview} from "./OpenSpecPreview";
 import {artifactIssue,parseArtifact,validFeedback} from "./artifact-document";
 import {ArtifactDiff,FeedbackEditor,FeedbackView,ApprovalPlanView} from "./ArtifactReview";
 import {MigrationPanel} from "./MigrationPanel";
-import {TeamOpinions,StoredOpinion,TwinConsultation,AgentExchange} from "./TeamReviewPanel";
+import {TeamOpinions,StoredOpinion,TwinConsultation,AgentExchange,CollectiveResults} from "./TeamReviewPanel";
 import {activeConsultation,splitWork,uniqueWork} from "./runtime-work";
 const states:Record<string,string>={ACTIVE:"Выполняется",ENDED:"Завершён (не равно выпуску)",CANCELLED:"Отменён",PENDING:"Ожидает",CLAIMED:"Вызов начат",COMPLETE:"Завершено",UNKNOWN:"Исход неизвестен"};
 const opName=opLabel;
@@ -66,8 +66,8 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
   {active.publication.profile.startsWith("PRODUCT_")&&<section className="panel openspec-panel"><div className="panel-heading"><div><span className="eyebrow">OpenSpec · спецификация изменения</span><h3>Согласованная спецификация продукта</h3></div></div>{(()=>{const checkout=active.work.find(w=>w.operation==="git.checkout"&&w.state==="COMPLETE");const meta=checkout?.result._sdd as Record<string,unknown>|undefined;return typeof meta?.openSpecPath==="string"&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/tree\/[a-f0-9]{40}\/openspec\/changes\/calc-[a-f0-9-]+\/$/.test(meta.openSpecPath)?<><p>Проектирование принято; OpenSpec сохранён в точном коммите до разработки.</p><a href={meta.openSpecPath} target="_blank" rel="noreferrer">Открыть proposal, spec, design и tasks в GitHub ↗</a>{typeof meta.openSpecValidation==="object"&&meta.openSpecValidation!==null&&<p className="tiny">Структурная проверка: {String((meta.openSpecValidation as Record<string,unknown>).status)} · официальный OpenSpec {String((meta.openSpecValidation as Record<string,unknown>).version)}</p>}<p className="tiny muted">Активное изменение. Архивирование не выполняется до отдельного подтверждения выпуска.</p></>:<p className="muted">Спецификация будет сохранена в Git после согласования требований, декомпозиции и проектирования, перед началом разработки. Текущие редакции доступны в заданиях процесса.</p>;})()}</section>}
   {active.automaticDispatch&&<p className="notice">Технические и агентские задания запускаются автоматически. Человеческие решения принимаются отдельно.</p>}
   {active.instance.state==="ENDED"&&active.publication.profile.startsWith("PRODUCT_")&&<p className="notice">{active.work.some(w=>w.operation==="product.ready"&&w.state==="COMPLETE"&&w.result.verdict==="READY")?"Комплект готов к подготовке выпуска. Это не промышленный выпуск.":"Процесс остановлен без подтверждения готовности."}</p>}
-  {active.route?.steps.some(s=>s.operation==="agent.review")&&<AgentExchange work={uniqueWork(active.work)} onFocus={focusWork}/>}
-  {consultation&&<TwinConsultation key={"consultation:"+active.instance.id+":"+consultation.work.taskId+":"+consultation.work.inputSha256} connection={connection} runId={active.instance.id} work={consultation.work} role={consultation.role} busy={busy} onBusy={setConsultBusy}/>}
+  {active.route?.steps.some(s=>s.operation==="agent.review"||s.operation==="collective.review")&&<AgentExchange work={uniqueWork(active.work)} onFocus={focusWork}/>}
+  {consultation&&<TwinConsultation key={"consultation:"+active.instance.id+":"+consultation.work.taskId+":"+consultation.work.inputSha256} connection={connection} runId={active.instance.id} work={consultation.work} role={consultation.role} teamRoles={consultation.teamRoles} busy={busy} onBusy={setConsultBusy} onApplied={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}}/>}
   <div className="panel-heading"><h3>Текущие задания ({workGroups.current.length})</h3></div>
   {workGroups.current.length===0&&<p className="muted">Нет активных заданий.</p>}
   {workGroups.history.length>0&&<button type="button" className="history-toggle" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(x=>!x)}>{historyOpen?"Скрыть историю":"Показать историю"} ({workGroups.history.length})</button>}
@@ -77,7 +77,7 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
     const inlineReview=w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&(review||decide)&&
         !!parseArtifact(originalRaw)&&parseArtifact(originalRaw)?.stepId===step?.artifactType;
     const canEditReview=review||!!active.route?.steps.some(s=>s.operation==="approval.plan"&&s.artifactType===step?.artifactType);
-    const teamReview=!!active.route?.steps.some(s=>s.operation==="agent.review")&&step?.artifactType==="requirements";
+    const teamReview=!!step?.collectivePolicy||!!active.route?.steps.some(s=>s.operation==="agent.review")&&step?.artifactType==="requirements";
     const index=active.work.findIndex(row=>row.taskId===w.taskId);
     const priorDecision=active.work.slice(0,index<0?active.work.length:index).filter(row=>{
       const meta=row.result._sdd as Record<string,unknown>|undefined;
@@ -89,7 +89,7 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
     const validationRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="artifact.validate"&&row.state==="COMPLETE"&&
        row.inputs.artifact===originalRaw&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const receipt=(validationRow?.result._sdd as Record<string,unknown>|undefined)?.receipt as {status?:string;checks?:{ruleId?:string;status?:string;location?:string;message?:string}[]}|undefined;
-    const lastPatch=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>["agent.rework","agent.integrate"].includes(row.operation)&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
+    const lastPatch=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>["agent.rework","agent.integrate","collective.integrate"].includes(row.operation)&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const oldRaw=typeof lastPatch?.inputs.previousRevision==="string"?lastPatch.inputs.previousRevision:typeof lastPatch?.inputs.artifact==="string"?lastPatch.inputs.artifact:undefined;
     const planRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="approval.plan"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const planMeta=planRow?.result._sdd as Record<string,unknown>|undefined;
@@ -97,7 +97,8 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
   <small>{actorLabel(step,w)}</small>
   {inlineReview&&receipt&&receipt.status!=="PASS"&&<section className="artifact-document"><h3>Замечания автоматической проверки</h3><p className="notice error">Редакция не прошла проверку: {receipt.status??"не подтверждено"}</p>{Array.isArray(receipt.checks)&&receipt.checks.filter(r=>["FAIL","ERROR","NOT_RUN"].includes(r.status??"")).map((r,i)=><div className="review-remark" key={i}><strong>{r.ruleId??"Проверка"}</strong><p>{r.message}</p><small>{r.location}</small></div>)}</section>}
   {teamReview&&w.state==="PENDING"&&(review||decide)&&<TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/>}
-  {w.operation==="agent.review"&&w.state==="COMPLETE"&&<details><summary>Заключение цифрового специалиста</summary><StoredOpinion work={w}/></details>}
+  {["agent.review","collective.review"].includes(w.operation)&&w.state==="COMPLETE"&&<details><summary>Заключение цифрового специалиста</summary><StoredOpinion work={w}/></details>}
+  {!!step?.collectivePolicy&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults work={uniqueWork(active.work)} raw={originalRaw} type={step.artifactType} policy={step.collectivePolicy}/>}
   {inlineReview&&<ReviewWorkspace key={"review:"+w.taskId+"|"+w.inputSha256} raw={originalRaw} previousApproved={previousApproved} owner={review} canEdit={canEditReview} busy={busy||consultBusy}
      onSubmit={(artifact,decision,feedback)=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,artifact,decision,feedback))}/>}
   {planMeta?.approvalPlan!==undefined&&(w.operation==="approval.plan"||(w.state==="PENDING"&&(review||decide)))&&<ApprovalPlanView plan={planMeta.approvalPlan}/>}
@@ -105,7 +106,7 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
   {typeof w.result.story==="string"&&<div className="runtime-story"><strong>Фактический результат чтения</strong><pre>{w.result.story}</pre></div>}
   {typeof w.inputs.feedback==="string"&&w.inputs.feedback.trim()&&(w.operation==="agent.rework"||w.operation==="human.rework")&&<FeedbackView feedback={w.inputs.feedback}/>}
   {typeof w.result.feedback==="string"&&w.result.feedback.trim()&&w.state==="COMPLETE"&&<details><summary>Замечания согласующего</summary><FeedbackView feedback={w.result.feedback}/></details>}
-  {oldRaw&&currentRaw&&(["agent.rework","agent.integrate"].includes(w.operation)||((review||decide)&&w.state==="PENDING"))&&<ArtifactDiff before={oldRaw} after={currentRaw}/>}
+  {oldRaw&&currentRaw&&(["agent.rework","agent.integrate","collective.integrate"].includes(w.operation)||((review||decide)&&w.state==="PENDING"))&&<ArtifactDiff before={oldRaw} after={currentRaw}/>}
   {typeof w.result.artifact==="string"&&<details className="artifact-result"><summary>Открыть результат как документ</summary><ArtifactDocument raw={w.result.artifact} heading="Результат задания" status={artifactStates[active.artifacts?.find(a=>a.revision.sourceTaskId===w.taskId)?.status??""]??"Редакция процесса"}/></details>}
   {!inlineReview&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&!(editing[w.taskId]&&identity?.id===w.assignee&&review)&&<ArtifactDocument raw={form.artifact} heading={review?"Проект для ручного ревью":"Редакция на рассмотрении"} status={review?"Не утверждён":"Решение ещё не принято"}/>}
   {step?.artifactType==="requirements"&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&<OpenSpecPreview key={active.instance.id+"|"+w.taskId+"|"+w.inputSha256} connection={connection} runId={active.instance.id} taskId={w.taskId}/>}

@@ -6,7 +6,7 @@ export type Publication={id:string;draftId:string;draftVersion:number;sourceSha2
 export type Instance={id:string;publicationId:string;engineId:string;storyId:string;creator:string;state:"ACTIVE"|"ENDED"|"CANCELLED";updatedAt:string};
 export type Work={taskId:string;activityId:string;operation:string;kind:string;assignee:string;state:string;inputs:Record<string,unknown>;inputSha256:string;result:Record<string,unknown>;actor:string|null;attempts?:number;failureCode?:string|null};
 export type ArtifactRevisionView={revision:{id:string;type:string;version:number;sha256:string;author:string;sourceTaskId:string;createdAt:string};status:string;controls:{kind:string;actor:string;sequence:number;evidence:Record<string,unknown>;dependencies:Record<string,{revisionId:string;sha256:string}>}[]};
-export type RouteStep={id:string;name:string;kind:string;role:string;operation:string;artifactType:string;assignee:string};
+export type RouteStep={id:string;name:string;kind:string;role:string;operation:string;artifactType:string;assignee:string;collectivePolicy?:string};
 export type Route={steps:RouteStep[];edges:{from:string;to:string;condition:string}[]};
 export type Migration={id:string;sourcePublicationId:string;targetPublicationId:string;oldTaskId:string;newTaskId:string;legacyReviewTaskId:string;validationTaskId:string;artifactSha256:string;actor:string;reason:string;createdAt:string};
 export type MigrationPreview={sourcePublicationId:string;targetPublicationId:string;oldActivityId:string;targetActivityId:string;oldTaskId:string;reviewTaskId:string;validationTaskId:string;artifactSha256:string;kaneoTaskId:string;completedCount:number;nextRole:string;initiator:string;token:string};
@@ -42,3 +42,5 @@ export const executeMigration=(c:AuthoringConnection,id:string,preview:Migration
 export type Consultation={id:string;role:string;question:string;state:"CLAIMED"|"COMPLETE"|"UNKNOWN";answer:string;artifactSha256:string;evidence:Record<string,unknown>;createdAt:string};
 export const consultations=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Consultation[]>(c.token,workPath(c,id,task)+"/consultations?inputSha256="+encodeURIComponent(inputSha256));
 export const consult=(c:AuthoringConnection,id:string,task:string,inputSha256:string,requestId:string,question:string,targetRole?:string,teamDiscussion=false)=>api<Consultation>(c.token,workPath(c,id,task)+"/consultations",{id:requestId,inputSha256,question,targetRole,teamDiscussion});
+
+export const applyDiscussion=(c:AuthoringConnection,id:string,task:string,inputSha256:string,ownerAnswerId:string)=>api<Detail>(c.token,workPath(c,id,task)+"/consultations/apply",{inputSha256,ownerAnswerId});

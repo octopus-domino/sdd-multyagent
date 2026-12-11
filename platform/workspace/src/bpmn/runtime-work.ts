@@ -10,11 +10,20 @@ export function splitWork(rows:Work[]){
  const all=uniqueWork(rows);
  return {current:all.filter(w=>pending.has(w.state)),history:all.filter(w=>!pending.has(w.state))};
 }
+export const agentRoles=["analyst","architect","lead","developer","qa","sdet","devops","operations"];
+export function discussionRoles(raw:string|undefined){
+ if(!raw)return ["architect","qa","analyst"];
+ const [owner,reviewers,rounds,...extra]=raw.split(";");
+ const peers=reviewers?.split(",")??[];
+ if(extra.length||!["1","2"].includes(rounds)||!agentRoles.includes(owner)||!peers.length||peers.length>4||
+  new Set(peers).size!==peers.length||peers.includes(owner)||peers.some(r=>!agentRoles.includes(r)))return [];
+ return [...peers,owner];
+}
 export function activeConsultation(rows:Work[],route:Route|undefined,actor:string|undefined){
- if(!actor||!route?.steps.some(s=>s.operation==="agent.review"))return null;
+ if(!actor||!route?.steps.some(s=>s.operation==="agent.review"||s.operation==="collective.review"))return null;
  const matches=uniqueWork(rows).filter(w=>w.state==="PENDING"&&w.kind==="HUMAN"&&w.assignee===actor&&
    ["human.review","human.decide"].includes(w.operation)&&typeof w.inputs.artifact==="string")
   .map(work=>({work,step:route.steps.find(s=>s.id===work.activityId)}))
-  .filter(x=>x.step?.artifactType==="requirements"&&["analyst","architect","qa"].includes(x.step.role));
- return matches.length===1?{work:matches[0].work,role:matches[0].step!.role}:null;
+  .filter(x=>!!x.step&&(x.step.collectivePolicy?discussionRoles(x.step.collectivePolicy).length>0:x.step.artifactType==="requirements"&&["analyst","architect","qa"].includes(x.step.role)));
+ return matches.length===1?{work:matches[0].work,role:matches[0].step!.role,teamRoles:discussionRoles(matches[0].step!.collectivePolicy)}:null;
 }
