@@ -25,9 +25,9 @@ public final class BpmnMigrationCheckpoint {
         Node old=source.get(pending.activityId());
         if(!"PENDING".equals(pending.state())||pending.attempts()!=0||old==null||old.kind()!=Kind.HUMAN||
             !"HUMAN".equals(pending.kind())||!"human.decide".equals(pending.operation())||!"human.decide".equals(old.operationKey())||
-            !"analyst".equals(old.role())||!"requirements".equals(old.settings().get("artifactType"))||
-            !old.settings().getOrDefault("approvalScope","").isBlank()||!pending.activityId().endsWith("_approve_analyst")||
-            analyst==null||!analyst.equals(pending.assignee())||!pending.result().isEmpty()||!pending.inputs().keySet().equals(Set.of("artifact")))
+            !Set.of("analyst","architect").contains(old.role())||!"requirements".equals(old.settings().get("artifactType"))||
+            !old.settings().getOrDefault("approvalScope","").isBlank()||!pending.activityId().endsWith("_approve_"+old.role())||
+            analyst==null||("analyst".equals(old.role())?!analyst.equals(pending.assignee()):pending.assignee().isBlank()||analyst.equals(pending.assignee()))||!pending.result().isEmpty()||!pending.inputs().keySet().equals(Set.of("artifact")))
             throw blocked("checkpoint-not-supported");
         String material=value(pending.inputs(),"artifact");
         if(material.isBlank()||!material.equals(liveVariables.get(old.inputs().get("artifact"))))throw blocked("input-mismatch");
@@ -47,9 +47,25 @@ public final class BpmnMigrationCheckpoint {
             value(validation.result(),"receipt").isBlank())
             throw blocked("validation-not-proven");
         var done=history.stream().filter(w->"COMPLETE".equals(w.state())).toList();
-        if(done.isEmpty()||!done.getLast().taskId().equals(validation.taskId())||
-            history.stream().anyMatch(w->!"PENDING".equals(w.state())&&!"COMPLETE".equals(w.state())))
+        int validationIndex=done.indexOf(validation);
+        if(validationIndex<0||history.stream().anyMatch(w->!"PENDING".equals(w.state())&&!"COMPLETE".equals(w.state())))
             throw blocked("history-not-supported");
+        if("analyst".equals(old.role())){
+            if(validationIndex!=done.size()-1)throw blocked("history-not-supported");
+        }else{
+            // The architect checkpoint is eligible only after exactly one real analyst decision
+            // on the validated material. No subsequent write or decision may be skipped.
+            if(validationIndex!=done.size()-2)throw blocked("history-not-supported");
+            Work approval=done.getLast();Node approvalNode=source.get(approval.activityId());
+            if(approvalNode==null||!"human.decide".equals(approvalNode.operationKey())||
+                !"analyst".equals(approvalNode.role())||!"requirements".equals(approvalNode.settings().get("artifactType"))||
+                !"human.decide".equals(approval.operation())||!"HUMAN".equals(approval.kind())||
+                !analyst.equals(approval.actor())||!analyst.equals(approval.assignee())||
+                !"analyst".equals(evidence.meta(approval).path("role").asText())||
+                !"APPROVE".equals(value(approval.result(),"decision"))||!material.equals(value(approval.inputs(),"artifact"))||
+                !Workflow.hash(material).equals(evidence.meta(approval).path("artifactSha256").asText()))
+                throw blocked("analyst-approval-not-proven");
+        }
         Map<String,Object> expected=new TreeMap<>();
         String taskId="";int story=0,knowledge=0,creates=0;
         for(Work w:done){
@@ -86,7 +102,12 @@ public final class BpmnMigrationCheckpoint {
         var plans=destination.values().stream().filter(n->"approval.plan".equals(n.operationKey())&&"requirements".equals(n.settings().get("artifactType"))).toList();
         if(plans.size()!=1)throw blocked("target-not-v2");
         Node plan=plans.getFirst(),old=source.get(proof.pending().activityId());
-        if(plan.kind()!=Kind.SERVICE||destination.containsKey(old.activityId())||
+        Node corresponding=destination.get(old.activityId());
+        boolean compatibleWait="analyst".equals(old.role())?corresponding==null:
+            corresponding!=null&&"human.decide".equals(corresponding.operationKey())&&corresponding.kind()==Kind.HUMAN&&
+            old.role().equals(corresponding.role())&&old.inputs().equals(corresponding.inputs())&&old.outputs().equals(corresponding.outputs())&&
+            "requirements".equals(corresponding.settings().get("artifactType"))&&"ALL".equals(corresponding.settings().get("approvalScope"));
+        if(plan.kind()!=Kind.SERVICE||!compatibleWait||
             !plan.inputs().equals(old.inputs())||
             !BpmnReviewPlan.scopes(plan.settings().get("roleScopes"),"requirements").equals(Map.of("analyst","ALL","architect","ALL","qa","ALL","product","ALL")))
             throw blocked("target-contract");

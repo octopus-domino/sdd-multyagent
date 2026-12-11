@@ -59,6 +59,21 @@ class BpmnMigrationCheckpointTest {
         vars.put("material",MATERIAL+" ");
         assertThrows(ApiError.class,()->BpmnMigrationCheckpoint.check(mapper,nodes,history,vars,ANALYST));
     }
+    @Test void architectCheckpointRequiresActualAnalystApproval(){
+        fixture();var pending=history.removeLast();
+        Node analyst=nodes.get(pending.activityId());
+        done(analyst,Map.of("artifact",MATERIAL),Map.of("decision","APPROVE","feedback",""),meta);
+        Node architect=node("p1_approve_architect",Kind.HUMAN,"architect","human.decide",Map.of("artifact","material"),Map.of("decision","decision","feedback","feedback"),Map.of("artifactType","requirements"));
+        history.add(new Work("architect-pending",architect.activityId(),architect.operationKey(),"HUMAN","architect-reviewer","PENDING",Map.of("artifact",MATERIAL),"hash",Map.of(),null));
+        var proof=BpmnMigrationCheckpoint.check(mapper,nodes,history,vars,ANALYST);
+        assertEquals("architect-pending",proof.pending().taskId());
+        var planner=new BpmnReviewPlan(mapper,new org.sdd.orchestrator.bpmn.BpmnProductEvidence(mapper));
+        var plan=planner.plan(history,"requirements",MATERIAL,BpmnReviewPlan.scopes("analyst=ALL;architect=ALL;qa=ALL;product=ALL","requirements"),proof.review().taskId());
+        assertEquals("ARCHITECT",plan.nextRole());
+        assertEquals("APPROVED",plan.roles().getFirst().state());
+        history.remove(history.size()-2);
+        assertThrows(ApiError.class,()->BpmnMigrationCheckpoint.check(mapper,nodes,history,vars,ANALYST));
+    }
     @Test void cannotMigrateClaimedWorkOrFailedValidation(){
         fixture();
         var pending=history.removeLast();

@@ -110,6 +110,24 @@ public final class BpmnReviewPlan {
         }catch(ApiError invalid){return false;}
         return false;
     }
+    /** Journal names the exact legacy review, not a generic permission to reuse legacy decisions. */
+    private boolean legacyAnalystDecision(List<Work> history,Work decision,int index,String material,String reviewId){
+        Work review=history.get(evidence.currentIndex(history,"requirements",material));
+        if(!reviewId.equals(review.taskId())||!"human.review".equals(review.operation())||!"HUMAN".equals(review.kind())||
+            !"analyst".equals(evidence.meta(review).path("role").asText())||
+            !"APPROVE".equals(value(review.result(),"decision"))||
+            !material.equals(value(review.result(),"artifact"))||
+            !Workflow.hash(material).equals(evidence.meta(review).path("artifactSha256").asText())||
+            review.actor()==null||!review.actor().equals(review.assignee())||!review.actor().equals(decision.actor()))return false;
+        int reviewIndex=history.indexOf(review);
+        if("human.review".equals(decision.operation()))return reviewIndex==index;
+        if(!"human.decide".equals(decision.operation())||index<=reviewIndex)return false;
+        // An already completed formal approval must follow the exact review and its validation.
+        try{
+            Work validated=evidence.validation(history.subList(0,index),"requirements",material);
+            return history.indexOf(validated)>reviewIndex;
+        }catch(ApiError rejected){return false;}
+    }
     public Plan plan(List<Work> history,String type,String material,Map<String,String> scopes){
         return plan(history,type,material,scopes,"");
     }
@@ -158,13 +176,14 @@ public final class BpmnReviewPlan {
                         if(!approvedActors.add(actor))throw invalid();
                         state=previous.equals(material)?"APPROVED":"CARRIED";
                     }else state="CHANGED";
-                }else if(!legacyReviewTaskId.isBlank()&&legacyReviewTaskId.equals(w.taskId())&&
+                }else if(!legacyReviewTaskId.isBlank()&&
                     "requirements".equals(type)&&"analyst".equals(role)&&"ALL".equals(scope)&&
-                    "human.review".equals(w.operation())&&"HUMAN".equals(w.kind())&&
+                    Set.of("human.review","human.decide").contains(w.operation())&&"HUMAN".equals(w.kind())&&
                     "APPROVE".equals(value(w.result(),"decision"))&&material.equals(previous)&&
                     meta.path("approvalScope").asText("").isBlank()&&Workflow.hash(material).equals(meta.path("artifactSha256").asText())&&
                     w.actor()!=null&&w.actor().equals(w.assignee())&&
-                    history.get(evidence.currentIndex(history,type,material)).taskId().equals(w.taskId())&&
+                    history.get(evidence.currentIndex(history,type,material)).taskId().equals(legacyReviewTaskId)&&
+                    legacyAnalystDecision(history,w,index,material,legacyReviewTaskId)&&
                     checkedDecision(history,index,type,material)){
                     if(!approvedActors.add(w.actor()))throw invalid();
                     source=w.taskId();actor=w.actor();retained.addAll(current.keySet());pending.clear();state="APPROVED";

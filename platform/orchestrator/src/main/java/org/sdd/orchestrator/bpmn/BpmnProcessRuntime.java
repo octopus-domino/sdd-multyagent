@@ -548,6 +548,9 @@ public class BpmnProcessRuntime {
             throw BpmnMigrationCheckpoint.blocked("engine-state");
         var proof=BpmnMigrationCheckpoint.check(mapper,source.nodes(),history,runtime.getVariables(row.engineId()),product.assignments().get("analyst"));
         activeTask(row,proof.pending(),source);
+        Node pendingNode=source.nodes().get(proof.pending().activityId());
+        if(!Objects.equals(product.assignments().get(pendingNode.role()),proof.pending().assignee()))
+            throw BpmnMigrationCheckpoint.blocked("engine-binding");
         if(!current.getFirst().getId().equals(proof.pending().taskId())||
             !row.storyId().equals(proof.variables().get(DraftProcessCompiler.variable("storyId")))||
             !team.equals(proof.variables().get(DraftProcessCompiler.variable("team"))))
@@ -575,7 +578,8 @@ public class BpmnProcessRuntime {
         var plan=new BpmnReviewPlan(mapper,evidence).plan(history,"requirements",material,
             BpmnReviewPlan.scopes(destination.settings().get("roleScopes"),"requirements"),proof.review().taskId());
         if(Set.of("ANALYST","COMPLETE").contains(plan.nextRole())||plan.roles().stream().noneMatch(r->"analyst".equals(r.role())&&
-            "APPROVED".equals(r.state())&&proof.review().taskId().equals(r.sourceTaskId())))
+            "APPROVED".equals(r.state())&&history.stream().anyMatch(w->w.taskId().equals(r.sourceTaskId())&&
+                ("human.review".equals(w.operation())||"human.decide".equals(w.operation())))))
             throw BpmnMigrationCheckpoint.blocked("legacy-review-not-reusable");
         int completed=(int)history.stream().filter(w->"COMPLETE".equals(w.state())).count();
         String token=Workflow.hash(encode(List.of(row.id(),row.engineId(),source.publication().id(),source.publication().compiledSha256(),
