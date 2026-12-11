@@ -1,0 +1,230 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.ProxySelector;
+import java.net.URLEncoder;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.*;
+import org.sdd.common.*;
+import org.sdd.orchestrator.Workflow;
+
+/** Real Git data / PR API, restricted to an explicitly admitted synthetic repository. No merge or delete operation. */
+public final class BpmnGitHubExecutor {
+    public enum Acceptance { REVIEW, MERGE }
+    public record Config(String repository,long repositoryId,String baseBranch,String baseSha,Set<String> reviewers,Acceptance acceptance){
+        public Config{
+            if(repository==null||!repository.matches("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")||repositoryId<=0||
+                baseBranch==null||!baseBranch.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")||!sha(baseSha)||acceptance==null)
+                throw new IllegalArgumentException("Invalid GitHub admission");
+            reviewers=Set.copyOf(reviewers);
+            if(reviewers.isEmpty()||reviewers.size()>10||reviewers.stream().anyMatch(x->!x.matches("[A-Za-z0-9-]{1,39}")))throw new IllegalArgumentException("GitHub reviewers required");
+        }
+    }
+    public record Checkout(String repository,String branch,String headSha){}
+    public record Pull(int number,String url,String headSha){}
+    public record Review(String decision,String feedback,String headSha){}
+    private final Config config;private final String token;private final ObjectMapper mapper;private final String trustedPom;
+    private final HttpClient http=HttpClient.newBuilder().proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
+    private final String base;
+    public BpmnGitHubExecutor(Config config,String token,ObjectMapper mapper,String trustedPom){
+        this.config=config;this.token=token;this.mapper=mapper;this.trustedPom=trustedPom;base="https://api.github.com/repos/"+config.repository();
+        if(token==null||!token.matches("[!-~]{20,1024}")||trustedPom==null||trustedPom.isBlank()||trustedPom.length()>12000)
+            throw new IllegalArgumentException("GitHub credential/build policy missing");
+    }
+    static boolean sha(String value){return value!=null&&value.matches("[a-f0-9]{40}");}
+    private static String hash(JsonNode row){String s=row.path("sha").asText();if(!sha(s))throw ApiError.unavailable("bpmn-git-sha");return s;}
+    private String enc(String value){return URLEncoder.encode(value,StandardCharsets.UTF_8);}
+    private JsonNode request(String method,String path,JsonNode body,boolean optional404){
+        if(!path.isEmpty()&&!path.startsWith("/")||path.contains("..")||path.contains("#")||path.contains("\\"))throw ApiError.invalid("bpmn-git-path");
+        try{
+            var b=HttpRequest.newBuilder(URI.create(base+path)).timeout(Duration.ofSeconds(25))
+                .header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28")
+                .header("Authorization","Bearer "+token).header("User-Agent","SDD-local-synthetic");
+            if(body==null)b.method(method,HttpRequest.BodyPublishers.noBody());else b.header("Content-Type","application/json").method(method,HttpRequest.BodyPublishers.ofString(body.toString()));
+            var response=http.send(b.build(),HttpResponse.BodyHandlers.ofInputStream());
+            try(InputStream in=response.body()){
+                byte[] raw=in.readNBytes(2097153);
+                if(response.statusCode()==404&&optional404)return null;
+                if(response.statusCode()<200||response.statusCode()>=300||raw.length>2097152)throw ApiError.unavailable("bpmn-git-request-unconfirmed");
+                JsonNode result=mapper.readTree(raw);if(result==null)throw ApiError.unavailable("bpmn-git-response");return result;
+            }
+        }catch(InterruptedException e){Thread.currentThread().interrupt();throw ApiError.unavailable("bpmn-git-interrupted");}
+        catch(java.io.IOException e){throw ApiError.unavailable("bpmn-git-request-unconfirmed");}
+    }
+    private JsonNode get(String path){return request("GET",path,null,false);}
+    private JsonNode post(String path,JsonNode data){return request("POST",path,data,false);}
+    public void verifyRepository(){
+        JsonNode repo=get("");
+        if(repo.path("id").asLong(-1)!=config.repositoryId()||!config.repository().equalsIgnoreCase(repo.path("full_name").asText())
+                ||!repo.path("private").asBoolean(false)||repo.path("archived").asBoolean(false))
+            throw ApiError.invalid("bpmn-git-repository-not-admitted");
+    }
+    private String branch(UUID run){return "sdd/"+run.toString();}
+    private String ref(String branch,boolean optional){
+        var value=request("GET","/git/ref/heads/"+branch,null,optional);
+        if(value==null)return null;
+        if(!("refs/heads/"+branch).equals(value.path("ref").asText()))throw ApiError.unavailable("bpmn-git-ref");
+        return hash(value.path("object"));
+    }
+    public Checkout checkout(UUID run,String requestedBase){
+        verifyRepository();
+        if(!config.baseSha().equals(requestedBase)||!requestedBase.equals(ref(config.baseBranch(),false)))throw ApiError.invalid("bpmn-git-base-changed");
+        String branch=branch(run),head=ref(branch,true);
+        if(head==null){
+            post("/git/refs",mapper.createObjectNode().put("ref","refs/heads/"+branch).put("sha",requestedBase));
+            head=ref(branch,false);
+        }
+        if(!requestedBase.equals(head))throw ApiError.invalid("bpmn-git-branch-exists");
+        return new Checkout(config.repository(),branch,head);
+    }
+    private static boolean sourcePath(String path){return path!=null&&path.length()<=160&&path.matches("src/(main|test)/java/([A-Za-z0-9][A-Za-z0-9_.-]{0,79}/)*[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\\.java");}
+    private Map<String,String> artifacts(String changes,String tests){
+        try{
+            Map<String,String> files=new TreeMap<>();Set<String> folded=new HashSet<>();
+            for(var item:List.of(Map.entry("code",changes),Map.entry("automated-tests",tests))){
+                JsonNode a=mapper.readTree(item.getValue());
+                if(!item.getKey().equals(a.path("stepId").asText())||!a.path("files").isObject()||a.path("files").isEmpty())throw ApiError.invalid("bpmn-git-artifact");
+                var iter=a.path("files").fields();while(iter.hasNext()){
+                    var file=iter.next();String name=file.getKey();
+                    String prefix=item.getKey().equals("code")?"src/main/java/":"src/test/java/";
+                    if(!sourcePath(name)||!name.startsWith(prefix)||!file.getValue().isTextual()||file.getValue().asText().isBlank()||
+                        Input.utf8Bytes(file.getValue().asText())>32768||!folded.add(name.toLowerCase(Locale.ROOT)))throw ApiError.invalid("bpmn-git-file");
+                    Input.rejectKeyMaterial(file.getValue().asText());files.put(name,file.getValue().asText());
+                }
+            }
+            files.put("pom.xml",trustedPom);
+            if(files.size()>32||files.values().stream().mapToInt(Input::utf8Bytes).sum()>160000)throw ApiError.invalid("bpmn-git-file-limit");
+            return files;
+        }catch(java.io.IOException invalid){throw ApiError.invalid("bpmn-git-artifact");}
+    }
+    private JsonNode tree(String commit){
+        if(!sha(commit))throw ApiError.invalid("bpmn-git-sha");
+        JsonNode row=get("/git/commits/"+commit);
+        if(!commit.equals(row.path("sha").asText()))throw ApiError.unavailable("bpmn-git-commit-readback");
+        String tree=hash(row.path("tree"));
+        JsonNode data=get("/git/trees/"+tree+"?recursive=1");
+        if(!tree.equals(data.path("sha").asText())||data.path("truncated").asBoolean(true)||!data.path("tree").isArray()||data.path("tree").size()>500)
+            throw ApiError.unavailable("bpmn-git-tree-incomplete");
+        return data;
+    }
+    private void verifyDedicatedBase(){
+        for(JsonNode entry:tree(config.baseSha()).path("tree")){
+            String path=entry.path("path").asText();
+            if(path.equals("src")||path.startsWith("src/")||path.equals("pom.xml"))
+                throw ApiError.invalid("bpmn-git-base-not-empty");
+        }
+    }
+    public String commit(UUID run,UUID operation,String branch,String expectedHead,String changes,String tests){
+        verifyRepository();verifyDedicatedBase();
+        if(!branch(run).equals(branch)||!sha(expectedHead)||!expectedHead.equals(ref(branch,false)))throw ApiError.invalid("bpmn-git-head-changed");
+        Map<String,String> files=artifacts(changes,tests);
+        JsonNode current=tree(expectedHead);
+        ObjectNode treeRequest=mapper.createObjectNode().put("base_tree",hash(current));
+        var entries=treeRequest.putArray("tree");
+        for(var entry:current.path("tree")){
+            String path=entry.path("path").asText();
+            if(sourcePath(path)&&!files.containsKey(path))entries.addObject().put("path",path).put("mode","100644").put("type","blob").putNull("sha");
+        }
+        files.forEach((name,content)->entries.addObject().put("path",name).put("mode","100644").put("type","blob").put("content",content));
+        String nextTree=hash(post("/git/trees",treeRequest));
+        var commitRequest=mapper.createObjectNode().put("message","SDD "+run+" / "+operation).put("tree",nextTree);
+        commitRequest.putArray("parents").add(expectedHead);
+        String next=hash(post("/git/commits",commitRequest));
+        request("PATCH","/git/refs/heads/"+branch,mapper.createObjectNode().put("sha",next).put("force",false),false);
+        if(!next.equals(ref(branch,false)))throw ApiError.unavailable("bpmn-git-ref-readback");
+        if(!files.equals(readFiles(next)))throw ApiError.unavailable("bpmn-git-content-readback");
+        return next;
+    }
+    /** Exact files for the admitted commit, not a local mutable checkout. */
+    public Map<String,String> readFiles(String commit){
+        Map<String,String> files=new TreeMap<>();
+        for(var entry:tree(commit).path("tree")){
+            String path=entry.path("path").asText();
+            if(!sourcePath(path)&&!path.equals("pom.xml")){
+                if(path.startsWith("src/")&&!"tree".equals(entry.path("type").asText()))throw ApiError.invalid("bpmn-git-unexpected-source");
+                continue;
+            }
+            if(!"blob".equals(entry.path("type").asText())||!"100644".equals(entry.path("mode").asText()))throw ApiError.invalid("bpmn-git-file-mode");
+            String id=hash(entry);JsonNode blob=get("/git/blobs/"+id);
+            if(!id.equals(blob.path("sha").asText())||!"base64".equals(blob.path("encoding").asText()))throw ApiError.unavailable("bpmn-git-blob");
+            byte[] data;
+            try{data=Base64.getMimeDecoder().decode(blob.path("content").asText());}catch(IllegalArgumentException ex){throw ApiError.unavailable("bpmn-git-blob");}
+            if(data.length>32768||data.length!=blob.path("size").asInt(-1))throw ApiError.invalid("bpmn-git-file-limit");
+            String text=new String(data,StandardCharsets.UTF_8);
+            if(!Arrays.equals(data,text.getBytes(StandardCharsets.UTF_8)))throw ApiError.invalid("bpmn-git-file-encoding");
+            files.put(path,text);
+        }
+        if(!trustedPom.equals(files.get("pom.xml"))||files.size()>32||files.values().stream().mapToInt(Input::utf8Bytes).sum()>160000||
+                files.keySet().stream().noneMatch(x->x.startsWith("src/main/java/"))||files.keySet().stream().noneMatch(x->x.startsWith("src/test/java/")))
+            throw ApiError.invalid("bpmn-git-build-policy");
+        return Map.copyOf(files);
+    }
+    private JsonNode pr(UUID run,int number,String head){
+        if(number<=0||!sha(head))throw ApiError.invalid("bpmn-git-pr");
+        JsonNode row=get("/pulls/"+number);
+        if(row.path("number").asInt(-1)!=number||row.path("head").path("repo").path("id").asLong(-1)!=config.repositoryId()
+            ||row.path("base").path("repo").path("id").asLong(-1)!=config.repositoryId()||!branch(run).equals(row.path("head").path("ref").asText())
+            ||!config.baseBranch().equals(row.path("base").path("ref").asText())||!head.equals(row.path("head").path("sha").asText()))
+            throw ApiError.invalid("bpmn-git-pr-head-changed");
+        return row;
+    }
+    public Pull upsert(UUID run,String taskId,String branch,String head){
+        verifyRepository();Input.identifier(taskId);
+        if(!branch(run).equals(branch)||!head.equals(ref(branch,false)))throw ApiError.invalid("bpmn-git-head-changed");
+        String owner=config.repository().split("/")[0];
+        JsonNode list=get("/pulls?state=all&head="+enc(owner+":"+branch)+"&base="+enc(config.baseBranch())+"&per_page=100");
+        if(!list.isArray()||list.size()>1)throw ApiError.unavailable("bpmn-git-pr-ambiguous");
+        int number;
+        if(list.isEmpty()){
+            var body=mapper.createObjectNode().put("title","SDD: "+taskId).put("head",branch).put("base",config.baseBranch())
+                .put("body","SDD-RUN:"+run+"\nKaneo: "+taskId);
+            number=post("/pulls",body).path("number").asInt(-1);
+        }else number=list.get(0).path("number").asInt(-1);
+        JsonNode row=pr(run,number,head);
+        if(!"open".equals(row.path("state").asText())||!row.path("body").asText("").contains("SDD-RUN:"+run))throw ApiError.invalid("bpmn-git-pr-not-open");
+        return new Pull(number,"https://github.com/"+config.repository()+"/pull/"+number,head);
+    }
+    private List<JsonNode> pages(String path){
+        List<JsonNode> rows=new ArrayList<>();
+        for(int p=1;p<=10;p++){
+            JsonNode batch=get(path+(path.contains("?")?"&":"?")+"per_page=100&page="+p);
+            if(!batch.isArray())throw ApiError.unavailable("bpmn-git-list");
+            batch.forEach(rows::add);if(batch.size()<100)return List.copyOf(rows);
+        }throw ApiError.unavailable("bpmn-git-list-incomplete");
+    }
+    public Review review(UUID run,int number,String head){
+        verifyRepository();JsonNode pr=pr(run,number,head);
+        String author=pr.path("user").path("login").asText("");
+        Map<String,JsonNode> latest=new HashMap<>();
+        for(var review:pages("/pulls/"+number+"/reviews")){
+            String reviewer=review.path("user").path("login").asText("");
+            if(reviewer.equalsIgnoreCase(author)||!config.reviewers().contains(reviewer)||!head.equals(review.path("commit_id").asText()))continue;
+            String state=review.path("state").asText();
+            if(!Set.of("APPROVED","CHANGES_REQUESTED","DISMISSED").contains(state))continue;
+            var old=latest.get(reviewer);
+            if(old==null||review.path("id").asLong()>old.path("id").asLong())latest.put(reviewer,review);
+        }
+        List<JsonNode> rejected=latest.values().stream().filter(x->"CHANGES_REQUESTED".equals(x.path("state").asText())).toList();
+        if(!rejected.isEmpty()){
+            Set<Long> reviewIds=new HashSet<>();StringBuilder feedback=new StringBuilder();
+            for(var row:rejected){reviewIds.add(row.path("id").asLong());feedback.append(row.path("body").asText("")).append('\n');}
+            for(var comment:pages("/pulls/"+number+"/comments"))if(reviewIds.contains(comment.path("pull_request_review_id").asLong()))
+                feedback.append(comment.path("path").asText()).append(':').append(comment.path("line").asText()).append(' ').append(comment.path("body").asText()).append('\n');
+            String result=feedback.toString().strip();if(result.isBlank())result="GitHub: запрошены изменения; откройте PR.";
+            if(result.length()>8000)throw ApiError.invalid("bpmn-git-feedback-limit");
+            return new Review("REWORK",result,head);
+        }
+        boolean all=config.reviewers().stream().allMatch(name->latest.containsKey(name)&&"APPROVED".equals(latest.get(name).path("state").asText()));
+        if(!all)return new Review("WAITING","Ожидаются независимые решения по текущему коммиту.",head);
+        if(config.acceptance()==Acceptance.MERGE&&!pr.path("merged").asBoolean(false))return new Review("WAITING","Ожидается ручное слияние PR.",head);
+        if(config.acceptance()==Acceptance.MERGE&&!sha(pr.path("merge_commit_sha").asText()))throw ApiError.unavailable("bpmn-git-merge-evidence");
+        if(!"open".equals(pr.path("state").asText())&&!pr.path("merged").asBoolean(false))return new Review("WAITING","PR закрыт без подтверждённого слияния.",head);
+        return new Review("APPROVE","GitHub: независимые решения по "+head+" подтверждены.",head);
+    }
+}
