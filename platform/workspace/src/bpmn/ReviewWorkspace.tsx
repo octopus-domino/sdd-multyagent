@@ -1,4 +1,4 @@
-import {useState,type ReactNode} from "react";
+import {useId,useState,type ReactNode} from "react";
 import {SafeMarkdown} from "../Artifacts";
 import {ArtifactDiff} from "./ArtifactReview";
 import {parseArtifact,requirementGroups,addCriterion,addTypedNode,editNodeFields,documentDiff,reviewEditIssue,
@@ -22,6 +22,7 @@ function NodeEditor({node,doc,disabled,change}:{node:ArtifactNode;doc:Doc;disabl
 }
 
 export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;owner:boolean;canEdit:boolean;busy:boolean;onSubmit:(artifact:string,decision:string,feedback:string)=>void}){
+ const editorId=useId();
  const [draft,setDraft]=useState(raw),[expanded,setExpanded]=useState<string[]>([]),[remarks,setRemarks]=useState<Record<string,string>>({}),[note,setNote]=useState("");
  const base=parseArtifact(raw),doc=parseArtifact(draft);
  if(!base||!doc)return <p className="notice error">Не удалось открыть документ для структурированного ревью.</p>;
@@ -31,7 +32,8 @@ export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;ow
  const hasRemarks=comments.length>0,readyRemarks=hasRemarks&&validFeedback(feedback,base);
  const issue=changed?reviewEditIssue(doc,draft):"";
  const change=(next:Doc)=>setDraft(JSON.stringify(next));
- const addNode=()=>{const next=addTypedNode(doc);const ids=next.nodes.filter(n=>!doc.nodes.some(p=>p.id===n.id)).map(n=>n.id);change(next);setExpanded(old=>[...old,...ids]);};
+ const reveal=(id:string)=>requestAnimationFrame(()=>document.getElementById(editorId+"-"+id)?.scrollIntoView({block:"center",behavior:"smooth"}));
+ const addNode=()=>{const next=addTypedNode(doc);const ids=next.nodes.filter(n=>!doc.nodes.some(p=>p.id===n.id)).map(n=>n.id);change(next);setExpanded(old=>[...old,...ids]);if(ids.length)reveal(ids[0]);};
  const addButton=(className?:string)=><button type="button" className={className} disabled={busy||doc.nodes.length>(doc.stepId==="requirements"?28:29)} onClick={addNode}>{doc.stepId==="requirements"?"＋ Добавить требование и критерий":"＋ Добавить инженерный пункт"}</button>;
  const toggle=(id:string)=>setExpanded(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
  const beginRemark=(target:string)=>setRemarks(old=>Object.hasOwn(old,target)?old:{...old,[target]:""});
@@ -60,13 +62,13 @@ export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;ow
  const nodeView=(node:ArtifactNode,number?:string)=>{
   const original=base.nodes.some(n=>n.id===node.id),editing=expanded.includes(node.id);
   const added=!original,modified=changes.some(c=>c.target===node.id);
-  return <section className={"review-node"+(modified?" review-modified":"")} key={node.id}>
+  return <section className={"review-node"+(modified?" review-modified":"")} key={node.id} id={editorId+"-"+node.id}>
    <div className="artifact-node-head"><strong>{number?number+". ":""}{node.title||"Новый пункт"}</strong><small>{labels[node.kind]??node.kind} · {node.id}{added?" · новый":modified?" · изменён":""}</small></div>
    {editing?<NodeEditor node={node} doc={doc} disabled={busy} change={patch=>change(editNodeFields(doc,node.id,patch))}/>:<>
     <SafeMarkdown content={node.statement}/>{node.links.length>0&&<small>Связи: {node.links.join(", ")}</small>}
     {node.operationId&&<p className="tiny">operationId: {node.operationId}</p>}{node.file&&<p className="tiny">Файл: {node.file}</p>}
    </>}
-   {actions(node.id,original,node.kind==="REQUIREMENT"&&canEdit&&doc.stepId==="requirements"?<button type="button" disabled={busy||doc.nodes.length>=30} onClick={()=>{const next=addCriterion(doc,node.id);change(next);setExpanded(old=>[...old,next.nodes.at(-1)!.id]);}}>＋ Критерий</button>:null)}
+   {actions(node.id,original,node.kind==="REQUIREMENT"&&canEdit&&doc.stepId==="requirements"?<button type="button" disabled={busy||doc.nodes.length>=30} onClick={()=>{const next=addCriterion(doc,node.id);change(next);setExpanded(old=>[...old,next.nodes.at(-1)!.id]);reveal(next.nodes.at(-1)!.id);}}>＋ Критерий</button>:null)}
    {remarkForm(node.id)}
    {added&&canEdit&&<button type="button" disabled={busy} onClick={()=>{const ids=new Set([node.id,...doc.nodes.filter(n=>n.kind==="CRITERION"&&!base.nodes.some(b=>b.id===n.id)&&n.links.includes(node.id)).map(n=>n.id)]);change({...doc,nodes:doc.nodes.filter(n=>!ids.has(n.id))});setExpanded(old=>old.filter(id=>!ids.has(id)));}}>Убрать новый пункт</button>}
   </section>;

@@ -63,10 +63,10 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
     const inlineReview=w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&(review||decide)&&
         !!parseArtifact(originalRaw)&&parseArtifact(originalRaw)?.stepId===step?.artifactType;
     const canEditReview=review||!!active.route?.steps.some(s=>s.operation==="approval.plan"&&s.artifactType===step?.artifactType);
+    const index=active.work.findIndex(row=>row.taskId===w.taskId);
     const validationRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="artifact.validate"&&row.state==="COMPLETE"&&
        row.inputs.artifact===originalRaw&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const receipt=(validationRow?.result._sdd as Record<string,unknown>|undefined)?.receipt as {status?:string;checks?:{ruleId?:string;status?:string;location?:string;message?:string}[]}|undefined;
-    const index=active.work.findIndex(row=>row.taskId===w.taskId);
     const lastPatch=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="agent.rework"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const oldRaw=typeof lastPatch?.inputs.previousRevision==="string"?lastPatch.inputs.previousRevision:undefined;
     const planRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="approval.plan"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
