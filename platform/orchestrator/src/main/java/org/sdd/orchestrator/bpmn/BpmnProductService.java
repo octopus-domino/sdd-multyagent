@@ -278,6 +278,7 @@ public final class BpmnProductService {
                     if(pin.revision().equals(m.path("modelRevision").asText())&&pin.sha256().equals(m.path("modelSha256").asText())&&
                         ctx.contextId().toString().equals(m.path("contextId").asText())&&roleRegistry.role(n.role()).contractSha256().equals(m.path("roleSha256").asText())){
                         Map<String,Object> meta=new LinkedHashMap<>(decodeOpinionMeta(prior));
+                        meta.remove("agentRetryHistory");
                         meta.put("reusedOpinionTaskId",prior.taskId());
                         return result(Map.of("opinion",prior.result().get("opinion")),meta);
                     }

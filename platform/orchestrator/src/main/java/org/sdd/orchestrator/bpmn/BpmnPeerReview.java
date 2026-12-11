@@ -86,10 +86,12 @@ public final class BpmnPeerReview {
             }
         }
         List<BpmnReviewFeedback.Remark> result=new ArrayList<>();
-        int length=0;
         for(var e:grouped.entrySet()){
-            if(length+e.getValue().length()>4700)break;
-            result.add(new BpmnReviewFeedback.Remark(e.getKey(),e.getValue().toString()));length+=e.getValue().length();
+            var item=new BpmnReviewFeedback.Remark(e.getKey(),e.getValue().toString());
+            var proposed=new ArrayList<>(result);proposed.add(item);
+            var raw=mapper.createObjectNode().put("schemaVersion","sdd-review-1");
+            raw.set("remarks",mapper.valueToTree(proposed));
+            if(raw.toString().length()<=5500)result.add(item);
         }
         return List.copyOf(result);
     }

@@ -36,7 +36,16 @@ public final class BpmnProductRuntimeSupport {
                         if("human.decide".equals(node.operationKey()))present.add(node.role());
                     }
                 }else{
-                    var scopes=BpmnReviewPlan.scopes(plans.getFirst().settings().get("roleScopes"),type);
+                    Node approval=plans.getFirst();
+                    var scopes=BpmnReviewPlan.scopes(approval.settings().get("roleScopes"),type);
+                    if("REQUIRED".equals(approval.settings().get("teamReview"))){
+                        String material=approval.inputs().get("artifact");
+                        var reviews=compiled.nodes().values().stream().filter(n->"agent.review".equals(n.operationKey())&&type.equals(n.settings().get("artifactType"))&&material.equals(n.inputs().get("artifact"))).toList();
+                        if(reviews.size()!=2||!reviews.stream().map(Node::role).collect(java.util.stream.Collectors.toSet()).equals(BpmnPeerReview.ROLES)||
+                            compiled.nodes().values().stream().filter(n->"review.plan".equals(n.operationKey())&&type.equals(n.settings().get("artifactType"))&&material.equals(n.inputs().get("artifact"))).count()!=1||
+                            compiled.nodes().values().stream().filter(n->"agent.integrate".equals(n.operationKey())&&type.equals(n.settings().get("artifactType"))&&material.equals(n.inputs().get("artifact"))&&material.equals(n.outputs().get("artifact"))).count()!=1)
+                            throw new IllegalArgumentException("missing independent team review controls");
+                    }
                     for(Node node:compiled.nodes().values())if(type.equals(node.settings().get("artifactType"))&&Set.of("human.review","human.decide").contains(node.operationKey())){
                         String scope=node.settings().getOrDefault("approvalScope","");
                         if(scope.isBlank())continue; // e.g. an independent sandbox-failure decision, not a reusable approval
