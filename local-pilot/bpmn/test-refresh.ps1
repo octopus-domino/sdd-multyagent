@@ -80,3 +80,34 @@ try {
         Remove-Item $root -Force -Recurse
     }
 }
+
+# Simulate Windows process snapshots without stopping any services.
+& {
+    $oldRoot=$env:SystemRoot
+    try {
+        $env:SystemRoot='C:\Windows'
+        $adapter=[pscustomobject]@{Id=42;HasExited=$false}
+        $console=[pscustomobject]@{Name='conhost.exe';ProcessId=43;ExecutablePath='C:\WINDOWS\system32\conhost.exe'}
+        $cli=[pscustomobject]@{Name='node.exe';ProcessId=44;ExecutablePath='C:\Tools\node.exe'}
+        $samples=New-Object System.Collections.Queue
+        function Get-CimInstance($ClassName,$Filter,$ErrorAction) {
+            if ($Filter -ne 'ParentProcessId=42') {throw 'Wrong parent.'}
+            $samples.Dequeue()
+        }
+        function Start-Sleep($Seconds) {}
+        $samples.Enqueue(@($console,$cli))
+        $samples.Enqueue($console)
+        Wait-AdapterIdle $adapter
+        if ($samples.Count) {throw 'CLI did not drain.'}
+        $samples.Enqueue($cli)
+        try {Wait-AdapterIdle $adapter 0;throw 'Missed active call.'}
+        catch {if ("$_" -notmatch 'node.exe .*PID 44'){throw}}
+        foreach ($path in @('C:\Other\conhost.exe','')) {
+            $console.ExecutablePath=$path
+            $samples.Enqueue($console)
+            Assert-Fails {Wait-AdapterIdle $adapter 0}
+            if ($samples.Count) {throw 'Missing process check.'}
+        }
+        Write-Host 'PASS: console path, draining CLI, active call and unknown child.'
+    } finally {$env:SystemRoot=$oldRoot}
+}

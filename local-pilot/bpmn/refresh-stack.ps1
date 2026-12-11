@@ -62,6 +62,32 @@ function Get-PilotListener([int[]]$Ports,[string]$Name,[string[]]$Patterns) {
     } catch { $handle.Dispose();throw }
 }
 
+function Wait-AdapterIdle($Adapter, [int]$TimeoutSeconds=150) {
+    # Allow the 120s Codex call and process cleanup to finish before probing.
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    $previous=''
+    do {
+        if ($Adapter.HasExited) {throw 'Adapter exited during refresh. Check port 8090.'}
+        $children=@(Get-CimInstance Win32_Process -Filter ("ParentProcessId="+$Adapter.Id) -ErrorAction Stop |
+            Where-Object {
+                # A Windows console host can live for the entire adapter lifetime.
+                # Missing or unverified executable paths must still block shutdown.
+                !($_.Name -ieq 'conhost.exe' -and $env:SystemRoot -and
+                  $_.ExecutablePath -ieq ($env:SystemRoot+'\System32\conhost.exe'))
+            })
+        if (!$children.Count) {return}
+        $details=($children | ForEach-Object {"$($_.Name) (PID $($_.ProcessId))"}) -join ', '
+        if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
+            throw "Adapter PID $($Adapter.Id) still busy after $TimeoutSeconds seconds: $details. No child was stopped."
+        }
+        if ($previous -ne $details) {
+            Write-Host "Waiting up to $TimeoutSeconds seconds for adapter PID $($Adapter.Id): $details"
+            $previous=$details
+        }
+        Start-Sleep -Seconds 2
+    } while ($true)
+}
+
 function Assert-AdapterIdentity {
     $probe=Request-Local 'http://127.0.0.1:8090/v1/chat/completions' 'POST' $env:SDD_CODEX_ADAPTER_TOKEN '{}'
     if ($probe.Code -ne 400 -or $probe.Json.code -cne 'unsupported-profile') {throw 'Adapter identity check failed.'}
@@ -109,8 +135,8 @@ function Restart-PilotComponents([string]$Root,[string]$Stage,[string]$Path,[str
         $gateway=Get-PilotListener @(8088,8188) 'java.exe' @([regex]::Escape($gatewayJar),[regex]::Escape($cfg))
         $adapter=Get-PilotListener @(8090) 'python.exe' @('(?i)(?:^|[\s"\\/])local-pilot[\\/]codex-adapter[\\/]adapter\.py"?(?:\s|$)')
         if ($adapter) {
+            Wait-AdapterIdle $adapter
             Assert-AdapterIdentity
-            if (Get-CimInstance Win32_Process -Filter ("ParentProcessId="+$adapter.Id)) {throw 'Codex Adapter still has a child process.'}
         }
         if ($gateway) {
             $catalog=Request-Local 'http://127.0.0.1:8088/v1/models' 'GET' $env:SDD_GATEWAY_CHAT_TOKEN
@@ -118,8 +144,10 @@ function Restart-PilotComponents([string]$Root,[string]$Stage,[string]$Path,[str
         }
         if ((Get-FileHash -LiteralPath $Path).Hash -cne $OriginalHash -or (git rev-parse HEAD).Trim() -cne $Commit) {throw 'Input changed during build.'}
         Assert-RefreshIdle
+        if ($adapter) {Wait-AdapterIdle $adapter -TimeoutSeconds 0}
         & (Join-Path $PSScriptRoot 'stop-bpmn-pilot.ps1') -ConfirmStop
         Assert-RefreshIdle
+        if ($adapter) {Wait-AdapterIdle $adapter -TimeoutSeconds 0}
         foreach ($service in @($gateway,$adapter)) {
             if ($null -eq $service) {continue}
             if (!$service.HasExited) {$service.Kill()}
