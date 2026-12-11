@@ -1,0 +1,411 @@
+import { ProjectSummary } from "./ProjectSummary";
+import { useEffect, useState } from "react";
+import { errorText } from "../api";
+import { roleNames } from "../view-model";
+import { listDrafts, type AuthoringConnection } from "./authoring-api";
+import * as R from "./runtime-api";
+import * as P from "./project-api";
+import RuntimePanel from "./RuntimePanel";
+import "./projects.css";
+
+export default function ProjectWorkspace({
+  connection: c,
+  onClose,
+}: {
+  connection: AuthoringConnection;
+  onClose: () => void;
+}) {
+  const [data, setData] = useState<P.Catalog>(),
+    [boards, setBoards] = useState<R.Project[]>([]),
+    [pubs, setPubs] = useState<R.Publication[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({}),
+    [err, setErr] = useState(""),
+    [loading, setLoading] = useState(true);
+  const [edit, setEdit] = useState<P.Revision>(),
+    [run, setRun] = useState<P.Revision>(),
+    [history, setHistory] = useState<P.Revision[]>([]);
+  const [reload, setReload] = useState(0),
+    [message, setMessage] = useState("");
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    setErr("");
+    Promise.all([P.catalog(c), R.projects(c), R.publications(c), listDrafts(c)])
+      .then(([catalog, projects, all, drafts]) => {
+        if (!live) return;
+        setData(catalog);
+        setBoards(projects);
+        setPubs(all.filter((p) => p.profile === catalog.profile));
+        setNames(Object.fromEntries(drafts.map((d) => [d.id, d.name])));
+      })
+      .catch((e) => {
+        if (live) setErr(errorText(e));
+      })
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [c.token, c.team.id, reload]);
+  if (run) return <RuntimePanel connection={c} passport={run} onClose={() => setRun(undefined)} />;
+  const label = (p: R.Publication) =>
+    (names[p.draftId] ?? "BPMN") + " · ред. " + p.draftVersion + " · " + p.id.slice(0, 8);
+  async function showHistory(id: string) {
+    setLoading(true);
+    setErr("");
+    try {
+      setHistory(await P.revisions(c, id));
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+  if (edit && data)
+    return (
+      <Editor
+        key={edit.id}
+        c={c}
+        item={edit}
+        data={data}
+        boards={boards}
+        pubs={pubs}
+        label={label}
+        cancel={() => setEdit(undefined)}
+        saved={(row) => {
+          setData({ ...data, projects: [row, ...data.projects.filter((p) => p.id !== row.id)] });
+          setHistory([]);
+          setEdit(undefined);
+          setErr("");
+          setMessage("Сохранена версия " + row.version + " · " + row.settings.name);
+        }}
+      />
+    );
+  return (
+    <section className="projects">
+      <header className="page-heading">
+        <div>
+          <span className="eyebrow">{c.team.name} · Учебный контур</span>
+          <h1>Проекты</h1>
+          <p>Паспорт связывает историю Kaneo с процессом, командой, знаниями и репозиторием.</p>
+        </div>
+        <div className="actions">
+          <button onClick={onClose}>Команды</button>
+          <button disabled={loading} onClick={() => setReload((x) => x + 1)}>
+            Обновить
+          </button>
+          <button
+            className="primary"
+            disabled={!data || loading || !pubs.length}
+            onClick={() =>
+              data &&
+              setEdit({
+                id: crypto.randomUUID(),
+                version: 0,
+                author: "",
+                createdAt: "",
+                settings: data.defaults,
+              })
+            }
+          >
+            Создать проект
+          </button>
+        </div>
+      </header>
+      {err && (
+        <p role="alert" className="notice error">
+          {err}
+        </p>
+      )}
+      {message && (
+        <p className="notice" role="status">
+          {message}
+        </p>
+      )}
+      {loading && <p>Загружаем настройки…</p>}
+      {data && !loading && !pubs.length && (
+        <p className="notice">
+          В разделе «Процессы BPMN» опубликуйте продуктовую схему для текущего профиля стенда.
+        </p>
+      )}
+      {data && !data.projects.length && (
+        <section className="panel">
+          <h2>Первый паспорт</h2>
+          <p>
+            Для калькулятора оставьте загруженные настройки CALC и выберите опубликованную схему. Для другого
+            сервиса измените проект Kaneo, знания и репозиторий.
+          </p>
+        </section>
+      )}
+      {data?.projects.map((row) => {
+        const s = row.settings,
+          pub = pubs.find((p) => p.id === s.publicationId);
+        return (
+          <article className="panel" key={row.id}>
+            <div className="panel-heading">
+              <div>
+                <span className="eyebrow">
+                  {s.service} · версия {row.version}
+                </span>
+                <h2>{s.name}</h2>
+              </div>
+              <div className="actions">
+                <button
+                  disabled={loading}
+                  onClick={() => (history[0]?.id === row.id ? setHistory([]) : void showHistory(row.id))}
+                >
+                  Версии
+                </button>
+                <button disabled={loading} onClick={() => setEdit(row)}>
+                  Настроить
+                </button>
+                <button disabled={!pub || loading} className="primary" onClick={() => setRun(row)}>
+                  Запустить историю
+                </button>
+              </div>
+            </div>
+            <div className="project-fields">
+              {[
+                ["Kaneo", boards.find((b) => b.id === s.kaneo.projectId)?.name ?? s.kaneo.projectId],
+                ["Процесс", pub ? label(pub) : "Выберите актуальную публикацию"],
+                ["GitHub", s.github.repository + " · " + s.github.baseBranch],
+                ["Поиск знаний", s.query],
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <small>{k}</small>
+                  <div>{v}</div>
+                </div>
+              ))}
+            </div>
+            {history[0]?.id === row.id &&
+              history.map((r) => (
+                <details key={r.version}>
+                  <summary>
+                    Версия {r.version} · {r.author} · {r.createdAt.slice(0, 16)}
+                  </summary>
+                  <ProjectSummary settings={r.settings} />
+                </details>
+              ))}
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
+function Editor({
+  c,
+  item,
+  data,
+  boards,
+  pubs,
+  label,
+  cancel,
+  saved,
+}: {
+  c: AuthoringConnection;
+  item: P.Revision;
+  data: P.Catalog;
+  boards: R.Project[];
+  pubs: R.Publication[];
+  label: (p: R.Publication) => string;
+  cancel: () => void;
+  saved: (r: P.Revision) => void;
+}) {
+  const [f, set] = useState(() => P.formOf(item.settings)),
+    [pub, choose] = useState(pubs.find((p) => p.id === item.settings.publicationId)?.id ?? "");
+  const [busy, wait] = useState(false),
+    [error, fail] = useState(""),
+    [confirmed, confirm] = useState(false);
+  const profiles = [...new Set(Object.values(data.defaults.models).map((p) => p.profile))];
+  function field(
+    key:
+      | "name"
+      | "service"
+      | "query"
+      | "repository"
+      | "branch"
+      | "reviewers"
+      | "openStatus"
+      | "doneStatus"
+      | "reworkStatus",
+    title: string,
+    max = 128,
+  ) {
+    return (
+      <label>
+        {title}
+        <input
+          required
+          maxLength={max}
+          pattern={key === "service" ? "[a-z][a-z0-9\\-]{0,62}" : undefined}
+          value={f[key]}
+          onChange={(e) => set({ ...f, [key]: e.target.value })}
+        />
+      </label>
+    );
+  }
+  async function submit() {
+    wait(true);
+    fail("");
+    try {
+      saved(await P.save(c, item.id, item.version, pub, f, confirmed));
+    } catch (e) {
+      fail(errorText(e));
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <form
+      className="projects"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <header className="page-heading">
+        <div>
+          <span className="eyebrow">
+            {c.team.name} · {item.version ? "Версия " + item.version : "Новый проект"}
+          </span>
+          <h1>Паспорт проекта</h1>
+          <p>Изменения применяются к новым запускам. Действующие истории сохраняют свои настройки.</p>
+        </div>
+        <button type="button" disabled={busy} onClick={cancel}>
+          Отмена
+        </button>
+      </header>
+      <fieldset
+        disabled={busy}
+        onChange={(e) => {
+          if ((e.target as HTMLInputElement).type !== "checkbox") confirm(false);
+        }}
+      >
+        <section className="panel">
+          <h2>Процесс и знания</h2>
+          <div className="project-fields">
+            {field("name", "Название проекта", 120)}
+            {field("service", "Код сервиса в базе знаний", 63)}
+            <label>
+              Проект Kaneo
+              <select required value={f.projectId} onChange={(e) => set({ ...f, projectId: e.target.value })}>
+                <option value="">Выберите проект</option>
+                {boards.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Опубликованный процесс
+              <select required value={pub} onChange={(e) => choose(e.target.value)}>
+                <option value="">Выберите схему</option>
+                {pubs.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {label(p)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {field("query", "Запрос к базе знаний", 500)}
+          </div>
+          <p className="muted">
+            Укажите код сервиса из активных документов. При запуске агенты закрепят найденный контекст.
+          </p>
+        </section>
+        <section className="panel">
+          <h2>Репозиторий и проверка кода</h2>
+          <div className="project-fields">
+            {field("repository", "GitHub · владелец/репозиторий", 201)}
+            {field("branch", "Базовая ветка", 81)}
+            {field("reviewers", "Ревьюеры GitHub через запятую", 410)}
+          </div>
+          <p className="muted">
+            Для нового сервиса нужен отдельный закрытый репозиторий с начальным коммитом без кода и CI. Сервер
+            проверит доступ и закрепит коммит. Исключение для открытого репозитория действует только для CALC.
+          </p>
+        </section>
+        <section className="panel">
+          <h2>Команда и цифровые двойники</h2>
+          <p>
+            Выберите профиль из допущенных на стенде. Лимит ответа — {data.maxOutputTokens} токенов.
+            Специализация дополняет базовую инструкцию роли.
+          </p>
+          {Object.keys(f.profiles)
+            .sort()
+            .map((key) => (
+              <details key={key}>
+                <summary>
+                  {roleNames[key] ?? key} · {f.profiles[key]} {f.focus[key] ? "· настроено" : ""}
+                </summary>
+                <div className="project-fields">
+                  <label>
+                    Профиль модели
+                    <select
+                      value={f.profiles[key]}
+                      onChange={(e) => set({ ...f, profiles: { ...f.profiles, [key]: e.target.value } })}
+                    >
+                      {profiles.map((p) => (
+                        <option key={p}>{p}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Специализация
+                    <textarea
+                      maxLength={600}
+                      rows={3}
+                      value={f.focus[key] ?? ""}
+                      onChange={(e) => set({ ...f, focus: { ...f.focus, [key]: e.target.value } })}
+                    />
+                  </label>
+                </div>
+              </details>
+            ))}
+          <details>
+            <summary>Колонки и исполнители Kaneo</summary>
+            <div className="project-fields">
+              {field("openStatus", "Открыто · slug")}
+              {field("reworkStatus", "Доработка · slug")}
+              {field("doneStatus", "Готово · slug")}
+              {Object.entries(f.assignees).map(([key, value]) => (
+                <label key={key}>
+                  {roleNames[key] ?? key} · ID пользователя
+                  <input
+                    value={value}
+                    onChange={(e) => set({ ...f, assignees: { ...f.assignees, [key]: e.target.value } })}
+                  />
+                </label>
+              ))}
+            </div>
+          </details>
+        </section>
+        <label className="project-confirm">
+          <input required type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
+          Подтверждаю, что проект учебный, содержит только синтетические данные и разрешён для обработки через
+          Codex.
+        </label>
+        {error && (
+          <p role="alert" className="notice error">
+            {error}
+          </p>
+        )}
+        <div className="actions">
+          <button
+            type="submit"
+            className="primary"
+            disabled={!confirmed || !pub || !boards.some((b) => b.id === f.projectId)}
+          >
+            {busy ? "Проверяем подключения…" : "Проверить и сохранить"}
+          </button>
+          <button type="button" onClick={cancel}>
+            Отмена
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}

@@ -33,6 +33,7 @@ AND qual LIKE '%sdd.scope%' AND qual LIKE '%sdd.team%' AND with_check LIKE '%sdd
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--apply",action="store_true")
+    parser.add_argument("--projects",action="store_true")
     args=parser.parse_args()
     if os.environ.get("SDD_LOCAL_INFRA")!="podman":raise RuntimeError("Expected existing Podman pilot")
     pg.check_podman_target()
@@ -100,6 +101,16 @@ def main():
         raise RuntimeError("Missing migration target uniqueness")
     if pg.sql(pg.DATABASE,"SELECT NOT has_table_privilege('orchestration_app','orchestration.bpmn_consultation','DELETE') AND NOT has_column_privilege('orchestration_app','orchestration.bpmn_consultation','question','UPDATE') AND has_column_privilege('orchestration_app','orchestration.bpmn_consultation','answer','UPDATE');")!="t":
         raise RuntimeError("Incorrect consultation grants")
+    projects=("bpmn_project_revision","bpmn_project_snapshot")
+    if count(projects)==0:
+        if not (args.apply or args.projects):raise RuntimeError("Missing BPMN project registry migration")
+        sql=(ROOT/"database"/"orchestrator"/"012-bpmn-projects.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 012-bpmn-projects.sql")
+    validate(projects)
+    for name in projects:
+        if pg.sql(pg.DATABASE,f"SELECT has_any_column_privilege('orchestration_app','orchestration.{name}','UPDATE') OR has_table_privilege('orchestration_app','orchestration.{name}','DELETE,TRUNCATE');")!="f":
+            raise RuntimeError("Project records must be append-only")
     if count(LEGACY,True)!=len(LEGACY):raise RuntimeError("Legacy schema verification failed")
     print("PASS: additive BPMN schema; original tables retained")
 if __name__=="__main__":main()

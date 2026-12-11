@@ -22,6 +22,7 @@ public final class RoleRegistry {
     private final String teamContract;
 
     /** Проверяет настройки; отсутствие профиля запрещает запуск, а не вызывает случайный выбор модели. */
+    @org.springframework.beans.factory.annotation.Autowired
     public RoleRegistry(OrchestratorSettings settings) {
         Input.identifier(settings.scope());
         LocalEndpoint.validate(settings.knowledgeEndpoint());
@@ -60,6 +61,24 @@ public final class RoleRegistry {
         result.forEach((key,value)->manifest.append('|').append(key).append(':')
                 .append(value.contractSha256()).append(':').append(value.profile()));
         digest=Workflow.hash(manifest.toString());
+    }
+
+    /** Project specialization extends the built-in contract without changing human permissions. */
+    public RoleRegistry specialize(Map<String,String> profiles,Map<String,String> focus) {
+        if(!roles.keySet().equals(profiles.keySet())||!roles.keySet().containsAll(focus.keySet()))
+            throw new IllegalArgumentException("Invalid role mapping");
+        Map<String,Role> selected=new LinkedHashMap<>();
+        for(var base:roles.values()){
+            String extra=focus.getOrDefault(base.role(),"").strip();
+            String text=base.contract()+(extra.isEmpty()?"":"\nСпециализация для проекта в рамках полномочий роли: "+extra);
+            selected.put(base.role(),new Role(base.role(),text,Workflow.hash(text),Input.identifier(profiles.get(base.role()))));
+        }
+        return new RoleRegistry(this,selected);
+    }
+    private RoleRegistry(RoleRegistry base,Map<String,Role> selected){
+        roles=Map.copyOf(selected);
+        teamContract=base.teamContract;
+        digest=Workflow.hash(base.digest+new java.util.TreeMap<>(roles));
     }
 
     /** Получает роль из фиксированного графа. */

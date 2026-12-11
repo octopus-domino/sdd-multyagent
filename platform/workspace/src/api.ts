@@ -3,6 +3,14 @@ export class ApiFailure extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
 }
 const labels: Record<string,string> = {
+  "project-version-conflict":"Паспорт уже изменён. Обновите список проектов и проверьте последнюю версию.",
+  "project-invalid":"Проверьте код сервиса, проект Kaneo, репозиторий и назначения ролей. Публичный репозиторий CALC закреплён за исходным проектом.",
+  "project-model-changed":"Профиль модели изменился. Сохраните новую версию паспорта с действующей моделью.",
+  "bpmn-git-request-unconfirmed":"GitHub не подтвердил запрос. Проверьте владельца, репозиторий, ветку и права подключения.",
+  "bpmn-git-base-not-empty":"Для пилота нужна отдельная ветка без src, pom.xml, .github и openspec.",
+  "bpmn-git-repository-not-admitted":"Нужен выделенный закрытый репозиторий, доступный стенду.",
+  "bpmn-kaneo-columns":"Проверьте slug колонок Kaneo и признак финальной колонки.",
+  "bpmn-kaneo-task-outside-project":"История не относится к проекту из паспорта.",
   "legacy-route-disabled":"Старый маршрут отключён. Откройте задачи и согласования в BPMN.",
   "bpmn-admission-blocked":"Модель не допущена к исполнению. Проверьте незавершённые интеграции.",
   "bpmn-runtime-conflict":"Состояние задания или редакция изменились. Обновите данные.",

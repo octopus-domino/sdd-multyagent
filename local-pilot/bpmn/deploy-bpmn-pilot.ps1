@@ -18,7 +18,7 @@ $oldKaneo=$env:KANEO_API_KEY
 try {
     if($RefreshStack){
         if(!$AdmitSyntheticProduct -or !$ProductManifest -or $ApplySchema -or $BuildOnly -or $AdmitDiagnosticCandidate){
-            throw 'RefreshStack requires -AdmitSyntheticProduct -ProductManifest <existing path>, without schema changes.'
+            throw 'RefreshStack requires -AdmitSyntheticProduct -ProductManifest <existing path>, without legacy schema changes.'
         }
         . (Join-Path $PSScriptRoot 'refresh-stack.ps1')
         . (Join-Path $PSScriptRoot 'product-config.ps1')
@@ -118,6 +118,7 @@ try {
     if($TeamId -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' -or @($areas|Where-Object {$_.id -ceq $TeamId}).Count -ne 1){throw 'Selected team not confirmed by Kaneo.'}
     $env:SDD_LOCAL_INFRA='podman'
     if($ApplySchema){& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py --apply}
+    elseif($RefreshStack){& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py --projects}
     else{& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py}
     if($LASTEXITCODE -ne 0){throw 'BPMN schema verification failed. Do not reset the existing database.'}
     $db=@{}

@@ -16,7 +16,12 @@ public final class BpmnOpenSpec {
     public static final List<String> DESIGN=List.of("requirements","implementation-plan","architecture","architecture-model","api","test-plan","contract-tests");
     private static final Set<String> TASK_TYPES=Set.of("architecture","architecture-model","api","test-plan","contract-tests","code","automated-tests","quality-review","developer-review","architecture-review","pr-review","deployment","runbook","release-review");
     private final ObjectMapper mapper;
-    public BpmnOpenSpec(ObjectMapper mapper){this.mapper=mapper;}
+    private final String service;
+    public BpmnOpenSpec(ObjectMapper mapper){this(mapper,"calculator");}
+    public BpmnOpenSpec(ObjectMapper mapper,String service){
+        if(!service.matches("[a-z][a-z0-9-]{0,62}"))throw invalid();
+        this.mapper=mapper;this.service=service;
+    }
     public static String changeId(UUID run){return "calc-"+run;}
     public static String root(UUID run){return "openspec/changes/"+changeId(run)+"/";}
     private static ApiError invalid(){return ApiError.invalid("bpmn-openspec-invalid");}
@@ -44,7 +49,7 @@ public final class BpmnOpenSpec {
     }
     public String specification(String raw){
         JsonNode doc=parse(raw,"requirements");
-        StringBuilder out=new StringBuilder("## Purpose\n\nУчебный веб-калькулятор: согласованное поведение приложения и проверяемые критерии приёмки.\n\n## ADDED Requirements\n\n");
+        StringBuilder out=new StringBuilder("## Purpose\n\n"+(service.equals("calculator")?"Учебный веб-калькулятор":"Сервис "+service)+": согласованное поведение приложения и проверяемые критерии приёмки.\n\n## ADDED Requirements\n\n");
         Set<String> ids=new HashSet<>(),requirements=new HashSet<>(),covered=new HashSet<>();
         for(JsonNode n:doc.path("nodes")){
             if(!ids.add(id(n))||n.path("title").asText().isBlank()||n.path("statement").asText().isBlank())throw invalid();
@@ -102,10 +107,12 @@ public final class BpmnOpenSpec {
             pins.putObject(type).put("sha256",a.sha256()).put("sourceTaskId",a.sourceTaskId()).put("file",relative);
         }
         var req=docs.get("requirements");
-        paths.put("openspec/config.yaml","schema: spec-driven\ncontext: |\n  Synthetic CALC pilot. Flowable and human approvals are authoritative.\n  OpenSpec change is a readback projection, not an independent approval engine.\n");
+        paths.put("openspec/config.yaml","schema: spec-driven\ncontext: |\n  Synthetic "+(service.equals("calculator")?"CALC":service)+" pilot. Flowable and human approvals are authoritative.\n  OpenSpec change is a readback projection, not an independent approval engine.\n");
+        String capability=service.equals("calculator")?"операции, ошибки и интерфейс учебного калькулятора":"согласованные возможности сервиса";
+        String subject=service.equals("calculator")?"калькулятора":"сервиса";
         paths.put(root+"proposal.md","# "+text(req.path("title").asText())+"\n\n## Why\n\n"+text(req.path("summary").asText())
-            +"\n\n## What Changes\n\n- Реализовать согласованное поведение из specs/calculator/spec.md.\n- Сохранить критерии и трассировку исходных артефактов.\n\n## Capabilities\n\n### New Capabilities\n\n- `calculator`: операции, ошибки и интерфейс учебного калькулятора.\n\n### Modified Capabilities\n\nНет.\n\n## Impact\n\nКод калькулятора, API, автоматизированные проверки и подготовка поставки.\n");
-        paths.put(root+"specs/calculator/spec.md",specification(accepted.get("requirements").content()));
+            +"\n\n## What Changes\n\n- Реализовать согласованное поведение из specs/"+service+"/spec.md.\n- Сохранить критерии и трассировку исходных артефактов.\n\n## Capabilities\n\n### New Capabilities\n\n- `"+service+"`: "+capability+".\n\n### Modified Capabilities\n\nНет.\n\n## Impact\n\nКод "+subject+", API, автоматизированные проверки и подготовка поставки.\n");
+        paths.put(root+"specs/"+service+"/spec.md",specification(accepted.get("requirements").content()));
         StringBuilder design=new StringBuilder("# Design\n\nСнимок согласованных архитектурных и тестовых решений. Точные исходные документы: evidence/.\n\n");
         for(String type:List.of("architecture","architecture-model","api","test-plan","contract-tests")){
             design.append(document(docs.get(type)));

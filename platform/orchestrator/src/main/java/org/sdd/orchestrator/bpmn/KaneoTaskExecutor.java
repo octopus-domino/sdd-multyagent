@@ -39,6 +39,9 @@ public final class KaneoTaskExecutor {
     public void verifyProject(String team,String story){
         if(!config.teamId().equals(team))throw new ApiError(HttpStatus.FORBIDDEN,"bpmn-kaneo-task-outside-project");
         task(story);
+        verifyBoard(team);
+    }
+    void verifyBoard(String team){
         JsonNode p=client.kaneoRead("project",config.projectId(),token);
         if(!config.projectId().equals(p.path("id").asText())||!team.equals(p.path("workspaceId").asText())||!p.path("archivedAt").isNull())
             throw ApiError.invalid("bpmn-kaneo-project");

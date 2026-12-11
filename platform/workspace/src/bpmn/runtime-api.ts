@@ -10,7 +10,7 @@ export type RouteStep={id:string;name:string;kind:string;role:string;operation:s
 export type Route={steps:RouteStep[];edges:{from:string;to:string;condition:string}[]};
 export type Migration={id:string;sourcePublicationId:string;targetPublicationId:string;oldTaskId:string;newTaskId:string;legacyReviewTaskId:string;validationTaskId:string;artifactSha256:string;actor:string;reason:string;createdAt:string};
 export type MigrationPreview={sourcePublicationId:string;targetPublicationId:string;oldActivityId:string;targetActivityId:string;oldTaskId:string;reviewTaskId:string;validationTaskId:string;artifactSha256:string;kaneoTaskId:string;completedCount:number;nextRole:string;initiator:string;token:string};
-export type Detail={instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
+export type Detail={project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
 export type Project={id:string;name:string};
 export type StoryPage={rows:{id:string;title:string;status:string}[];page:number;totalPages:number};
 const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id)+"/runtime";
@@ -21,7 +21,7 @@ export const publications=(c:AuthoringConnection)=>api<Publication[]>(c.token,ba
 export const instances=(c:AuthoringConnection)=>api<Instance[]>(c.token,base(c)+"/instances");
 export const projects=(c:AuthoringConnection)=>api<Project[]>(c.token,base(c)+"/projects");
 export const stories=(c:AuthoringConnection,project:string,page:number)=>api<StoryPage>(c.token,base(c)+"/projects/"+encodeURIComponent(project)+"/stories?page="+page);
-export const start=(c:AuthoringConnection,id:string,publicationId:string,storyId:string)=>api<Detail>(c.token,base(c)+"/instances",{id,publicationId,storyId});
+export const start=(c:AuthoringConnection,id:string,publicationId:string,storyId:string,passport?:{id:string;version:number})=>api<Detail>(c.token,base(c)+"/instances",{id,publicationId,storyId,...(passport?{projectId:passport.id,version:passport.version}:{})});
 export const detail=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id));
 const workPath=(c:AuthoringConnection,id:string,task:string)=>base(c)+"/instances/"+encodeURIComponent(id)+"/work/"+encodeURIComponent(task);
 export const dispatch=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Detail>(c.token,workPath(c,id,task)+"/dispatch",{inputSha256});
