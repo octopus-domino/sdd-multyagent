@@ -59,7 +59,13 @@ try {
      }
      . "$bp/refresh-stack.ps1"
      function Get-PilotListener {}
-     function Assert-RefreshIdle {$steps.Add("idle")}
+     function Get-NetTCPConnection {}
+     function python.exe {
+         if ($args[-1] -notlike '*check-idle.py') {throw 'Unexpected Python call.'}
+         $steps.Add("idle")
+         $global:LASTEXITCODE=0
+         'PASS: no running or queued automatic BPMN work.'
+     }
      function Start-PilotAdapter {$steps.Add("adapter")}
      function Assert-AdapterIdentity {$steps.Add('adapterProbe')}
      function Wait-Until {}
@@ -71,9 +77,24 @@ try {
      $m.sourceCommit='2'*40
      $m | ConvertTo-Json -Depth 40 | Set-Content "$root/manifest.json"
      $temp=Restart-PilotComponents $root 'target/staged' "$root/manifest.json" $head (Get-FileHash "$root/manifest.json").Hash
-     if($steps -join ',' -ne 'idle,stop,idle,adapter,adapterProbe,gateway'){throw "Sequence mismatch $steps"}
+     if ($temp -isnot [string] -or !(Test-Path -LiteralPath $temp -PathType Leaf)) {
+         throw 'Expected one candidate path without command output.'
+     }
+     if ($steps -join ',' -ne 'idle,stop,idle,adapter,adapterProbe,gateway'){throw "Sequence mismatch $steps"}
      if((Read-PilotManifest $temp).sourceCommit -ne $head){throw 'Candidate mismatch'}
-     Write-Host "PASS: $steps"
+     $original=Join-Path $root 'manifest.json'
+     $backup=Save-VerifiedManifest $original $temp (Get-FileHash $original).Hash
+     if ((Read-PilotManifest $original).sourceCommit -ne $head -or
+         (Read-PilotManifest $backup).sourceCommit -ne ('2'*40)) {throw 'Candidate promotion mismatch.'}
+     Write-Host "PASS: $steps, single manifest path, promotion and backup"
+     $steps.Clear()
+     function python.exe {$steps.Add("busy"); $global:LASTEXITCODE=1}
+     $hash=(Get-FileHash $original).Hash
+     Assert-Fails {Restart-PilotComponents $root 'target/staged' $original $head $hash}
+     if (($steps -join ',') -ne 'busy' -or (Get-FileHash $original).Hash -cne $hash) {
+         throw 'Busy runtime must block cutover.'
+     }
+     Write-Host 'PASS: busy runtime blocks shutdown and manifest replacement.'
     }finally{
         $env:SDD_CODEX_PROFILE_REVISION=$oldRevision
         $env:SDD_CODEX_PROFILE_SHA256=$oldSha

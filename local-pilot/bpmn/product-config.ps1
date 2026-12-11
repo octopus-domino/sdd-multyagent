@@ -26,7 +26,7 @@ function Assert-BpmnProductTarget($manifest,[string]$TeamId) {
 }
 function Get-BpmnProductConfig {
     param([string]$ManifestPath,[string]$Root,[string]$TeamId,$Session)
-    $manifest=Get-Content -LiteralPath $ManifestPath -Raw|ConvertFrom-Json
+    $manifest=[IO.File]::ReadAllText($ManifestPath,[Text.Encoding]::UTF8) | ConvertFrom-Json
     $sha=(git rev-parse HEAD).Trim()
     if($LASTEXITCODE -ne 0 -or $manifest.sourceCommit -cne $sha){throw 'Manifest must explicitly admit this exact candidate commit.'}
     Assert-BpmnProductTarget $manifest $TeamId

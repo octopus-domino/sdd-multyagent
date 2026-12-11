@@ -123,6 +123,15 @@ function Initialize-PilotRefresh([string]$Root,[string]$Path) {
 }
 
 function Restart-PilotComponents([string]$Root,[string]$Stage,[string]$Path,[string]$Commit,[string]$OriginalHash) {
+    # PowerShell returns every success-stream record. Keep all service and
+    # preflight messages on the console, returning just the candidate path.
+    $tempPath=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+    Invoke-PilotCutover $Root $Stage $Path $Commit $OriginalHash $tempPath | Out-Host
+    if (!(Test-Path -LiteralPath $tempPath -PathType Leaf)) {throw 'Candidate manifest missing after restart.'}
+    return $tempPath
+}
+
+function Invoke-PilotCutover([string]$Root,[string]$Stage,[string]$Path,[string]$Commit,[string]$OriginalHash,[string]$TempPath) {
     $gatewayJar=Join-Path $Root 'platform\model-gateway\target\model-gateway-0.1.0-SNAPSHOT.jar'
     $runtimeJar=Join-Path $Root 'platform\orchestrator\target-bpmn\orchestrator-0.1.0-SNAPSHOT.jar'
     $gatewaySource=Join-Path $Root "platform\model-gateway\$Stage\model-gateway-0.1.0-SNAPSHOT.jar"
@@ -170,9 +179,7 @@ function Restart-PilotComponents([string]$Root,[string]$Stage,[string]$Path,[str
     if ($catalog.Code -ne 200 -or $actual.Count -ne 1 -or $actual[0].sha256 -cne $env:SDD_CODEX_PROFILE_SHA256 -or
         $actual[0].revision -cne $env:SDD_CODEX_PROFILE_REVISION) {throw 'Live gateway fingerprint mismatch.'}
     $candidate=New-RefreshManifest (Read-PilotManifest $Path) $Commit $actual[0]
-    $tempPath=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
     [IO.File]::WriteAllText($tempPath,($candidate | ConvertTo-Json -Depth 40),[Text.UTF8Encoding]::new($true))
-    return $tempPath
 }
 
 function Save-VerifiedManifest([string]$Path,[string]$Candidate,[string]$OriginalHash) {
