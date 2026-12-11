@@ -83,3 +83,7 @@ Manifest генерируется из проверенных результат
 ## 6. Фактический статус кандидата
 
 Код preview, ограниченного DraftProcessCompiler, BpmnOperationDelegate и BpmnConveyorTest добавлен в candidate/bpmn-modeler-m1. Fixture uses shared SDD metadata, flat subset of BPMN (start/end/tasks/exclusive/parallel). Нет server publication, полноценной проверки потока данных/политик, вложенных/async процессов, долговечных work orders, реального human authorization layer или подключения реальных адаптеров. Компилятор и делегат не зарегистрированы в рабочем Spring runtime. Fixture provider synchronous and in-memory; проверка всех восьми ролей — имитация предметных результатов, не реальные вызовы агентов. Jenkins/Solar simulated only. В текущей среде Node 22.16 и Java 21 доступны, npm registry DNS EAI_AGAIN, Maven/Flowable dependencies отсутствуют. Все семь draft diagrams проверены на уникальность ID и существование ссылок; fixture также проверена на достижимость узлов. Реальные npm/Maven/браузерные тесты ещё не запускались. Не выдавать их за пройденные. Сначала выполнить deploy-conveyor.ps1 на Windows и разобрать результат.
+
+## Интеграционный инкремент: реальные сохранённые модели и чтение Kaneo
+
+Добавлен кандидат отдельного серверного BPMN runtime с версиями, публикациями, native wait states, work orders, read-only адаптером и UI. [Инструкция запуска и границы приёмки](BPMN-RUNTIME-PILOT.md). Это не полный B/E01–E16: продуктовый конвейер заблокирован до реализации и допуска остальных операций. Сборка и интеграционная приёмка нового кандидата OPEN.
