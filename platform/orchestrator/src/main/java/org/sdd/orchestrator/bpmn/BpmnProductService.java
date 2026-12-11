@@ -355,6 +355,19 @@ public final class BpmnProductService {
     public Result dispatch(Context x){return execute(x,false);}
     /** Only independent readback or side-effect-free computation; never issues a second mutation. */
     public Result reconcile(Context x){return execute(x,true);}
+    /** Use only a fixed server hint from the same work order, never the rejected answer or the operator comment. */
+    private static Map<String,Object> withCorrection(Context x,Map<String,Object> facts){
+        for(var work:x.history()){
+            if(!x.operation().equals(BpmnProductRuntimeSupport.operationId(x.run(),work.taskId())))continue;
+            String hint=BpmnAgentRetry.correction(work.result());
+            if(!hint.isBlank()){
+                var extended=new LinkedHashMap<>(facts);
+                extended.put("patchCorrection",hint);
+                return extended;
+            }
+        }
+        return facts;
+    }
     private Result execute(Context x,boolean reconcile){
         if(reconcile&&!Set.of("kaneo.story.read","kaneo.task.create","kaneo.task.createMany","kaneo.task.assign",
             "kaneo.task.publish","kaneo.task.rework","kaneo.task.completePr","kaneo.task.pick","git.checkout","git.commit",
@@ -467,7 +480,7 @@ public final class BpmnProductService {
                 ownerFacts.put("priorOwnerContext",collectiveMessages(history,type,material,List.of()));
                 var candidate=agents.execute(adapter,x.story(),config.service(),ctx.contextId(),Map.of("task",ctx.taskId(),"previousRevision",material,
                     "feedback",feedback,"context",ctx.contextId().toString()),dependencyContent(history,type),locks(history,type),
-                    pin.revision(),pin.sha256(),ownerFacts,ctx.story(),round.issues(),SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type));
+                    pin.revision(),pin.sha256(),withCorrection(x,ownerFacts),ctx.story(),round.issues(),SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type));
                 Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),policy.owner()));
                 meta.putAll(inferenceMeta(candidate,policy.owner()));meta.put("collectivePolicy",policy.canonical());
                 meta.put("collectiveBaseSha256",Workflow.hash(material));meta.put("producerTaskId",round.producer().taskId());
@@ -522,7 +535,7 @@ public final class BpmnProductService {
                     "Устрани только обоснованные замечания цифровых архитектора и QA. Не меняй бизнес-смысл без основания. Если замечание спорное, оставь документ без этой правки; человек увидит заключение. Не меняй защищённый человеческий текст.",
                     Map.of("artifactType","requirements"),"EXISTING");
                 var candidate=agents.execute(adapter,x.story(),config.service(),ctx.contextId(),Map.of("task",ctx.taskId(),"previousRevision",material,
-                    "feedback",feedback,"context",ctx.contextId().toString()),dependencyContent(history,type),locks,pin.revision(),pin.sha256(),Map.of(),ctx.story());
+                    "feedback",feedback,"context",ctx.contextId().toString()),dependencyContent(history,type),locks,pin.revision(),pin.sha256(),withCorrection(x,Map.of()),ctx.story());
                 Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),"analyst"));
                 meta.putAll(inferenceMeta(candidate,"analyst"));meta.put("peerReviewTaskIds",reviews.values().stream().map(Work::taskId).toList());
                 meta.put("peerReviewBaseSha256",Workflow.hash(material));meta.put("actionable",findings.size());
@@ -562,7 +575,7 @@ public final class BpmnProductService {
                         break;
                     }
                 }
-                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),pin.revision(),pin.sha256(),facts,originalStory,null,SharedStoryContext.snapshot(mapper,evidence,history,ctx,type));
+                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),pin.revision(),pin.sha256(),withCorrection(x,facts),originalStory,null,SharedStoryContext.snapshot(mapper,evidence,history,ctx,type));
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
                 return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
             }

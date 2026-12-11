@@ -443,13 +443,16 @@ public class BpmnProcessRuntime {
         }catch(RuntimeException failure){
             // A retry is only allowed for explicitly read-only capabilities. A lost write is never replayed.
             boolean retry=BpmnDispatchPolicy.retry(claim.operation(),claim.attempt(),failure);
+            String code=BpmnDispatchPolicy.failureCode(failure);
+            String audit=retry&&!BpmnDispatchPolicy.readOnly(claim.operation())
+                ?encode(BpmnAgentRetry.automatic(claim.attempt(),code,expectedHash)):null;
             scoped(actor,team,()->{
                 lockTeam(actor,team);
                 jdbc.update("""
                     UPDATE orchestration.bpmn_work_order SET state=?,updated_at=now(),claim_token=NULL,lease_until=NULL,
-                    failure_code=?,next_attempt_at=now()+make_interval(secs=>?)
+                    failure_code=?,result_data=COALESCE(CAST(? AS jsonb),result_data),next_attempt_at=now()+make_interval(secs=>?)
                     WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED' AND claim_token=?
-                    """,retry?"PENDING":"UNKNOWN",BpmnDispatchPolicy.failureCode(failure),BpmnDispatchPolicy.delaySeconds(claim.attempt()),
+                    """,retry?"PENDING":"UNKNOWN",code,audit,BpmnDispatchPolicy.delaySeconds(claim.attempt()),
                     actor.scope(),team,id,taskId,claim.token());return null;
             });
             throw ApiError.unavailable(retry?"bpmn-retry-scheduled":"bpmn-operation-unknown");

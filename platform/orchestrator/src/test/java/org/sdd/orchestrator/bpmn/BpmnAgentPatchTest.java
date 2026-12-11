@@ -45,4 +45,23 @@ class BpmnAgentPatchTest {
         var item=(com.fasterxml.jackson.databind.node.ObjectNode)before.path("nodes").get(0).deepCopy();item.put("statement","Model override");
         assertThrows(ApiError.class,()->BpmnAgentPatch.apply(mapper,base,patch("["+item+"]"),scope(),locks,"requirements"));
     }
+    @Test void rejectionReportsExactCauseAndRegeneratesOnce(){
+        var locks=BpmnArtifactProtection.Locks.empty();
+        var cases=java.util.Map.of("format","{}","json","{","hash",patch("[]").replace(Workflow.hash(base),"0".repeat(64)),
+            "node",patch("[{}]"),"no-change",patch("[]"));
+        cases.forEach((cause,raw)->{
+            var failure=assertThrows(ApiError.class,()->BpmnAgentPatch.apply(mapper,base,raw,scope(),locks,"requirements"));
+            assertEquals("bpmn-agent-patch-"+cause,failure.code());
+            var audit=BpmnAgentRetry.automatic(1,failure.code(),Workflow.hash(base));
+            assertFalse(BpmnAgentRetry.correction(audit).isBlank());
+            for(String op:java.util.List.of("agent.rework","agent.integrate","collective.integrate")){
+                assertTrue(BpmnDispatchPolicy.retry(op,1,failure));
+                assertFalse(BpmnDispatchPolicy.retry(op,2,failure));
+                assertFalse(BpmnDispatchPolicy.retry(op,1,ApiError.unavailable(failure.code())));
+                assertFalse(BpmnDispatchPolicy.retry(op,1,ApiError.invalid("bpmn-agent-protected-human-content")));
+                assertFalse(BpmnDispatchPolicy.retry(op,1,ApiError.invalid("bpmn-agent-patch-source")));
+            }
+            assertFalse(BpmnDispatchPolicy.retry("git.commit",1,failure));
+        });
+    }
 }

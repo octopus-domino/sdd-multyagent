@@ -19,13 +19,22 @@ public final class BpmnAgentRetry {
         if(meta instanceof Map<?,?> m&&m.get("agentRetryHistory") instanceof List<?> rows)return new ArrayList<>(rows);
         return new ArrayList<>();
     }
+    static String correction(Map<String,Object> result){
+        var history=previous(result);
+        if(history.isEmpty()||!(history.getLast() instanceof Map<?,?> last))return "";
+        return BpmnAgentPatch.correction(Objects.toString(last.get("failureCode"),""));
+    }
+    static Map<String,Object> automatic(int attempt,String failure,String inputHash){
+        return Map.of("_sdd",Map.of("agentRetryHistory",List.of(Map.of("previousAttempt",attempt,"failureCode",failure,
+            "actor",RuntimeAdmission.WORKER,"time",Instant.now().toString(),"inputSha256",inputHash,"decision","CORRECT_REJECTED_PATCH"))));
+    }
     public static Map<String,Object> record(Work work,String actor,String reason){
         if(!allowed(work)||reason==null||reason.isBlank()||reason.length()>1000)throw ApiError.invalid("bpmn-agent-retry-not-admitted");
         Input.rejectKeyMaterial(reason);
         List<Object> history=previous(work.result());
         if(history.size()>=BpmnDispatchPolicy.MAX_ATTEMPTS-1)throw ApiError.invalid("bpmn-agent-retry-not-admitted");
         history.add(Map.of("previousAttempt",work.attempts(),"failureCode",Objects.toString(work.failureCode(),"unknown"),
-            "actor",actor,"reason",reason,"time",Instant.now().toString(),"inputSha256",work.inputSha256(),"decision","DISCARD_UNKNOWN_RESULT_AND_RETRY_INFERENCE"));
+            "actor",actor,"reason",reason,"time",Instant.now().toString(),"inputSha256",work.inputSha256(),"decision",BpmnAgentPatch.correction(work.failureCode()).isEmpty()?"DISCARD_UNKNOWN_RESULT_AND_RETRY_INFERENCE":"CORRECT_REJECTED_PATCH"));
         return Map.of("_sdd",Map.of("agentRetryHistory",List.copyOf(history)));
     }
     public static Map<String,Object> preserve(Map<String,Object> prior,Map<String,Object> evidence){

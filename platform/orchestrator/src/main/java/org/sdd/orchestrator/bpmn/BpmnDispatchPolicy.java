@@ -3,13 +3,16 @@ package org.sdd.orchestrator.bpmn;
 import java.util.Set;
 import org.sdd.common.ApiError;
 
-/** Retry only read-only calls. Unknown writes and model invocations need independent reconciliation. */
+/** Only a locally rejected completed PATCH may be regenerated once. Never replay uncertain inference or writes. */
 public final class BpmnDispatchPolicy {
     public static final int MAX_ATTEMPTS=3;
     private static final Set<String> READ_ONLY=Set.of("kaneo.story.read","git.pr.await");
     private BpmnDispatchPolicy(){}
     public static boolean readOnly(String operation){return READ_ONLY.contains(operation);}
     public static boolean retry(String operation,int attempt,RuntimeException failure){
+        if(attempt==1&&Set.of("agent.rework","agent.integrate","collective.integrate").contains(operation)
+            &&failure instanceof ApiError rejected&&rejected.status().value()==400
+            &&!BpmnAgentPatch.correction(rejected.code()).isEmpty())return true;
         return readOnly(operation)&&attempt<MAX_ATTEMPTS&&failure instanceof ApiError e
             &&Set.of(429,502,503,504).contains(e.status().value());
     }

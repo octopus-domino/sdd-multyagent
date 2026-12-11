@@ -163,6 +163,11 @@ public final class BpmnAgentExecutor {
             order.remove("previousRevision");order.remove("feedback");
             data.set("previousArtifact",BpmnReviewFeedback.parse(mapper,previous));
             data.put("patchBaseSha256",scope.baseSha256());
+            var template=data.putObject("patchTemplate").put("schemaVersion",BpmnAgentPatch.VERSION).put("baseSha256",scope.baseSha256());
+            template.putObject("fields");template.putArray("nodes");template.putObject("files");
+            if(collectiveIssues!=null)template.putArray("resolutions");
+            data.put("wholeDocument",scope.whole());
+            data.set("writableTargets",mapper.valueToTree(BpmnAgentPatch.writable(data.get("previousArtifact"),scope,type)));
             data.set("reviewRemarks",mapper.valueToTree(scope));
         }else if(originalStory.equals(order.get("inputs")))order.remove("inputs"); // Deduplicate only the exact story.
         data.set("workOrder",mapper.valueToTree(order));
@@ -173,6 +178,7 @@ public final class BpmnAgentExecutor {
         }
         data.set("protectedHumanContent",mapper.valueToTree(locks));
         var execution=new LinkedHashMap<>(factualEvidence);
+        Object correction=execution.remove("patchCorrection");
         if(collectiveIssues!=null)execution.put("collectiveIssues",collectiveIssues);
         data.set("executionEvidence",mapper.valueToTree(execution));
         int tokenBudget=settings.maxOutputTokens();
@@ -194,6 +200,9 @@ public final class BpmnAgentExecutor {
         systemMessage.put("content",systemMessage.path("content").asText()+"\n"+
             (rework?BpmnAgentPatch.instruction():BpmnAgentOutputBudget.instruction(type))+
             (rework&&"team-review".equals(scope.actor())?"\nЕсли не требуется ни одной обоснованной правки, допустим пустой PATCH с правильным baseSha256; не придумывай изменение.":""));
+        if(rework&&correction instanceof String hint){
+            systemMessage.put("content",systemMessage.path("content").asText()+"\nИсправь ошибку прошлой попытки. "+hint);
+        }
         if(rework&&factualEvidence.containsKey("remainingTeamIssues"))systemMessage.put("content",systemMessage.path("content").asText()+
             "\nВыполни доработку документа сейчас. Учти решения из reviewRemarks и технические предложения remainingTeamIssues в разрешённой области. Верни только PATCH, не заключение или обсуждение.");
         if(collectiveIssues!=null)systemMessage.put("content",systemMessage.path("content").asText()+"\n"+BpmnCollectiveReview.integrationInstruction());

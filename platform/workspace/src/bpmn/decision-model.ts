@@ -57,7 +57,28 @@ export function readableFeedback(raw:string){
  if(start<0||end<=start)return raw;
  return raw.slice(0,start)+"\n\n"+readableAnswer(raw.slice(start,end+1))+"\n\n"+raw.slice(end+1);
 }
+const patchErrors:Record<string,string>={
+ "invalid":"Ответ получен, но предложенные правки не прошли проверку. Точная причина в этой попытке не сохранена.",
+ "format":"Двойник вернул правки в неверном формате.",
+ "json":"Ответ с правками содержит некорректный JSON.",
+ "hash":"В ответе указан другой отпечаток исходной редакции.",
+ "field":"Двойник попытался изменить общие поля вне области замечания.",
+ "node":"В пункте не хватает обязательных полей либо повторяется идентификатор.",
+ "kind":"Двойник изменил тип существующего пункта.",
+ "partial":"В новой версии пункта потеряны поля исходного документа.",
+ "scope":"Правки выходят за пределы замечаний или отсутствует связь с указанным пунктом.",
+ "file":"Файл в правках содержит недопустимый путь или содержимое.",
+ "capacity":"В итоговой редакции больше 30 пунктов или 12 файлов.",
+ "source":"Исходная редакция не соответствует заданию. Проверьте версию документа.",
+ "no-change":"Двойник вернул документ без требуемых изменений."
+};
+export function patchRejected(code?:string|null){
+ return !!code&&(code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");
+}
 export function failureMessage(code:string){
+ if(code.startsWith("bpmn-agent-patch-"))return patchErrors[code.slice("bpmn-agent-patch-".length)]??"Правки не прошли проверку.";
+ if(code==="bpmn-agent-protected-human-content")return "Двойник попытался изменить защищённую правку человека.";
+ if(code==="bpmn-agent-assembled-artifact-limit")return "Собранный документ превышает лимит 16 000 символов.";
  if(code.endsWith("invalid-codex-answer"))return "Адаптер отклонил ответ. В старой версии возможны превышение размера, пустой ответ, неверная кодировка или защита от секретов.";
  if(code.endsWith("codex-answer-too-long"))return "Ответ превышает 16 000 символов. Неполная редакция не сохранена.";
  if(code.endsWith("codex-answer-empty"))return "Адаптер не получил итоговый текст.";

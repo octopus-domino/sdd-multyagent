@@ -260,7 +260,7 @@ public final class BpmnCollectiveReview {
     public static Integrated apply(ObjectMapper mapper,String previous,String raw,BpmnReviewFeedback.Scope scope,
                                    BpmnArtifactProtection.Locks locks,String type,List<Issue> issues){
         if(raw.length()>16000)throw invalid();
-        var delta=(ObjectNode)BpmnReviewFeedback.parse(mapper,raw);
+        var delta=(ObjectNode)BpmnAgentPatch.parseAnswer(mapper,raw);
         JsonNode dispositions=delta.remove("resolutions");
         if(dispositions==null||!dispositions.isArray()||dispositions.size()!=issues.size())throw invalid();
         var applied=BpmnAgentPatch.apply(mapper,previous,delta.toString(),scope,locks,type);
