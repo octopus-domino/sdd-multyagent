@@ -118,7 +118,7 @@ try {
         Start-Sleep -Seconds 2
     }while((Get-Date) -lt $deadline)
     if(-not $healthy){throw 'Candidate health not confirmed. Inspect only the candidate process; no automatic restart.'}
-    & python.exe -B .\local-pilot\bpmn\check-bpmn-runtime.py
+    cmd.exe /d /c 'python.exe -B local-pilot/bpmn/check-bpmn-runtime.py 2>&1'
     if($LASTEXITCODE -ne 0){throw 'Candidate HTTP acceptance failed. Do not begin product run.'}
     Set-Clipboard -Value ([string]$session.operator)
     Write-Host 'PASS: real BPMN runtime and authoring API readiness; operator token copied to clipboard.'

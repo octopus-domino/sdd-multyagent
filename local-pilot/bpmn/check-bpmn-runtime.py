@@ -1,6 +1,7 @@
 """Non-mutating HTTP acceptance. Never creates a run or prints a credential."""
 import json
 import os
+import re
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 class NoRedirect(HTTPRedirectHandler):
@@ -15,8 +16,17 @@ def get(path,token="",expected=200):
             code=resp.status;raw=resp.read(2097153)
     except HTTPError as exc:
         code=exc.code;raw=exc.read(65536)
-    if code!=expected or len(raw)>2097152:raise RuntimeError(f"{path}: HTTP {code}, expected {expected}")
-    return json.loads(raw)
+    if len(raw)>2097152:raise RuntimeError(f"{path}: response too large")
+    try:
+        payload=json.loads(raw)
+    except (ValueError, UnicodeError):
+        raise RuntimeError(f"{path}: HTTP {code}, invalid JSON response") from None
+    if code!=expected:
+        reason=payload.get("code","") if isinstance(payload,dict) else ""
+        safe=reason if isinstance(reason,str) and re.fullmatch(r"[a-z0-9-]{1,100}",reason) else "unavailable"
+        raise RuntimeError(f"{path}: HTTP {code}, expected {expected}; code={safe}")
+    print(f"PASS: GET {path} -> {code}",flush=True)
+    return payload
 def main():
     operator=os.environ["SDD_BPMN_OPERATOR_TOKEN"];analyst=os.environ["SDD_BPMN_ANALYST_TOKEN"]
     get("/v1/bpmn/me",expected=401)
@@ -34,7 +44,7 @@ def main():
         get(root+"/runtime/instances",token)
         get("/v1/bpmn/teams/nonexistent-team/drafts",token,403)
         if actor=="operator":get(root+"/runtime/projects",token)
-    extra = json.loads(os.environ.get("SPRING_APPLICATION_JSON","{}"))
+    extra = json.loads(os.environ.get("SPRING_APPLICATION_JSON") or "{}")
     if extra.get("sdd",{}).get("bpmn",{}).get("product",{}).get("enabled"):
         clients=extra["pilot"]["access"]["clients"]
         if len(clients)!=12:raise RuntimeError("Product identity count mismatch")
@@ -47,4 +57,13 @@ def main():
                 raise RuntimeError("Product team grant mismatch")
         print("PASS: product identity/grant readback (12 identities); no product work invoked")
     print("PASS: isolated BPMN HTTP; real Kaneo areas/projects; two baseline identities; cross-team access refused")
-if __name__=="__main__":main()
+if __name__=="__main__":
+    try:
+        main()
+    except RuntimeError as error:
+        print("FAIL: "+str(error),flush=True)
+        raise SystemExit(1) from None
+    except Exception as error:
+        # Never print a raw body, credential, or upstream exception message.
+        print("FAIL: acceptance check "+type(error).__name__,flush=True)
+        raise SystemExit(1) from None
