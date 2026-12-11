@@ -57,7 +57,7 @@ try {
         [xml]$productResult=Get-Content -LiteralPath $productReport -Raw
         if([int]$productResult.testsuite.tests -lt 1 -or [int]$productResult.testsuite.failures -ne 0 -or [int]$productResult.testsuite.errors -ne 0 -or [int]$productResult.testsuite.skipped -ne 0){throw "Product tests incomplete: $test"}
     }
-    foreach($test in @('BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest')){
+    foreach($test in @('BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest')){
         $migrationReport=Join-Path $root ("platform\orchestrator\target-bpmn\surefire-reports\TEST-org.sdd.orchestrator.bpmn."+$test+".xml")
         if(-not (Test-Path -LiteralPath $migrationReport)){throw "Migration test report missing: $test"}
         if((Get-Item -LiteralPath $migrationReport).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw "Stale migration test report: $test"}
