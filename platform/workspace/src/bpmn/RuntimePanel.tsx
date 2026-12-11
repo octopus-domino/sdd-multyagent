@@ -64,6 +64,13 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
         !!parseArtifact(originalRaw)&&parseArtifact(originalRaw)?.stepId===step?.artifactType;
     const canEditReview=review||!!active.route?.steps.some(s=>s.operation==="approval.plan"&&s.artifactType===step?.artifactType);
     const index=active.work.findIndex(row=>row.taskId===w.taskId);
+    const priorDecision=active.work.slice(0,index<0?active.work.length:index).filter(row=>{
+      const meta=row.result._sdd as Record<string,unknown>|undefined;
+      return row.state==="COMPLETE"&&(row.operation==="human.decide"||row.operation==="human.review")&&
+        row.actor===w.assignee&&row.result.decision==="APPROVE"&&meta?.artifactType===step?.artifactType&&meta?.role===step?.role;
+    }).at(-1);
+    const priorApprovedRaw=priorDecision?.operation==="human.review"?priorDecision.result.artifact:priorDecision?.inputs.artifact;
+    const previousApproved=typeof priorApprovedRaw==="string"&&priorApprovedRaw!==originalRaw?priorApprovedRaw:undefined;
     const validationRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="artifact.validate"&&row.state==="COMPLETE"&&
        row.inputs.artifact===originalRaw&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const receipt=(validationRow?.result._sdd as Record<string,unknown>|undefined)?.receipt as {status?:string;checks?:{ruleId?:string;status?:string;location?:string;message?:string}[]}|undefined;
@@ -74,7 +81,7 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
     return <article className="runtime-work" key={w.taskId} id={"work-"+w.taskId}><div className="panel-heading"><strong>{workLabel(step,w)}</strong><small>{states[w.state]??w.state}</small></div>
   <small>{actorLabel(step,w)}</small>
   {inlineReview&&receipt&&receipt.status!=="PASS"&&<section className="artifact-document"><h3>Замечания автоматической проверки</h3><p className="notice error">Редакция не прошла проверку: {receipt.status??"не подтверждено"}</p>{Array.isArray(receipt.checks)&&receipt.checks.filter(r=>["FAIL","ERROR","NOT_RUN"].includes(r.status??"")).map((r,i)=><div className="review-remark" key={i}><strong>{r.ruleId??"Проверка"}</strong><p>{r.message}</p><small>{r.location}</small></div>)}</section>}
-  {inlineReview&&<ReviewWorkspace key={w.taskId+"|"+w.inputSha256} raw={originalRaw} owner={review} canEdit={canEditReview} busy={busy}
+  {inlineReview&&<ReviewWorkspace key={w.taskId+"|"+w.inputSha256} raw={originalRaw} previousApproved={previousApproved} owner={review} canEdit={canEditReview} busy={busy}
      onSubmit={(artifact,decision,feedback)=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,artifact,decision,feedback))}/>}
   {planMeta?.approvalPlan!==undefined&&(w.operation==="approval.plan"||(w.state==="PENDING"&&(review||decide)))&&<ApprovalPlanView plan={planMeta.approvalPlan}/>}
   {typeof w.inputs.inputs==="string"&&<div className="runtime-story"><strong>Полученная история</strong><pre>{w.inputs.inputs}</pre></div>}

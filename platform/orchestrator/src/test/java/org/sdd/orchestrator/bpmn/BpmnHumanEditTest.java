@@ -87,8 +87,13 @@ class BpmnHumanEditTest {
         var plan=planner.plan(h,"requirements",after,scopes);
         assertEquals("ANALYST",plan.nextRole());
         assertEquals("APPROVED",plan.roles().stream().filter(r->r.role().equals("architect")).findFirst().orElseThrow().state());
-        h.removeLast();h.add(row("fail","artifact.validate","",Map.of("artifact",after),Map.of("verdict","FAIL"),meta("",after)));
-        assertThrows(ApiError.class,()->planner.plan(h,"requirements",after,scopes));
+        var failed=new ArrayList<>(h);failed.removeLast();failed.add(row("fail","artifact.validate","",Map.of("artifact",after),Map.of("verdict","FAIL"),meta("",after)));
+        assertThrows(ApiError.class,()->planner.plan(failed,"requirements",after,scopes));
+        var analystMeta=meta("analyst",after);analystMeta.putAll(planner.decisionMeta(h,"requirements",after,"ALL"));
+        h.add(row("analyst-delta","human.review","analyst",Map.of("artifact",after),Map.of("artifact",after,"decision","APPROVE","feedback",""),analystMeta));
+        h.add(row("pass-after-analyst","artifact.validate","",Map.of("artifact",after),Map.of("verdict","PASS"),meta("",after)));
+        assertEquals("QA",planner.plan(h,"requirements",after,scopes).nextRole());
+        assertEquals("APPROVED",planner.plan(h,"requirements",after,scopes).roles().stream().filter(r->r.role().equals("architect")).findFirst().orElseThrow().state());
     }
     @Test void canAddNewRequirementAndCriterionWithoutChangingExistingIds()throws Exception{
         var doc=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(base);

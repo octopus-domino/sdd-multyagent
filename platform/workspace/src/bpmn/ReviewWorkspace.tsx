@@ -21,12 +21,19 @@ function NodeEditor({node,doc,disabled,change}:{node:ArtifactNode;doc:Doc;disabl
  </div>;
 }
 
-export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;owner:boolean;canEdit:boolean;busy:boolean;onSubmit:(artifact:string,decision:string,feedback:string)=>void}){
+export function ReviewWorkspace({raw,previousApproved,owner,canEdit,busy,onSubmit}:{raw:string;previousApproved?:string;owner:boolean;canEdit:boolean;busy:boolean;onSubmit:(artifact:string,decision:string,feedback:string)=>void}){
  const editorId=useId();
+ const [showAll,setShowAll]=useState(false);
  const [draft,setDraft]=useState(raw),[expanded,setExpanded]=useState<string[]>([]),[remarks,setRemarks]=useState<Record<string,string>>({}),[note,setNote]=useState("");
  const base=parseArtifact(raw),doc=parseArtifact(draft);
  if(!base||!doc)return <p className="notice error">Не удалось открыть документ для структурированного ревью.</p>;
  const groups=requirementGroups(doc),changes=documentDiff(base,doc),changed=changes.length>0;
+ const prior=previousApproved?parseArtifact(previousApproved):null;
+ const priorChanges=prior&&prior.stepId===doc.stepId?documentDiff(prior,base):[];
+ const deltaOnly=priorChanges.length>0&&!showAll;
+ const changedIds=new Set([...priorChanges,...changes].map(c=>c.target));
+ const visibleNode=(id:string)=>!deltaOnly||changedIds.has(id);
+ const visibleGroup=(g:(typeof groups.groups)[number])=>visibleNode(g.requirement.id)||g.criteria.some(c=>visibleNode(c.id));
  const comments:Remark[]=Object.entries(remarks).map(([target,text])=>({target,text}));
  const feedback=remarkFeedback(comments);
  const hasRemarks=comments.length>0,readyRemarks=hasRemarks&&validFeedback(feedback,base);
@@ -76,11 +83,12 @@ export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;ow
  return <section className="artifact-document review-workspace" aria-label="Ревью документа по пунктам">
   <div className="review-heading"><div><span className="eyebrow">{owner?"Ревью владельца документа":"Согласование документа"}</span><h2>{doc.title}</h2><p className="muted tiny">Редакция на рассмотрении · ID пунктов сохраняются. Несохранённые правки видны только вам.</p></div><div className="review-counts"><strong>{changes.length} правок</strong><strong>{comments.length} замечаний</strong></div></div>
   <div className="review-toolbar">
-   <button className="primary" disabled={busy||changed||hasRemarks} onClick={()=>submitDecision("APPROVE")}>Согласовать без изменений</button>
+   <button className="primary" disabled={busy||changed||hasRemarks} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать без изменений"}</button>
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REWORK")}>Направить замечания</button>
    <button className="primary" disabled={busy||!canEdit||!changed||!!issue||hasRemarks} onClick={submitEdits}>Сохранить и согласовать после проверки</button>
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REJECT")}>Отклонить</button>
   </div>
+  {priorChanges.length>0&&<section className="review-delta"><div className="panel-heading"><div><strong>Повторное согласование · {priorChanges.length} изменений</strong><p className="muted tiny">Сравнение с вашей последней явно согласованной редакцией. Подтверждение относится к текущей полной редакции и вашей области ответственности.</p></div><button onClick={()=>setShowAll(v=>!v)}>{showAll?"Только изменения":"Весь документ"}</button></div><ArtifactDiff before={previousApproved!} after={raw}/></section>}
   {canEdit&&addButton("review-add")}
   <p className="muted tiny">{canEdit?"Правки рядом с пунктами сохраняются дословно. Замечания передаются цифровому двойнику.":"На этой публикации доступно адресное замечание; прямые правки требуют маршрута BPMN v2."}</p>
   {changed&&hasRemarks&&<p className="notice">Правки и нерешённые замечания отправляются отдельными действиями. Удалите замечания для сохранения правок или отмените правки для возврата цифровому двойнику.</p>}
@@ -88,14 +96,14 @@ export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;ow
   {issue&&<p className="notice error" role="alert">{issue}</p>}
   {changed&&<div className="actions"><button disabled={busy} onClick={discard}>Отменить все правки</button><details><summary>Посмотреть изменения перед отправкой ({changes.length})</summary><ArtifactDiff before={raw} after={draft}/></details></div>}
   {changed&&!owner&&<label>Причина ручной правки (необязательно)<textarea rows={2} maxLength={1000} disabled={busy} value={note} onChange={e=>setNote(e.target.value)}/></label>}
-  <section className="review-node">
+  {(!deltaOnly||[...changedIds].some(id=>id.startsWith("DOCUMENT:")))&&<section className="review-node">
    <h3>Описание и границы</h3>
    {expanded.includes("DOCUMENT")?<div className="review-inline-editor"><label>Название<input maxLength={200} disabled={busy} value={doc.title} onChange={e=>change({...doc,title:e.target.value})}/></label><label>Описание и открытые вопросы<textarea rows={4} maxLength={3000} disabled={busy} value={doc.summary} onChange={e=>change({...doc,summary:e.target.value})}/></label></div>:<SafeMarkdown content={doc.summary}/>}
    {actions("DOCUMENT",true)}{remarkForm("DOCUMENT")}
-  </section>
-  {doc.stepId==="requirements"?<><h3>Требования и критерии приёмки</h3>{groups.groups.map((g,i)=><article className="requirement-card" key={g.requirement.id}>{nodeView(g.requirement,String(i+1))}<div className="requirement-criteria"><h4>Критерии приёмки ({g.criteria.length})</h4>{g.criteria.map((n,j)=>nodeView(n,String(i+1)+"."+String(j+1)))}{!g.criteria.length&&<p className="notice error">Нет критерия приёмки.</p>}</div></article>)}{groups.remaining.map(n=>nodeView(n))}</>:<><h3>Инженерные объекты</h3>{doc.nodes.map((n,i)=><article className="requirement-card" key={n.id}>{nodeView(n,String(i+1))}</article>)}</>}
+  </section>}
+  {doc.stepId==="requirements"?<><h3>Требования и критерии приёмки</h3>{groups.groups.map((g,i)=>visibleGroup(g)?<article className="requirement-card" key={g.requirement.id}>{nodeView(g.requirement,String(i+1))}<div className="requirement-criteria"><h4>Критерии приёмки ({g.criteria.length})</h4>{g.criteria.map((n,j)=>nodeView(n,String(i+1)+"."+String(j+1)))}{!g.criteria.length&&<p className="notice error">Нет критерия приёмки.</p>}</div></article>:null)}{groups.remaining.filter(n=>visibleNode(n.id)).map(n=>nodeView(n))}</>:<><h3>Инженерные объекты</h3>{doc.nodes.map((n,i)=>visibleNode(n.id)?<article className="requirement-card" key={n.id}>{nodeView(n,String(i+1))}</article>:null)}</>}
   {canEdit&&addButton("review-add")}
-  {Object.entries(doc.files).map(([file,content])=><section className="review-node" key={file}><h3>{file}</h3>{expanded.includes("FILE:"+file)?<textarea disabled={busy} rows={12} value={content} maxLength={12000} onChange={e=>change({...doc,files:{...doc.files,[file]:e.target.value}})}/>:<details><summary>Содержимое файла</summary><pre>{content}</pre></details>}{actions("FILE:"+file,true)}{remarkForm("FILE:"+file)}</section>)}
+  {Object.entries(doc.files).filter(([file])=>visibleNode("FILE:"+file)).map(([file,content])=><section className="review-node" key={file}><h3>{file}</h3>{expanded.includes("FILE:"+file)?<textarea disabled={busy} rows={12} value={content} maxLength={12000} onChange={e=>change({...doc,files:{...doc.files,[file]:e.target.value}})}/>:<details><summary>Содержимое файла</summary><pre>{content}</pre></details>}{actions("FILE:"+file,true)}{remarkForm("FILE:"+file)}</section>)}
   <details><summary>Исходная проверенная редакция (JSON)</summary><pre>{JSON.stringify(base,null,2)}</pre></details>
  </section>;
 }
