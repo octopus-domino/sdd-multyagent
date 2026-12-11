@@ -38,7 +38,7 @@ public class BpmnProcessRuntime {
             this(taskId,activityId,operation,kind,assignee,state,inputs,inputSha256,result,actor,0,null);
         }
     }
-    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch){}
+    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts){}
     private record Bound(Publication publication,Map<String,Node> nodes){}
     private record Claim(BpmnProductService.Context context,UUID token,int attempt,String operation,boolean productMode){}
     private record Ready(UUID run,String task,String inputHash){}
@@ -51,6 +51,7 @@ public class BpmnProcessRuntime {
     private final TaskService tasks;
     private final KaneoStoryProvider kaneo;
     private final BpmnProductService product;
+    private final BpmnArtifactJournal artifactJournal;
     private static final String PUB="id,draft_id,draft_version,source_sha256,definition_id,compiled_sha256,profile,author,created_at,source_members::text AS members_text";
     private static final String RUN="id,publication_id,engine_id,story_id,creator,state,updated_at";
     private static final String WORK="task_id,activity_id,operation,executor_kind,assignee,state,input_data::text,input_sha256,result_data::text,actor,attempt_count,failure_code";
@@ -58,16 +59,17 @@ public class BpmnProcessRuntime {
                               RepositoryService repository,RuntimeService runtime,TaskService tasks,KaneoStoryProvider kaneo,ObjectProvider<BpmnProductService> products){
         this.jdbc=jdbc;this.mapper=mapper;this.drafts=drafts;this.repository=repository;this.runtime=runtime;this.tasks=tasks;this.kaneo=kaneo;
         this.product=products.getIfAvailable();
+        this.artifactJournal=new BpmnArtifactJournal(jdbc,mapper);
         tx=new TransactionTemplate(manager);tx.setTimeout(30);
         Boolean safe=jdbc.queryForObject("SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname=current_user",Boolean.class);
         Integer count=jdbc.queryForObject("""
             SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-            WHERE n.nspname='orchestration' AND c.relname IN ('bpmn_publication','bpmn_instance','bpmn_work_order')
+            WHERE n.nspname='orchestration' AND c.relname IN ('bpmn_publication','bpmn_instance','bpmn_work_order','bpmn_artifact_revision','bpmn_artifact_event')
             AND c.relrowsecurity AND c.relforcerowsecurity AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)
             """,Integer.class);
-        if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(3).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
-        Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code')",Integer.class);
-        if(!Integer.valueOf(5).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
+        if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(5).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
+        Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no')",Integer.class);
+        if(!Integer.valueOf(6).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
     }
     private <T> T scoped(Access.Identity actor,String team,Supplier<T> operation){
         return tx.execute(status->{
@@ -186,9 +188,12 @@ public class BpmnProcessRuntime {
     private Detail detailIn(Access.Identity actor,String team,UUID id){
         var row=instance(actor.scope(),team,id);
         var publication=bound(actor.scope(),team,row.publicationId()).publication();
-        var orders=jdbc.query("SELECT "+WORK+" FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? ORDER BY updated_at,task_id",
+        return new Detail(row,publication,history(actor,team,id),product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
+            artifactJournal.views(actor.scope(),team,id));
+    }
+    private List<Work> history(Access.Identity actor,String team,UUID id){
+        return jdbc.query("SELECT "+WORK+" FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? ORDER BY CASE WHEN state='COMPLETE' THEN 0 ELSE 1 END,completion_no NULLS FIRST,updated_at,task_id",
             (rs,i)->work(rs),actor.scope(),team,id);
-        return new Detail(row,publication,orders,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch());
     }
     public Detail start(Access.Identity actor,String team,UUID publicationId,UUID id,String storyId){
         actor.require("process:edit");
@@ -274,11 +279,15 @@ public class BpmnProcessRuntime {
             vars.put(variable,value);
         });
         String raw=encode(evidence.isEmpty()?output:BpmnProductRuntimeSupport.storedResult(output,evidence));
+        Long sequence=jdbc.queryForObject("SELECT coalesce(max(completion_no),0)+1 FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=?",
+            Long.class,actor.scope(),team,row.id());
+        if(sequence==null)throw conflict();
         int changed=jdbc.update("""
-            UPDATE orchestration.bpmn_work_order SET state='COMPLETE',result_data=CAST(? AS jsonb),actor=?,updated_at=now(),claim_token=NULL,lease_until=NULL,failure_code=NULL
+            UPDATE orchestration.bpmn_work_order SET state='COMPLETE',result_data=CAST(? AS jsonb),actor=?,updated_at=clock_timestamp(),claim_token=NULL,lease_until=NULL,failure_code=NULL,completion_no=?
             WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state=?
-            """,raw,actor.id(),actor.scope(),team,row.id(),work.taskId(),requiredState);
+            """,raw,actor.id(),sequence,actor.scope(),team,row.id(),work.taskId(),requiredState);
         if(changed!=1)throw conflict();
+        if(productProfile(actor,team,bound.publication()))artifactJournal.append(actor.scope(),team,row.id(),work,actor.id(),sequence,output,evidence);
         tasks.complete(work.taskId(),vars);
         synchronize(actor,team,row,bound);
         jdbc.update("UPDATE orchestration.bpmn_instance SET updated_at=now() WHERE scope=? AND team_id=? AND id=?",actor.scope(),team,row.id());
@@ -310,7 +319,7 @@ public class BpmnProcessRuntime {
     }
     private BpmnProductService.Context context(Access.Identity actor,String team,Instance row,Bound bound,Work w){
         Node node=bound.nodes().get(w.activityId());if(node==null)throw conflict();
-        return new BpmnProductService.Context(row.id(),BpmnProductRuntimeSupport.operationId(row.id(),w.taskId()),team,row.storyId(),row.creator(),node,w.inputs(),detailIn(actor,team,row.id()).work());
+        return new BpmnProductService.Context(row.id(),BpmnProductRuntimeSupport.operationId(row.id(),w.taskId()),team,row.storyId(),row.creator(),node,w.inputs(),history(actor,team,row.id()));
     }
     /** Operator dispatch is retained for diagnostics and explicitly manual product profiles. */
     public Detail dispatch(Access.Identity actor,String team,UUID id,String taskId,String expectedHash){
@@ -461,7 +470,7 @@ public class BpmnProcessRuntime {
         return scoped(actor,team,()->{
             lockTeam(actor,team);var row=instance(actor.scope(),team,id);
             if(!"ACTIVE".equals(row.state()))throw conflict();
-            Integer claimed=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND state='CLAIMED'",Integer.class,actor.scope(),team,id);
+            Integer claimed=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND state IN ('CLAIMED','UNKNOWN')",Integer.class,actor.scope(),team,id);
             if(claimed==null||claimed>0)throw conflict();
             runtime.deleteProcessInstance(row.engineId(),"SDD explicit cancellation");
             jdbc.update("UPDATE orchestration.bpmn_work_order SET state='CANCELLED',actor=?,updated_at=now() WHERE scope=? AND team_id=? AND instance_id=? AND state='PENDING'",actor.id(),actor.scope(),team,id);

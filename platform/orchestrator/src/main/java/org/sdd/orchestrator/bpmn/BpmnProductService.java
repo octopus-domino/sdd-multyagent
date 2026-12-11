@@ -272,7 +272,8 @@ public final class BpmnProductService {
                 tracker.verifyType(x.run(),value(in,"taskId"),"code");
                 String accepted="PR "+pr+" · "+sha;
                 String rev=reconcile?tracker.reconcilePublish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted)):tracker.publish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted));
-                return result(Map.of("taskRevision",rev,"resultRef",accepted),Map.of("commitSha",sha));
+                var code=evidence.accepted(history).get("code");if(code==null)throw blocked();
+                return result(Map.of("taskRevision",rev,"resultRef",accepted),Map.of("commitSha",sha,"artifactType","code","artifactSha256",code.sha256()));
             }
             case "product.ready":{
                 evidence.completeProduct(history);
