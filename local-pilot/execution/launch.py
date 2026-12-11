@@ -49,8 +49,24 @@ def main():
     identity = pwd.getpwuid(os.geteuid())
     if not os.geteuid() or identity.pw_name != user:
         raise RuntimeError("Incorrect Linux service identity")
-    values = json.loads(sys.stdin.buffer.read(8193))
-    if set(values) != set(names) or any(
+    payload = json.loads(sys.stdin.buffer.read(16385))
+    java, validation, policy = JAVA, VALIDATION, POLICY
+    if isinstance(payload,dict) and set(payload)=={"credentials","admission"}:
+        admission=payload["admission"]
+        if (not isinstance(admission,dict) or set(admission)!={"sourceCommit","javaImageId","validationImageId","policySha256"}
+            or not all(isinstance(v,str) for v in admission.values())
+            or not re.fullmatch(r"[a-f0-9]{40}",admission["sourceCommit"])
+            or not ROOT.name.startswith("sdd-http-"+admission["sourceCommit"][:12]+"-")
+            or not re.fullmatch(r"sha256:[a-f0-9]{64}",admission["javaImageId"])
+            or not re.fullmatch(r"sha256:[a-f0-9]{64}",admission["validationImageId"])
+            or not re.fullmatch(r"[a-f0-9]{64}",admission["policySha256"])
+            or admission["javaImageId"]==admission["validationImageId"]):
+            raise RuntimeError("Invalid execution admission manifest")
+        java,validation,policy=admission["javaImageId"],admission["validationImageId"],admission["policySha256"]
+        values=payload["credentials"]
+    else:
+        values=payload
+    if not isinstance(values,dict) or set(values) != set(names) or any(
         not isinstance(v, str) or not re.fullmatch(r"[!-~]{32,1024}", v)
         for v in values.values()
     ) or len(set(values.values())) != len(values):
@@ -65,14 +81,14 @@ def main():
     env.update(HOME=str(home), USER=user, LOGNAME=user, PYTHONDONTWRITEBYTECODE="1")
     env.update(values)
     if role == "sandbox":
-        check_host(JAVA)
-        check_host(VALIDATION)
+        check_host(java)
+        check_host(validation)
         containers = subprocess.check_output(
             ["/usr/bin/podman", "--remote=false", "ps", "-aq"],
             env=environment(), timeout=15).strip()
         if containers:
             raise RuntimeError("Existing Podman containers require investigation")
-        env.update(SDD_SANDBOX_IMAGE_ID=JAVA, SDD_ARTIFACT_VALIDATION_IMAGE_ID=VALIDATION)
+        env.update(SDD_SANDBOX_IMAGE_ID=java, SDD_ARTIFACT_VALIDATION_IMAGE_ID=validation)
     else:
         if not ready(8093, "/internal/v1/execute"):
             raise RuntimeError("Sandbox HTTP service not ready")
@@ -80,7 +96,7 @@ def main():
         if receipts.is_symlink() or not receipts.is_dir() or receipts.stat().st_uid != os.geteuid() or receipts.stat().st_mode & 0o077:
             raise RuntimeError("Private receipt directory required")
         env.update(SDD_TOOL_RECEIPTS_DB=str(receipts / "receipts.db"),
-                   SDD_VALIDATION_POLICY_SHA256=POLICY)
+                   SDD_VALIDATION_POLICY_SHA256=policy)
     os.umask(0o077)
     # Unique log per launch in the private source directory. No secret file.
     log = ROOT / (role + ".log")

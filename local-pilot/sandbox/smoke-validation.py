@@ -131,6 +131,18 @@ def main():
         ("deployment",("DEPLOY-SHELLCHECK",),("spectral","checkstyle","pmd","oasdiff")),
         ("release-review",("TRC-SPHINX",),unrelated)):
         hashes.append(run(image,prefix(v2full,step),"PASS","v2 "+step,required,forbidden=forbidden))
+    # Product BPMN can decompose the approved requirements before designing the implementation.
+    v3=copy.deepcopy(full)
+    v3["schemaVersion"]="3.0"
+    v3["expectedStep"]="implementation-plan"
+    v3["artifacts"]=[a for a in v3["artifacts"] if a["stepId"] in ("requirements","implementation-plan")]
+    for node in v3["artifacts"][-1]["nodes"]:
+        node["role"]="developer"
+        node["artifactType"]="code"
+    hashes.append(run(image,v3,"PASS","v3 decomposition before design",("SCHEMA","TRC-GRAPH","TRC-SPHINX"),forbidden=unrelated))
+    broken=copy.deepcopy(v3)
+    del broken["artifacts"][-1]["nodes"][0]["role"]
+    hashes.append(run(image,broken,"FAIL","v3 decomposition missing role",failing_validator="sdd"))
     if len(set(hashes)) != 1:
         raise RuntimeError("Policy digest changed during test")
     print("SDD_VALIDATION_POLICY_SHA256=" + hashes[0])
