@@ -18,19 +18,30 @@ def policy_for(bundle, policy):
 def graph(bundle, policy, report):
     """Проверяет принадлежность узлов заданию, существование ID, порядок, покрытие и файлы."""
     policy = policy_for(bundle, policy)
-    split = bundle.get("schemaVersion") == "2.0"
+    flexible = bundle.get("schemaVersion") == "3.0"
+    split = bundle.get("schemaVersion") in ("2.0", "3.0")
     steps = list(policy["steps"])
     expected = bundle["expectedStep"]
     if expected not in steps:
         report.add("TRC-STEP", "sdd", "FAIL", "bundle", "Шаг отсутствует в редакции графа.")
         return {}
-    order = steps[:steps.index(expected) + 1]
-    if not bundle["architectureReviewRequired"] and "architecture-review" in order:
-        order.remove("architecture-review")
     artifacts = bundle["artifacts"]
-    if [a["stepId"] for a in artifacts] != order:
-        report.add("TRC-ORDER", "sdd", "FAIL", "bundle", "Набор и порядок заданий не совпадают с графом.")
-        return {}
+    if flexible:
+        # The sequence is the actual dependency snapshot supplied by the server.
+        # It is not a business workflow. Required target kinds and coverage still apply.
+        order = [a["stepId"] for a in artifacts]
+        if (not order or order[-1] != expected or len(order) != len(set(order))
+                or any(step not in steps for step in order)
+                or ("architecture-review" in order and not bundle["architectureReviewRequired"])):
+            report.add("TRC-ORDER", "sdd", "FAIL", "bundle", "Неверный набор редакций зависимостей.")
+            return {}
+    else:
+        order = steps[:steps.index(expected) + 1]
+        if not bundle["architectureReviewRequired"] and "architecture-review" in order:
+            order.remove("architecture-review")
+        if [a["stepId"] for a in artifacts] != order:
+            report.add("TRC-ORDER", "sdd", "FAIL", "bundle", "Набор и порядок заданий не совпадают с графом.")
+            return {}
     nodes, files, positions = {}, {}, {}
     for artifact in artifacts:
         step = artifact["stepId"]

@@ -153,7 +153,7 @@ def sphinx_check(bundle, directory, report):
     (src / "conf.py").write_bytes((ROOT / "sphinx-conf.py").read_bytes())
     policy = policy_for(bundle, strict_load((ROOT / "policy.json").read_text(encoding="utf-8")))
     (src / "policy.json").write_text(json.dumps(policy), encoding="utf-8")
-    (src / "stage.json").write_text(json.dumps({"step": bundle["expectedStep"]}), encoding="utf-8")
+    (src / "stage.json").write_text(json.dumps({"step": bundle["expectedStep"], "presentSteps": [a["stepId"] for a in bundle["artifacts"]] if bundle["schemaVersion"] == "3.0" else None}), encoding="utf-8")
     lines = ["Traceability", "============", ""]
     for artifact in bundle["artifacts"]:
         for node in artifact["nodes"]:
@@ -178,7 +178,7 @@ def sphinx_check(bundle, directory, report):
 
 def architecture_model_check(bundle, report):
     """Проверяет самостоятельную модель и связи её элементов; не утверждает содержательную полноту."""
-    split = bundle["schemaVersion"] == "2.0"
+    split = bundle["schemaVersion"] in ("2.0", "3.0")
     artifact = next((a for a in bundle["artifacts"] if a["stepId"] == ("architecture-model" if split else "architecture")), None)
     if artifact is None:
         return
@@ -205,7 +205,7 @@ def architecture_model_check(bundle, report):
 
 def openapi_check(bundle, directory, report):
     """Сверяет операции со связями архитектуры и запускает Spectral только на локальном JSON."""
-    split = bundle["schemaVersion"] == "2.0"
+    split = bundle["schemaVersion"] in ("2.0", "3.0")
     architecture = next((a for a in bundle["artifacts"] if a["stepId"] == ("api" if split else "architecture")), None)
     if architecture is None:
         return

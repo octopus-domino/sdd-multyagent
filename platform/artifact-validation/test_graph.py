@@ -57,6 +57,20 @@ class GraphTests(unittest.TestCase):
     def test_valid(self):
         self.assertFalse(self.check_bundle(bundle()).failed())
 
+    def test_bpmn_dependencies_need_not_follow_legacy_order(self):
+        value=bundle()
+        value["schemaVersion"]="3.0"
+        value["artifacts"]=[value["artifacts"][0],value["artifacts"][2]]
+        self.assertFalse(self.check_bundle(value).failed())
+        value["artifacts"].pop(0)
+        self.assertTrue(self.check_bundle(value).has("TRC-TARGET"))
+
+    def test_bpmn_current_artifact_must_be_last_and_unique(self):
+        value=bundle()
+        value["schemaVersion"]="3.0"
+        value["artifacts"].append(value["artifacts"][-1])
+        self.assertTrue(self.check_bundle(value).has("TRC-ORDER"))
+
     def test_missing_step(self):
         value=bundle()
         value["artifacts"].pop(1)

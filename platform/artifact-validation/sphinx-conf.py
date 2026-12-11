@@ -25,10 +25,12 @@ needs_schema_definitions = {"schemas": [
 ]}
 
 # Проверка входящих связей активируется только после соответствующего этапа.
-step = json.loads((Path(__file__).parent / "stage.json").read_text(encoding="utf-8"))["step"]
+stage = json.loads((Path(__file__).parent / "stage.json").read_text(encoding="utf-8"))
+step = stage["step"]
 order = list(policy["steps"])
 for rule in policy["coverage"]:
-    if order.index(rule["at"]) <= order.index(step):
+    active = stage.get("presentSteps")
+    if (rule["at"] in active) if active is not None else (order.index(rule["at"]) <= order.index(step)):
         needs_schema_definitions["schemas"].append({
             "id": "coverage-" + rule["target"].lower() + "-" + rule["source"].lower(),
             "select": {"properties": {"type": {"const": rule["target"].lower()}}},
