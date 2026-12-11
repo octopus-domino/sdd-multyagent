@@ -9,11 +9,7 @@ function Get-BpmnProductSecret {
     if(-not $value -or $value.Length -lt $Minimum -or $value.Length -gt 1024 -or $value -cnotmatch '^[!-~]+$'){throw "Missing or invalid credential: $Name"}
     return $value
 }
-function Get-BpmnProductConfig {
-    param([string]$ManifestPath,[string]$Root,[string]$TeamId,$Session)
-    $manifest=Get-Content -LiteralPath $ManifestPath -Raw|ConvertFrom-Json
-    $sha=(git rev-parse HEAD).Trim()
-    if($LASTEXITCODE -ne 0 -or $manifest.sourceCommit -cne $sha){throw 'Manifest must explicitly admit this exact candidate commit.'}
+function Assert-BpmnProductTarget($manifest,[string]$TeamId) {
     if($manifest.scope -cne 'demo' -or $manifest.service -cne 'calculator' -or $manifest.teamId -cne $TeamId -or
        $manifest.projectId -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' -or
        $manifest.kaneo.teamId -cne $TeamId -or $manifest.kaneo.projectId -cne $manifest.projectId -or
@@ -27,6 +23,13 @@ function Get-BpmnProductConfig {
     if($null -ne $manifest.github.allowPublicSynthetic -and $manifest.github.allowPublicSynthetic -isnot [bool]){throw 'allowPublicSynthetic must be a JSON boolean.'}
     if($manifest.github.allowPublicSynthetic -eq $true -and ($manifest.github.repository -ine 'octopus-domino/sdd-calculator-pilot' -or [long]$manifest.github.repositoryId -ne 1492867049)){throw 'Public repository not allowlisted for synthetic CALC.'}
     if($manifest.github.acceptance -ceq 'SINGLE_OPERATOR_PILOT' -and ($manifest.github.allowPublicSynthetic -ne $true -or @($manifest.github.reviewers).Count -ne 1 -or $manifest.github.reviewers[0] -cne 'octopus-domino')){throw 'Single operator mode requires explicitly admitted public CALC and its owner.'}
+}
+function Get-BpmnProductConfig {
+    param([string]$ManifestPath,[string]$Root,[string]$TeamId,$Session)
+    $manifest=Get-Content -LiteralPath $ManifestPath -Raw|ConvertFrom-Json
+    $sha=(git rev-parse HEAD).Trim()
+    if($LASTEXITCODE -ne 0 -or $manifest.sourceCommit -cne $sha){throw 'Manifest must explicitly admit this exact candidate commit.'}
+    Assert-BpmnProductTarget $manifest $TeamId
     $policy=(& python.exe -B (Join-Path $Root 'local-pilot\orchestrator\policy-hash.py')).Trim()
     if($LASTEXITCODE -ne 0 -or $policy -cnotmatch '^[a-f0-9]{64}$' -or $manifest.admissionPolicySha256 -cne $policy -or
         $env:SDD_VALIDATION_POLICY_SHA256 -cne $policy){throw 'Validator policy admission does not match the candidate. Rebuild and verify the validator/tool gateway first.'}

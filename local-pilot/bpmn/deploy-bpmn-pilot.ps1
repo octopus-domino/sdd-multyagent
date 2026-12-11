@@ -1,15 +1,32 @@
-# Actual authoring/runtime integration sidecar. Read-only Kaneo profile; no Codex, no old runtime stop.
+# Integrated BPMN sidecar. Only explicit synthetic refresh replaces the adapter, gateway and BPMN runtime.
 [CmdletBinding()]
-param([switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly,[string]$ProductManifest='',[switch]$AdmitSyntheticProduct,[switch]$AdmitDiagnosticCandidate)
+param([switch]$RefreshStack,[switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly,[string]$ProductManifest='',[switch]$AdmitSyntheticProduct,[switch]$AdmitDiagnosticCandidate)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
 $secretNames=@('SDD_BPMN_DB_PASSWORD','SDD_BPMN_KANEO_TOKEN','SDD_BPMN_TEAM_GRANTS','SDD_BPMN_OPERATOR_TOKEN','SDD_BPMN_ANALYST_TOKEN','SPRING_APPLICATION_JSON','SDD_OPENSPEC_NODE_EXE','SDD_OPENSPEC_CLI','SDD_OPENSPEC_LOCK_SHA256')
+$refreshLock=$null
+$pendingManifest=$null
+$buildOutput='target-bpmn'
+if($RefreshStack){
+    $secretNames+=@('SDD_CODEX_PILOT_CONFIRM','SDD_BPMN_KANEO_WRITE_TOKEN','SDD_BPMN_GITHUB_TOKEN')
+}
 $previous=@{}
 foreach($name in $secretNames){$previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
 $oldInfra=$env:SDD_LOCAL_INFRA
 $oldKaneo=$env:KANEO_API_KEY
 try {
+    if($RefreshStack){
+        if(!$AdmitSyntheticProduct -or !$ProductManifest -or $ApplySchema -or $BuildOnly -or $AdmitDiagnosticCandidate){
+            throw 'RefreshStack requires -AdmitSyntheticProduct -ProductManifest <existing path>, without schema changes.'
+        }
+        . (Join-Path $PSScriptRoot 'refresh-stack.ps1')
+        . (Join-Path $PSScriptRoot 'product-config.ps1')
+        New-Item -ItemType Directory -Force -Path (Join-Path $env:LOCALAPPDATA "SDD-LocalPilot") | Out-Null
+        $refreshLock=[IO.File]::Open((Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\refresh.lock'),'OpenOrCreate','ReadWrite','None')
+        $commit=(git rev-parse HEAD).Trim()
+        $buildOutput='target/refresh-'+[guid]::NewGuid().ToString('N')
+    }
     $branch=(git branch --show-current).Trim()
     if($AdmitDiagnosticCandidate -and ($AdmitSyntheticProduct -or $ProductManifest -or $BuildOnly)){throw 'Diagnostic admission must be separate from product admission and BuildOnly.'}
     if($AdmitSyntheticProduct -and ($BuildOnly -or -not $ProductManifest)){throw 'Product admission requires the explicit external manifest and a live launch.'}
@@ -17,23 +34,31 @@ try {
     if($branch -cne 'main' -and ($branch -cne 'candidate/bpmn-product-runtime-p0' -or (-not $BuildOnly -and -not $AdmitSyntheticProduct -and -not $AdmitDiagnosticCandidate))){throw 'Candidate allows BuildOnly, explicit diagnostic admission or explicitly admitted synthetic product deployment.'}
     if($AdmitSyntheticProduct){
         $ProductManifest=(Resolve-Path -LiteralPath $ProductManifest).Path
-        $manifestTeam=(Get-Content -LiteralPath $ProductManifest -Raw|ConvertFrom-Json).teamId
+        $manifestTeam=([IO.File]::ReadAllText($ProductManifest,[Text.Encoding]::UTF8)|ConvertFrom-Json).teamId
         if($TeamId -and $TeamId -cne $manifestTeam){throw 'TeamId differs from product manifest.'}
         $TeamId=[string]$manifestTeam
         if(-not $TeamId){throw 'Product team must be explicit.'}
     }
-    $dirty=@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot/bpmn database/orchestrator)
+    $dirty=@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot database/orchestrator)
     if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) {throw 'Tracked sources differ. Inspect changes before deployment.'}
     Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe -ErrorAction Stop|Out-Null
+    if($RefreshStack){
+        $originalHash=(Get-FileHash -LiteralPath $ProductManifest).Hash
+        Initialize-PilotRefresh $root $ProductManifest
+    }
     if($AdmitSyntheticProduct){& (Join-Path $PSScriptRoot 'prepare-openspec.ps1') -VerifyOnly}
     if ((Get-PSDrive -Name ([IO.Path]::GetPathRoot($root).Substring(0,1))).Free -lt 2GB){throw 'Need at least 2 GiB free for isolated candidate build.'}
     if (@(Get-ChildItem Env: | Where-Object {$_.Name -match '^(SPRING_|FLOWABLE_|SERVER_|MANAGEMENT_|PILOT_|ORCHESTRATOR_|JAVA_TOOL_OPTIONS$|JDK_JAVA_OPTIONS$|_JAVA_OPTIONS$)'}).Count){throw 'Unexpected application configuration overrides.'}
-    if (-not $BuildOnly -and (Get-NetTCPConnection -LocalPort 5180,5181 -State Listen -ErrorAction SilentlyContinue)){throw 'BPMN runtime port already occupied. Do not stop unknown processes.'}
+    if (-not $BuildOnly -and -not $RefreshStack -and (Get-NetTCPConnection -LocalPort 5180,5181 -State Listen -ErrorAction SilentlyContinue)){throw 'BPMN runtime port already occupied. Do not stop unknown processes.'}
     Write-Host ('Candidate: '+(git rev-parse HEAD).Trim())
     cmd.exe /d /c 'python.exe -B local-pilot/bpmn/check-templates.py 2>&1'
     if($LASTEXITCODE -ne 0){throw 'Template checks failed.'}
     Push-Location (Join-Path $root 'platform\workspace')
     try{
+        if($RefreshStack -and (!(Test-Path 'node_modules\bpmn-js\package.json') -or !(Test-Path 'node_modules\.bin\vite.cmd') -or !(Test-Path 'node_modules\.bin\tsc.cmd'))){
+            cmd.exe /d /c 'npm.cmd install --ignore-scripts --package-lock=false --no-audit --no-fund --prefer-offline 2>&1'
+            if($LASTEXITCODE -ne 0){throw 'Workspace dependency preparation failed.'}
+        }
         if(-not (Test-Path 'node_modules\bpmn-js\package.json')){throw 'Use prepare-preview.ps1 -InstallDependencies -BuildOnly first.'}
         cmd.exe /d /c 'npm.cmd test 2>&1'
         if($LASTEXITCODE -ne 0){throw 'Workspace unit tests failed.'}
@@ -41,24 +66,29 @@ try {
         if($LASTEXITCODE -ne 0){throw 'BPMN integrated UI build failed.'}
     }finally{Pop-Location}
     $started=[DateTime]::UtcNow
-    cmd.exe /d /c 'mvn.cmd -o -f platform/pom.xml -pl orchestrator -am -P bpmn-pilot package 2>&1'
+    if($RefreshStack){
+        cmd.exe /d /c "mvn.cmd -o -f platform/pom.xml -pl orchestrator,model-gateway -am -P bpmn-pilot -Dpilot.output=$buildOutput package 2>&1"
+    }else{
+        cmd.exe /d /c 'mvn.cmd -o -f platform/pom.xml -pl orchestrator -am -P bpmn-pilot package 2>&1'
+    }
     if($LASTEXITCODE -ne 0){throw 'BPMN candidate build/tests failed. Old runtime unchanged.'}
     $jar=Join-Path $root 'platform\orchestrator\target-bpmn\orchestrator-0.1.0-SNAPSHOT.jar'
-    if(-not (Test-Path -LiteralPath $jar -PathType Leaf)){throw 'Isolated candidate JAR missing.'}
-    $report=Join-Path $root 'platform\orchestrator\target-bpmn\surefire-reports\TEST-org.sdd.orchestrator.BpmnQueuedExecutionTest.xml'
+    $builtJar=Join-Path $root "platform\orchestrator\$buildOutput\orchestrator-0.1.0-SNAPSHOT.jar"
+    if(-not (Test-Path -LiteralPath $builtJar -PathType Leaf)){throw 'Isolated candidate JAR missing.'}
+    $report=Join-Path $root "platform\orchestrator\$buildOutput\surefire-reports\TEST-org.sdd.orchestrator.BpmnQueuedExecutionTest.xml"
     if(-not (Test-Path -LiteralPath $report)){throw 'Native wait-state test report missing.'}
     if((Get-Item -LiteralPath $report).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw 'Stale native wait-state report.'}
     [xml]$result=Get-Content -LiteralPath $report -Raw
     if([int]$result.testsuite.tests -lt 2 -or [int]$result.testsuite.failures -ne 0 -or [int]$result.testsuite.errors -ne 0 -or [int]$result.testsuite.skipped -ne 0){throw 'Native wait-state tests incomplete.'}
     foreach($test in @('BpmnProductRuntimeSupportTest','BpmnProductPackageTest','BpmnDispatchPolicyTest','BpmnDataflowAdmissionTest','BpmnArtifactPolicyTest','BpmnProductFlowableTest','BpmnProductEvidenceTest','BpmnArtifactJournalTest')){
-        $productReport=Join-Path $root ("platform\orchestrator\target-bpmn\surefire-reports\TEST-org.sdd.orchestrator."+ $test +".xml")
+        $productReport=Join-Path $root ("platform\orchestrator\$buildOutput\surefire-reports\TEST-org.sdd.orchestrator."+ $test +".xml")
         if(-not (Test-Path -LiteralPath $productReport)){throw "Product test report missing: $test"}
         if((Get-Item -LiteralPath $productReport).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw "Stale product test report: $test"}
         [xml]$productResult=Get-Content -LiteralPath $productReport -Raw
         if([int]$productResult.testsuite.tests -lt 1 -or [int]$productResult.testsuite.failures -ne 0 -or [int]$productResult.testsuite.errors -ne 0 -or [int]$productResult.testsuite.skipped -ne 0){throw "Product tests incomplete: $test"}
     }
-    foreach($test in @('BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest','BpmnCollectiveReviewTest')){
-        $migrationReport=Join-Path $root ("platform\orchestrator\target-bpmn\surefire-reports\TEST-org.sdd.orchestrator.bpmn."+$test+".xml")
+    foreach($test in @('BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest','BpmnCollectiveReviewTest','BpmnDecisionTest')){
+        $migrationReport=Join-Path $root ("platform\orchestrator\$buildOutput\surefire-reports\TEST-org.sdd.orchestrator.bpmn."+$test+".xml")
         if(-not (Test-Path -LiteralPath $migrationReport)){throw "Migration test report missing: $test"}
         if((Get-Item -LiteralPath $migrationReport).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw "Stale migration test report: $test"}
         [xml]$migrationResult=Get-Content -LiteralPath $migrationReport -Raw
@@ -105,7 +135,18 @@ try {
     $env:SDD_BPMN_ANALYST_TOKEN=[string]$session.analyst
     if($AdmitSyntheticProduct){
         . (Join-Path $PSScriptRoot 'product-config.ps1')
-        $env:SPRING_APPLICATION_JSON=Get-BpmnProductConfig -ManifestPath $ProductManifest -Root $root -TeamId $TeamId -Session $session
+        $configPath=$ProductManifest
+        if($RefreshStack){
+            $writeToken=Get-BpmnProductSecret 'SDD_BPMN_KANEO_WRITE_TOKEN' -Prompt -Minimum 16
+            $gitToken=Get-BpmnProductSecret 'SDD_BPMN_GITHUB_TOKEN' -Prompt -Minimum 20
+            if(@($env:SDD_GATEWAY_CHAT_TOKEN,$env:SDD_KNOWLEDGE_READ_TOKEN,$env:SDD_TOOL_EVIDENCE_TOKEN,$env:SDD_ARTIFACT_VALIDATE_TOKEN,$env:SDD_TOOL_EXEC_TOKEN,$writeToken,$gitToken | Sort-Object -CaseSensitive -Unique).Count -ne 7){throw 'Distinct service credentials are required.'}
+            if(@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot database/orchestrator).Count -or $LASTEXITCODE -ne 0){throw 'Tracked sources changed during build.'}
+            $pendingManifest=Restart-PilotComponents $root $buildOutput $ProductManifest $commit $originalHash
+            $configPath=$pendingManifest
+            $env:SDD_BPMN_KANEO_WRITE_TOKEN=$writeToken
+            $env:SDD_BPMN_GITHUB_TOKEN=$gitToken
+        }
+        $env:SPRING_APPLICATION_JSON=Get-BpmnProductConfig -ManifestPath $configPath -Root $root -TeamId $TeamId -Session $session
     }
     $dir=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\bpmn-runtime'
     New-Item -ItemType Directory -Force -Path $dir|Out-Null
@@ -129,12 +170,26 @@ try {
     if(-not $healthy){throw 'Candidate health not confirmed. Inspect only the candidate process; no automatic restart.'}
     cmd.exe /d /c 'python.exe -B local-pilot/bpmn/check-bpmn-runtime.py 2>&1'
     if($LASTEXITCODE -ne 0){throw 'Candidate HTTP acceptance failed. Do not begin product run.'}
+    if($RefreshStack){
+        if((git rev-parse HEAD).Trim() -cne $commit){throw 'Git HEAD changed during restart. Manifest unchanged.'}
+        $backup=Save-VerifiedManifest $ProductManifest $pendingManifest $originalHash
+        Write-Host ("PASS: product manifest updated. Backup: "+$backup)
+        $pendingManifest=$null
+    }
     Set-Clipboard -Value ([string]$session.operator)
     Write-Host 'PASS: real BPMN runtime and authoring API readiness; operator token copied to clipboard.'
     Write-Host 'Open http://127.0.0.1:5180/bpmn-pilot.html'
     if($AdmitSyntheticProduct){Write-Host 'Synthetic product profile enabled for the explicitly admitted resources. E01–E16 still require real acceptance.'}
     else{Write-Host 'Only Kaneo read diagnostics admitted. Full product/agents/PR remain NO-GO.'}
 }finally{
+    if($refreshLock){$refreshLock.Dispose()}
+    if($pendingManifest){Write-Warning ("Manifest unchanged. Candidate retained at "+$pendingManifest)}
+    if($RefreshStack -and $buildOutput -match '^target/refresh-[a-f0-9]{32}$'){
+        foreach($module in @('orchestrator','model-gateway')){
+            $stagePath=Join-Path $root "platform\$module\$buildOutput"
+            if(Test-Path -LiteralPath $stagePath){Remove-Item -LiteralPath $stagePath -Recurse -Force -ErrorAction SilentlyContinue}
+        }
+    }
     foreach($name in $secretNames){[Environment]::SetEnvironmentVariable($name,$previous[$name],'Process')}
     $env:SDD_LOCAL_INFRA=$oldInfra
     $env:KANEO_API_KEY=$oldKaneo

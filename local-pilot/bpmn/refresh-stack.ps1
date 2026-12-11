@@ -1,0 +1,153 @@
+# Helpers for deploy-bpmn-pilot.ps1 -RefreshStack. Windows PowerShell 5.1.
+. (Join-Path $PSScriptRoot '..\pilot-helpers.ps1')
+
+function Read-PilotManifest([string]$Path) {
+    $data = [IO.File]::ReadAllText($Path,[Text.Encoding]::UTF8) | ConvertFrom-Json
+    if ($data.scope -cne 'demo' -or $data.service -cne 'calculator' -or
+        $data.sourceCommit -cnotmatch '^[a-f0-9]{40}$' -or
+        $data.teamId -cne $data.kaneo.teamId -or $data.projectId -cne $data.kaneo.projectId) {
+        throw 'Expected an existing synthetic calculator product manifest.'
+    }
+    foreach ($role in @('analyst','architect','lead','developer','qa','sdet','devops','operations')) {
+        if ($data.modelPins.$role.profile -cne 'reasoning') {throw "Unexpected model profile for $role. No automatic remapping."}
+    }
+    return $data
+}
+
+function New-RefreshManifest($Data,[string]$Commit,$Model) {
+    if ($Commit -cnotmatch '^[a-f0-9]{40}$' -or $Model.id -cne 'reasoning' -or $Model.capability -cne 'CHAT' -or
+        $Model.sha256 -cnotmatch '^[a-f0-9]{64}$' -or -not $Model.revision -or
+        [int]$Model.maxOutputTokens -lt 8192 -or [int]$Model.maxInputBytes -lt 240000) {
+        throw 'Cannot confirm extended model limits and profile.'
+    }
+    $Data.sourceCommit=$Commit
+    $Data.maxOutputTokens=8192
+    foreach ($role in @('analyst','architect','lead','developer','qa','sdet','devops','operations')) {
+        $Data.modelPins.$role.revision=$Model.revision
+        $Data.modelPins.$role.sha256=$Model.sha256
+    }
+    return $Data
+}
+
+function Assert-RefreshIdle {
+    # Allow HTTP keep-alive sockets from the last read-only checks to expire.
+    $deadline=(Get-Date).AddSeconds(35)
+    while (Get-NetTCPConnection -LocalPort 8088,8090 -State Established -ErrorAction SilentlyContinue) {
+        if ((Get-Date) -ge $deadline) {throw 'Model connections still active. Wait for clients to become idle.'}
+        Start-Sleep -Seconds 1
+    }
+    & python.exe -B .\local-pilot\bpmn\check-idle.py
+    if ($LASTEXITCODE -ne 0) {throw 'Cannot confirm an idle BPMN runtime.'}
+}
+
+function Get-PilotListener([int[]]$Ports,[string]$Name,[string[]]$Patterns) {
+    $listeners=@(Get-NetTCPConnection -State Listen -LocalPort $Ports -ErrorAction SilentlyContinue)
+    if (!$listeners.Count) {
+        foreach ($port in $Ports) {if (Test-Port $port) {throw "Cannot identify listener on $port."}}
+        return
+    }
+    $ids=@($listeners | Select-Object -ExpandProperty OwningProcess -Unique)
+    if ($ids.Count -ne 1 -or $ids[0] -le 0 -or @($listeners.LocalPort | Sort-Object -Unique).Count -ne $Ports.Count) {
+        throw "Ambiguous or partial listener for $Name."
+    }
+    $handle=[Diagnostics.Process]::GetProcessById($ids[0])
+    try {
+        $null=$handle.Handle
+        $row=Get-CimInstance Win32_Process -Filter ("ProcessId="+$handle.Id)
+        if ($handle.HasExited -or $row.Name -ine $Name) {throw "Unexpected process on $Ports."}
+        foreach ($pattern in $Patterns) {
+            if (!$row.CommandLine -or $row.CommandLine -notmatch $pattern) {throw "Unexpected command on $Ports. No shutdown."}
+        }
+        return $handle
+    } catch { $handle.Dispose();throw }
+}
+
+function Assert-AdapterIdentity {
+    $probe=Request-Local 'http://127.0.0.1:8090/v1/chat/completions' 'POST' $env:SDD_CODEX_ADAPTER_TOKEN '{}'
+    if ($probe.Code -ne 400 -or $probe.Json.code -cne 'unsupported-profile') {throw 'Adapter identity check failed.'}
+}
+
+function Initialize-PilotRefresh([string]$Root,[string]$Path) {
+    if ($Path.StartsWith($Root.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Use the existing external product manifest outside Git.'}
+    $data=Read-PilotManifest $Path
+    Assert-BpmnProductTarget $data $data.teamId
+    $secretFile=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\session.dpapi'
+    $names=@('SDD_CODEX_ADAPTER_TOKEN','SDD_GATEWAY_CHAT_TOKEN','SDD_GATEWAY_EMBED_TOKEN','SDD_KNOWLEDGE_READ_TOKEN',
+        'SDD_ARTIFACT_VALIDATE_TOKEN','SDD_TOOL_EVIDENCE_TOKEN','SDD_TOOL_EXEC_TOKEN')
+    if (@($names | Where-Object {![Environment]::GetEnvironmentVariable($_,'Process')}).Count) {Read-Session $names}
+    foreach ($name in $names) {Require-Token $name}
+    $policy=(& python.exe -B .\local-pilot\orchestrator\policy-hash.py).Trim()
+    if ($LASTEXITCODE -ne 0 -or $policy -cnotmatch '^[a-f0-9]{64}$' -or $policy -cne $data.admissionPolicySha256 -or
+        ($env:SDD_VALIDATION_POLICY_SHA256 -and $env:SDD_VALIDATION_POLICY_SHA256 -cne $policy)) {
+        throw 'Validator policy changed. Verify the validator independently before updating.'
+    }
+    $env:SDD_VALIDATION_POLICY_SHA256=$policy
+    foreach ($port in @(8087,8089,8093,8095,55432)) {if (!(Test-Port $port)) {throw "Required dependency on $port is offline."}}
+    if (!(Test-Health 8187 '/actuator/health' 'UP') -or
+        !(Test-ExecutionAuth 8089 '/v1/tools/validate' $env:SDD_ARTIFACT_VALIDATE_TOKEN) -or
+        !(Test-ExecutionAuth 8089 '/v1/tools/execute' $env:SDD_TOOL_EXEC_TOKEN)) {throw 'Knowledge / tool service preflight failed.'}
+    $version=& codex.cmd --version
+    if ($LASTEXITCODE -ne 0 -or "$version".Trim() -cne 'codex-cli 0.170.0') {throw 'Adapter requires the admitted Codex CLI 0.170.0.'}
+    & codex.cmd login status
+    if ($LASTEXITCODE -ne 0) {throw 'Codex login required.'}
+    & python.exe -B -m unittest discover -s local-pilot/codex-adapter -p test_limits.py
+    if ($LASTEXITCODE -ne 0) {throw 'Adapter tests failed.'}
+}
+
+function Restart-PilotComponents([string]$Root,[string]$Stage,[string]$Path,[string]$Commit,[string]$OriginalHash) {
+    $gatewayJar=Join-Path $Root 'platform\model-gateway\target\model-gateway-0.1.0-SNAPSHOT.jar'
+    $runtimeJar=Join-Path $Root 'platform\orchestrator\target-bpmn\orchestrator-0.1.0-SNAPSHOT.jar'
+    $gatewaySource=Join-Path $Root "platform\model-gateway\$Stage\model-gateway-0.1.0-SNAPSHOT.jar"
+    $runtimeSource=Join-Path $Root "platform\orchestrator\$Stage\orchestrator-0.1.0-SNAPSHOT.jar"
+    foreach ($file in @($gatewaySource,$runtimeSource)) {if (!(Test-Path -LiteralPath $file -PathType Leaf)) {throw "Missing staged JAR: $file"}}
+    $cfg=([Uri](Join-Path $Root 'local-pilot\codex-adapter\gateway.yml')).AbsoluteUri
+    $gateway=$null
+    $adapter=$null
+    try {
+        $gateway=Get-PilotListener @(8088,8188) 'java.exe' @([regex]::Escape($gatewayJar),[regex]::Escape($cfg))
+        $adapter=Get-PilotListener @(8090) 'python.exe' @('(?i)(?:^|[\s"\\/])local-pilot[\\/]codex-adapter[\\/]adapter\.py"?(?:\s|$)')
+        if ($adapter) {
+            Assert-AdapterIdentity
+            if (Get-CimInstance Win32_Process -Filter ("ParentProcessId="+$adapter.Id)) {throw 'Codex Adapter still has a child process.'}
+        }
+        if ($gateway) {
+            $catalog=Request-Local 'http://127.0.0.1:8088/v1/models' 'GET' $env:SDD_GATEWAY_CHAT_TOKEN
+            if ($catalog.Code -ne 200) {throw 'Gateway identity check failed.'}
+        }
+        if ((Get-FileHash -LiteralPath $Path).Hash -cne $OriginalHash -or (git rev-parse HEAD).Trim() -cne $Commit) {throw 'Input changed during build.'}
+        Assert-RefreshIdle
+        & (Join-Path $PSScriptRoot 'stop-bpmn-pilot.ps1') -ConfirmStop
+        Assert-RefreshIdle
+        foreach ($service in @($gateway,$adapter)) {
+            if ($null -eq $service) {continue}
+            if (!$service.HasExited) {$service.Kill()}
+            if (!$service.WaitForExit(30000)) {throw 'Service did not stop.'}
+        }
+    } finally {
+        if ($gateway) {$gateway.Dispose()}
+        if ($adapter) {$adapter.Dispose()}
+    }
+    New-Item -ItemType Directory -Force -Path (Split-Path $runtimeJar),(Split-Path $gatewayJar) | Out-Null
+    Copy-Item -LiteralPath $gatewaySource -Destination $gatewayJar -Force
+    Copy-Item -LiteralPath $runtimeSource -Destination $runtimeJar -Force
+    Start-PilotAdapter $Root
+    Wait-Until 'Codex Adapter' {Test-Unauth 8090 '/v1/chat/completions'}
+    Assert-AdapterIdentity
+    & (Join-Path $Root 'local-pilot\codex-adapter\start-gateway.ps1')
+    Wait-Until 'Model Gateway' {Test-Health 8188 '/actuator/health' 'UP'}
+    $catalog=Request-Local 'http://127.0.0.1:8088/v1/models' 'GET' $env:SDD_GATEWAY_CHAT_TOKEN
+    $actual=@($catalog.Json.data | Where-Object {$_.id -ceq 'reasoning'})
+    if ($catalog.Code -ne 200 -or $actual.Count -ne 1 -or $actual[0].sha256 -cne $env:SDD_CODEX_PROFILE_SHA256 -or
+        $actual[0].revision -cne $env:SDD_CODEX_PROFILE_REVISION) {throw 'Live gateway fingerprint mismatch.'}
+    $candidate=New-RefreshManifest (Read-PilotManifest $Path) $Commit $actual[0]
+    $tempPath=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+    [IO.File]::WriteAllText($tempPath,($candidate | ConvertTo-Json -Depth 40),[Text.UTF8Encoding]::new($true))
+    return $tempPath
+}
+
+function Save-VerifiedManifest([string]$Path,[string]$Candidate,[string]$OriginalHash) {
+    if ((Get-FileHash -LiteralPath $Path).Hash -cne $OriginalHash) {throw 'Original manifest changed. No overwrite.'}
+    $backup=$Path+'.'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')+'.bak'
+    [IO.File]::Replace($Candidate,$Path,$backup)
+    return $backup
+}
