@@ -16,16 +16,22 @@ public final class BpmnSandboxExecutor {
         if(token==null||token.length()<32||image==null||!image.matches("sha256:[a-f0-9]{64}"))throw new IllegalArgumentException("Sandbox admission");
     }
     public Evidence execute(UUID operation,UUID run,String snapshot,String sha,Map<String,String> files){
+        return execute(operation,run,snapshot,sha,files,false);
+    }
+    public Evidence reconcile(UUID operation,UUID run,String snapshot,String sha,Map<String,String> files){
+        return execute(operation,run,snapshot,sha,files,true);
+    }
+    private Evidence execute(UUID operation,UUID run,String snapshot,String sha,Map<String,String> files,boolean readOnly){
         if(!BpmnGitHubExecutor.sha(sha)||!snapshot.matches("[a-f0-9]{64}")||files.isEmpty()||files.size()>32)throw ApiError.invalid("bpmn-sandbox-input");
         var request=mapper.createObjectNode().put("requestId",operation.toString()).put("runId",run.toString())
             .put("snapshotSha256",snapshot).put("profile","maven-verify");
         request.set("files",mapper.valueToTree(new TreeMap<>(files)));
         if(Input.utf8Bytes(request.toString())>Input.MAX_BYTES)throw ApiError.invalid("bpmn-sandbox-input");
-        JsonNode actual=client.executeSandbox(settings.toolEndpoint(),request,token,125).body();
+        JsonNode actual=readOnly?null:client.executeSandbox(settings.toolEndpoint(),request,token,125).body();
         JsonNode confirmed=client.post(settings.toolEndpoint(),"/v1/tools/evidence",
             mapper.createObjectNode().put("receiptId",operation.toString()).put("runId",run.toString()).put("snapshotSha256",snapshot),
             settings.toolEvidenceToken(),30).body();
-        if(!actual.equals(confirmed))throw ApiError.unavailable("bpmn-sandbox-readback");
+        if(!readOnly&&!actual.equals(confirmed))throw ApiError.unavailable("bpmn-sandbox-readback");
         JsonNode result=confirmed.path("result");String status=confirmed.path("status").asText("");
         if(!operation.toString().equals(confirmed.path("receiptId").asText())||!run.toString().equals(confirmed.path("runId").asText())
             ||!snapshot.equals(confirmed.path("snapshotSha256").asText())||!"maven-verify".equals(confirmed.path("profile").asText())
@@ -33,6 +39,7 @@ public final class BpmnSandboxExecutor {
             ||!confirmed.path("inputSha256").asText("").matches("[a-f0-9]{64}")||!confirmed.path("inputSha256").asText().equals(result.path("inputSha256").asText()))
             throw ApiError.unavailable("bpmn-sandbox-receipt");
         Map<String,String> expected=new TreeMap<>();files.forEach((path,value)->expected.put(path,Workflow.hash(value)));
+        if(readOnly&&!"PASS".equals(status))throw ApiError.unavailable("bpmn-sandbox-reconciliation-unconfirmed");
         if("PASS".equals(status)){
             if(!image.equals(result.path("imageId").asText())||!result.path("exitCode").isIntegralNumber()||result.path("exitCode").intValue()!=0
                 ||!mapper.valueToTree(expected).equals(result.path("fileSha256")))throw ApiError.unavailable("bpmn-sandbox-evidence");

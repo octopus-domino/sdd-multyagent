@@ -51,8 +51,26 @@ public final class BpmnApprovalProjection {
             return List.copyOf(rows);
         }catch(ApiError e){throw e;}catch(Exception invalid){throw ApiError.invalid("bpmn-draft-invalid");}
     }
+    private static String conditionLabel(Element edge,Map<String,Element> ids){
+        String raw=edge.getAttributeNS(DraftProcessCompiler.SDD,"condition");
+        if(!raw.isBlank())try{
+            var condition=new com.fasterxml.jackson.databind.ObjectMapper().readTree(raw);
+            String value=condition.path("value").asText(),operator=condition.path("operator").asText();
+            if("eq".equals(operator))return switch(value){
+                case "APPROVE"->"Согласовано";case "REWORK"->"На доработку";case "REJECT"->"Отклонено";
+                case "PASS"->"Проверка пройдена";case "FAIL"->"Проверка не пройдена";
+                default->condition.path("field").asText()+" = "+value;
+            };
+            if("neq".equals(operator))return condition.path("field").asText()+" ≠ "+value;
+            return "Неизвестное условие";
+        }catch(Exception invalid){return "Некорректное условие";}
+        Element source=ids.get(edge.getAttribute("sourceRef"));
+        if(source!=null&&edge.getAttribute("id").equals(source.getAttribute("default")))return "По умолчанию";
+        return "";
+    }
     private static void follow(Element edge,String prefix,Map<String,Element> ids,Map<String,List<Element>> out,Set<String> seen,List<Transition> rows){
         String id=edge.getAttribute("id"),target=edge.getAttribute("targetRef"),label=edge.getAttribute("name");
+        if(label.isBlank())label=conditionLabel(edge,ids);
         if(!seen.add(id)||rows.size()>=40)return;
         String path=prefix.isBlank()?label:label.isBlank()?prefix:prefix+" → "+label;
         Element node=ids.get(target);

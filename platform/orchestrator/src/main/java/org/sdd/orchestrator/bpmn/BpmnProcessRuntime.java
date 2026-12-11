@@ -38,7 +38,7 @@ public class BpmnProcessRuntime {
             this(taskId,activityId,operation,kind,assignee,state,inputs,inputSha256,result,actor,0,null);
         }
     }
-    public record Detail(Instance instance,Publication publication,List<Work> work){}
+    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch){}
     private record Bound(Publication publication,Map<String,Node> nodes){}
     private record Claim(BpmnProductService.Context context,UUID token,int attempt,String operation,boolean productMode){}
     private record Ready(UUID run,String task,String inputHash){}
@@ -188,7 +188,7 @@ public class BpmnProcessRuntime {
         var publication=bound(actor.scope(),team,row.publicationId()).publication();
         var orders=jdbc.query("SELECT "+WORK+" FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? ORDER BY updated_at,task_id",
             (rs,i)->work(rs),actor.scope(),team,id);
-        return new Detail(row,publication,orders);
+        return new Detail(row,publication,orders,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch());
     }
     public Detail start(Access.Identity actor,String team,UUID publicationId,UUID id,String storyId){
         actor.require("process:edit");

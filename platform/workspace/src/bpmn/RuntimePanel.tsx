@@ -17,6 +17,16 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
   if(active)setActive(await R.detail(connection,active.instance.id));
  }catch(e){setError(errorText(e));}finally{setBusy(false);}}
  useEffect(()=>{void refresh();},[]);
+ const activeId=active?.instance.id,activeState=active?.instance.state;
+ useEffect(()=>{
+  if(!activeId||activeState!=="ACTIVE"||busy)return;
+  let live=true,inFlight=false;
+  const timer=window.setInterval(()=>{
+   if(inFlight)return;inFlight=true;
+   void R.detail(connection,activeId).then(row=>{if(live){setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);}}).catch(()=>{/* Manual refresh shows API diagnostics. */}).finally(()=>{inFlight=false;});
+  },5000);
+  return()=>{live=false;window.clearInterval(timer);};
+ },[connection.token,connection.team.id,activeId,activeState,busy]);
  useEffect(()=>{if(!project){setStories(null);return;}let live=true;setStories(null);setStory("");void R.stories(connection,project,page).then(x=>{if(live)setStories(x);}).catch(e=>{if(live)setError(errorText(e));});return()=>{live=false;};},[project,page]);
  const draftName=(id:string)=>drafts.find(x=>x.id===id)?.name??"Сохранённая редакция";
  async function action(fn:()=>Promise<R.Detail>){setBusy(true);setError("");try{const row=await fn();setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});}catch(e){setError(errorText(e));}finally{setBusy(false);}}
@@ -34,13 +44,15 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
  </div>{pubs.length===0&&<p className="muted">Сначала проверьте допуск и опубликуйте сохранённую схему.</p>}</section>}
  <div className="runtime-grid"><section className="panel"><h2>Запуски команды</h2>{runs.length===0?<p className="muted">Нет экземпляров.</p>:runs.map(row=><button key={row.id} className={"runtime-run "+(active?.instance.id===row.id?"active":"")} disabled={busy} onClick={()=>void action(()=>R.detail(connection,row.id))}><strong>{draftName(pubs.find(p=>p.id===row.publicationId)?.draftId??"")}</strong><span>{states[row.state]??row.state}</span><small>{row.updatedAt.slice(0,16).replace("T"," ")}</small></button>)}</section>
  <section className="panel">{active?<><div className="panel-heading"><div><h2>Задания процесса</h2><p>Редакция {active.publication.draftVersion} · {states[active.instance.state]}</p></div>{edit&&active.instance.state==="ACTIVE"&&<button disabled={busy||active.work.some(w=>w.state==="CLAIMED")} onClick={()=>{if(window.confirm("Отменить экземпляр? Уже совершённые внешние операции не откатываются автоматически."))void action(()=>R.cancel(connection,active.instance.id));}}>Отменить</button>}</div>
+  {active.automaticDispatch&&<p className="notice">Технические и агентские задания запускаются автоматически. Человеческие решения принимаются отдельно.</p>}
+  {active.instance.state==="ENDED"&&active.publication.profile.startsWith("PRODUCT_")&&<p className="notice">{active.work.some(w=>w.operation==="product.ready"&&w.state==="COMPLETE"&&w.result.verdict==="READY")?"Комплект готов к подготовке выпуска. Это не промышленный выпуск.":"Процесс остановлен без подтверждения готовности."}</p>}
   {active.work.map(w=>{const form=notes[w.taskId]??{artifact:typeof w.inputs.artifact==="string"?w.inputs.artifact:"",decision:"",feedback:""};const update=(field:"artifact"|"decision"|"feedback",value:string)=>setNotes(old=>({...old,[w.taskId]:{...form,[field]:value}}));const review=w.operation==="human.review",decide=w.operation==="human.decide",diagnostic=w.operation==="human.work";return <article className="runtime-work" key={w.taskId}><div className="panel-heading"><strong>{opName(w.operation)}</strong><small>{states[w.state]??w.state}</small></div>
   <small>{w.kind==="HUMAN"?"Исполнитель: "+w.assignee:"Операция внешней системы"}</small>
   {typeof w.inputs.inputs==="string"&&<div className="runtime-story"><strong>Полученная история</strong><pre>{w.inputs.inputs}</pre></div>}
   {typeof w.result.story==="string"&&<div className="runtime-story"><strong>Фактический результат чтения</strong><pre>{w.result.story}</pre></div>}
   {typeof w.result.artifact==="string"&&<pre className="runtime-story">{w.result.artifact}</pre>}
   <details><summary>Входы, результат и доказательства</summary><pre className="runtime-story">{JSON.stringify(w.inputs,null,2)}</pre><pre className="runtime-story">{JSON.stringify(w.result,null,2)}</pre></details>
-  {w.state==="PENDING"&&(w.kind==="SERVICE"||w.kind==="AGENT")&&edit&&<button className="primary" disabled={busy} onClick={()=>void action(()=>R.dispatch(connection,active.instance.id,w.taskId,w.inputSha256))}>{w.operation==="git.pr.await"?"Проверить решение GitHub":w.kind==="AGENT"?"Выдать задание цифровому двойнику":"Выполнить операцию"}</button>}
+  {w.state==="PENDING"&&(w.kind==="SERVICE"||w.kind==="AGENT")&&edit&&!active.automaticDispatch&&<button className="primary" disabled={busy} onClick={()=>void action(()=>R.dispatch(connection,active.instance.id,w.taskId,w.inputSha256))}>{w.operation==="git.pr.await"?"Проверить решение GitHub":w.kind==="AGENT"?"Выдать задание цифровому двойнику":"Выполнить операцию"}</button>}
   {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&<>
     {!decide&&<label>{diagnostic?"Комментарий к проверке":"Редакция артефакта (JSON)"}<textarea value={form.artifact} maxLength={diagnostic?6000:24000} onChange={e=>update("artifact",e.target.value)} rows={diagnostic?4:12}/></label>}
     {(review||decide)&&<><label>Решение<select value={form.decision} onChange={e=>update("decision",e.target.value)}><option value="">Выберите решение</option><option value="APPROVE">Согласовать</option><option value="REWORK">На доработку</option><option value="REJECT">Отклонить</option></select></label><label>Замечания<textarea value={form.feedback} maxLength={6000} onChange={e=>update("feedback",e.target.value)} rows={4}/></label></>}

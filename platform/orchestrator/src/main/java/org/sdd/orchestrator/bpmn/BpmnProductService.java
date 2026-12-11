@@ -156,7 +156,7 @@ public final class BpmnProductService {
     private Result execute(Context x,boolean reconcile){
         if(reconcile&&!Set.of("kaneo.story.read","kaneo.task.create","kaneo.task.createMany","kaneo.task.assign",
             "kaneo.task.publish","kaneo.task.rework","kaneo.task.completePr","kaneo.task.pick","git.checkout","git.commit",
-            "git.pr.upsert","git.pr.await","artifact.accept","product.ready").contains(x.node().operationKey()))
+            "git.pr.upsert","git.pr.await","artifact.validate","artifact.accept","sandbox.test","product.ready").contains(x.node().operationKey()))
             throw ApiError.unavailable("bpmn-reconciliation-provider-not-supported");
         if(!config.teamId().equals(x.team())||x.node().kind()==Kind.HUMAN)throw ApiError.invalid("bpmn-product-dispatch");
         Node n=x.node();BpmnProductOperations.validateSettings(n);
@@ -206,8 +206,10 @@ public final class BpmnProductService {
                 if(!type.equals(evidence.artifactType(material)))throw blocked();
                 evidence.currentIndex(history,type,material);
                 var deps=evidence.dependencies(history,type);
-                var checked=verifier.verify(x.operation(),x.run(),Workflow.hash(encode(new TreeMap<>(in))+"|"+encode(evidence.hashes(deps))),x.story(),config.service(),type,
-                    deps.values().stream().map(BpmnProductEvidence.Accepted::content).toList(),material);
+                String snapshot=Workflow.hash(encode(new TreeMap<>(in))+"|"+encode(evidence.hashes(deps)));
+                List<String> documents=deps.values().stream().map(BpmnProductEvidence.Accepted::content).toList();
+                var checked=reconcile?verifier.reconcile(x.operation(),x.run(),snapshot,x.story(),config.service(),type,documents,material)
+                    :verifier.verify(x.operation(),x.run(),snapshot,x.story(),config.service(),type,documents,material);
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));m.put("receipt",checked);m.put("dependencies",evidence.hashes(deps));
                 return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),m);
             }
@@ -250,7 +252,10 @@ public final class BpmnProductService {
             case "sandbox.test":{
                 String sha=value(in,"artifact");
                 if(history.stream().noneMatch(w->"COMPLETE".equals(w.state())&&"git.pr.upsert".equals(w.operation())&&sha.equals(w.result().get("headSha"))))throw blocked();
-                var checked=sandbox.execute(x.operation(),x.run(),Workflow.hash(x.run()+"|"+sha),sha,git.readFiles(sha));
+                String snapshot=Workflow.hash(x.run()+"|"+sha);
+                var exactFiles=git.readFiles(sha);
+                var checked=reconcile?sandbox.reconcile(x.operation(),x.run(),snapshot,sha,exactFiles)
+                    :sandbox.execute(x.operation(),x.run(),snapshot,sha,exactFiles);
                 return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),Map.of("commitSha",sha,"receipt",checked));
             }
             case "git.pr.await":{
