@@ -1,5 +1,5 @@
 import type {Detail,Route,RouteStep,Work} from "./runtime-api";
-import {parseHumanEditRef} from "./artifact-document";
+import {parseHumanEditRef,parseArtifact,documentDiff} from "./artifact-document";
 
 const roles:Record<string,string>={analyst:"Аналитик",lead:"ИТ-лид",architect:"Архитектор",developer:"Разработчик",peer:"Независимый разработчик",qa:"QA",sdet:"Автотестировщик",devops:"DevOps",operations:"Сопровождение",product:"Владелец продукта",security:"Безопасность"};
 export const artifactNames:Record<string,string>={requirements:"Требования / ТЗ","implementation-plan":"Декомпозиция",architecture:"Архитектурное решение","architecture-model":"Архитектурная модель",api:"API-контракт","test-plan":"Тест-план","contract-tests":"Контрактные проверки",code:"Разработка","automated-tests":"Автотесты","quality-review":"Проверка качества","developer-review":"Ревью кода","architecture-review":"Архитектурное ревью","pr-review":"Техническое ревью PR",deployment:"Подготовка поставки",runbook:"Сопровождение / Runbook","release-review":"Готовность к выпуску"};
@@ -38,6 +38,31 @@ export function successors(route:Route|undefined,id:string):{step:RouteStep;cond
  for(const e of bySource.get(id)??[])walk(e.to,e.condition?[e.condition]:[],new Set());
  return result;
 }
+/** Explain the actual pending assignment, not a guessed policy decision. */
+function reviewReason(detail:Detail,w:Work,step:RouteStep|undefined):string{
+ if(w.kind!=="HUMAN"||!["human.review","human.decide"].includes(w.operation)||!step?.artifactType||typeof w.inputs.artifact!=="string")return "";
+ const type=step.artifactType,material=w.inputs.artifact;
+ const plan=detail.work.filter(row=>row.state==="COMPLETE"&&row.operation==="approval.plan"&&row.inputs.artifact===material&&
+  (row.result._sdd as Record<string,unknown>|undefined)?.artifactType===type).at(-1);
+ const meta=plan?.result._sdd as Record<string,unknown>|undefined;
+ const data=meta?.approvalPlan as {roles?:{role:string;scope:string;state:string;pendingParts?:string[];retainedParts?:string[]}[];initiator?:string}|undefined;
+ const assigned=data?.roles?.find(r=>r.role===step.role);
+ if(!assigned)return "";
+ const scope=assigned.scope==="ALL"?"весь документ":assigned.scope;
+ const previous=detail.work.filter(row=>row.state==="COMPLETE"&&row.actor===w.assignee&&["human.review","human.decide"].includes(row.operation)&&row.result.decision==="APPROVE"&&
+  (row.result._sdd as Record<string,unknown>|undefined)?.artifactType===type&&
+  (row.result._sdd as Record<string,unknown>|undefined)?.role===step.role).at(-1);
+ const old=previous?.operation==="human.review"?previous.result.artifact:previous?.inputs.artifact;
+ const base=typeof old==="string"?parseArtifact(old):null,next=parseArtifact(material);
+ if(base&&next&&base.stepId===next.stepId){
+  const changes=documentDiff(base,next);
+  if(changes.length)return "Изменений после вашего предыдущего согласования: "+changes.length+". Область ответственности: "+scope+". Откройте задание — можно проверить изменения, не перечитывая весь документ.";
+  return "Содержание совпадает с ранее согласованным, но текущий план не подтвердил перенос решения. Область: "+scope+".";
+ }
+ if(assigned.state==="CHANGED")return "Изменилась ваша область ответственности: "+scope+". Требуют подтверждения: "+(assigned.pendingParts?.length??0)+"; сохранены: "+(assigned.retainedParts?.length??0)+".";
+ if(data?.initiator===step.role)return "Вы инициировали возврат. Требуется решение по исправленной редакции.";
+ return "Для этой редакции ещё нет подтверждённого решения вашей роли. Область: "+scope+".";
+}
 export function RuntimeRoute({detail,onFocus}:{detail:Detail;onFocus:(id:string)=>void}){
  const nodes=new Map(detail.route?.steps.map(s=>[s.id,s])??[]);
  const completed=detail.work.filter(w=>w.state==="COMPLETE");
@@ -56,7 +81,7 @@ export function RuntimeRoute({detail,onFocus}:{detail:Detail;onFocus:(id:string)
  return <section className="runtime-route panel" aria-label="Маршрут и текущая ответственность">
   <div className="panel-heading"><div><span className="eyebrow">Маршрут User Story</span><h2>{blocked?"Процесс заблокирован":current.length?"Текущая работа":detail.instance.state==="ENDED"?"Процесс завершён":"Состояние процесса"}</h2><p className="muted tiny">Фактические шаги из опубликованной модели. Возможные следующие шаги не являются уже выданными заданиями.</p></div><strong>{completed.length} завершено</strong></div>
   {latest&&<div className="route-last"><span>✓ Последний завершённый шаг</span><strong>{workLabel(nodes.get(latest.activityId),latest)}</strong><small>{actorLabel(nodes.get(latest.activityId),latest)}</small><button onClick={()=>onFocus(latest.taskId)}>Результат</button></div>}
-  {current.map(w=>{const step=nodes.get(w.activityId),next=successors(detail.route,w.activityId);return <div key={w.taskId} className={"route-current "+(w.state==="UNKNOWN"?"blocked":"")}><span className="eyebrow">{artifactNames[step?.artifactType??""]??"Операция процесса"}</span><h3>{workLabel(step,w)}</h3><p><strong>{actorLabel(step,w)}</strong> · {w.state==="UNKNOWN"?"Требуется вмешательство":w.state==="CLAIMED"?"Выполняется":"Ожидает"}</p>{w.failureCode&&<p className="notice error">{w.failureCode}</p>}<button onClick={()=>onFocus(w.taskId)}>Перейти к заданию ↓</button><div className="route-next"><h4>Следующий шаг{next.length===1?"":" / варианты"}</h4>{next.length?next.map(n=><div key={n.step.id+"|"+n.condition}><span>→ {stepLabel(n.step,n.step.operation)}</span><small>{actorLabel(n.step)}{n.condition?" · "+n.condition:""}</small></div>):<p className="muted tiny">Нет подтверждённого следующего шага.</p>}</div></div>;})}
+  {current.map(w=>{const step=nodes.get(w.activityId),next=successors(detail.route,w.activityId);return <div key={w.taskId} className={"route-current "+(w.state==="UNKNOWN"?"blocked":"")}><span className="eyebrow">{artifactNames[step?.artifactType??""]??"Операция процесса"}</span><h3>{workLabel(step,w)}</h3><p><strong>{actorLabel(step,w)}</strong> · {w.state==="UNKNOWN"?"Требуется вмешательство":w.state==="CLAIMED"?"Выполняется":"Ожидает"}</p>{w.failureCode&&<p className="notice error">{w.failureCode}</p>}{reviewReason(detail,w,step)&&<p className="route-review-reason"><strong>Почему назначено:</strong> {reviewReason(detail,w,step)}</p>}<button onClick={()=>onFocus(w.taskId)}>Перейти к заданию ↓</button><div className="route-next"><h4>Следующий шаг{next.length===1?"":" / варианты"}</h4>{next.length?next.map(n=><div key={n.step.id+"|"+n.condition}><span>→ {stepLabel(n.step,n.step.operation)}</span><small>{actorLabel(n.step)}{n.condition?" · "+n.condition:""}</small></div>):<p className="muted tiny">Нет подтверждённого следующего шага.</p>}</div></div>;})}
   {!!types.length&&<details className="route-stage-list"><summary>Этапы и артефакты команды ({types.length})</summary><div className="route-stage-grid">{types.map(type=>{const state=stageState(type),agent=detail.route?.steps.find(s=>s.artifactType===type&&s.kind==="AGENT");return <div key={type} className={"route-stage "+(state==="Заблокировано"?"blocked":state==="В работе"?"active":state==="Принято"?"accepted":"")}><strong>{artifactNames[type]??type}</strong><small>{agent?actorLabel(agent):"По опубликованной модели"}</small><span>{state}</span></div>;})}</div></details>}
   {!!detail.route?.steps.length&&<details><summary>Все задания опубликованного маршрута ({detail.route.steps.filter(s=>s.operation).length})</summary><p className="muted tiny">Каталог задач модели, не линейный прогноз. Ветвления зависят от результатов.</p><div className="table-scroll"><table><thead><tr><th>Задание</th><th>Исполнитель</th><th>Фактическое состояние</th><th>Далее по модели</th></tr></thead><tbody>{detail.route.steps.filter(s=>s.operation).map(s=>{const rows=detail.work.filter(w=>w.activityId===s.id),last=rows.at(-1);return <tr key={s.id}><td>{stepLabel(s,s.operation)}<small>{artifactNames[s.artifactType]??""}</small></td><td>{actorLabel(s,last)}</td><td>{last?<button onClick={()=>onFocus(last.taskId)}>{last.state==="COMPLETE"?"Завершено":last.state==="UNKNOWN"?"Заблокировано":last.state==="CLAIMED"?"Выполняется":"Ожидает"}</button>:"Не достигнуто"}</td><td>{successors(detail.route,s.id).map(n=><div key={n.step.id+"|"+n.condition}>{stepLabel(n.step,n.step.operation)}{n.condition&&<small> · {n.condition}</small>}</div>)}</td></tr>;})}</tbody></table></div></details>}
  </section>;

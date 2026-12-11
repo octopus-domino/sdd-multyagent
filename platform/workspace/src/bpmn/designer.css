@@ -56,3 +56,9 @@
 .role-diagram-viewport svg{display:block;max-width:none;flex-shrink:0}.role-diagram-node,.role-diagram-edge{cursor:pointer}.role-diagram-node:focus-visible,.role-diagram-edge:focus-visible{outline:2px solid #1263a1}
 @media(max-width:1100px){.bpmn-editor.projection-mode{grid-template-columns:minmax(0,1fr) 250px}}
 @media(max-width:760px){.bpmn-editor.projection-mode{grid-template-columns:minmax(0,1fr)}.role-diagram-viewport{min-height:420px;max-height:65vh}}
+
+/* Native SVG presentation must match the automatically projected lanes. */
+.sdd-modeler .sdd-role-agent .djs-visual>rect:first-child{fill:#eee9f8!important;stroke:#785d9c!important;fill-opacity:1!important}
+.sdd-modeler .sdd-role-human .djs-visual>rect:first-child{fill:#e8f2f8!important;stroke:#417ca0!important;fill-opacity:1!important}
+.sdd-modeler .sdd-role-service .djs-visual>rect:first-child{fill:#f2f4f6!important;stroke:#8193a1!important;fill-opacity:1!important}
+.sdd-modeler .sdd-role-stage .djs-visual>rect:first-child{fill:#e6f4ee!important;stroke:#4c8874!important;fill-opacity:1!important}

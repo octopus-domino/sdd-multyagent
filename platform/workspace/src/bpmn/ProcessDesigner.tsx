@@ -80,13 +80,25 @@ function registerRouting(m:Modeler){
 function colorRoles(m:Modeler){
  const canvas=service(m,"canvas"),registry=service(m,"elementRegistry");
  const svg="http://www.w3.org/2000/svg";
- for(const e of visibleElements(m)){
+ // Color every rendered task, including inactive root planes. The editor may be
+ // temporarily hidden while the library or projected lane view is displayed.
+ for(const e of registry.getAll()){
   if(e.labelTarget||(!isTask(e)&&e.type!=="bpmn:CallActivity"&&e.type!=="bpmn:SubProcess"))continue;
   const kind=visualKind(e.type,isTask(e)?kindOf(e):"");
   for(const marker of roleMarkers)canvas.removeMarker(e,marker);
   canvas.addMarker(e,kind==="STAGE"?"sdd-role-stage":kind==="AGENT"?"sdd-role-agent":kind==="HUMAN"?"sdd-role-human":"sdd-role-service");
-  const graphic=registry.getGraphics(e),visual=graphic?.querySelector(":scope > .djs-visual");
+  const graphic=registry.getGraphics(e.id);
+  const visual=graphic?.matches(".djs-visual")?graphic:graphic?.querySelector(".djs-visual");
   if(!visual)continue;
+  // bpmn-js writes presentation styles directly on SVG rectangles. Styling only
+  // a CSS marker on the outer group can lose to those inline styles.
+  const body=Array.from(visual.children).find(child=>child.localName==="rect") as SVGRectElement|undefined;
+  if(body){
+   const palette=kindColors[kind];
+   body.style.setProperty("fill",palette.fill,"important");
+   body.style.setProperty("stroke",palette.stroke,"important");
+   body.style.setProperty("fill-opacity","1","important");
+  }
   visual.querySelectorAll(".sdd-role-glyph").forEach(g=>g.remove());
   if(kind==="STAGE"||!e.width||e.width<75)continue;
   const role=roleVisual(kind,text(e.businessObject,"sdd:roleKey"),text(e.businessObject,"sdd:operationKey"));
@@ -191,14 +203,25 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
   const m=new Modeler({container:host.current,moddleExtensions:{sdd:moddle},additionalModules:[{translate:["value",translate]}]});
   registerRouting(m);
   model.current=m;importing.current=true;
+  // Observe each native shape render BEFORE the default renderer handles it.
+  // Paint on the next frame, after its SVG exists. Never intercept render output,
+  // edit DI, or add a modeling command merely to show role colors.
+  let paintFrame=0;
+  const queuePaint=()=>{
+   if(paintFrame)return;
+   paintFrame=requestAnimationFrame(()=>{paintFrame=0;if(alive.current&&model.current===m)colorRoles(m);});
+  };
+  m.on("render.shape",2000,queuePaint);
+  m.on("import.done",queuePaint);
+  m.on("root.set",queuePaint);
   m.on("selection.changed",(event:unknown)=>{const a=(event as {newSelection?:Element[]}).newSelection??[];setSelected(a.length===1?(a[0].labelTarget??a[0]):null);});
   m.on("element.dblclick",1800,(event:unknown)=>{const e=(event as {element?:Element}).element;if(e?.type==="bpmn:CallActivity"){service(m,"selection").select(e);openChildRef.current(text(e.businessObject,"calledElement"));return false;}});
-  m.on("commandStack.changed",()=>{refresh(x=>x+1);if(!importing.current){colorRoles(m);updateDirty(true);setIssues([]);schedule();}});
+  m.on("commandStack.changed",()=>{refresh(x=>x+1);queuePaint();if(!importing.current){updateDirty(true);setIssues([]);schedule();}});
   void m.createDiagram().then(()=>{if(!alive.current)return;colorRoles(m);setReady(true);}).catch(e=>{if(alive.current)setError(message(e));}).finally(()=>{importing.current=false;});
-  const ro=new ResizeObserver(()=>{if(alive.current&&host.current?.offsetWidth)service(m,"canvas").resized();});ro.observe(host.current);
+  const ro=new ResizeObserver(()=>{if(alive.current&&host.current?.offsetWidth){service(m,"canvas").resized();queuePaint();}});ro.observe(host.current);
   const unload=(event:BeforeUnloadEvent)=>{if(dirtyRef.current){event.preventDefault();event.returnValue="";}};
   window.addEventListener("beforeunload",unload);
-  return()=>{alive.current=false;ro.disconnect();window.removeEventListener("beforeunload",unload);if(saveTimer.current)clearTimeout(saveTimer.current);m.destroy();model.current=null;};
+  return()=>{alive.current=false;if(paintFrame)cancelAnimationFrame(paintFrame);ro.disconnect();window.removeEventListener("beforeunload",unload);if(saveTimer.current)clearTimeout(saveTimer.current);m.destroy();model.current=null;};
  },[]);
  async function open(xml:string|undefined,next:DraftHeader,persisted=false){
   const m=model.current;if(!m||busy)return false;
@@ -340,7 +363,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
   });});
  },[ready,directoryLoading,busy,initialTarget]);
  async function goApprovals(){if(dirtyRef.current&&!await saveDraft())return;onApprovals?.();}
- function showDiagramMode(mode:"diagram"|"lanes"){setView(mode);requestAnimationFrame(()=>{const m=model.current;if(m){service(m,"canvas").resized();readableFit(m);if(selected)service(m,"canvas").scrollToElement(selected);}});}
+ function showDiagramMode(mode:"diagram"|"lanes"){setView(mode);requestAnimationFrame(()=>{const m=model.current;if(m){service(m,"canvas").resized();colorRoles(m);readableFit(m);if(selected)service(m,"canvas").scrollToElement(selected);}});}
  function showDiagram(){showDiagramMode("diagram");}
  function showRoute(){setView("route");setTechnical(false);}
  async function removeLocal(id:string){
