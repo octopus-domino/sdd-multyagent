@@ -104,6 +104,56 @@ public final class BpmnGitHubExecutor {
             throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
         return new Checkout(config.repository(),branch,head);
     }
+    /** Materialize the approved OpenSpec change before code generation; exact readback is mandatory. */
+    public Checkout prepareOpenSpec(UUID run,UUID operation,String requestedBase,Map<String,String> files,boolean reconcile){
+        verifyRepository();verifyDedicatedBase();
+        if(!config.baseSha().equals(requestedBase)||!requestedBase.equals(ref(config.baseBranch(),false)))throw ApiError.invalid("bpmn-git-base-changed");
+        String branch=branch(run),head=ref(branch,true);
+        if(head==null){
+            if(reconcile)throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
+            head=checkout(run,requestedBase).headSha();
+        }
+        String message="SDD OpenSpec "+run+" / "+operation;
+        if(requestedBase.equals(head)){
+            if(reconcile)throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
+            var treeRequest=mapper.createObjectNode().put("base_tree",hash(tree(head)));
+            var entries=treeRequest.putArray("tree");
+            files.forEach((name,content)->entries.addObject().put("path",name).put("mode","100644").put("type","blob").put("content",content));
+            var body=mapper.createObjectNode().put("message",message).put("tree",hash(post("/git/trees",treeRequest)));
+            body.putArray("parents").add(requestedBase);
+            String next=hash(post("/git/commits",body));
+            request("PATCH","/git/refs/heads/"+branch,mapper.createObjectNode().put("sha",next).put("force",false),false);
+            head=next;
+        }
+        JsonNode commit=get("/git/commits/"+head);
+        if(!head.equals(ref(branch,false))||!head.equals(commit.path("sha").asText())||
+            !message.equals(commit.path("message").asText())||commit.path("parents").size()!=1||
+            !requestedBase.equals(commit.path("parents").path(0).path("sha").asText()))throw ApiError.unavailable("bpmn-openspec-commit-unconfirmed");
+        verifyOpenSpec(head,files);
+        // Initial specification commit must not carry code, build changes or workflows.
+        for(JsonNode entry:tree(head).path("tree")){
+            String path=entry.path("path").asText();
+            if(path.equals("src")||path.startsWith("src/")||path.equals("pom.xml")||path.equals(".github")||path.startsWith(".github/"))
+                throw ApiError.invalid("bpmn-openspec-unexpected-source");
+        }
+        return new Checkout(config.repository(),branch,head);
+    }
+    public void verifyOpenSpec(String commit,Map<String,String> expected){
+        Set<String> seen=new HashSet<>();
+        for(JsonNode entry:tree(commit).path("tree")){
+            String path=entry.path("path").asText();
+            if(!path.startsWith("openspec/")||"tree".equals(entry.path("type").asText()))continue;
+            if(!expected.containsKey(path)||!seen.add(path)||!"blob".equals(entry.path("type").asText())||!"100644".equals(entry.path("mode").asText()))
+                throw ApiError.invalid("bpmn-openspec-unexpected-file");
+            String id=hash(entry);JsonNode blob=get("/git/blobs/"+id);
+            if(!id.equals(blob.path("sha").asText())||!"base64".equals(blob.path("encoding").asText()))throw ApiError.unavailable("bpmn-openspec-blob");
+            byte[] data;
+            try{data=Base64.getMimeDecoder().decode(blob.path("content").asText());}catch(IllegalArgumentException ex){throw ApiError.unavailable("bpmn-openspec-blob");}
+            if(data.length>98304||data.length!=blob.path("size").asInt(-1)||!Arrays.equals(data,expected.get(path).getBytes(StandardCharsets.UTF_8)))
+                throw ApiError.unavailable("bpmn-openspec-content-mismatch");
+        }
+        if(!seen.equals(expected.keySet()))throw ApiError.unavailable("bpmn-openspec-content-mismatch");
+    }
     public String reconcileCommit(UUID run,UUID operation,String branch,String expectedHead,String changes,String tests){
         verifyRepository();verifyDedicatedBase();
         if(!branch(run).equals(branch)||!sha(expectedHead))throw ApiError.invalid("bpmn-git-head-changed");
@@ -148,7 +198,7 @@ public final class BpmnGitHubExecutor {
     private void verifyDedicatedBase(){
         for(JsonNode entry:tree(config.baseSha()).path("tree")){
             String path=entry.path("path").asText();
-            if(path.equals("src")||path.startsWith("src/")||path.equals("pom.xml")||path.equals(".github")||path.startsWith(".github/"))
+            if(path.equals("src")||path.startsWith("src/")||path.equals("pom.xml")||path.equals(".github")||path.startsWith(".github/")||path.equals("openspec")||path.startsWith("openspec/"))
                 throw ApiError.invalid("bpmn-git-base-not-empty");
         }
     }

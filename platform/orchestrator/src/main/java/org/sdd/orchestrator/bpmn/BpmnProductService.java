@@ -166,6 +166,18 @@ public final class BpmnProductService {
         }
         return result;
     }
+    private Map<String,String> openSpec(Context x){
+        var accepted=evidence.accepted(x.history());
+        for(String type:BpmnOpenSpec.DESIGN){
+            var value=accepted.get(type);if(value==null)throw blocked();
+            evidence.requireAccepted(x.history(),type,value.content());
+        }
+        return new BpmnOpenSpec(mapper).render(x.run(),x.story(),accepted);
+    }
+    private Map<String,String> requireOpenSpec(Context x,String commit){
+        var files=openSpec(x);
+        git.verifyOpenSpec(commit,files);return files;
+    }
     public Result dispatch(Context x){return execute(x,false);}
     /** Only independent readback or side-effect-free computation; never issues a second mutation. */
     public Result reconcile(Context x){return execute(x,true);}
@@ -254,14 +266,20 @@ public final class BpmnProductService {
                     var artifact=accepted.get(required);if(artifact==null)throw blocked();
                     evidence.requireAccepted(history,required,artifact.content());
                 }
-                var checkout=reconcile?git.reconcileCheckout(x.run(),value(in,"baseSha")):git.checkout(x.run(),value(in,"baseSha"));
-                return result(Map.of("repoRef",checkout.repository(),"branch",checkout.branch(),"headSha",checkout.headSha()));
+                var specs=openSpec(x);
+                var checkout=git.prepareOpenSpec(x.run(),x.operation(),value(in,"baseSha"),specs,reconcile);
+                Map<String,String> digests=new TreeMap<>();specs.forEach((path,content)->digests.put(path,Workflow.hash(content)));
+                return result(Map.of("repoRef",checkout.repository(),"branch",checkout.branch(),"headSha",checkout.headSha()),
+                    Map.of("openSpecChange",BpmnOpenSpec.changeId(x.run()),"openSpecFiles",digests,"openSpecCommit",checkout.headSha(),
+                    "openSpecPath","https://github.com/"+checkout.repository()+"/tree/"+checkout.headSha()+"/"+BpmnOpenSpec.root(x.run())));
             }
             case "git.commit":{
                 String changes=value(in,"changes"),tests=value(in,"tests");
                 evidence.requireAccepted(history,"code",changes);evidence.requireAccepted(history,"automated-tests",tests);
+                var specs=requireOpenSpec(x,value(in,"baseSha"));
                 String sha=reconcile?git.reconcileCommit(x.run(),x.operation(),value(in,"branch"),value(in,"baseSha"),changes,tests):git.commit(x.run(),x.operation(),value(in,"branch"),value(in,"baseSha"),changes,tests);
-                return result(Map.of("headSha",sha),Map.of("codeSha256",Workflow.hash(changes),"testsSha256",Workflow.hash(tests)));
+                git.verifyOpenSpec(sha,specs);
+                return result(Map.of("headSha",sha),Map.of("codeSha256",Workflow.hash(changes),"testsSha256",Workflow.hash(tests),"openSpecChange",BpmnOpenSpec.changeId(x.run())));
             }
             case "git.pr.upsert":{
                 var pr=reconcile?git.reconcilePull(x.run(),value(in,"taskId"),value(in,"branch"),value(in,"headSha")):git.upsert(x.run(),value(in,"taskId"),value(in,"branch"),value(in,"headSha"));
@@ -271,6 +289,7 @@ public final class BpmnProductService {
                 String sha=value(in,"artifact");
                 if(history.stream().noneMatch(w->"COMPLETE".equals(w.state())&&"git.pr.upsert".equals(w.operation())&&sha.equals(w.result().get("headSha"))))throw blocked();
                 String snapshot=Workflow.hash(x.run()+"|"+sha);
+                requireOpenSpec(x,sha);
                 var exactFiles=git.readFiles(sha);
                 var checked=reconcile?sandbox.reconcile(x.operation(),x.run(),snapshot,sha,exactFiles)
                     :sandbox.execute(x.operation(),x.run(),snapshot,sha,exactFiles);
