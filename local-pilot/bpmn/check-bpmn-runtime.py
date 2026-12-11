@@ -1,5 +1,6 @@
 """Non-mutating HTTP acceptance. Never creates a run or prints a credential."""
 import json
+import hashlib
 import os
 import re
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler, Request
@@ -56,6 +57,24 @@ def main():
             if len(teams)!=1 or teams[0]["id"]!=team or teams[0]["editable"]!=(client["id"]=="operator"):
                 raise RuntimeError("Product team grant mismatch")
         print("PASS: product identity/grant readback (12 identities); no product work invoked")
+        role_path="/v1/bpmn/teams/"+team+"/roles"
+        passports=get(role_path,operator)
+        expected_roles={"analyst","architect","lead","developer","qa","sdet","devops","operations"}
+        def digest(value):
+            return hashlib.sha256(value.encode("utf-8")).hexdigest()
+        if (passports["teamId"]!=team or len(passports["roles"])!=8 or
+            {r["role"] for r in passports["roles"]}!=expected_roles or
+            any(not r["contract"].strip() or digest(r["contract"])!=r["contractSha256"] for r in passports["roles"]) or
+            digest(passports["teamContract"])!=passports["teamContractSha256"]):
+            raise RuntimeError("Product passport readback mismatch")
+        get("/v1/bpmn/teams/nonexistent-team/roles",operator,403)
+        get("/v1/workspace/knowledge/documents?offset=0",operator)
+        for doc in ("CALC-SCOPE","CALC-ENGINEERING","CALC-QUALITY"):
+            row=get("/v1/workspace/knowledge/documents/"+doc,analyst)
+            if row["documentId"]!=doc or digest(row["content"])!=row["sha256"]:
+                raise RuntimeError("Active knowledge readback mismatch")
+        get("/v1/workspace/knowledge/documents/CALC-SCOPE/history?offset=0",analyst,403)
+        print("PASS: exact product passports and active knowledge readback; no mutation")
     print("PASS: isolated BPMN HTTP; real Kaneo areas/projects; two baseline identities; cross-team access refused")
 if __name__=="__main__":
     try:
