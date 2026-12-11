@@ -128,7 +128,7 @@ export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
   return "Для инженерного объекта укажите существующий файл артефакта.";
  if(doc.nodes.some(n=>n.kind==="TASK"&&(!n.role||!n.artifactType)))return "Укажите роль и тип результата для каждой задачи.";
  if(Object.values(doc.files).some(s=>!s.trim()||s.length>12000))return "Заполните содержимое файлов в пределах допустимого размера.";
- if(raw.length>8000||raw.replaceAll("\\","\\\\").replaceAll("@","\\u0040").length>9200)
-  return "Новая редакция превышает транспортный предел текущего пилота (8000 символов, с учётом экранирования Kaneo). Ничего не обрезано.";
+ if(raw.length>16000)
+  return "Новая редакция превышает транспортный предел текущего пилота (16 000 символов). Ничего не обрезано.";
  return "";
 }

@@ -3,6 +3,7 @@ import {errorText} from "../api";
 import {listDrafts,type AuthoringConnection,type ServerDraft} from "./authoring-api";
 import * as R from "./runtime-api";
 import {RuntimeRoute,workLabel,actorLabel,opLabel} from "./RuntimeRoute";
+import {decisionModel,failureMessage} from "./decision-model";
 import {ReviewWorkspace} from "./ReviewWorkspace";
 import {ArtifactDocument,ArtifactDocumentEditor} from "./ArtifactDocument";
 import {OpenSpecPreview} from "./OpenSpecPreview";
@@ -22,6 +23,8 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
  const [editing,setEditing]=useState<Record<string,boolean>>({});
  const [historyOpen,setHistoryOpen]=useState(false),[consultBusy,setConsultBusy]=useState(false);
  const workGroups=splitWork(active?.work??[]);
+ const [topic,setTopic]=useState<{task:string;text:string}>();
+ const waitingForUser=workGroups.current.length>0&&workGroups.current.every(w=>w.kind==="HUMAN"&&w.state==="PENDING");
  const consultation=activeConsultation(active?.work??[],active?.route,identity?.id);
  const edit=identity?.permissions.includes("process:edit")??false;
  async function refresh(){setBusy(true);setError("");try{
@@ -33,14 +36,14 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
  useEffect(()=>{void refresh();},[]);
  const activeId=active?.instance.id,activeState=active?.instance.state;
  useEffect(()=>{
-  if(!activeId||activeState!=="ACTIVE"||busy)return;
+  if(!activeId||activeState!=="ACTIVE"||busy||consultBusy||waitingForUser)return;
   let live=true,inFlight=false;
   const timer=window.setInterval(()=>{
-   if(inFlight)return;inFlight=true;
+   if(inFlight||document.hidden)return;inFlight=true;
    void R.detail(connection,activeId).then(row=>{if(live){setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);}}).catch(()=>{/* Manual refresh shows API diagnostics. */}).finally(()=>{inFlight=false;});
   },5000);
   return()=>{live=false;window.clearInterval(timer);};
- },[connection.token,connection.team.id,activeId,activeState,busy]);
+ },[connection.token,connection.team.id,activeId,activeState,busy,consultBusy,waitingForUser]);
  useEffect(()=>{if(!project){setStories(null);return;}let live=true;setStories(null);setStory("");void R.stories(connection,project,page).then(x=>{if(live)setStories(x);}).catch(e=>{if(live)setError(errorText(e));});return()=>{live=false;};},[project,page]);
  const draftName=(id:string)=>drafts.find(x=>x.id===id)?.name??"Сохранённая редакция";
  async function action(fn:()=>Promise<R.Detail>){setBusy(true);setError("");try{const row=await fn();setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}catch(e){setError(errorText(e));}finally{setBusy(false);}}
@@ -64,10 +67,10 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
  <section className="panel">{active?<><MigrationPanel key={active.instance.id+"|"+active.publication.id} connection={connection} detail={active} editable={edit} onMigrated={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setPubs(old=>[row.publication,...old.filter(x=>x.id!==row.publication.id)]);setNotes({});setEditing({});setError("");}}/><RuntimeRoute detail={{...active,work:uniqueWork(active.work)}} onFocus={focusWork}/><div className="panel-heading"><div><h2>Задания процесса</h2><p>Редакция {active.publication.draftVersion} · {states[active.instance.state]}</p></div>{edit&&active.instance.state==="ACTIVE"&&<button disabled={busy||consultBusy||active.work.some(w=>w.state==="CLAIMED"||w.state==="UNKNOWN")} onClick={()=>{if(window.confirm("Отменить экземпляр? Уже совершённые внешние операции не откатываются автоматически."))void action(()=>R.cancel(connection,active.instance.id));}}>Отменить</button>}</div>
   {!!active.artifacts?.length&&<details><summary>Редакции артефактов ({active.artifacts.length})</summary>{active.artifacts.map(a=><div key={a.revision.id} className="runtime-work"><strong>{a.revision.type} · ред. {a.revision.version}</strong><p>{({DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Опубликовано",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"} as Record<string,string>)[a.status]??a.status}</p><small>{a.revision.author} · {a.revision.sha256.slice(0,12)}</small><details><summary>Решения и закреплённые зависимости</summary><pre>{JSON.stringify(a.controls,null,2)}</pre></details></div>)}</details>}
   {active.publication.profile.startsWith("PRODUCT_")&&<section className="panel openspec-panel"><div className="panel-heading"><div><span className="eyebrow">OpenSpec · спецификация изменения</span><h3>Согласованная спецификация продукта</h3></div></div>{(()=>{const checkout=active.work.find(w=>w.operation==="git.checkout"&&w.state==="COMPLETE");const meta=checkout?.result._sdd as Record<string,unknown>|undefined;return typeof meta?.openSpecPath==="string"&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/tree\/[a-f0-9]{40}\/openspec\/changes\/calc-[a-f0-9-]+\/$/.test(meta.openSpecPath)?<><p>Проектирование принято; OpenSpec сохранён в точном коммите до разработки.</p><a href={meta.openSpecPath} target="_blank" rel="noreferrer">Открыть proposal, spec, design и tasks в GitHub ↗</a>{typeof meta.openSpecValidation==="object"&&meta.openSpecValidation!==null&&<p className="tiny">Структурная проверка: {String((meta.openSpecValidation as Record<string,unknown>).status)} · официальный OpenSpec {String((meta.openSpecValidation as Record<string,unknown>).version)}</p>}<p className="tiny muted">Активное изменение. Архивирование не выполняется до отдельного подтверждения выпуска.</p></>:<p className="muted">Спецификация будет сохранена в Git после согласования требований, декомпозиции и проектирования, перед началом разработки. Текущие редакции доступны в заданиях процесса.</p>;})()}</section>}
+  {waitingForUser&&<p className="muted tiny">Автообновление приостановлено на время принятия решения. Чтобы увидеть действия коллег, нажмите «Обновить».</p>}
   {active.automaticDispatch&&<p className="notice">Технические и агентские задания запускаются автоматически. Человеческие решения принимаются отдельно.</p>}
   {active.instance.state==="ENDED"&&active.publication.profile.startsWith("PRODUCT_")&&<p className="notice">{active.work.some(w=>w.operation==="product.ready"&&w.state==="COMPLETE"&&w.result.verdict==="READY")?"Комплект готов к подготовке выпуска. Это не промышленный выпуск.":"Процесс остановлен без подтверждения готовности."}</p>}
   {active.route?.steps.some(s=>s.operation==="agent.review"||s.operation==="collective.review")&&<AgentExchange work={uniqueWork(active.work)} onFocus={focusWork}/>}
-  {consultation&&<TwinConsultation key={"consultation:"+active.instance.id+":"+consultation.work.taskId+":"+consultation.work.inputSha256} connection={connection} runId={active.instance.id} work={consultation.work} role={consultation.role} teamRoles={consultation.teamRoles} busy={busy} onBusy={setConsultBusy} onApplied={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}}/>}
   <div className="panel-heading"><h3>Текущие задания ({workGroups.current.length})</h3></div>
   {workGroups.current.length===0&&<p className="muted">Нет активных заданий.</p>}
   {workGroups.history.length>0&&<button type="button" className="history-toggle" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(x=>!x)}>{historyOpen?"Скрыть историю":"Показать историю"} ({workGroups.history.length})</button>}
@@ -78,6 +81,8 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
         !!parseArtifact(originalRaw)&&parseArtifact(originalRaw)?.stepId===step?.artifactType;
     const canEditReview=review||!!active.route?.steps.some(s=>s.operation==="approval.plan"&&s.artifactType===step?.artifactType);
     const teamReview=!!step?.collectivePolicy||!!active.route?.steps.some(s=>s.operation==="agent.review")&&step?.artifactType==="requirements";
+    const policy=step?.collectivePolicy;
+    const pending=!!policy&&decisionModel(active.work,originalRaw,step!.artifactType,policy).groups.length>0;
     const index=active.work.findIndex(row=>row.taskId===w.taskId);
     const priorDecision=active.work.slice(0,index<0?active.work.length:index).filter(row=>{
       const meta=row.result._sdd as Record<string,unknown>|undefined;
@@ -88,6 +93,7 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
     const previousApproved=typeof priorApprovedRaw==="string"&&priorApprovedRaw!==originalRaw?priorApprovedRaw:undefined;
     const validationRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="artifact.validate"&&row.state==="COMPLETE"&&
        row.inputs.artifact===originalRaw&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
+    const revision=active.artifacts?.filter(a=>a.revision.type===step?.artifactType&&a.revision.sha256===(validationRow?.result._sdd as Record<string,unknown>|undefined)?.artifactSha256).at(-1)?.revision.version;
     const receipt=(validationRow?.result._sdd as Record<string,unknown>|undefined)?.receipt as {status?:string;checks?:{ruleId?:string;status?:string;location?:string;message?:string}[]}|undefined;
     const lastPatch=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>["agent.rework","agent.integrate","collective.integrate"].includes(row.operation)&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const oldRaw=typeof lastPatch?.inputs.previousRevision==="string"?lastPatch.inputs.previousRevision:typeof lastPatch?.inputs.artifact==="string"?lastPatch.inputs.artifact:undefined;
@@ -96,17 +102,20 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
     return <article className="runtime-work" key={w.taskId} id={"work-"+w.taskId}><div className="panel-heading"><strong>{workLabel(step,w)}</strong><small>{states[w.state]??w.state}</small></div>
   <small>{actorLabel(step,w)}</small>
   {inlineReview&&receipt&&receipt.status!=="PASS"&&<section className="artifact-document"><h3>Замечания автоматической проверки</h3><p className="notice error">Редакция не прошла проверку: {receipt.status??"не подтверждено"}</p>{Array.isArray(receipt.checks)&&receipt.checks.filter(r=>["FAIL","ERROR","NOT_RUN"].includes(r.status??"")).map((r,i)=><div className="review-remark" key={i}><strong>{r.ruleId??"Проверка"}</strong><p>{r.message}</p><small>{r.location}</small></div>)}</section>}
-  {teamReview&&w.state==="PENDING"&&(review||decide)&&<TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/>}
+  {teamReview&&w.state==="PENDING"&&(review||decide)&&<details><summary>Посмотреть обсуждение агентов</summary><TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/></details>}
   {["agent.review","collective.review"].includes(w.operation)&&w.state==="COMPLETE"&&<details><summary>Заключение цифрового специалиста</summary><StoredOpinion work={w}/></details>}
-  {!!step?.collectivePolicy&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults work={uniqueWork(active.work)} raw={originalRaw} type={step.artifactType} policy={step.collectivePolicy}/>}
-  {inlineReview&&<ReviewWorkspace key={"review:"+w.taskId+"|"+w.inputSha256} raw={originalRaw} previousApproved={previousApproved} owner={review} canEdit={canEditReview} busy={busy||consultBusy}
+  {!!policy&&!inlineReview&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} disabled/>}
+  {inlineReview&&<ReviewWorkspace pending={pending} summary={dirty=>policy&&<CollectiveResults work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} revision={revision}
+    disabled={busy||consultBusy||dirty} onDiscuss={consultation?.work.taskId===w.taskId?text=>setTopic({task:w.taskId,text}):undefined}
+    onReturn={feedback=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,review?originalRaw:"","REWORK",feedback))}/>}
+    dialog={<>{consultation&&consultation.work.taskId===w.taskId&&<TwinConsultation topic={topic} key={"consultation:"+active.instance.id+":"+consultation.work.taskId+":"+consultation.work.inputSha256} connection={connection} runId={active.instance.id} work={consultation.work} role={consultation.role} teamRoles={consultation.teamRoles} busy={busy} onBusy={setConsultBusy} onApplied={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}}/>}</>} key={"review:"+w.taskId+"|"+w.inputSha256} raw={originalRaw} previousApproved={previousApproved} owner={review} canEdit={canEditReview} busy={busy||consultBusy}
      onSubmit={(artifact,decision,feedback)=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,artifact,decision,feedback))}/>}
   {planMeta?.approvalPlan!==undefined&&(w.operation==="approval.plan"||(w.state==="PENDING"&&(review||decide)))&&<ApprovalPlanView plan={planMeta.approvalPlan}/>}
   {typeof w.inputs.inputs==="string"&&<div className="runtime-story"><strong>Полученная история</strong><pre>{w.inputs.inputs}</pre></div>}
   {typeof w.result.story==="string"&&<div className="runtime-story"><strong>Фактический результат чтения</strong><pre>{w.result.story}</pre></div>}
   {typeof w.inputs.feedback==="string"&&w.inputs.feedback.trim()&&(w.operation==="agent.rework"||w.operation==="human.rework")&&<FeedbackView feedback={w.inputs.feedback}/>}
   {typeof w.result.feedback==="string"&&w.result.feedback.trim()&&w.state==="COMPLETE"&&<details><summary>Замечания согласующего</summary><FeedbackView feedback={w.result.feedback}/></details>}
-  {oldRaw&&currentRaw&&(["agent.rework","agent.integrate","collective.integrate"].includes(w.operation)||((review||decide)&&w.state==="PENDING"))&&<ArtifactDiff before={oldRaw} after={currentRaw}/>}
+  {oldRaw&&currentRaw&&(["agent.rework","agent.integrate","collective.integrate"].includes(w.operation)||((review||decide)&&w.state==="PENDING"))&&<details><summary>Посмотреть изменения в документе</summary><ArtifactDiff before={oldRaw} after={currentRaw}/></details>}
   {typeof w.result.artifact==="string"&&<details className="artifact-result"><summary>Открыть результат как документ</summary><ArtifactDocument raw={w.result.artifact} heading="Результат задания" status={artifactStates[active.artifacts?.find(a=>a.revision.sourceTaskId===w.taskId)?.status??""]??"Редакция процесса"}/></details>}
   {!inlineReview&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&!(editing[w.taskId]&&identity?.id===w.assignee&&review)&&<ArtifactDocument raw={form.artifact} heading={review?"Проект для ручного ревью":"Редакция на рассмотрении"} status={review?"Не утверждён":"Решение ещё не принято"}/>}
   {step?.artifactType==="requirements"&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&<OpenSpecPreview key={active.instance.id+"|"+w.taskId+"|"+w.inputSha256} connection={connection} runId={active.instance.id} taskId={w.taskId}/>}
@@ -119,7 +128,7 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
   </>}
   {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id!==w.assignee&&<p className="muted">Войдите под назначенным исполнителем. Оператор не может подменить его решение.</p>}
   {w.state==="CLAIMED"&&edit&&<button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button>}
-  {w.failureCode&&<p className="notice error">Причина: {w.failureCode} · попыток: {w.attempts??0}</p>}
+  {w.failureCode&&<p className="notice error">{failureMessage(w.failureCode)} Попыток — {w.attempts??0}. <code>{w.failureCode}</code></p>}
   {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"?<><p className="notice error">Ответ модели не подтверждён. Новый вызов возможен только после проверки, что предыдущий завершился. Задачи Kaneo и остальные шаги не повторяются.</p>{edit&&active.automaticDispatch&&(w.attempts??0)<3&&<button disabled={busy} onClick={()=>{const reason=window.prompt("Подтвердите, что предыдущий модельный вызов завершился. Укажите причину нового вызова. Неподтверждённый ответ будет отброшен; возможен дополнительный расход токенов.");if(reason?.trim())void action(()=>R.retryAgent(connection,active.instance.id,w.taskId,w.inputSha256,reason.trim()));}}>Повторить только вызов цифрового двойника</button>}</>:<><p className="notice error">Продолжение заблокировано. Автоматического повтора записи нет; требуется сверка внешнего результата.</p>{edit&&active.instance.state==="ACTIVE"&&active.publication.profile.startsWith("PRODUCT_")&&<button disabled={busy} onClick={()=>void action(()=>R.reconcile(connection,active.instance.id,w.taskId,w.inputSha256))}>Сверить фактический результат (без записи)</button>}</>}</>}
   </article>;})}
   <details><summary>Технические доказательства</summary><p>Экземпляр Flowable: <code>{active.instance.engineId}</code></p><p>Редакция: <code>{active.publication.sourceSha256}</code></p>{active.work.map(w=><p key={w.taskId}>{opName(w.operation)} · <code>{w.inputSha256}</code></p>)}</details>

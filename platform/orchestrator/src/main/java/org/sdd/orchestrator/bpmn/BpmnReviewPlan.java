@@ -250,6 +250,11 @@ public final class BpmnReviewPlan {
         if("COMPLETE".equals(next))for(RoleState state:states)if(!Set.of("APPROVED","CARRIED").contains(state.state())){
             next=state.role().toUpperCase(Locale.ROOT);break;
         }
+        if("COMPLETE".equals(next)&&BpmnCollectiveReview.pending(evidence,history,type,material)){
+            RoleState first=states.getFirst();
+            next=first.role().toUpperCase(Locale.ROOT);
+            states.set(0,new RoleState(first.role(),first.scope(),"REQUIRED","","",List.of(),List.copyOf(parts(material,first.scope()).keySet())));
+        }
         return new Plan(next,initiator,List.copyOf(states));
     }
 }

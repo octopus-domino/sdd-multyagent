@@ -1,0 +1,70 @@
+import type {Work,Consultation} from "./runtime-api.ts";
+
+export type Issue={id:string;sourceTaskId:string;from:string;to:string;target:string;severity:string;observation:string;recommendation:string;topic?:string};
+export type Group={key:string;target:string;items:Issue[]};
+export function decisionModel(work:Work[],raw:string,type:string,policy:string){
+ const meta=(w:Work)=>w.result._sdd as Record<string,unknown>|undefined;
+ const plan=work.filter(w=>w.operation==="collective.plan"&&w.state==="COMPLETE"&&w.inputs.artifact===raw&&
+  meta(w)?.artifactType===type&&meta(w)?.collectivePolicy===policy).at(-1);
+ const data=plan?.result.reviewAction==="HUMAN"?meta(plan):undefined;
+ const issues:Issue[]=Array.isArray(data?.issues)?data.issues:[];
+ // Historical v4 plans have no decisions array. Keep their blockers and questions actionable.
+ const decisions:Issue[]=Array.isArray(data?.decisions)?data.decisions:issues.filter(i=>["BLOCKER","QUESTION"].includes(i.severity));
+ const groups=new Map<string,Group>();
+ for(const i of decisions){
+  const key=JSON.stringify([i.target,i.topic||i.severity]);
+  if(!groups.has(key))groups.set(key,{key,target:i.target,items:[]});
+  groups.get(key)!.items.push(i);
+ }
+ const technical=issues.filter(i=>!decisions.some(d=>d.id===i.id&&d.sourceTaskId===i.sourceTaskId));
+ return {groups:[...groups.values()],technical,ready:!!data,producer:data?.producerTaskId};
+}
+export function decisionFeedback(groups:Group[],answers:Record<string,string>){
+ if(groups.some(g=>!answers[g.key]?.trim()))return "";
+ return ["Решения по текущей редакции. Внеси их в документ и связанные критерии. Остальные технические замечания отработай самостоятельно в пределах принятых требований.",
+  ...groups.map(g=>g.target+" ["+g.items.map(i=>i.id).join(", ")+"] — "+answers[g.key].trim())].join("\n");
+}
+export function readableAnswer(raw:string){
+ const text=raw.trim().replace(/^\x60{3}(?:json)?\s*/i,"").replace(/\x60{3}$/,"").trim();
+ if(!/^[{[]/.test(text))return raw;
+ try{
+  const data=JSON.parse(text);
+  const parts=[data?.summary,data?.answer,data?.message];
+  if(Array.isArray(data?.findings))for(const f of data.findings){
+   if(typeof f?.target==="string"){
+    const label=({BLOCKER:"Блокирует приёмку",QUESTION:"Нужно решение",MAJOR:"Существенное замечание",MINOR:"Уточнение"} as Record<string,string>)[f.severity]??"Замечание";
+    parts.push("#### "+label+" · "+f.target);
+   }
+   if(typeof f?.observation==="string")parts.push(f.observation);
+   if(typeof f?.recommendation==="string")parts.push("**Предложение** — "+f.recommendation);
+  }
+  const visible=parts.filter(s=>typeof s==="string"&&s.trim()).join("\n\n");
+  if(visible)return visible;
+ }catch{/* An incomplete envelope isn't a user-facing answer. */}
+ return "Ответ пришёл в служебном формате. Передайте решение через карточку вопроса.";
+}
+export function nextTurn(rows:Consultation[],roles:string[],question:string){
+ for(let count=Math.min(rows.length,roles.length-1);count>0;count--){
+  if(rows.slice(-count).every((r,i)=>r.state==="COMPLETE"&&r.role===roles[i]&&r.question===question.trim()&&r.evidence.mode==="TEAM_DISCUSSION"))return count;
+ }
+ return 0;
+}
+
+/** Older discussion receipts embed the owner's JSON inside an immutable text envelope. */
+export function readableFeedback(raw:string){
+ const start=raw.indexOf('{"schemaVersion":"sdd-collective-opinion-1"');
+ const end=raw.lastIndexOf("}");
+ if(start<0||end<=start)return raw;
+ return raw.slice(0,start)+"\n\n"+readableAnswer(raw.slice(start,end+1))+"\n\n"+raw.slice(end+1);
+}
+export function failureMessage(code:string){
+ if(code.endsWith("invalid-codex-answer"))return "Адаптер отклонил ответ. В старой версии возможны превышение размера, пустой ответ, неверная кодировка или защита от секретов.";
+ if(code.endsWith("codex-answer-too-long"))return "Ответ превышает 16 000 символов. Неполная редакция не сохранена.";
+ if(code.endsWith("codex-answer-empty"))return "Адаптер не получил итоговый текст.";
+ if(code.endsWith("codex-answer-invalid-utf8"))return "Не удалось прочитать ответ в кодировке UTF-8.";
+ if(code.endsWith("codex-answer-key-material"))return "Ответ отклонён из-за возможного ключевого материала.";
+ if(code==="context-budget-exceeded"||code.endsWith("input-limit"))return "Материалы не поместились в запрос модели.";
+ if(code.startsWith("model-gateway-http-429"))return "Шлюз моделей временно ограничил запросы.";
+ if(code==="kaneo-upstream-http-429")return "Kaneo временно ограничил запросы.";
+ return "Операция не завершена.";
+}

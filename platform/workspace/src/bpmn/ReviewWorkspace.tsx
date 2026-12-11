@@ -21,7 +21,7 @@ function NodeEditor({node,doc,disabled,change}:{node:ArtifactNode;doc:Doc;disabl
  </div>;
 }
 
-export function ReviewWorkspace({raw,previousApproved,owner,canEdit,busy,onSubmit}:{raw:string;previousApproved?:string;owner:boolean;canEdit:boolean;busy:boolean;onSubmit:(artifact:string,decision:string,feedback:string)=>void}){
+export function ReviewWorkspace({summary,dialog,pending,raw,previousApproved,owner,canEdit,busy,onSubmit}:{summary?:(dirty:boolean)=>ReactNode;dialog?:ReactNode;pending?:boolean;raw:string;previousApproved?:string;owner:boolean;canEdit:boolean;busy:boolean;onSubmit:(artifact:string,decision:string,feedback:string)=>void}){
  const editorId=useId();
  const [showAll,setShowAll]=useState(false);
  const [draft,setDraft]=useState(raw),[expanded,setExpanded]=useState<string[]>([]),[remarks,setRemarks]=useState<Record<string,string>>({}),[note,setNote]=useState("");
@@ -81,11 +81,14 @@ export function ReviewWorkspace({raw,previousApproved,owner,canEdit,busy,onSubmi
   </section>;
  };
  return <section className="artifact-document review-workspace" aria-label="Ревью документа по пунктам">
+  {summary?.(changed||hasRemarks)}
+  {dialog}
   <div className="review-heading"><div><span className="eyebrow">{owner?"Ревью владельца документа":"Согласование документа"}</span><h2>{doc.title}</h2><p className="muted tiny">Редакция на рассмотрении · ID пунктов сохраняются. Несохранённые правки видны только вам.</p></div><div className="review-counts"><strong>{changes.length} правок</strong><strong>{comments.length} замечаний</strong></div></div>
+  {pending&&<p className="muted">Перед согласованием передайте решения владельцу. Для ручной доработки или отклонения добавьте замечание к документу.</p>}
   <div className="review-toolbar">
-   <button className="primary" disabled={busy||changed||hasRemarks} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать без изменений"}</button>
-   <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REWORK")}>Направить замечания</button>
-   <button className="primary" disabled={busy||!canEdit||!changed||!!issue||hasRemarks} onClick={submitEdits}>Сохранить и согласовать после проверки</button>
+   <button className="primary" disabled={pending||busy||changed||hasRemarks} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать"}</button>
+   <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REWORK")}>Вернуть на доработку</button>
+   <button className="primary" disabled={pending||busy||!canEdit||!changed||!!issue||hasRemarks} onClick={submitEdits}>Сохранить и согласовать после проверки</button>
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REJECT")}>Отклонить</button>
   </div>
   {priorChanges.length>0&&<section className="review-delta"><div className="panel-heading"><div><strong>Повторное согласование · {priorChanges.length} изменений</strong><p className="muted tiny">Сравнение с вашей последней явно согласованной редакцией. Подтверждение относится к текущей полной редакции и вашей области ответственности.</p></div><button onClick={()=>setShowAll(v=>!v)}>{showAll?"Только изменения":"Весь документ"}</button></div><ArtifactDiff before={previousApproved!} after={raw}/></section>}

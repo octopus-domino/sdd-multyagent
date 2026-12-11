@@ -184,7 +184,7 @@ public final class LocalJsonClient {
                 throw new ApiError(status==null?HttpStatus.BAD_GATEWAY:status,
                     "model-gateway-http-"+response.statusCode()+(safe.isBlank()?"":"-"+safe));
             }
-            if (response.statusCode() == 429) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, "runtime-busy");
+            if (response.statusCode() == 429) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, kaneo?"kaneo-upstream-http-429":knowledge?"knowledge-busy":"runtime-busy");
             if (response.statusCode() == 503) throw ApiError.unavailable("runtime-unavailable");
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 if(knowledge) {
@@ -209,7 +209,7 @@ public final class LocalJsonClient {
 
     /** Only the known local gateway's machine codes may appear in diagnostic evidence. */
     private static final java.util.Set<String> SetOfGatewayErrors=java.util.Set.of(
-        "unauthorized","forbidden","model-input-limit","invalid-message","invalid-message-content","invalid-messages",
+        "gateway-busy","model-busy","unauthorized","forbidden","model-input-limit","invalid-message","invalid-message-content","invalid-messages",
         "invalid-token-request","runtime-rejected","runtime-unavailable","runtime-busy","runtime-timeout","runtime-unavailable-or-invalid",
         "invalid-chat-result","internal-error","invalid-model","invalid-input","invalid-json","invalid-body","body-limit","invalid-length");
     private static final java.util.Set<String> CODEX_ERRORS=java.util.Set.of(

@@ -149,32 +149,54 @@ public final class KaneoTaskExecutor {
         if(!user.equals(confirmed.path("userId").asText()))throw ApiError.unavailable("bpmn-kaneo-assign-readback");
         return revision(confirmed);
     }
-    private String commentText(UUID run,UUID operation,String heading,String content){
+    /** Short comments keep the original wire format. Long ones use deterministic numbered parts. */
+    static List<String> comments(UUID run,UUID operation,String heading,String content){
         Input.rejectKeyMaterial(content);
-        // Reversible escaping; avoids mentions without losing the exact original bytes.
-        String text=marker(run)+"\nSDD-OP:"+operation+"\n"+heading+"\nEncoding: SDD-escaped-v1\n\n"+
-            content.replace("\\","\\\\").replace("@","\\u0040");
-        if(text.length()>10000)throw ApiError.invalid("bpmn-kaneo-comment-limit");
-        return text;
+        if(content.length()>24000)throw ApiError.invalid("bpmn-kaneo-comment-limit");
+        String prefix=marker(run)+"\nSDD-OP:"+operation+"\n"+heading+"\nEncoding: SDD-escaped-v1\n";
+        String escaped=content.replace("\\","\\\\").replace("@","\\u0040");
+        if(prefix.length()+1+escaped.length()<=10000)return List.of(prefix+"\n"+escaped);
+        List<String> chunks=new ArrayList<>();
+        for(int start=0;start<escaped.length();){
+            int end=Math.min(start+9000,escaped.length());
+            if(Character.isHighSurrogate(escaped.charAt(end-1)))end--;
+            chunks.add(escaped.substring(start,end));
+            start=end;
+        }
+        List<String> result=new ArrayList<>();
+        String hash=Workflow.hash(content);
+        for(int i=0;i<chunks.size();i++){
+            String part=prefix+"SDD-PART:"+(i+1)+"/"+chunks.size()+" SHA-256 "+hash+"\n\n"+chunks.get(i);
+            if(part.length()>10000)throw ApiError.invalid("bpmn-kaneo-comment-limit");
+            result.add(part);
+        }
+        return List.copyOf(result);
     }
     private void comment(UUID run,UUID operation,String id,String heading,String content){
         owned(run,id);
-        String text=commentText(run,operation,heading,content);
-        JsonNode created=client.kaneoWrite("comment",id,mapper.createObjectNode().put("content",text),token);
-        String comment=Input.identifier(created.path("id").asText());
-        JsonNode rows=client.kaneoRelated("comment",id,token);
-        boolean found=false;for(var row:rows)if(comment.equals(row.path("id").asText())&&id.equals(row.path("taskId").asText())&&text.equals(row.path("content").asText()))found=true;
-        if(!found)throw ApiError.unavailable("bpmn-kaneo-comment-readback");
+        var parts=comments(run,operation,heading,content);
+        Map<String,String> created=new HashMap<>();
+        for(String text:parts){
+            JsonNode row=client.kaneoWrite("comment",id,mapper.createObjectNode().put("content",text),token);
+            created.put(text,Input.identifier(row.path("id").asText()));
+        }
+        verifyComments(client.kaneoRelated("comment",id,token),id,parts,created);
+    }
+    static void verifyComments(JsonNode rows,String id,List<String> parts,Map<String,String> created){
+        if(!rows.isArray()||rows.size()>1000)throw unconfirmed();
+        for(String text:parts){
+            int matched=0;
+            for(var item:rows)if(id.equals(item.path("taskId").asText())&&text.equals(item.path("content").asText())){
+                if(!created.isEmpty()&&!item.path("id").asText().equals(created.get(text)))throw unconfirmed();
+                matched++;
+            }
+            if(matched!=1)throw unconfirmed();
+        }
     }
     private String reconcileComment(UUID run,UUID operation,String id,String heading,String content,String status){
         JsonNode row=owned(run,id);
-        String exact=commentText(run,operation,heading,content);
-        JsonNode comments=client.kaneoRelated("comment",id,token);
-        if(!comments.isArray()||comments.size()>1000||!status.equals(row.path("status").asText()))throw unconfirmed();
-        int matched=0;for(var item:comments){
-            if(id.equals(item.path("taskId").asText())&&exact.equals(item.path("content").asText()))matched++;
-        }
-        if(matched!=1)throw unconfirmed();
+        if(!status.equals(row.path("status").asText()))throw unconfirmed();
+        verifyComments(client.kaneoRelated("comment",id,token),id,comments(run,operation,heading,content),Map.of());
         return revision(row);
     }
     public String reconcilePublish(UUID run,UUID operation,String id,String artifact,String exactHash){
@@ -196,7 +218,7 @@ public final class KaneoTaskExecutor {
         return revision(row);
     }
     public String rework(UUID run,UUID operation,String id,String feedback,String exactRevision){
-        if(feedback.isBlank()||feedback.length()>8000)throw ApiError.invalid("bpmn-rework-feedback");
+        if(feedback.isBlank()||feedback.length()>24000)throw ApiError.invalid("bpmn-rework-feedback");
         comment(run,operation,id,"Доработка редакции "+exactRevision,feedback);
         client.kaneoWrite("status",id,mapper.createObjectNode().put("status",config.reworkStatus()),token);
         JsonNode row=owned(run,id);

@@ -34,12 +34,12 @@ public final class BpmnAgentPatch {
             Для адресного замечания изменяй только указанные пункты, связанные с ними критерии приёмки/ссылки, либо указанные файлы.
             Не затрагивай пункты, защищённые человеком. Для DOCUMENT исправляй только необходимое по замечаниям.
             Исходная User Story и принятые зависимости обязательны. Все неуказанные поля, узлы и файлы сервер сохранит автоматически.
-            Не повторяй неизменённое содержимое. Не выдавай полную редакцию; не обрезай JSON. Максимум 6000 символов PATCH, цель до 4500.
+            Не повторяй неизменённое содержимое. Не выдавай полную редакцию; не обрезай JSON. Максимум 16000 символов PATCH, цель до 12000.
             """;
     }
     public static Applied apply(ObjectMapper mapper,String previous,String patch,BpmnReviewFeedback.Scope scope,
                                 BpmnArtifactProtection.Locks locks,String type){
-        if(patch.length()>6000||!Workflow.hash(previous).equals(scope.baseSha256()))throw invalid();
+        if(patch.length()>16000||!Workflow.hash(previous).equals(scope.baseSha256()))throw invalid();
         var base=BpmnReviewFeedback.parse(mapper,previous);
         var delta=BpmnReviewFeedback.parse(mapper,patch);
         if(!"1.0".equals(base.path("schemaVersion").asText())||!type.equals(base.path("stepId").asText())||
@@ -104,8 +104,8 @@ public final class BpmnAgentPatch {
         catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-agent-protected-human-content");}
         String content=next.toString();
         Input.rejectKeyMaterial(content);
-        // Current product publication has a 10k escaped Kaneo comment limit. Fail before any write.
-        if(content.length()>8000||content.replace("\\","\\\\").replace("@","\\u0040").length()>9200)
+        // Kaneo transport splits the complete accepted document into verified parts.
+        if(content.length()>16000)
             throw ApiError.invalid("bpmn-agent-assembled-artifact-limit");
         if(changed.isEmpty()&&!"team-review".equals(scope.actor()))throw ApiError.invalid("bpmn-agent-patch-no-change");
         return new Applied(changed.isEmpty()?previous:content,List.copyOf(changed),Workflow.hash(patch));

@@ -37,7 +37,7 @@ public final class KaneoTeamDirectory {
     public List<Team> list(Access.Identity actor){
         actor.require("read");
         var allowed=grants.getOrDefault(actor.id(),Set.of());if(allowed.isEmpty())return List.of();
-        JsonNode rows=client.kaneoAreas(token);if(!rows.isArray()||rows.size()>200)throw ApiError.unavailable("kaneo-directory-invalid");
+        JsonNode rows=BpmnCapacity.directory(()->client.kaneoAreas(token));if(!rows.isArray()||rows.size()>200)throw ApiError.unavailable("kaneo-directory-invalid");
         List<Team> teams=new ArrayList<>();Set<String> seen=new HashSet<>();
         for(JsonNode row:rows){
             String id=row.path("id").asText(""),name=row.path("name").asText("");

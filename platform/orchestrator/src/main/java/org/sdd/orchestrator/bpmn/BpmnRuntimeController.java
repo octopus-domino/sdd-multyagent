@@ -100,7 +100,7 @@ public class BpmnRuntimeController {
     @PostMapping("/instances/{id}/work/{taskId}/complete")
     public BpmnProcessRuntime.Detail complete(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","artifact","decision","feedback");
-        return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),optional(b,"artifact",24000),optional(b,"decision",32),optional(b,"feedback",6000));
+        return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),optional(b,"artifact",24000),optional(b,"decision",32),optional(b,"feedback",24000));
     }
     @GetMapping("/instances/{id}/work/{taskId}/consultations")
     public List<BpmnProcessRuntime.Consultation> consultations(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,
@@ -112,7 +112,7 @@ public class BpmnRuntimeController {
         var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"id","inputSha256","question","targetRole","teamDiscussion");
         if(b.has("teamDiscussion")&&!b.path("teamDiscussion").isBoolean())throw ApiError.invalid("bpmn-consultation-mode");
         return runtime.consult(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),
-            uuid(Input.text(b,"id",36)),Input.text(b,"question",1500),optional(b,"targetRole",32),b.path("teamDiscussion").asBoolean(false));
+            uuid(Input.text(b,"id",36)),Input.text(b,"question",6000),optional(b,"targetRole",32),b.path("teamDiscussion").asBoolean(false));
     }
     @PostMapping("/instances/{id}/work/{taskId}/consultations/apply")
     public BpmnProcessRuntime.Detail applyDiscussion(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){

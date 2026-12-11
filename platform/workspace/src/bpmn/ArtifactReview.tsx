@@ -1,3 +1,4 @@
+import {readableFeedback} from "./decision-model";
 import {SafeMarkdown} from "../Artifacts";
 import {documentDiff,parseArtifact,parseRemarks,parseHumanEditRef,remarkFeedback,type Remark,type ArtifactNode} from "./artifact-document";
 
@@ -17,7 +18,7 @@ export function FeedbackEditor({raw,feedback,onChange,disabled=false}:{raw:strin
 export function FeedbackView({feedback}:{feedback:string}){
  const parsed=parseRemarks(feedback),humanEdit=parseHumanEditRef(feedback);
  if(humanEdit)return <section className="artifact-document"><h3>Точные человеческие правки</h3><p>Автор: {humanEdit.role} · {humanEdit.actor}</p><p>Применение новой редакции без генерации моделью.</p>{humanEdit.note&&<SafeMarkdown content={humanEdit.note}/>}<details><summary>Контрольные суммы</summary><p className="mono wrap">{humanEdit.baseSha256}</p><p className="mono wrap">{humanEdit.artifactSha256}</p></details></section>;
- return <section className="artifact-document"><h3>Замечания к доработке</h3>{parsed?<>{parsed.role&&<p className="muted tiny">Инициатор: {parsed.role} · {parsed.actor}</p>}{parsed.remarks.map((r,i)=><article className="requirement-card" key={i}><strong>{r.target==="DOCUMENT"?"Документ целиком":r.target}</strong><SafeMarkdown content={r.text}/></article>)}</>:<SafeMarkdown content={feedback}/>}</section>;
+ return <section className="artifact-document"><h3>Замечания к доработке</h3>{parsed?<>{parsed.role&&<p className="muted tiny">Инициатор: {parsed.role} · {parsed.actor}</p>}{parsed.remarks.map((r,i)=><article className="requirement-card" key={i}><strong>{r.target==="DOCUMENT"?"Документ целиком":r.target}</strong><SafeMarkdown content={r.text}/></article>)}</>:<SafeMarkdown content={readableFeedback(feedback)}/>}</section>;
 }
 function Value({value}:{value:unknown}){
  if(value===undefined)return <span className="muted">Отсутствовал</span>;

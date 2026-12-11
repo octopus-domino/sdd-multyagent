@@ -545,7 +545,7 @@ public class BpmnProcessRuntime {
         return consult(actor,team,id,task,hash,requestId,question,"",false);
     }
     public Consultation consult(Access.Identity actor,String team,UUID id,String task,String hash,UUID requestId,String question,String targetRole,boolean teamDiscussion){
-        if(question==null||question.isBlank()||question.length()>1500)throw ApiError.invalid("bpmn-consultation-question");
+        if(question==null||question.isBlank()||question.length()>6000)throw ApiError.invalid("bpmn-consultation-question");
         Input.rejectKeyMaterial(question);
         var call=scoped(actor,team,()->{
             lockTeam(actor,team);
@@ -614,7 +614,7 @@ public class BpmnProcessRuntime {
             String feedback="Учти итог реального командного обсуждения по текущей редакции. Вопрос: "+synthesis.question()+
                 "\nСинтез ответственного "+synthesis.role()+":\n"+synthesis.answer()+
                 "\nНе меняй защищённый человеческий текст и не принимай неподтверждённые решения за человека.";
-            if(feedback.length()>6000)throw ApiError.invalid("bpmn-discussion-feedback-limit");
+            if(feedback.length()>24000)throw ApiError.invalid("bpmn-discussion-feedback-limit");
             Input.rejectKeyMaterial(feedback);
             var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,task);
             var result=product.human(ctx,actor,"","REWORK",feedback);

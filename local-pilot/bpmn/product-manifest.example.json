@@ -7,7 +7,7 @@
   "query": "calculatorpilot",
   "admissionPolicySha256": "REPLACE_WITH_ADMITTED_POLICY",
   "sandboxImageId": "sha256:REPLACE_WITH_ADMITTED_MAVEN_IMAGE",
-  "maxOutputTokens": 4096,
+  "maxOutputTokens": 8192,
   "modelPins": {
     "analyst": {
       "profile": "reasoning",
