@@ -30,6 +30,9 @@ public final class ProcessAuthoringController {
     @GetMapping("/teams") public List<KaneoTeamDirectory.Team> teams(HttpServletRequest request){return teams.list(actor(request));}
     @GetMapping("/templates") public List<TemplateCatalog.Template> templates(HttpServletRequest request){actor(request);return templates.list();}
     @GetMapping("/teams/{teamId}/drafts") public List<ProcessDraftStore.Draft> list(@PathVariable String teamId,HttpServletRequest request){return store.list(team(request,teamId,false),teamId);}
+    @GetMapping("/teams/{teamId}/packages/{id}/approvals") public List<ProcessDraftStore.ApprovalView> approvals(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        return store.approvals(team(request,teamId,false),teamId,id);
+    }
     @GetMapping("/teams/{teamId}/drafts/{id}") public ProcessDraftStore.Draft get(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){return store.get(team(request,teamId,false),teamId,id);}
     @PostMapping("/teams/{teamId}/clone") public ProcessDraftStore.Draft clone(@PathVariable String teamId,HttpServletRequest request){
         var a=team(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"id","templateId","templateRevision");

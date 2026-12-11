@@ -55,6 +55,15 @@ public class ProcessDraftStore {
         return scoped(actor,team,()->jdbc.query("SELECT "+META+" FROM orchestration.bpmn_draft WHERE scope=? AND team_id=? AND NOT archived ORDER BY updated_at DESC,id LIMIT 200",
             (rs,i)->row(rs,false),actor.scope(),team));
     }
+    public record ApprovalView(UUID draftId,UUID groupId,String name,int version,String sha256,List<BpmnApprovalProjection.Step> steps){}
+    public List<ApprovalView> approvals(Access.Identity actor,String team,UUID group){
+        return scoped(actor,team,()->{
+            var rows=jdbc.query("SELECT "+META+",xml FROM orchestration.bpmn_draft WHERE scope=? AND team_id=? AND group_id=? AND NOT archived ORDER BY template_id,id",
+                (rs,i)->row(rs,true),actor.scope(),team,group);
+            if(rows.isEmpty()||rows.stream().noneMatch(d->d.id().equals(group)))throw new ApiError(HttpStatus.NOT_FOUND,"bpmn-draft-not-found");
+            return rows.stream().map(d->new ApprovalView(d.id(),d.groupId(),d.name(),d.version(),d.sha256(),BpmnApprovalProjection.extract(d.xml()))).toList();
+        });
+    }
     public Draft get(Access.Identity actor,String team,UUID id){return scoped(actor,team,()->getCurrent(actor.scope(),team,id));}
     private void lockTeam(String scope,String team){jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,scope+"|bpmn|"+team);}
     private void capacity(String scope,String team,int count){

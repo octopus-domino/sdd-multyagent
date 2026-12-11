@@ -9,6 +9,7 @@ import {TemplateLibrary} from "./TemplateLibrary";
 import {BusinessRoute} from "./BusinessRoute";
 import {PublicationPanel} from "./PublicationPanel";
 import RuntimePanel from "./RuntimePanel";
+import type {EditTarget} from "./ApprovalProjection";
 import {errorText,ApiFailure} from "../api";
 import {listDrafts,getDraft,cloneDraft,saveServerDraft,listRevisions,getRevision,archivePackage,type AuthoringConnection,type Revision} from "./authoring-api";
 import type {RouteNode,RouteEdge} from "./business-route";
@@ -117,13 +118,14 @@ function message(error:unknown){return error instanceof Error?error.message:"Н�
 function exportFile(xml:string,name:string){const url=URL.createObjectURL(new Blob([xml],{type:"application/xml;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download=filename(name);a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function translate(str:string,replacements?:Record<string,string>){const dictionary:Record<string,string>={"Create start event":"Начальное событие","Create end event":"Конечное событие","Create gateway":"Развилка","Create task":"Задание","Create expanded sub-process":"Подпроцесс","Create pool/participant":"Пул / участник","Create data object reference":"Объект данных","Activate hand tool":"Перемещение холста","Activate lasso tool":"Выделение","Activate create/remove space tool":"Раздвинуть элементы","Activate global connect tool":"Соединить элементы","Append task":"Добавить задание","Append end event":"Добавить конец","Append gateway":"Добавить развилку","Remove":"Удалить","Change element":"Изменить тип","Connect using sequence/message flow or association":"Соединить"};return (dictionary[str]??str).replace(/\{([^}]+)\}/g,(_,key:string)=>replacements?.[key]??"{"+key+"}");}
 function readLocal():Draft[]{try{const v:unknown=JSON.parse(localStorage.getItem(storageKey("index"))??"[]");return Array.isArray(v)?v.filter(x=>x&&typeof x.id==="string"&&typeof x.name==="string"&&typeof x.xml==="string"&&typeof x.updatedAt==="string").slice(0,80):[];}catch{return [];}}
-export default function ProcessDesigner({preview=true,server,onChangeTeam}:{preview?:boolean;server?:AuthoringConnection;onChangeTeam?:()=>void}){
+export default function ProcessDesigner({preview=true,server,onChangeTeam,initialTarget,onApprovals}:{preview?:boolean;server?:AuthoringConnection;onChangeTeam?:()=>void;initialTarget?:EditTarget;onApprovals?:()=>void}){
  const host=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null),model=useRef<Modeler|null>(null);
  const [selected,setSelected]=useState<Element|null>(null),[tick,refresh]=useState(0),[ready,setReady]=useState(false),[busy,setBusy]=useState(false);
  const [error,setError]=useState(""),[notice,setNotice]=useState(""),[issues,setIssues]=useState<Issue[]>([]),[advanced,setAdvanced]=useState(false);
  const [draft,setDraft]=useState<DraftHeader>({id:emptyId(),name:"Новый процесс",templateId:null});
  const [saved,setSaved]=useState<Draft[]>(()=>server?[]:readLocal()),[library,setLibrary]=useState(true),[trail,setTrail]=useState<string[]>([]),[properties,setProperties]=useState(true),[wide,setWide]=useState(false);
  const [libraryBusy,setLibraryBusy]=useState(false);
+ const initialOpened=useRef(false);
  const [runtimeOpen,setRuntimeOpen]=useState(false),[publicationOpen,setPublicationOpen]=useState(false);
  const [directoryLoading,setDirectoryLoading]=useState(!!server),[conflict,setConflict]=useState(false),[history,setHistory]=useState<Revision[]|null>(null);
  const savedRef=useRef(saved);savedRef.current=saved;
@@ -304,6 +306,19 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam}:{prev
  async function openChild(){if(selected?.type==="bpmn:CallActivity")await openChildByKey(text(selected.businessObject,"calledElement"));}
  async function backToParent(){const parent=(connection.current?savedRef.current:readLocal()).find(x=>x.id===trail.at(-1));if(parent&&await openSaved(parent))setTrail(old=>old.slice(0,-1));}
  function focus(id:string){execute(m=>{const e=service(m,"elementRegistry").get(id);if(e){if(view==="diagram")service(m,"canvas").scrollToElement(e);service(m,"selection").select(e);setSelected(e);setProperties(true);}});}
+ useEffect(()=>{
+  if(!initialTarget||!ready||directoryLoading||busy||initialOpened.current)return;
+  initialOpened.current=true;
+  const row=savedRef.current.find(d=>d.id===initialTarget.draftId);
+  if(!row||row.version!==initialTarget.version){setError("Редакция изменилась. Вернитесь в настройки согласований и обновите список.");return;}
+  void openSaved(row).then(ok=>{if(!ok)return;requestAnimationFrame(()=>{
+    const m=model.current;if(!m)return;
+    const element=service(m,"elementRegistry").get(initialTarget.activityId);
+    if(!element){setError("Шаг не найден в текущей редакции.");return;}
+    service(m,"canvas").resized();service(m,"canvas").scrollToElement(element);service(m,"selection").select(element);setSelected(element);setProperties(true);
+  });});
+ },[ready,directoryLoading,busy,initialTarget]);
+ async function goApprovals(){if(dirtyRef.current&&!await saveDraft())return;onApprovals?.();}
  function showDiagram(){setView("diagram");requestAnimationFrame(()=>{const m=model.current;if(m){service(m,"canvas").resized();readableFit(m);if(selected)service(m,"canvas").scrollToElement(selected);}});}
  function showRoute(){setView("route");setTechnical(false);}
  async function removeLocal(id:string){
@@ -348,7 +363,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam}:{prev
  const routeNodes:RouteNode[]=elements.filter(e=>/Task$|Event$|Gateway$|SubProcess$|CallActivity$/.test(e.type)).map(e=>({id:e.id,type:e.type,name:e.businessObject.name??"",kind:isTask(e)?kindOf(e):"",role:text(e.businessObject,"sdd:roleKey"),operation:text(e.businessObject,"sdd:operationKey"),output:text(e.businessObject,"sdd:outputName"),child:e.type==="bpmn:CallActivity"?text(e.businessObject,"calledElement"):undefined}));
  const routeEdges:RouteEdge[]=elements.filter(e=>e.type==="bpmn:SequenceFlow"&&e.source&&e.target).map(e=>({id:e.id,from:e.source!.id,to:e.target!.id,name:e.businessObject.name??"",condition:text(e.businessObject,"sdd:condition"),isDefault:e.source?.businessObject.default?.id===e.id}));
  return <><section hidden={runtimeOpen} className={"sdd-modeler "+(wide&&!library?"bpmn-wide":"")} data-revision={tick}>
-  <header className="bpmn-heading"><div><span className="eyebrow">Инженерные процессы · BPMN 2.0</span><h1>{library?"Библиотека процессов":draft.name}</h1><p>{library?"Выберите готовый маршрут, затем настройте его для команды.":"Изменения относятся только к этой копии процесса."}</p></div><div className="bpmn-actions">{server&&<button disabled={busy||libraryBusy} onClick={()=>void openRuntime()}>Исполнение</button>}{library&&onChangeTeam&&<button onClick={onChangeTeam}>← Команды</button>}{!library&&<button disabled={busy} onClick={()=>void backToLibrary()}>← Библиотека</button>}<button disabled={busy||!ready||libraryBusy} onClick={()=>void newBlank()}>+ Пустая схема</button><button disabled={busy||!ready} onClick={()=>file.current?.click()}>Импорт BPMN</button><input ref={file} type="file" accept=".bpmn,.xml,application/xml" hidden onChange={importFile}/></div></header>
+  <header className="bpmn-heading"><div><span className="eyebrow">Инженерные процессы · BPMN 2.0</span><h1>{library?"Библиотека процессов":draft.name}</h1><p>{library?"Выберите готовый маршрут, затем настройте его для команды.":"Изменения относятся только к этой копии процесса."}</p></div><div className="bpmn-actions">{server&&onApprovals&&<button disabled={busy||libraryBusy} onClick={()=>void goApprovals()}>Настройки согласований</button>}{server&&<button disabled={busy||libraryBusy} onClick={()=>void openRuntime()}>Исполнение</button>}{library&&onChangeTeam&&<button onClick={onChangeTeam}>← Команды</button>}{!library&&<button disabled={busy} onClick={()=>void backToLibrary()}>← Библиотека</button>}<button disabled={busy||!ready||libraryBusy} onClick={()=>void newBlank()}>+ Пустая схема</button><button disabled={busy||!ready} onClick={()=>file.current?.click()}>Импорт BPMN</button><input ref={file} type="file" accept=".bpmn,.xml,application/xml" hidden onChange={importFile}/></div></header>
   {preview?<p className="bpmn-preview-note">Учебные черновики · сохранение в браузере · без публикации и запуска агентов. Только синтетические данные.</p>:<p className="bpmn-preview-note">Команда: {server?.team.name} · Серверные черновики · допуск к исполнению проверяется отдельно.</p>}
   {library&&<TemplateLibrary templates={templates} saved={saved} busy={!ready||busy||libraryBusy||directoryLoading} onClone={t=>void cloneTemplate(t)} onOpen={row=>{setTrail([]);void openSaved(row);}} onDelete={id=>void removeLocal(id)}/>}
   <div hidden={library} className="bpmn-edit-screen">
