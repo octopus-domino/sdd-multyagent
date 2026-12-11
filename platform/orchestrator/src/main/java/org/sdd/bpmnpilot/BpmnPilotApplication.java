@@ -14,14 +14,16 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /** Separate local BPMN integration runtime. No component scan of the legacy workflow or worker. */
 @Configuration
 @EnableAutoConfiguration
+@EnableScheduling
 @EnableConfigurationProperties({Access.Settings.class,OrchestratorSettings.class})
 @Import({ApiErrors.class,WorkspaceHeaders.class,TemplateCatalog.class,KaneoTeamDirectory.class,
     ProcessDraftStore.class,ProcessAuthoringController.class,KaneoStoryProvider.class,
-    BpmnProcessRuntime.class,BpmnRuntimeController.class,BpmnProductService.class})
+    BpmnProcessRuntime.class,BpmnRuntimeController.class,BpmnProductService.class,BpmnWorkDispatcher.class})
 public class BpmnPilotApplication {
     public static void main(String[] args) {
         if(args.length!=1||!"--spring.config.location=classpath:/bpmn-pilot.yml".equals(args[0]))

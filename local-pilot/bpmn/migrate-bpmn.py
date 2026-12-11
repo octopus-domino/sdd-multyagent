@@ -60,6 +60,13 @@ def main():
         pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n"+sql+"\nRESET ROLE;\n")
         print("PASS: 007-bpmn-publication-members.sql")
     elif cols!="2":raise RuntimeError("Partial publication membership migration")
+    queue_cols=pg.sql(pg.DATABASE,"SELECT count(*) FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code');")
+    if queue_cols=="0":
+        if not args.apply:raise RuntimeError("Missing BPMN durable dispatch migration")
+        sql=(ROOT/"database"/"orchestrator"/"008-bpmn-work-dispatch.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 008-bpmn-work-dispatch.sql")
+    elif queue_cols!="5":raise RuntimeError("Partial durable dispatch migration")
     if count(LEGACY,True)!=len(LEGACY):raise RuntimeError("Legacy schema verification failed")
     print("PASS: additive BPMN schema; original tables retained")
 if __name__=="__main__":main()
