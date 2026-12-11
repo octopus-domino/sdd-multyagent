@@ -524,7 +524,7 @@ public class BpmnProcessRuntime {
     private BpmnProductService.Context consultationContext(Access.Identity actor,String team,UUID id,String task,String hash){
         var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,task);
         Node n=b.nodes().get(w.activityId());
-        if(!productProfile(actor,team,b.publication())||!b.nodes().values().stream().anyMatch(x->"agent.review".equals(x.operation()))||
+        if(!productProfile(actor,team,b.publication())||!b.nodes().values().stream().anyMatch(x->"agent.review".equals(x.operationKey()))||
             n==null||n.kind()!=Kind.HUMAN||!Set.of("human.review","human.decide").contains(n.operationKey())||
             !"requirements".equals(n.settings().get("artifactType"))||!Set.of("analyst","architect","qa").contains(n.role())||
             !actor.id().equals(w.assignee())||!actor.id().equals(product.assignments().get(n.role()))||
