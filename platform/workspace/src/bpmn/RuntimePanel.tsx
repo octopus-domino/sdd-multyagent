@@ -6,7 +6,7 @@ import {RuntimeRoute,stepLabel,actorLabel,opLabel} from "./RuntimeRoute";
 import {ArtifactDocument,ArtifactDocumentEditor} from "./ArtifactDocument";
 import {OpenSpecPreview} from "./OpenSpecPreview";
 import {artifactIssue,parseArtifact,validFeedback} from "./artifact-document";
-import {ArtifactDiff,FeedbackEditor,FeedbackView} from "./ArtifactReview";
+import {ArtifactDiff,FeedbackEditor,FeedbackView,ApprovalPlanView} from "./ArtifactReview";
 const states:Record<string,string>={ACTIVE:"Выполняется",ENDED:"Завершён (не равно выпуску)",CANCELLED:"Отменён",PENDING:"Ожидает",CLAIMED:"Вызов начат",COMPLETE:"Завершено",UNKNOWN:"Исход неизвестен"};
 const opName=opLabel;
 const artifactStates:Record<string,string>={DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Опубликовано",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"};
@@ -60,8 +60,11 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
     const index=active.work.findIndex(row=>row.taskId===w.taskId);
     const lastPatch=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="agent.rework"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const oldRaw=typeof lastPatch?.inputs.previousRevision==="string"?lastPatch.inputs.previousRevision:undefined;
+    const planRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="approval.plan"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
+    const planMeta=planRow?.result._sdd as Record<string,unknown>|undefined;
     return <article className="runtime-work" key={w.taskId} id={"work-"+w.taskId}><div className="panel-heading"><strong>{stepLabel(step,w.operation)}</strong><small>{states[w.state]??w.state}</small></div>
   <small>{actorLabel(step,w)}</small>
+  {planMeta?.approvalPlan!==undefined&&(w.operation==="approval.plan"||(w.state==="PENDING"&&(review||decide)))&&<ApprovalPlanView plan={planMeta.approvalPlan}/>}
   {typeof w.inputs.inputs==="string"&&<div className="runtime-story"><strong>Полученная история</strong><pre>{w.inputs.inputs}</pre></div>}
   {typeof w.result.story==="string"&&<div className="runtime-story"><strong>Фактический результат чтения</strong><pre>{w.result.story}</pre></div>}
   {typeof w.inputs.feedback==="string"&&w.inputs.feedback.trim()&&(w.operation==="agent.rework"||w.operation==="human.rework")&&<FeedbackView feedback={w.inputs.feedback}/>}

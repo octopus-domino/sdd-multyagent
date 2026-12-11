@@ -40,6 +40,8 @@ class BpmnProductFlowableTest {
             var pi=engine.getRuntimeService().startProcessInstanceById(def.getId(),initial);
             List<String> operations=new ArrayList<>();Set<String> reworkedTasks=new HashSet<>();
             int commits=0,prReviews=0;boolean returnedRequirements=false,ready=false;
+            Map<String,Set<String>> fixtureApprovals=new HashMap<>();
+            Map<String,String> fixtureInitiator=new HashMap<>();
             for(int step=0;step<500;step++){
                 if(engine.getRuntimeService().createProcessInstanceQuery().processInstanceId(pi.getId()).singleResult()==null)
                     return new Trace(List.copyOf(operations),commits,prReviews,Set.copyOf(reworkedTasks),ready);
@@ -54,8 +56,17 @@ class BpmnProductFlowableTest {
                 });
                 String key=node.operationKey(),type=node.settings().getOrDefault("artifactType","");
                 operations.add(key+":"+type);
+                if(Set.of("agent.execute","agent.rework").contains(key))fixtureApprovals.remove(type);
                 Map<String,Object> output=new HashMap<>();
                 for(var entry:node.outputs().entrySet())output.put(entry.getValue(),entry.getKey()+"-"+type);
+                if("approval.plan".equals(key)){
+                    var scopes=BpmnReviewPlan.scopes(node.settings().get("roleScopes"),type);
+                    var approved=fixtureApprovals.getOrDefault(type,Set.of());
+                    String initiator=fixtureInitiator.getOrDefault(type,"");
+                    String next=scopes.containsKey(initiator)&&!approved.contains(initiator)?initiator:
+                        scopes.keySet().stream().filter(r->!approved.contains(r)).findFirst().orElse("COMPLETE");
+                    output.put(node.outputs().get("nextRole"),next.toUpperCase(Locale.ROOT));
+                }
                 if("human.review".equals(key)||"human.decide".equals(key)){
                     String decision="APPROVE";
                     if("human.review".equals(key)&&"requirements".equals(type)&&!returnedRequirements){
@@ -63,6 +74,8 @@ class BpmnProductFlowableTest {
                         else if(rework)decision="REWORK";
                         returnedRequirements=true;
                     }
+                    if("APPROVE".equals(decision))fixtureApprovals.computeIfAbsent(type,k->new HashSet<>()).add(node.role());
+                    if("REWORK".equals(decision))fixtureInitiator.put(type,node.role());
                     output.put(node.outputs().get("decision"),decision);
                     output.put(node.outputs().get("feedback"),"fixture feedback");
                     if(node.outputs().containsKey("artifact"))output.put(node.outputs().get("artifact"),in.get("artifact"));

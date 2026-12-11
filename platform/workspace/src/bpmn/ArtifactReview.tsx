@@ -38,3 +38,21 @@ export function ArtifactDiff({before,after}:{before:string;after:string}){
  <div className="artifact-diff-grid"><div className="diff-before"><h4>До</h4><Value value={change.before}/></div><div className="diff-after"><h4>После</h4><Value value={change.after}/></div></div></article>)}
  </section>;
 }
+
+type PlanRow={role:string;scope:string;state:string;sourceTaskId:string;actor:string;retainedParts:string[];pendingParts:string[]};
+const names:Record<string,string>={analyst:"Аналитик",architect:"Архитектор",lead:"ИТ-лид",developer:"Разработчик",peer:"Независимый разработчик",qa:"QA",sdet:"SDET",devops:"DevOps",operations:"Сопровождение",security:"Безопасность",product:"Владелец продукта"};
+const states:Record<string,string>={APPROVED:"Подтверждено",CARRIED:"Область не изменилась",CHANGED:"Нужно согласовать изменения",REQUIRED:"Ожидает решения"};
+export function ApprovalPlanView({plan}:{plan:unknown}){
+ if(!plan||typeof plan!=="object"||!("roles" in plan)||!Array.isArray(plan.roles))return null;
+ const rows=plan.roles as PlanRow[];
+ const initiator="initiator" in plan&&typeof plan.initiator==="string"?plan.initiator:"";
+ const next="nextRole" in plan&&typeof plan.nextRole==="string"?plan.nextRole:"";
+ return <section className="artifact-document"><h3>План согласований по редакции</h3>
+ {initiator&&<p>Инициатор возврата: <strong>{names[initiator]??initiator}</strong></p>}
+ <p>Следующее решение: <strong>{next==="COMPLETE"?"Все области подтверждены":names[next.toLowerCase()]??next}</strong></p>
+ <div className="table-scroll"><table><thead><tr><th>Роль</th><th>Область</th><th>Решение</th></tr></thead><tbody>
+ {rows.map(r=><tr key={r.role}><td>{names[r.role]??r.role}</td><td>{r.scope==="ALL"?"Весь документ":r.scope}</td><td>{states[r.state]??r.state}
+ {r.retainedParts.length>0&&<details><summary>Сохранено пунктов: {r.retainedParts.length}</summary>{r.retainedParts.join(", ")}</details>}
+ {r.pendingParts.length>0&&<details><summary>Требуют решения: {r.pendingParts.length}</summary>{r.pendingParts.join(", ")}</details>}</td></tr>)}</tbody></table></div>
+ <p className="muted tiny">Переносится только подтверждение идентичной области и неизменных зависимостей. Это не новое решение от имени человека.</p></section>;
+}

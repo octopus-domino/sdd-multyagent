@@ -19,7 +19,11 @@ class BpmnProductPackageTest {
         assertFalse(RuntimeAdmission.check(expanded.xml()).ready());
         var compiled=new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(expanded.xml(),"CalculatorProduct",assignments);
         var operations=compiled.nodes().values().stream().map(n->n.operationKey()).collect(java.util.stream.Collectors.toSet());
-        assertTrue(operations.containsAll(Set.of("agent.execute","agent.rework","human.review","human.decide","artifact.validate","artifact.accept","git.commit","git.pr.await","sandbox.test","kaneo.task.completePr","product.ready")));
+        assertTrue(operations.containsAll(Set.of("agent.execute","agent.rework","human.review","human.decide","artifact.validate","approval.plan","artifact.accept","git.commit","git.pr.await","sandbox.test","kaneo.task.completePr","product.ready")));
+        assertEquals(16,compiled.nodes().values().stream().filter(n->"approval.plan".equals(n.operationKey())).count());
+        for(var n:compiled.nodes().values())if("approval.plan".equals(n.operationKey()))
+            assertTrue(BpmnReviewPlan.scopes(n.settings().get("roleScopes"),n.settings().get("artifactType")).keySet()
+                .containsAll(BpmnProductEvidence.requiredRoles(n.settings().get("artifactType"))));
         assertFalse(compiled.xml().contains("delegateExpression"));
     }
 }
