@@ -254,7 +254,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
   const prior=getOperation(attrs.operationKey),nextOp=getOperation(opKey);
   const samePorts=!!prior&&!!nextOp&&prior.inputs.join("|")===nextOp.inputs.join("|")&&prior.outputs.join("|")===nextOp.outputs.join("|");
   const e=selected.type===target?selected:service(m,"bpmnReplace").replaceElement(selected,{type:target});
-  const next={...attrs,executorKind:kind,operationKey:opKey,operationRevision:"1",settings:opKey===attrs.operationKey?attrs.settings:"{}",inputMappings:samePorts?attrs.inputMappings:"[]",outputMappings:samePorts?attrs.outputMappings:""};
+  const next={...attrs,executorKind:kind,operationKey:opKey,operationRevision:"1",settings:samePorts?attrs.settings:"{}",inputMappings:samePorts?attrs.inputMappings:"[]",outputMappings:samePorts?attrs.outputMappings:""};
   service(m,"modeling").updateProperties(e,Object.fromEntries(Object.entries(next).map(([k,v])=>["sdd:"+k,v])));
   service(m,"selection").select(e);setSelected(e);
  });}

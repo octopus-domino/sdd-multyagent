@@ -22,6 +22,16 @@ public final class BpmnProductRuntimeSupport {
             }
             if(!available.containsAll(required)||!operations.containsAll(Set.of("kaneo.story.read","product.ready")))
                 throw new IllegalArgumentException("Missing input or product readiness gate");
+            var dataflow=BpmnDataflowAdmission.check(compiled,initial);
+            if(!dataflow.isEmpty())return new RuntimeAdmission.Check(false,dataflow.stream()
+                .map(problem->new RuntimeAdmission.Issue(problem.activity(),problem.message())).toList(),List.of());
+            // Mandatory controls are independent of the team's chosen route.
+            for(String type:BpmnProductOperations.artifactTypes()){
+                Set<String> present=new HashSet<>();
+                for(Node node:compiled.nodes().values())if("human.decide".equals(node.operationKey())&&type.equals(node.settings().get("artifactType")))present.add(node.role());
+                if(!present.containsAll(BpmnProductEvidence.requiredRoles(type)))return new RuntimeAdmission.Check(false,
+                    List.of(new RuntimeAdmission.Issue("","Mandatory approval roles missing for "+type)),List.of());
+            }
             verifyTerminalGate(compiled.xml(),compiled.nodes());
             return new RuntimeAdmission.Check(true,List.of(),START_INPUTS);
         }catch(RuntimeException invalid){

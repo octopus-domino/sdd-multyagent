@@ -47,8 +47,9 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
     <button className="primary" disabled={busy||(!decide&&!form.artifact.trim())||((review||decide)&&(!form.decision||(form.decision!=="APPROVE"&&!form.feedback.trim())))} onClick={()=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,decide?"":form.artifact,form.decision,form.feedback))}>{review||decide?"Зафиксировать решение":"Завершить задание"}</button>
   </>}
   {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id!==w.assignee&&<p className="muted">Войдите под назначенным исполнителем. Оператор не может подменить его решение.</p>}
-  {w.state==="CLAIMED"&&w.operation==="kaneo.story.read"&&edit&&<button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Зафиксировать неизвестный исход (после 2 минут)</button>}
-  {w.state==="UNKNOWN"&&<p className="notice error">Продолжение заблокировано. Автоматического повтора нет.</p>}
+  {w.state==="CLAIMED"&&edit&&<button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button>}
+  {w.failureCode&&<p className="notice error">Причина: {w.failureCode} · попыток: {w.attempts??0}</p>}
+  {w.state==="UNKNOWN"&&<p className="notice error">Продолжение заблокировано. Автоматического повтора записи нет; требуется сверка внешнего результата.</p>}
   </article>;})}
   <details><summary>Технические доказательства</summary><p>Экземпляр Flowable: <code>{active.instance.engineId}</code></p><p>Редакция: <code>{active.publication.sourceSha256}</code></p>{active.work.map(w=><p key={w.taskId}>{opName(w.operation)} · <code>{w.inputSha256}</code></p>)}</details>
  </>:<p className="muted">Выберите запуск для просмотра фактических заданий.</p>}</section></div>
