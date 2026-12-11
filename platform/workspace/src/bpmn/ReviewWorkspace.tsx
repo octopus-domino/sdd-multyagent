@@ -31,6 +31,8 @@ export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;ow
  const hasRemarks=comments.length>0,readyRemarks=hasRemarks&&validFeedback(feedback,base);
  const issue=changed?reviewEditIssue(doc,draft):"";
  const change=(next:Doc)=>setDraft(JSON.stringify(next));
+ const addNode=()=>{const next=addTypedNode(doc);const ids=next.nodes.filter(n=>!doc.nodes.some(p=>p.id===n.id)).map(n=>n.id);change(next);setExpanded(old=>[...old,...ids]);};
+ const addButton=(className?:string)=><button type="button" className={className} disabled={busy||doc.nodes.length>(doc.stepId==="requirements"?28:29)} onClick={addNode}>{doc.stepId==="requirements"?"＋ Добавить требование и критерий":"＋ Добавить инженерный пункт"}</button>;
  const toggle=(id:string)=>setExpanded(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
  const beginRemark=(target:string)=>setRemarks(old=>Object.hasOwn(old,target)?old:{...old,[target]:""});
  const removeRemark=(target:string)=>setRemarks(old=>Object.fromEntries(Object.entries(old).filter(([id])=>id!==target)));
@@ -77,6 +79,7 @@ export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;ow
    <button className="primary" disabled={busy||!canEdit||!changed||!!issue||hasRemarks} onClick={submitEdits}>{owner?"Сохранить и согласовать":"Сохранить правки и отправить на проверку"}</button>
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REJECT")}>Отклонить</button>
   </div>
+  {canEdit&&addButton("review-add")}
   <p className="muted tiny">{canEdit?"Правки рядом с пунктами сохраняются дословно. Замечания передаются цифровому двойнику.":"На этой публикации доступно адресное замечание; прямые правки требуют маршрута BPMN v2."}</p>
   {changed&&hasRemarks&&<p className="notice">Правки и нерешённые замечания отправляются отдельными действиями. Удалите замечания для сохранения правок или отмените правки для возврата цифровому двойнику.</p>}
   {hasRemarks&&!readyRemarks&&<p className="notice error">Заполните замечания (до 2000 символов каждое, суммарно до 5600 с учётом формата).</p>}
@@ -89,7 +92,7 @@ export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;ow
    {actions("DOCUMENT",true)}{remarkForm("DOCUMENT")}
   </section>
   {doc.stepId==="requirements"?<><h3>Требования и критерии приёмки</h3>{groups.groups.map((g,i)=><article className="requirement-card" key={g.requirement.id}>{nodeView(g.requirement,String(i+1))}<div className="requirement-criteria"><h4>Критерии приёмки ({g.criteria.length})</h4>{g.criteria.map((n,j)=>nodeView(n,String(i+1)+"."+String(j+1)))}{!g.criteria.length&&<p className="notice error">Нет критерия приёмки.</p>}</div></article>)}{groups.remaining.map(n=>nodeView(n))}</>:<><h3>Инженерные объекты</h3>{doc.nodes.map((n,i)=><article className="requirement-card" key={n.id}>{nodeView(n,String(i+1))}</article>)}</>}
-  {canEdit&&<button type="button" className="review-add" disabled={busy||doc.nodes.length>(doc.stepId==="requirements"?28:29)} onClick={()=>{const next=addTypedNode(doc);const ids=next.nodes.filter(n=>!doc.nodes.some(p=>p.id===n.id)).map(n=>n.id);change(next);setExpanded(old=>[...old,...ids]);}}>{doc.stepId==="requirements"?"＋ Добавить требование и критерий":"＋ Добавить инженерный пункт"}</button>}
+  {canEdit&&addButton("review-add")}
   {Object.entries(doc.files).map(([file,content])=><section className="review-node" key={file}><h3>{file}</h3>{expanded.includes("FILE:"+file)?<textarea disabled={busy} rows={12} value={content} maxLength={12000} onChange={e=>change({...doc,files:{...doc.files,[file]:e.target.value}})}/>:<details><summary>Содержимое файла</summary><pre>{content}</pre></details>}{actions("FILE:"+file,true)}{remarkForm("FILE:"+file)}</section>)}
   <details><summary>Исходная проверенная редакция (JSON)</summary><pre>{JSON.stringify(base,null,2)}</pre></details>
  </section>;

@@ -319,6 +319,9 @@ public class BpmnProcessRuntime {
                     ||!"PENDING".equals(w.state())||!w.inputSha256().equals(expectedHash))throw conflict();
             if(productProfile(actor,team,bound.publication())){
                 noClaim(actor,team,id);
+                if("human.decide".equals(w.operation())&&!artifact.isBlank()&&!artifact.equals(w.inputs().get("artifact"))&&
+                    !BpmnHumanEdit.supported(bound.nodes().get(w.activityId()),bound.nodes().values()))
+                    throw ApiError.invalid("bpmn-human-edit-route-not-supported");
                 var result=product.human(context(actor,team,row,bound,w),actor,artifact,decision,feedback);
                 finish(actor,team,row,bound,w,result.outputs(),result.evidence(),"PENDING");
             }else{

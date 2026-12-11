@@ -374,7 +374,8 @@ public final class BpmnProductService {
             // Only the v2 scoped artifact decision can submit an exact human-authored amendment.
             // It is a return for revalidation, not APPROVE on the old or the unvalidated new material.
             String scope=n.settings().getOrDefault("approvalScope","");
-            if(!"REWORK".equals(decision)||scope.isBlank()||feedback.length()>1000)
+            if(!"REWORK".equals(decision)||scope.isBlank()||feedback.length()>1000||
+                feedback.stripLeading().startsWith("{\"schemaVersion\":\"sdd-review-1\""))
                 throw ApiError.invalid("bpmn-human-edit-requires-rework");
             evidence.validation(history,type,before);
             var proposal=BpmnHumanEdit.prepare(mapper,before,artifact,n.role(),actor.id(),feedback,locks(history,type));

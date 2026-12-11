@@ -34,6 +34,18 @@ public final class BpmnHumanEdit {
     private static Set<String> keys(JsonNode node){
         Set<String> result=new TreeSet<>();node.fieldNames().forEachRemaining(result::add);return result;
     }
+    /** Existing publications must expose the exact rework/validate/plan material ports.
+     * No invisible activity movement and no mutation of the published definition. */
+    public static boolean supported(BpmnOperationContract.Node decision,Collection<BpmnOperationContract.Node> nodes){
+        String type=decision.settings().get("artifactType"),material=decision.inputs().get("artifact"),
+            feedback=decision.outputs().get("feedback");
+        if(!"human.decide".equals(decision.operationKey())||decision.settings().getOrDefault("approvalScope","").isBlank()||
+            type==null||material==null||feedback==null)return false;
+        return nodes.stream().anyMatch(n->"agent.rework".equals(n.operationKey())&&type.equals(n.settings().get("artifactType"))&&
+                material.equals(n.inputs().get("previousRevision"))&&material.equals(n.outputs().get("artifact"))&&feedback.equals(n.inputs().get("feedback")))&&
+            nodes.stream().anyMatch(n->"artifact.validate".equals(n.operationKey())&&type.equals(n.settings().get("artifactType"))&&material.equals(n.inputs().get("artifact")))&&
+            nodes.stream().anyMatch(n->"approval.plan".equals(n.operationKey())&&type.equals(n.settings().get("artifactType"))&&material.equals(n.inputs().get("artifact")));
+    }
     public static boolean reference(ObjectMapper mapper,String raw){
         if(raw==null||!raw.stripLeading().startsWith("{"))return false;
         try{return VERSION.equals(mapper.readTree(raw).path("schemaVersion").asText());}

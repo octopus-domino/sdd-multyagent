@@ -55,6 +55,20 @@ class BpmnHumanEditTest {
         h.add(row("new-producer","agent.rework","analyst",Map.of(),Map.of("artifact",base),meta("analyst",base)));
         assertThrows(ApiError.class,()->BpmnHumanEdit.resolve(mapper,evidence,h,"requirements",base,ref,Map.of("architect","architect-reviewer"),locks));
     }
+    @Test void appliedEditMustBeValidatedBeforePlanAndGoesBackToReviewer(){
+        var locks=BpmnArtifactProtection.Locks.empty();
+        var proposal=BpmnHumanEdit.prepare(mapper,base,after,"architect","architect-reviewer","Clarify",locks);
+        var h=history(proposal);
+        var applied=BpmnHumanEdit.resolve(mapper,evidence,h,"requirements",base,BpmnHumanEdit.reference(mapper,proposal),Map.of("architect","architect-reviewer"),locks);
+        var metadata=meta("architect",after);metadata.put("humanEditApplied",true);metadata.put("executionMode","EXACT_HUMAN_EDIT_NO_MODEL");
+        metadata.put("humanEditSourceTaskId",applied.sourceTaskId());metadata.put("humanEditAuthor",applied.proposal().actor());
+        h.add(row("applied","agent.rework","architect",Map.of("previousRevision",base),Map.of("artifact",applied.proposal().artifact()),metadata));
+        var planner=new BpmnReviewPlan(mapper,evidence);
+        var scopes=BpmnReviewPlan.scopes("analyst=ALL;architect=ALL;qa=ALL;product=ALL","requirements");
+        assertThrows(ApiError.class,()->planner.plan(h,"requirements",after,scopes));
+        h.add(row("new-validation","artifact.validate","",Map.of("artifact",after),Map.of("verdict","PASS"),meta("",after)));
+        assertEquals("ARCHITECT",planner.plan(h,"requirements",after,scopes).nextRole());
+    }
     @Test void canAddNewRequirementAndCriterionWithoutChangingExistingIds()throws Exception{
         var doc=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(base);
         var nodes=(com.fasterxml.jackson.databind.node.ArrayNode)doc.path("nodes");

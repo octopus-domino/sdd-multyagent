@@ -21,8 +21,9 @@ class BpmnProductFlowableTest {
         assertTrue(admitted.ready(),()->admitted.issues().toString());
         return new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(expanded.xml(),"ActualCalculatorGraph",assignments);
     }
-    private record Trace(List<String> operations,int commits,int prReviews,Set<String> reworkedTasks,boolean ready){}
-    private Trace walk(boolean reject,boolean rework)throws Exception{
+    private record Trace(List<String> operations,List<String> detail,int commits,int prReviews,Set<String> reworkedTasks,boolean ready){}
+    private Trace walk(boolean reject,boolean rework)throws Exception{return walk(reject,rework,false);}
+    private Trace walk(boolean reject,boolean rework,boolean architectRework)throws Exception{
         var compiled=compile();
         var cfg=new StandaloneInMemProcessEngineConfiguration();
         cfg.setJdbcUrl("jdbc:h2:mem:product-"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
@@ -38,13 +39,13 @@ class BpmnProductFlowableTest {
             Map<String,Object> initial=new HashMap<>();
             for(String input:BpmnProductRuntimeSupport.START_INPUTS)initial.put(DraftProcessCompiler.variable(input),input);
             var pi=engine.getRuntimeService().startProcessInstanceById(def.getId(),initial);
-            List<String> operations=new ArrayList<>();Set<String> reworkedTasks=new HashSet<>();
-            int commits=0,prReviews=0;boolean returnedRequirements=false,ready=false;
+            List<String> operations=new ArrayList<>(),detail=new ArrayList<>();Set<String> reworkedTasks=new HashSet<>();
+            int commits=0,prReviews=0;boolean returnedRequirements=false,returnedArchitect=false,ready=false;
             Map<String,Set<String>> fixtureApprovals=new HashMap<>();
             Map<String,String> fixtureInitiator=new HashMap<>();
             for(int step=0;step<500;step++){
                 if(engine.getRuntimeService().createProcessInstanceQuery().processInstanceId(pi.getId()).singleResult()==null)
-                    return new Trace(List.copyOf(operations),commits,prReviews,Set.copyOf(reworkedTasks),ready);
+                    return new Trace(List.copyOf(operations),List.copyOf(detail),commits,prReviews,Set.copyOf(reworkedTasks),ready);
                 var task=engine.getTaskService().createTaskQuery().processInstanceId(pi.getId()).singleResult();
                 assertNotNull(task,"No work order at step "+step);
                 Node node=compiled.nodes().get(task.getTaskDefinitionKey());assertNotNull(node);
@@ -55,7 +56,7 @@ class BpmnProductFlowableTest {
                     assertNotNull(value,()->node.activityId()+" missing "+port);in.put(port,value);
                 });
                 String key=node.operationKey(),type=node.settings().getOrDefault("artifactType","");
-                operations.add(key+":"+type);
+                operations.add(key+":"+type);detail.add(key+":"+type+":"+node.role());
                 if(Set.of("agent.execute","agent.rework").contains(key))fixtureApprovals.remove(type);
                 Map<String,Object> output=new HashMap<>();
                 for(var entry:node.outputs().entrySet())output.put(entry.getValue(),entry.getKey()+"-"+type);
@@ -73,6 +74,10 @@ class BpmnProductFlowableTest {
                         if(reject)decision="REJECT";
                         else if(rework)decision="REWORK";
                         returnedRequirements=true;
+                    }
+                    if(architectRework&&!returnedArchitect&&"human.decide".equals(key)&&"requirements".equals(type)&&"architect".equals(node.role())){
+                        assertTrue(BpmnHumanEdit.supported(node,compiled.nodes().values()));
+                        decision="REWORK";returnedArchitect=true;
                     }
                     if("APPROVE".equals(decision))fixtureApprovals.computeIfAbsent(type,k->new HashSet<>()).add(node.role());
                     if("REWORK".equals(decision))fixtureInitiator.put(type,node.role());
@@ -101,6 +106,18 @@ class BpmnProductFlowableTest {
             assertTrue(trace.operations().contains("agent.rework:code"));
             assertTrue(trace.operations().contains("kaneo.task.completePr:"));
         });
+    }
+    @Test void architectReturnReusesTaskAndRevalidatesBeforeReturningToArchitect()throws Exception{
+        var trace=walk(false,false,true);
+        int start=trace.detail().indexOf("human.decide:requirements:architect");
+        assertTrue(start>=0);
+        int rework=trace.detail().subList(start+1,trace.detail().size()).indexOf("agent.rework:requirements:analyst")+start+1;
+        assertTrue(rework>start);
+        assertEquals("artifact.validate:requirements:",trace.detail().get(rework+1));
+        assertEquals("approval.plan:requirements:",trace.detail().get(rework+2));
+        assertEquals("human.decide:requirements:architect",trace.detail().get(rework+3));
+        assertTrue(trace.reworkedTasks().contains("taskId-requirements"));
+        assertTrue(trace.ready());
     }
     @Test void rejectedRequirementsTerminateWithoutReadiness()throws Exception{
         var trace=walk(true,false);
