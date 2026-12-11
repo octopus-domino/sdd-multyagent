@@ -25,5 +25,5 @@ GRANT SELECT,INSERT ON orchestration.bpmn_instance_migration TO :"app_role";
 GRANT UPDATE(publication_id) ON orchestration.bpmn_instance TO :"app_role";
 -- Flowable may retain a task ID for a mapped user-task wait state. Only the still-pending
 -- row may be rebound; its original snapshot is kept in the append-only migration journal.
-GRANT UPDATE(activity_id,operation,executor_kind,assignee,input_data,input_sha256) ON orchestration.bpmn_work_order TO :"app_role";
+GRANT UPDATE(activity_id,operation,executor_kind,assignee) ON orchestration.bpmn_work_order TO :"app_role";
 COMMIT;

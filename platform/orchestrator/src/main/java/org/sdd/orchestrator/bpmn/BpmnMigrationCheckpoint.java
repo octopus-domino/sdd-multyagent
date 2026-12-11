@@ -27,7 +27,7 @@ public final class BpmnMigrationCheckpoint {
             !"HUMAN".equals(pending.kind())||!"human.decide".equals(pending.operation())||!"human.decide".equals(old.operationKey())||
             !"analyst".equals(old.role())||!"requirements".equals(old.settings().get("artifactType"))||
             !old.settings().getOrDefault("approvalScope","").isBlank()||!pending.activityId().endsWith("_approve_analyst")||
-            !analyst.equals(pending.assignee())||!pending.result().isEmpty())
+            analyst==null||!analyst.equals(pending.assignee())||!pending.result().isEmpty()||!pending.inputs().keySet().equals(Set.of("artifact")))
             throw blocked("checkpoint-not-supported");
         String material=value(pending.inputs(),"artifact");
         if(material.isBlank()||!material.equals(liveVariables.get(old.inputs().get("artifact"))))throw blocked("input-mismatch");
@@ -42,7 +42,9 @@ public final class BpmnMigrationCheckpoint {
         if(!"artifact.validate".equals(validation.operation())||!"PASS".equals(value(validation.result(),"verdict"))||
             !evidence.meta(validation).path("receipt").isObject()||
             !"PASS".equals(evidence.meta(validation).path("receipt").path("status").asText())||
-            !Workflow.hash(material).equals(evidence.meta(validation).path("receipt").path("artifactSha256").asText()))
+            !Workflow.hash(material).equals(evidence.meta(validation).path("receipt").path("artifactSha256").asText())||
+            !value(validation.result(),"receipt").equals(evidence.meta(validation).path("receipt").path("receiptId").asText())||
+            value(validation.result(),"receipt").isBlank())
             throw blocked("validation-not-proven");
         var done=history.stream().filter(w->"COMPLETE".equals(w.state())).toList();
         if(done.isEmpty()||!done.getLast().taskId().equals(validation.taskId())||

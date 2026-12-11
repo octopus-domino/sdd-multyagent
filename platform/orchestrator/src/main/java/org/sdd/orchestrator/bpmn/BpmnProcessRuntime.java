@@ -620,8 +620,8 @@ public class BpmnProcessRuntime {
     /** Migrate the native Flowable instance and the application binding atomically. No external provider is invoked. */
     public Detail migrate(Access.Identity actor,String team,UUID id,UUID targetId,String previewToken,String reason){
         actor.require("process:edit");
-        Input.rejectKeyMaterial(reason);
         if(reason==null||reason.isBlank()||reason.length()>1000)throw ApiError.invalid("bpmn-migration-reason");
+        Input.rejectKeyMaterial(reason);
         return scoped(actor,team,()->{
             lockTeam(actor,team);
             var existing=migrationHistory(actor,team,id);
