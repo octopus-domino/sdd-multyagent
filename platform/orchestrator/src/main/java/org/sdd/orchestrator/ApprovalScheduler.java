@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
  * Никаких внешних рассылок, автоматических утверждений или исполнения агента.
  */
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="sdd.bpmn.cutover.enabled",havingValue="false",matchIfMissing=true)
 public final class ApprovalScheduler {
     private static final Logger LOG=LoggerFactory.getLogger(ApprovalScheduler.class);
     private final ApprovalEngine engine;

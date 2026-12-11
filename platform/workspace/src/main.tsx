@@ -12,6 +12,7 @@ import type {Details,Identity,Page,RunRow,Status,Summary} from "./types";
 import "./styles.css";
 
 const ProcessWorkspace=lazy(()=>import("./bpmn/ProcessWorkspace"));
+const TeamProcessShell=lazy(()=>import("./bpmn/TeamProcessShell"));
 type Session={token:string;me:Identity};
 type Screen="dashboard"|"stories"|"inbox"|"agents"|"consult"|"approvalSettings"|"knowledge"|"processes";
 const nav:Record<Screen,string>={dashboard:"Рабочий стол",stories:"Пользовательские истории",inbox:"Согласования",agents:"Цифровые роли",consult:"Мой цифровой двойник",approvalSettings:"Настройки согласований",knowledge:"База знаний",processes:"Процессы BPMN"};
@@ -104,7 +105,7 @@ function Workspace({session,onLogout}:{session:Session;onLogout:()=>void}){
        </>}</>}
     </main></div></div>;
 }
-function App(){const [session,setSession]=useState<Session|null>(null);return session?<Workspace session={session} onLogout={()=>setSession(null)}/>:<Login onLogin={setSession}/>;}
+function App(){const [session,setSession]=useState<Session|null>(null);if(!session)return <Login onLogin={setSession}/>;return session.me.processMode==="BPMN"?<Suspense fallback={<p>Загрузка Team Workspace…</p>}><TeamProcessShell token={session.token} identity={session.me} onLogout={()=>setSession(null)}/></Suspense>:<Workspace session={session} onLogout={()=>setSession(null)}/>;}
 const root=document.getElementById("root");
 if(!root)throw new Error("Missing root");
 createRoot(root).render(<App/>);

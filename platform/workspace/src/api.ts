@@ -3,6 +3,7 @@ export class ApiFailure extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
 }
 const labels: Record<string,string> = {
+  "legacy-route-disabled":"Старый маршрут отключён. Откройте задачи и согласования в BPMN.",
   "bpmn-admission-blocked":"Модель не допущена к исполнению. Проверьте незавершённые интеграции.",
   "bpmn-runtime-conflict":"Состояние задания или редакция изменились. Обновите данные.",
   "bpmn-story-outside-team":"История не относится к выбранной области Kaneo.",

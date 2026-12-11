@@ -37,12 +37,15 @@ public final class WorkspaceController {
         this.roles=roles; this.mapper=mapper;
     }
 
+    @org.springframework.beans.factory.annotation.Value("${sdd.bpmn.cutover.enabled:false}")
+    private boolean bpmnCutover;
+
     /** Полномочия берутся из проверенного токена; не из выбора роли в браузере. */
     @GetMapping("/me")
     public Map<String,Object> me(HttpServletRequest request) {
         Access.Identity actor=identity(request,"read");
         return Map.of("id",actor.id(),"scope",actor.scope(),"permissions",actor.permissions(),
-                "roles",roles.list(),"workerEnabled",settings.workerEnabled(),
+                "roles",roles.list(),"workerEnabled",settings.workerEnabled(),"processMode",bpmnCutover?"BPMN":"LEGACY",
                 "steps",Workflow.STEPS.stream().map(s->Map.of("id",s.id(),"role",s.role(),"stage",s.stage().name(),
                     "inputs",s.inputs())).toList());
     }

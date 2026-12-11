@@ -4,7 +4,7 @@ export type Stage = "DESIGN" | "IMPLEMENT" | "RELEASE";
 export type Action = "APPROVE" | "REWORK" | "QA_PASS" | "QA_FAIL";
 export interface Role { role: string; contractSha256: string; profile: string }
 export interface Step { id: string; role: string; stage: Stage; inputs: string[] }
-export interface Identity { id: string; scope: string; permissions: string[]; roles: Role[]; steps: Step[]; workerEnabled: boolean }
+export interface Identity { id: string; scope: string; permissions: string[]; roles: Role[]; steps: Step[]; workerEnabled: boolean; processMode?:"BPMN"|"LEGACY" }
 export interface RunRow { id: string; storyId: string; service: string; version: number; status: Status; step: number; attempts: number; updatedAt: string }
 export interface Page { rows: RunRow[]; counts: Partial<Record<Status, number>>; hasNext: boolean; offset: number }
 export interface Decision { stage: Stage; decision: Action|"EDIT"; actor: string; snapshotSha256: string; receiptId?: string; evidenceRef?: string; externalRef?: string; feedback?: string; architectureReviewRequired?: boolean }
