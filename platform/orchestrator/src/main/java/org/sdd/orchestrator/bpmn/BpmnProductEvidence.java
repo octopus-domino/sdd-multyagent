@@ -120,7 +120,7 @@ public final class BpmnProductEvidence {
     public void prAccepted(List<Work> history,String pr,String sha){
         boolean passed=false,approved=false;
         for(Work w:history)if(done(w)){
-            if("sandbox.test".equals(w.operation())&&sha.equals(meta(w).path("commitSha").asText())&&"PASS".equals(string(w.result(),"verdict")))passed=true;
+            if("sandbox.test".equals(w.operation())&&sha.equals(meta(w).path("commitSha").asText()) )passed="PASS".equals(string(w.result(),"verdict"));
             if("git.pr.await".equals(w.operation())&&pr.equals(string(w.inputs(),"prRef"))&&sha.equals(string(w.inputs(),"headSha")))
                 approved="APPROVE".equals(string(w.result(),"decision"));
         }
@@ -133,6 +133,8 @@ public final class BpmnProductEvidence {
         Work latest=history.stream().filter(w->done(w)&&"git.pr.upsert".equals(w.operation())).reduce((a,b)->b).orElseThrow(BpmnProductEvidence::blocked);
         String pr=string(latest.result(),"prRef"),sha=string(latest.result(),"headSha");
         prAccepted(history,pr,sha);
+        Work commit=history.stream().filter(w->done(w)&&"git.commit".equals(w.operation())&&sha.equals(string(w.result(),"headSha"))).reduce((a,b)->b).orElseThrow(BpmnProductEvidence::blocked);
+        if(!all.get("code").sha256().equals(meta(commit).path("codeSha256").asText())||!all.get("automated-tests").sha256().equals(meta(commit).path("testsSha256").asText()))throw blocked();
         if(history.stream().noneMatch(w->done(w)&&"kaneo.task.completePr".equals(w.operation())&&pr.equals(string(w.inputs(),"prRef"))&&sha.equals(string(w.inputs(),"headSha"))))throw blocked();
         Set<String> saved=new HashSet<>();
         for(Work w:history)if(done(w)&&"kaneo.task.publish".equals(w.operation())){

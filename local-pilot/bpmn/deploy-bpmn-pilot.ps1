@@ -10,7 +10,8 @@ foreach($name in $secretNames){$previous[$name]=[Environment]::GetEnvironmentVar
 $oldInfra=$env:SDD_LOCAL_INFRA
 $oldKaneo=$env:KANEO_API_KEY
 try {
-    if ((git branch --show-current).Trim() -cne 'main') {throw 'Use main.'}
+    $branch=(git branch --show-current).Trim()
+    if ($branch -cne 'main' -and (-not $BuildOnly -or $branch -cne 'candidate/bpmn-product-runtime-p0')) {throw 'Use main for deployment; the product candidate permits BuildOnly.'}
     $dirty=@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot/bpmn database/orchestrator)
     if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) {throw 'Tracked sources differ. Inspect changes before deployment.'}
     Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe -ErrorAction Stop|Out-Null

@@ -151,6 +151,7 @@ public final class BpmnProductService {
             case "kaneo.task.publish":{
                 String material=value(in,"artifact");evidence.requireAccepted(history,type,material);
                 if("code".equals(type))throw blocked(); // PR is the only closure of implementation.
+                tracker.verifyType(x.run(),value(in,"taskId"),type);
                 String revision=tracker.publish(x.run(),x.operation(),value(in,"taskId"),material,Workflow.hash(material));
                 return result(Map.of("taskRevision",revision,"resultRef",material),artifactMeta(type,material,""));
             }
@@ -190,6 +191,7 @@ public final class BpmnProductService {
             case "kaneo.task.completePr":{
                 String pr=value(in,"prRef"),sha=value(in,"headSha");evidence.prAccepted(history,pr,sha);
                 var latest=git.review(x.run(),Integer.parseInt(pr),sha);if(!"APPROVE".equals(latest.decision()))throw blocked();
+                tracker.verifyType(x.run(),value(in,"taskId"),"code");
                 String accepted="PR "+pr+" · "+sha;
                 String rev=tracker.publish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted));
                 return result(Map.of("taskRevision",rev,"resultRef",accepted),Map.of("commitSha",sha));

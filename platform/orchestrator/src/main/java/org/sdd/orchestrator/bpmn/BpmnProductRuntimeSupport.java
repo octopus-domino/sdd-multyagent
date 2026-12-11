@@ -22,10 +22,48 @@ public final class BpmnProductRuntimeSupport {
             }
             if(!available.containsAll(required)||!operations.containsAll(Set.of("kaneo.story.read","product.ready")))
                 throw new IllegalArgumentException("Missing input or product readiness gate");
+            verifyTerminalGate(compiled.xml(),compiled.nodes());
             return new RuntimeAdmission.Check(true,List.of(),START_INPUTS);
         }catch(RuntimeException invalid){
             return new RuntimeAdmission.Check(false,List.of(new RuntimeAdmission.Issue("","Product package: invalid operation, assignment, mapping or missing readiness gate")),List.of());
         }
+    }
+    /** Every successful end must pass exactly one readiness gate; only terminal events may follow it. */
+    private static void verifyTerminalGate(String xml,Map<String,Node> nodes){
+        try{
+            var gates=nodes.entrySet().stream().filter(e->"product.ready".equals(e.getValue().operationKey())).map(Map.Entry::getKey).toList();
+            if(gates.size()!=1)throw new IllegalArgumentException("Expected one readiness gate");
+            String gate=gates.getFirst();
+            var factory=javax.xml.parsers.DocumentBuilderFactory.newInstance();factory.setNamespaceAware(true);
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
+            factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD,"");
+            factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA,"");
+            var document=factory.newDocumentBuilder().parse(new org.xml.sax.InputSource(new java.io.StringReader(xml)));
+            String ns="http://www.omg.org/spec/BPMN/20100524/MODEL";
+            var flows=document.getElementsByTagNameNS(ns,"sequenceFlow");
+            Map<String,List<String>> next=new HashMap<>();
+            for(int i=0;i<flows.getLength();i++){
+                var f=(org.w3c.dom.Element)flows.item(i);
+                next.computeIfAbsent(f.getAttribute("sourceRef"),k->new ArrayList<>()).add(f.getAttribute("targetRef"));
+            }
+            Set<String> success=new HashSet<>();
+            var ends=document.getElementsByTagNameNS(ns,"endEvent");
+            for(int i=0;i<ends.getLength();i++){
+                var end=(org.w3c.dom.Element)ends.item(i);
+                if(end.getElementsByTagNameNS(ns,"terminateEventDefinition").getLength()==0)success.add(end.getAttribute("id"));
+            }
+            var starts=document.getElementsByTagNameNS(ns,"startEvent");
+            if(starts.getLength()!=1||success.isEmpty())throw new IllegalArgumentException("Invalid product terminals");
+            String start=((org.w3c.dom.Element)starts.item(0)).getAttribute("id");
+            Set<String> seen=new HashSet<>();ArrayDeque<String> queue=new ArrayDeque<>();queue.add(start);
+            while(!queue.isEmpty()){
+                String id=queue.removeFirst();if(id.equals(gate)||!seen.add(id))continue;
+                if(success.contains(id))throw new IllegalArgumentException("Readiness gate bypass");
+                queue.addAll(next.getOrDefault(id,List.of()));
+            }
+            List<String> after=next.getOrDefault(gate,List.of());
+            if(after.isEmpty()||!success.containsAll(after))throw new IllegalArgumentException("Readiness gate must be terminal");
+        }catch(Exception e){throw new IllegalArgumentException("Invalid product terminal gate",e);}
     }
     public static UUID operationId(UUID run,String taskId){
         return UUID.nameUUIDFromBytes((run+"|"+taskId).getBytes(StandardCharsets.UTF_8));

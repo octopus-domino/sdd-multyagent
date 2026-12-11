@@ -53,6 +53,10 @@ public final class KaneoTaskExecutor {
         if(!Boolean.FALSE.equals(columns.get(config.openStatus()))||!Boolean.FALSE.equals(columns.get(config.reworkStatus()))||
                 !Boolean.TRUE.equals(columns.get(config.doneStatus())))throw ApiError.invalid("bpmn-kaneo-columns");
     }
+    public void verifyType(UUID run,String id,String type){
+        String description=owned(run,id).path("description").asText("");
+        if(!BpmnProductOperations.artifactType(type)||!description.contains("\nSDD-ARTIFACT:"+type+"\n"))throw ApiError.invalid("bpmn-kaneo-task-binding");
+    }
     public void verifyTask(UUID run,String id,String role,String type){
         JsonNode row=owned(run,id);
         String description=row.path("description").asText("");
