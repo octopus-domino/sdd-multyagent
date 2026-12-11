@@ -266,20 +266,20 @@ public final class BpmnProductService {
                 var reviewed=git.review(x.run(),Integer.parseInt(pr),sha);
                 if("WAITING".equals(reviewed.decision()))return new Result(Map.of(),Map.of("waiting",reviewed.feedback()),true);
                 if("APPROVE".equals(reviewed.decision())&&history.stream().noneMatch(w->"COMPLETE".equals(w.state())&&"sandbox.test".equals(w.operation())&&sha.equals(evidence.meta(w).path("commitSha").asText())&&"PASS".equals(w.result().get("verdict"))))throw blocked();
-                return result(Map.of("decision",reviewed.decision(),"feedback",reviewed.feedback()),Map.of("commitSha",sha));
+                return result(Map.of("decision",reviewed.decision(),"feedback",reviewed.feedback()),Map.of("commitSha",sha,"acceptanceMode",config.github().acceptance().name()));
             }
             case "kaneo.task.completePr":{
                 String pr=value(in,"prRef"),sha=value(in,"headSha");evidence.prAccepted(history,pr,sha);
                 var latest=git.review(x.run(),Integer.parseInt(pr),sha);if(!"APPROVE".equals(latest.decision()))throw blocked();
                 tracker.verifyType(x.run(),value(in,"taskId"),"code");
-                String accepted="PR "+pr+" · "+sha;
+                String accepted="PR "+pr+" · "+sha+" · "+config.github().acceptance().name();
                 String rev=reconcile?tracker.reconcilePublish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted)):tracker.publish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted));
                 var code=evidence.accepted(history).get("code");if(code==null)throw blocked();
                 return result(Map.of("taskRevision",rev,"resultRef",accepted),Map.of("commitSha",sha,"artifactType","code","artifactSha256",code.sha256()));
             }
             case "product.ready":{
                 evidence.completeProduct(history);
-                return result(Map.of("package","Подтверждённые артефакты и PR проекта "+config.service(),"verdict","READY"),Map.of("scope","RELEASE_PREPARATION_ONLY"));
+                return result(Map.of("package","Подтверждённые артефакты и PR проекта "+config.service(),"verdict","READY"),Map.of("scope","RELEASE_PREPARATION_ONLY","acceptanceMode",config.github().acceptance().name()));
             }
             default:throw ApiError.invalid("bpmn-operation-not-admitted");
         }

@@ -16,7 +16,7 @@ import org.sdd.orchestrator.Workflow;
 
 /** Real Git data / PR API, restricted to an explicitly admitted synthetic repository. No merge or delete operation. */
 public final class BpmnGitHubExecutor {
-    public enum Acceptance { REVIEW, MERGE }
+    public enum Acceptance { REVIEW, MERGE, SINGLE_OPERATOR_PILOT }
     public record Config(String repository,long repositoryId,String baseBranch,String baseSha,Set<String> reviewers,Acceptance acceptance,boolean allowPublicSynthetic){
         public Config(String repository,long repositoryId,String baseBranch,String baseSha,Set<String> reviewers,Acceptance acceptance){
             this(repository,repositoryId,baseBranch,baseSha,reviewers,acceptance,false);
@@ -29,6 +29,8 @@ public final class BpmnGitHubExecutor {
                 throw new IllegalArgumentException("Public synthetic repository not allowlisted");
             reviewers=Set.copyOf(reviewers);
             if(reviewers.isEmpty()||reviewers.size()>10||reviewers.stream().anyMatch(x->!x.matches("[A-Za-z0-9-]{1,39}")))throw new IllegalArgumentException("GitHub reviewers required");
+            if(acceptance==Acceptance.SINGLE_OPERATOR_PILOT&&(!allowPublicSynthetic||!"octopus-domino/sdd-calculator-pilot".equalsIgnoreCase(repository)||repositoryId!=1492867049L||!reviewers.equals(Set.of("octopus-domino"))))
+                throw new IllegalArgumentException("Single operator admission is limited to the explicit synthetic CALC repository and owner");
         }
     }
     public record Checkout(String repository,String branch,String headSha){}
@@ -231,8 +233,37 @@ public final class BpmnGitHubExecutor {
             batch.forEach(rows::add);if(batch.size()<100)return List.copyOf(rows);
         }throw ApiError.unavailable("bpmn-git-list-incomplete");
     }
+    /** Explicit owner decision in a public synthetic pilot; not an independent GitHub review. */
+    static Review pilotDecision(Config config,JsonNode pr,List<JsonNode> comments,String head){
+        if(config.acceptance()!=Acceptance.SINGLE_OPERATOR_PILOT||!sha(head))throw ApiError.invalid("bpmn-git-pilot-mode");
+        if(!"open".equals(pr.path("state").asText())||pr.path("merged").asBoolean(false))
+            return new Review("WAITING","Учебный PR должен оставаться открытым; слияние не требуется.",head);
+        String accept="SDD-PILOT ACCEPT "+head;
+        String rework="SDD-PILOT REWORK "+head;
+        JsonNode latest=null;String decision="",feedback="";
+        for(JsonNode row:comments){
+            if(!config.reviewers().contains(row.path("user").path("login").asText())||
+                !"OWNER".equals(row.path("author_association").asText())||!row.path("id").isIntegralNumber()||row.path("id").asLong()<=0||
+                !row.path("body").isTextual())continue;
+            String body=row.path("body").asText().replace("\r\n","\n").strip();
+            String candidate="",details="";
+            if(body.equals(accept))candidate="APPROVE";
+            else if(body.startsWith(rework+"\n")&&!body.substring(rework.length()+1).isBlank()){
+                candidate="REWORK";details=body.substring(rework.length()+1).strip();
+            }
+            if(candidate.isEmpty()||latest!=null&&row.path("id").asLong()<=latest.path("id").asLong())continue;
+            latest=row;decision=candidate;feedback=details;
+        }
+        if(latest==null)return new Review("WAITING","Ожидается явное решение владельца в комментарии PR: "+accept+" либо "+rework+" с замечаниями на следующей строке. Это учебная приёмка, не независимое ревью.",head);
+        if(feedback.length()>7600)throw ApiError.invalid("bpmn-git-feedback-limit");
+        Input.rejectKeyMaterial(feedback);
+        String label="Учебное решение владельца, НЕ независимое ревью; GitHub comment "+latest.path("id").asLong()+"; commit "+head+".";
+        return new Review(decision,feedback.isBlank()?label:label+"\n"+feedback,head);
+    }
     public Review review(UUID run,int number,String head){
         verifyRepository();JsonNode pr=pr(run,number,head);
+        if(config.acceptance()==Acceptance.SINGLE_OPERATOR_PILOT)
+            return pilotDecision(config,pr,pages("/issues/"+number+"/comments"),head);
         String author=pr.path("user").path("login").asText("");
         Map<String,JsonNode> latest=new HashMap<>();
         for(var review:pages("/pulls/"+number+"/reviews")){

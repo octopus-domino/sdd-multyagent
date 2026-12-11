@@ -22,10 +22,11 @@ function Get-BpmnProductConfig {
        $manifest.github.baseSha -cnotmatch '^[a-f0-9]{40}$' -or
        $manifest.github.repository -cnotmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or
        [long]$manifest.github.repositoryId -le 0 -or
-       $manifest.github.acceptance -cnotin @('REVIEW','MERGE') -or
+       $manifest.github.acceptance -cnotin @('REVIEW','MERGE','SINGLE_OPERATOR_PILOT') -or
        $manifest.query -isnot [string] -or -not $manifest.query.Trim()){throw 'Manifest must identify a dedicated synthetic Kaneo project and admitted GitHub repository.'}
     if($null -ne $manifest.github.allowPublicSynthetic -and $manifest.github.allowPublicSynthetic -isnot [bool]){throw 'allowPublicSynthetic must be a JSON boolean.'}
     if($manifest.github.allowPublicSynthetic -eq $true -and ($manifest.github.repository -ine 'octopus-domino/sdd-calculator-pilot' -or [long]$manifest.github.repositoryId -ne 1492867049)){throw 'Public repository not allowlisted for synthetic CALC.'}
+    if($manifest.github.acceptance -ceq 'SINGLE_OPERATOR_PILOT' -and ($manifest.github.allowPublicSynthetic -ne $true -or @($manifest.github.reviewers).Count -ne 1 -or $manifest.github.reviewers[0] -cne 'octopus-domino')){throw 'Single operator mode requires explicitly admitted public CALC and its owner.'}
     $policy=(& python.exe -B (Join-Path $Root 'local-pilot\orchestrator\policy-hash.py')).Trim()
     if($LASTEXITCODE -ne 0 -or $policy -cnotmatch '^[a-f0-9]{64}$' -or $manifest.admissionPolicySha256 -cne $policy -or
         $env:SDD_VALIDATION_POLICY_SHA256 -cne $policy){throw 'Validator policy admission does not match the candidate. Rebuild and verify the validator/tool gateway first.'}
