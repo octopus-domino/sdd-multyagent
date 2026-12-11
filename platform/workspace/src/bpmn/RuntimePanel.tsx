@@ -3,13 +3,17 @@ import {errorText} from "../api";
 import {listDrafts,type AuthoringConnection,type ServerDraft} from "./authoring-api";
 import * as R from "./runtime-api";
 import {RuntimeRoute,stepLabel,actorLabel,opLabel} from "./RuntimeRoute";
+import {ArtifactDocument,ArtifactDocumentEditor} from "./ArtifactDocument";
+import {artifactIssue,parseArtifact} from "./artifact-document";
 const states:Record<string,string>={ACTIVE:"Выполняется",ENDED:"Завершён (не равно выпуску)",CANCELLED:"Отменён",PENDING:"Ожидает",CLAIMED:"Вызов начат",COMPLETE:"Завершено",UNKNOWN:"Исход неизвестен"};
 const opName=opLabel;
+const artifactStates:Record<string,string>={DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Опубликовано",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"};
 export default function RuntimePanel({connection,onClose}:{connection:AuthoringConnection;onClose:()=>void}){
  const [identity,setIdentity]=useState<R.Identity|null>(null),[drafts,setDrafts]=useState<ServerDraft[]>([]),[pubs,setPubs]=useState<R.Publication[]>([]),[runs,setRuns]=useState<R.Instance[]>([]);
  const [projects,setProjects]=useState<R.Project[]>([]),[project,setProject]=useState(""),[page,setPage]=useState(1),[stories,setStories]=useState<R.StoryPage|null>(null),[story,setStory]=useState(""),[publication,setPublication]=useState("");
  const [active,setActive]=useState<R.Detail|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[notes,setNotes]=useState<Record<string,{artifact:string;decision:string;feedback:string}>>({});
  const started=useRef<{publication:string;story:string;id:string}|null>(null);
+ const [editing,setEditing]=useState<Record<string,boolean>>({});
  const edit=identity?.permissions.includes("process:edit")??false;
  async function refresh(){setBusy(true);setError("");try{
   const [actor,p,r,d]=await Promise.all([R.me(connection.token),R.publications(connection),R.instances(connection),listDrafts(connection)]);
@@ -30,7 +34,7 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
  },[connection.token,connection.team.id,activeId,activeState,busy]);
  useEffect(()=>{if(!project){setStories(null);return;}let live=true;setStories(null);setStory("");void R.stories(connection,project,page).then(x=>{if(live)setStories(x);}).catch(e=>{if(live)setError(errorText(e));});return()=>{live=false;};},[project,page]);
  const draftName=(id:string)=>drafts.find(x=>x.id===id)?.name??"Сохранённая редакция";
- async function action(fn:()=>Promise<R.Detail>){setBusy(true);setError("");try{const row=await fn();setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});}catch(e){setError(errorText(e));}finally{setBusy(false);}}
+ async function action(fn:()=>Promise<R.Detail>){setBusy(true);setError("");try{const row=await fn();setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});}catch(e){setError(errorText(e));}finally{setBusy(false);}}
  function startRun(){if(!publication||!story||busy)return;const old=started.current,id=old?.publication===publication&&old.story===story?old.id:crypto.randomUUID();started.current={publication,story,id};void action(()=>R.start(connection,id,publication,story));}
  return <section className="runtime-panel">
  <header className="page-heading"><div><span className="eyebrow">BPMN · исполнение</span><h1>{connection.team.name}</h1><p>Настоящие экземпляры Flowable и сохраняемые задания. Доступные операции определяются опубликованной моделью и допуском сервера.</p></div><div className="actions"><button disabled={busy} onClick={()=>void refresh()}>Обновить</button><button disabled={busy} onClick={onClose}>← Назад</button></div></header>
@@ -52,13 +56,14 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
   <small>{actorLabel(step,w)}</small>
   {typeof w.inputs.inputs==="string"&&<div className="runtime-story"><strong>Полученная история</strong><pre>{w.inputs.inputs}</pre></div>}
   {typeof w.result.story==="string"&&<div className="runtime-story"><strong>Фактический результат чтения</strong><pre>{w.result.story}</pre></div>}
-  {typeof w.result.artifact==="string"&&<pre className="runtime-story">{w.result.artifact}</pre>}
-  <details><summary>Входы, результат и доказательства</summary><pre className="runtime-story">{JSON.stringify(w.inputs,null,2)}</pre><pre className="runtime-story">{JSON.stringify(w.result,null,2)}</pre></details>
+  {typeof w.result.artifact==="string"&&<details className="artifact-result"><summary>Открыть результат как документ</summary><ArtifactDocument raw={w.result.artifact} heading="Результат задания" status={artifactStates[active.artifacts?.find(a=>a.revision.sourceTaskId===w.taskId)?.status??""]??"Редакция процесса"}/></details>}
+  {w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&!(editing[w.taskId]&&identity?.id===w.assignee&&review)&&<ArtifactDocument raw={form.artifact} heading={review?"Проект для ручного ревью":"Редакция на рассмотрении"} status={review?"Не утверждён":"Решение ещё не принято"}/>}
+  <details><summary>Технические данные (JSON)</summary><pre className="runtime-story">{JSON.stringify(w.inputs,null,2)}</pre><pre className="runtime-story">{JSON.stringify(w.result,null,2)}</pre></details>
   {w.state==="PENDING"&&(w.kind==="SERVICE"||w.kind==="AGENT")&&edit&&!active.automaticDispatch&&<button className="primary" disabled={busy} onClick={()=>void action(()=>R.dispatch(connection,active.instance.id,w.taskId,w.inputSha256))}>{w.operation==="git.pr.await"?"Проверить решение GitHub":w.kind==="AGENT"?"Выдать задание цифровому двойнику":"Выполнить операцию"}</button>}
   {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&<>
-    {!decide&&<label>{diagnostic?"Комментарий к проверке":"Редакция артефакта (JSON)"}<textarea value={form.artifact} maxLength={diagnostic?6000:24000} onChange={e=>update("artifact",e.target.value)} rows={diagnostic?4:12}/></label>}
+    {!decide&&(diagnostic?<label>Комментарий к проверке<textarea value={form.artifact} maxLength={6000} onChange={e=>update("artifact",e.target.value)} rows={4}/></label>:review?<><div className="actions"><button disabled={busy} onClick={()=>setEditing(old=>({...old,[w.taskId]:!old[w.taskId]}))}>{editing[w.taskId]?"Предпросмотр документа":"Редактировать документ по пунктам"}</button>{editing[w.taskId]&&<button disabled={busy} onClick={()=>{if(window.confirm("Отменить несохранённые изменения?")){update("artifact",String(w.inputs.artifact??""));setEditing(old=>({...old,[w.taskId]:false}));}}}>Отменить правки</button>}</div>{editing[w.taskId]&&<ArtifactDocumentEditor raw={form.artifact} expectedType={step?.artifactType??""} disabled={busy} onChange={value=>update("artifact",value)}/>}</>:<ArtifactDocumentEditor raw={form.artifact} expectedType={step?.artifactType??""} disabled={busy} onChange={value=>update("artifact",value)}/>)}
     {(review||decide)&&<><label>Решение<select value={form.decision} onChange={e=>update("decision",e.target.value)}><option value="">Выберите решение</option><option value="APPROVE">Согласовать</option><option value="REWORK">На доработку</option><option value="REJECT">Отклонить</option></select></label><label>Замечания<textarea value={form.feedback} maxLength={6000} onChange={e=>update("feedback",e.target.value)} rows={4}/></label></>}
-    <button className="primary" disabled={busy||(!decide&&!form.artifact.trim())||((review||decide)&&(!form.decision||(form.decision!=="APPROVE"&&!form.feedback.trim())))} onClick={()=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,decide?"":form.artifact,form.decision,form.feedback))}>{review||decide?"Зафиксировать решение":"Завершить задание"}</button>
+    <button className="primary" disabled={busy||(!decide&&(!form.artifact.trim()||(!diagnostic&&(form.artifact.length>24000||!parseArtifact(form.artifact)||!!artifactIssue(parseArtifact(form.artifact)!)))))||((review||decide)&&(!form.decision||(form.decision!=="APPROVE"&&!form.feedback.trim())))} onClick={()=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,decide?"":form.artifact,form.decision,form.feedback))}>{review||decide?"Зафиксировать решение":"Завершить задание"}</button>
   </>}
   {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id!==w.assignee&&<p className="muted">Войдите под назначенным исполнителем. Оператор не может подменить его решение.</p>}
   {w.state==="CLAIMED"&&edit&&<button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button>}
