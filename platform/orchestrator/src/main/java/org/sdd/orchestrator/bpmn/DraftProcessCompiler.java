@@ -51,7 +51,7 @@ public final class DraftProcessCompiler {
         return compile(xml,processKey,assignments,true);
     }
     private Compiled compile(String xml,String processKey,Map<String,String> assignments,boolean queued) {
-        if(xml==null||xml.length()>240000||!processKey.matches("[A-Za-z][A-Za-z0-9_]{0,80}"))
+        if(xml==null||xml.length()>(queued?1500000:240000)||!processKey.matches("[A-Za-z][A-Za-z0-9_]{0,80}"))
             throw new IllegalArgumentException("invalid model size or key");
         try {
             var factory=DocumentBuilderFactory.newInstance();
@@ -93,10 +93,14 @@ public final class DraftProcessCompiler {
                     org.w3c.dom.Node attr=in.getAttributes().item(i);String ns=attr.getNamespaceURI();
                     if(XMLConstants.XMLNS_ATTRIBUTE_NS_URI.equals(ns))continue;
                     require((ns==null&&Set.of("id","name","sourceRef","targetRef","default").contains(attr.getLocalName()==null?attr.getNodeName():attr.getLocalName()))
-                        ||(SDD.equals(ns)&&Set.of("executorKind","roleKey","operationKey","operationRevision","instruction","inputMappings","outputName","outputMappings","connectionRef","settings","taskBinding","condition").contains(attr.getLocalName())),
+                        ||(SDD.equals(ns)&&Set.of("executorKind","roleKey","operationKey","operationRevision","instruction","inputMappings","outputName","outputMappings","connectionRef","settings","taskBinding","condition","endOutcome").contains(attr.getLocalName())),
                         "unsupported attribute");
                 }
                 if("sequenceFlow".equals(type)) {flows.add(in);continue;}
+                if("endEvent".equals(type)&&"STOPPED".equals(in.getAttributeNS(SDD,"endOutcome"))){
+                    require(queued,"stop outcome requires queued profile");
+                    e.appendChild(out.createElementNS(BPMN,"bpmn:terminateEventDefinition"));
+                }
                 if("exclusiveGateway".equals(type)&&in.hasAttribute("default"))e.setAttribute("default",identifier(in.getAttribute("default")));
                 if("userTask".equals(type)||"serviceTask".equals(type)){
                     Kind kind=Kind.valueOf(in.getAttributeNS(SDD,"executorKind"));
@@ -127,7 +131,7 @@ public final class DraftProcessCompiler {
                 }
             }
             Set<String> nodeIds=new HashSet<>(activities.keySet());for(Element in:flows)nodeIds.remove(in.getAttribute("id"));
-            require(nodeIds.size()<=100&&flows.size()<=240,"too many nodes");
+            require(nodeIds.size()<=(queued?600:100)&&flows.size()<=(queued?1000:240),"too many nodes");
             Map<String,List<String>> edges=new HashMap<>();
             Map<String,Integer> incoming=new HashMap<>();
             for(Element in:flows){

@@ -82,6 +82,37 @@
           "type": "String"
         }
       ]
+    },
+    {
+      "name": "CallSettings",
+      "extends": [
+        "bpmn:CallActivity"
+      ],
+      "properties": [
+        {
+          "name": "callInputs",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "callOutputs",
+          "isAttr": true,
+          "type": "String"
+        }
+      ]
+    },
+    {
+      "name": "EndSettings",
+      "extends": [
+        "bpmn:EndEvent"
+      ],
+      "properties": [
+        {
+          "name": "endOutcome",
+          "isAttr": true,
+          "type": "String"
+        }
+      ]
     }
   ]
 }
