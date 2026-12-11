@@ -58,25 +58,34 @@ public final class LocalJsonClient {
         return execute(request,token,30,true).body();
     }
 
+    /**
+     * Kaneo's local HTTP endpoint uses HTTP/1.1. Avoid the JDK's implicit h2c upgrade and
+     * request JSON explicitly, matching the independently verified Python client.
+     */
+    static HttpRequest.Builder kaneoRequest(String path,int seconds) {
+        if(!path.startsWith("/api/")||path.contains("#")||path.contains("\\"))
+            throw new IllegalArgumentException("Invalid Kaneo path");
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095"+path))
+            .version(HttpClient.Version.HTTP_1_1).header("Accept","application/json")
+            .timeout(Duration.ofSeconds(seconds));
+    }
+
     /** Read-only Kaneo directory. Fixed loopback endpoint and path, never a browser-provided URL. */
     public JsonNode kaneoAreas(String token) {
-        HttpRequest.Builder request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095/api/workspace"))
-                .timeout(Duration.ofSeconds(15)).GET();
+        HttpRequest.Builder request=kaneoRequest("/api/workspace",15).GET();
         return execute(request,token,15,false,true).body();
     }
 
     /** Read project directory and one bounded board page. No arbitrary URL or method. */
     public JsonNode kaneoProjects(String team,String token) {
         Input.identifier(team);
-        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095/api/project?workspaceId="+team))
-                .timeout(Duration.ofSeconds(15)).GET();
+        var request=kaneoRequest("/api/project?workspaceId="+team,15).GET();
         return execute(request,token,15,false,true).body();
     }
     public JsonNode kaneoBoard(String project,int page,String token) {
         Input.identifier(project);
         if(page<1||page>10000)throw new IllegalArgumentException("Invalid board page");
-        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095/api/task/tasks/"+project+"?page="+page+"&limit=30"))
-                .timeout(Duration.ofSeconds(15)).GET();
+        var request=kaneoRequest("/api/task/tasks/"+project+"?page="+page+"&limit=30",15).GET();
         return execute(request,token,15).body();
     }
 
@@ -84,8 +93,7 @@ public final class LocalJsonClient {
     public JsonNode kaneoRead(String resource,String id,String token) {
         if(!List.of("task","project").contains(resource))throw new IllegalArgumentException("Invalid Kaneo resource");
         Input.identifier(id);
-        HttpRequest.Builder request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095/api/"+resource+"/"+id))
-                .timeout(Duration.ofSeconds(15)).GET();
+        HttpRequest.Builder request=kaneoRequest("/api/"+resource+"/"+id,15).GET();
         return execute(request,token,15).body();
     }
 
@@ -100,7 +108,7 @@ public final class LocalJsonClient {
             case "relation"->"/api/task-relation";
             default->throw new IllegalArgumentException("Invalid Kaneo operation");
         };
-        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095"+path)).timeout(Duration.ofSeconds(20)).header("Content-Type","application/json");
+        var request=kaneoRequest(path,20).header("Content-Type","application/json");
         if(operation.equals("status")||operation.equals("assignee"))request.PUT(HttpRequest.BodyPublishers.ofString(body.toString()));
         else request.POST(HttpRequest.BodyPublishers.ofString(body.toString()));
         return execute(request,token,20).body();
@@ -108,7 +116,7 @@ public final class LocalJsonClient {
     public JsonNode kaneoRelated(String resource,String taskId,String token){
         Input.identifier(taskId);
         if(!List.of("task-relation","comment").contains(resource))throw new IllegalArgumentException("Invalid relation resource");
-        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095/api/"+resource+"/"+taskId)).timeout(Duration.ofSeconds(20)).GET();
+        var request=kaneoRequest("/api/"+resource+"/"+taskId,20).GET();
         return execute(request,token,20,false,true).body();
     }
     public HttpResponse<JsonNode> executeSandbox(String endpoint,JsonNode body,String token,int seconds){
@@ -137,16 +145,20 @@ public final class LocalJsonClient {
 
     private HttpResponse<JsonNode> execute(HttpRequest.Builder request,String token,int seconds,boolean knowledge,boolean array) {
         if (token != null && !token.isBlank()) request.header("Authorization", "Bearer " + token);
-        CompletableFuture<HttpResponse<JsonNode>> pending = client.sendAsync(request.build(),
+        HttpRequest built=request.build();
+        boolean kaneo="127.0.0.1".equals(built.uri().getHost())&&built.uri().getPort()==8095;
+        CompletableFuture<HttpResponse<JsonNode>> pending = client.sendAsync(built,
                 info -> HttpResponse.BodySubscribers.mapping(new LimitedBody(), bytes -> {
                     if (info.statusCode() < 200 || info.statusCode() >= 300) return mapper.createObjectNode();
+                    final JsonNode result;
                     try {
-                        JsonNode result = mapper.readTree(bytes);
-                        if (result == null || (array ? !result.isArray() : !result.isObject())) throw new IllegalStateException("Invalid upstream JSON");
-                        return result;
+                        result = mapper.readTree(bytes);
                     } catch (Exception failure) {
-                        throw new IllegalStateException("Invalid upstream JSON");
+                        throw new ResponseFault("invalid-json");
                     }
+                    if (result == null || (array ? !result.isArray() : !result.isObject()))
+                        throw new ResponseFault("unexpected-json-shape");
+                    return result;
                 }));
         try {
             HttpResponse<JsonNode> response = pending.get(seconds, TimeUnit.SECONDS);
@@ -158,7 +170,7 @@ public final class LocalJsonClient {
                     if(status!=null&&List.of(400,401,403,404,409,413,415).contains(response.statusCode()))
                         throw new ApiError(status,"knowledge-request-rejected");
                 }
-                throw new ApiError(HttpStatus.BAD_GATEWAY, "runtime-rejected");
+                throw new ApiError(HttpStatus.BAD_GATEWAY, kaneo?"kaneo-upstream-http-"+response.statusCode():"runtime-rejected");
             }
             return response;
         } catch (java.util.concurrent.TimeoutException timeout) {
@@ -169,8 +181,25 @@ public final class LocalJsonClient {
             Thread.currentThread().interrupt();
             throw ApiError.unavailable("request-interrupted");
         } catch (java.util.concurrent.ExecutionException failure) {
-            throw new ApiError(HttpStatus.BAD_GATEWAY, "runtime-unavailable-or-invalid");
+            throw new ApiError(HttpStatus.BAD_GATEWAY, kaneo?kaneoFailureCode(failure):"runtime-unavailable-or-invalid");
         }
+    }
+
+    /** Classify failures without exposing any raw HTTP body, token, or exception message. */
+    static String kaneoFailureCode(Throwable failure){
+        for(int depth=0;failure!=null&&depth<12;depth++,failure=failure.getCause()){
+            if(failure instanceof ResponseFault fault)return "kaneo-"+fault.code;
+            if(failure instanceof java.net.ConnectException)return "kaneo-connect-failed";
+            if(failure instanceof java.net.http.HttpTimeoutException)return "kaneo-transport-timeout";
+            if(failure instanceof java.net.ProtocolException)return "kaneo-protocol-error";
+            if(failure instanceof java.io.EOFException)return "kaneo-response-ended";
+            if(failure instanceof java.io.IOException)return "kaneo-transport-error";
+        }
+        return "kaneo-client-failed";
+    }
+    private static final class ResponseFault extends RuntimeException{
+        private final String code;
+        ResponseFault(String code){super(code);this.code=code;}
     }
 
     /** Потоковый подписчик ограничивает размер ответа до выделения чрезмерной памяти. */
@@ -194,7 +223,7 @@ public final class LocalJsonClient {
             for (ByteBuffer buffer : buffers) {
                 if (buffer.remaining() > RESPONSE_LIMIT - data.size()) {
                     subscription.cancel();
-                    result.completeExceptionally(new IllegalStateException("Response limit exceeded"));
+                    result.completeExceptionally(new ResponseFault("response-limit-exceeded"));
                     return;
                 }
                 byte[] part = new byte[buffer.remaining()];
