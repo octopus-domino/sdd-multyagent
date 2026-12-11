@@ -643,9 +643,21 @@ public class BpmnProcessRuntime {
         for(var t:pack)members.put(t.id(),Workflow.hash(templates.xml(t.id())));
         return Collections.unmodifiableMap(members);
     }
-    private boolean teamUpgrade(Bound source){
-        return source.nodes().values().stream().anyMatch(n->"approval.plan".equals(n.operationKey()))&&
-            source.nodes().values().stream().noneMatch(n->"agent.review".equals(n.operationKey()));
+    private int migrationVersion(Bound source){
+        if(source.nodes().values().stream().anyMatch(n->"collective.review".equals(n.operationKey())))throw BpmnMigrationCheckpoint.blocked("already-collective");
+        if(source.nodes().values().stream().anyMatch(n->"agent.review".equals(n.operationKey())))return 4;
+        return source.nodes().values().stream().anyMatch(n->"approval.plan".equals(n.operationKey()))?3:2;
+    }
+    private String migrationRoot(int version){
+        return switch(version){case 2->"SDD_Pilot_Overview";case 3->"SDD_Pilot_Team_Overview";case 4->"SDD_Pilot_Collective_Overview";default->throw BpmnMigrationCheckpoint.blocked("target-version");};
+    }
+    private Map<String,String> migrationMembers(int version){
+        if(version==2)return exactV2Members();if(version==3)return exactV3Members();
+        var pack=templates.packageFor(migrationRoot(version));
+        if(pack.size()!=18||pack.stream().anyMatch(t->t.revision()!=4))throw BpmnMigrationCheckpoint.blocked("library-not-v4");
+        Map<String,String> members=new TreeMap<>();
+        for(var t:pack)members.put(t.id(),Workflow.hash(templates.xml(t.id())));
+        return Collections.unmodifiableMap(members);
     }
     private Map<String,String> exactV3Members(){
         var pack=templates.packageFor("SDD_Pilot_Team_Overview");
@@ -658,7 +670,7 @@ public class BpmnProcessRuntime {
         Map<String,String> out=new TreeMap<>();
         for(var member:publication.sourceMembers())if(out.putIfAbsent(member.key(),member.sha256())!=null)
             throw BpmnMigrationCheckpoint.blocked("package-members");
-        if(!publication.sourceMembers().stream().anyMatch(m->m.draftId().equals(publication.draftId())&&Set.of("SDD_Pilot_Overview","SDD_Pilot_Team_Overview").contains(m.key())))
+        if(!publication.sourceMembers().stream().anyMatch(m->m.draftId().equals(publication.draftId())&&Set.of("SDD_Pilot_Overview","SDD_Pilot_Team_Overview","SDD_Pilot_Collective_Overview").contains(m.key())))
             throw BpmnMigrationCheckpoint.blocked("package-root");
         return out;
     }
@@ -672,12 +684,12 @@ public class BpmnProcessRuntime {
     }
     private BpmnMigrationCheckpoint.Proof sourceProof(Access.Identity actor,String team,Instance row,Bound source,List<Work> history){
         noClaim(actor,team,row.id());
-        boolean upgrade=teamUpgrade(source);
+        int version=migrationVersion(source);boolean upgrade=version>2;
         var migrations=migrationHistory(actor,team,row.id());
         if(!"ACTIVE".equals(row.state())||!productProfile(actor,team,source.publication())||
-            (!upgrade&&!migrations.isEmpty())||migrations.size()>1)throw BpmnMigrationCheckpoint.blocked("source-not-admitted");
+            migrations.size()>version-2)throw BpmnMigrationCheckpoint.blocked("source-not-admitted");
         if(upgrade){
-            if(!memberHashes(source.publication()).equals(exactV2Members()))throw BpmnMigrationCheckpoint.blocked("source-not-exact-v2");
+            if(!memberHashes(source.publication()).equals(migrationMembers(version-1)))throw BpmnMigrationCheckpoint.blocked("source-not-exact");
         }else if(!memberHashes(source.publication()).keySet().equals(exactV2Members().keySet())||
             source.nodes().values().stream().anyMatch(n->"approval.plan".equals(n.operationKey())))
             throw BpmnMigrationCheckpoint.blocked("source-not-v1");
@@ -710,13 +722,13 @@ public class BpmnProcessRuntime {
         var source=bound(actor.scope(),team,row.publicationId());var target=bound(actor.scope(),team,targetId);
         var history=history(actor,team,id);
         var proof=sourceProof(actor,team,row,source,history);
-        boolean upgrade=teamUpgrade(source);
+        int version=migrationVersion(source);boolean upgrade=version>2;
         if(source.publication().id().equals(targetId)||!productProfile(actor,team,target.publication())||
             !source.publication().profile().equals(target.publication().profile())||
-            !memberHashes(target.publication()).equals(upgrade?exactV3Members():exactV2Members()))
+            !memberHashes(target.publication()).equals(migrationMembers(version)))
             throw BpmnMigrationCheckpoint.blocked("target-not-exact-v2");
         verifyDeployed(target.publication());
-        Node destination=upgrade?BpmnTeamMigration.target(source.nodes(),target.nodes(),proof):BpmnMigrationCheckpoint.target(source.nodes(),target.nodes(),history,proof);
+        Node destination=version==4?BpmnTeamMigration.collectiveTarget(source.nodes(),target.nodes(),proof):upgrade?BpmnTeamMigration.target(source.nodes(),target.nodes(),proof):BpmnMigrationCheckpoint.target(source.nodes(),target.nodes(),history,proof);
         var evidence=new BpmnProductEvidence(mapper);
         String material=(String)proof.pending().inputs().get("artifact");
         BpmnReviewPlan.Plan plan=null;
@@ -730,10 +742,10 @@ public class BpmnProcessRuntime {
         }
         int completed=(int)history.stream().filter(w->"COMPLETE".equals(w.state())).count();
         String token=Workflow.hash(encode(List.of(row.id(),row.engineId(),source.publication().id(),source.publication().compiledSha256(),
-            targetId,target.publication().compiledSha256(),destination.activityId(),proof.variables(),history,upgrade?"TEAM_REVIEW_V3":plan)));
+            targetId,target.publication().compiledSha256(),destination.activityId(),proof.variables(),history,upgrade?"TEAM_REVIEW_V"+version:plan)));
         var preview=new MigrationPreview(source.publication().id(),targetId,proof.pending().activityId(),destination.activityId(),
             proof.pending().taskId(),proof.review().taskId(),proof.validation().taskId(),proof.artifactSha256(),proof.kaneoTaskId(),
-            completed,upgrade?"AGENT_ARCHITECT":plan.nextRole(),upgrade?"":plan.initiator(),token);
+            completed,upgrade?"AGENT_"+destination.role().toUpperCase(Locale.ROOT):plan.nextRole(),upgrade?"":plan.initiator(),token);
         var check=new MigrationCheck(row,source,target,proof,destination,history,preview);
         if(!migrationBuilder(check).validateMigration(row.engineId()).isMigrationValid())
             throw BpmnMigrationCheckpoint.blocked("flowable-validation");
@@ -746,15 +758,15 @@ public class BpmnProcessRuntime {
             lockTeam(actor,team);
             var row=instance(actor.scope(),team,id);var source=bound(actor.scope(),team,row.publicationId());
             sourceProof(actor,team,row,source,history(actor,team,id));
-            boolean upgrade=teamUpgrade(source);
-            Map<String,String> expected=upgrade?exactV3Members():exactV2Members();
+            int version=migrationVersion(source);
+            Map<String,String> expected=migrationMembers(version);
             String libraryHash=Workflow.hash(encode(expected));
-            UUID target=UUID.nameUUIDFromBytes((row.publicationId()+(upgrade?"|migration-v3|":"|migration-v2|")+libraryHash).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            UUID target=UUID.nameUUIDFromBytes((row.publicationId()+"|migration-v"+version+"|"+libraryHash).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             var existing=jdbc.query("SELECT "+PUB+" FROM orchestration.bpmn_publication WHERE scope=? AND team_id=? AND id=?",
                 (rs,n)->pub(rs),actor.scope(),team,target);
             if(existing.isEmpty()){
                 UUID group=UUID.nameUUIDFromBytes((target+"|draft").getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                var draft=drafts.clonePackage(actor,team,group,upgrade?"SDD_Pilot_Team_Overview":"SDD_Pilot_Overview",upgrade?3:2);
+                var draft=drafts.clonePackage(actor,team,group,migrationRoot(version),version);
                 var snapshot=drafts.packageSnapshot(actor,team,group);
                 Map<String,String> hashes=new TreeMap<>();
                 Map<UUID,Integer> versions=new LinkedHashMap<>();

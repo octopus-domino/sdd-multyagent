@@ -32,7 +32,7 @@ public final class BpmnTeamMigration {
         Work review=legacyReview.isBlank()?current:history.stream().filter(w->w.taskId().equals(legacyReview)&&"COMPLETE".equals(w.state())).findFirst().orElseThrow(()->blocked("review-not-proven"));
         String task="";
         for(Work w:history)if("COMPLETE".equals(w.state())){
-            if(!Set.of("kaneo.story.read","knowledge.pin","kaneo.task.create","kaneo.task.rework","agent.execute","agent.rework","human.review","human.decide","artifact.validate","approval.plan").contains(w.operation()))
+            if(!Set.of("kaneo.story.read","knowledge.pin","kaneo.task.create","kaneo.task.rework","agent.execute","agent.rework","human.review","human.decide","artifact.validate","approval.plan","agent.review","agent.integrate","review.plan").contains(w.operation()))
                 throw blocked("later-work-exists");
             Node contract=source.get(w.activityId());
             if(contract==null){
@@ -52,6 +52,34 @@ public final class BpmnTeamMigration {
             else throw blocked("variable-mismatch");
         });
         return new BpmnMigrationCheckpoint.Proof(pending,review,validation,Workflow.hash(material),task,Collections.unmodifiableMap(variables));
+    }
+    /** Upgrade from the exact v3 package at the still-unaccepted requirements wait.
+     * Retire only the v3-specific advisory capabilities; every previously shared contract is preserved. */
+    public static Node collectiveTarget(Map<String,Node> source,Map<String,Node> destination,BpmnMigrationCheckpoint.Proof proof){
+        for(Node a:source.values()){
+            String type=a.settings().getOrDefault("artifactType","");
+            if(Set.of("agent.review","agent.integrate","review.plan").contains(a.operationKey())){
+                if(!"requirements".equals(type)||destination.containsKey(a.activityId()))throw blocked("target-history-mapping");
+                continue;
+            }
+            Node b=destination.get(a.activityId());
+            if(b==null||a.kind()!=b.kind()||!a.role().equals(b.role())||!a.operationKey().equals(b.operationKey())||
+                a.operationRevision()!=b.operationRevision()||!a.inputs().equals(b.inputs())||!a.outputs().equals(b.outputs())||
+                !a.taskBinding().equals(b.taskBinding())||!a.instruction().equals(b.instruction()))throw blocked("target-history-mapping");
+            Map<String,String> expected=new HashMap<>(a.settings());
+            if("approval.plan".equals(a.operationKey())&&"requirements".equals(type))expected.remove("teamReview");
+            if(Set.of("approval.plan","artifact.accept").contains(a.operationKey())||
+                Set.of("human.review","human.decide").contains(a.operationKey())&&!expected.getOrDefault("approvalScope","").isBlank()){
+                String policy=BpmnCollectiveReview.policyOf(b);BpmnCollectiveReview.policy(policy);expected.put("collectivePolicy",policy);
+            }
+            if(!expected.equals(b.settings()))throw blocked("target-history-mapping");
+        }
+        var plans=destination.values().stream().filter(n->"approval.plan".equals(n.operationKey())&&"requirements".equals(n.settings().get("artifactType"))).toList();
+        if(plans.size()!=1)throw blocked("target-contract");
+        String role=BpmnCollectiveReview.policy(BpmnCollectiveReview.policyOf(plans.getFirst())).reviewers().getFirst();
+        var reviews=destination.values().stream().filter(n->"collective.review".equals(n.operationKey())&&role.equals(n.role())&&"requirements".equals(n.settings().get("artifactType"))).toList();
+        if(reviews.size()!=1||!reviews.getFirst().inputs().equals(source.get(proof.pending().activityId()).inputs()))throw blocked("target-contract");
+        return reviews.getFirst();
     }
     public static Node target(Map<String,Node> source,Map<String,Node> destination,BpmnMigrationCheckpoint.Proof proof){
         // All old contracts must survive byte-for-byte, apart from the one explicitly extended approval-plan setting.
