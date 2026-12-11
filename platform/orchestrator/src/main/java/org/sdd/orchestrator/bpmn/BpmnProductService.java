@@ -352,6 +352,9 @@ public final class BpmnProductService {
                 if(reviews.size()>=policy.reviewers().size()||!n.role().equals(policy.reviewers().get(reviews.size())))throw blocked();
                 var ctx=collectiveContext(history,type,material);var pin=modelPins.get(n.role());if(pin==null)throw blocked();
                 Map<String,Object> meta=collectiveMeta(type,material,n.role(),policy,history);
+                var actualFacts=factualEvidence(history);
+                String factsHash=Workflow.hash(encode(new TreeMap<>(actualFacts)));
+                meta.put("collectiveFactsSha256",factsHash);
                 // Reuse only an exact prior opinion with identical accepted dependency revisions, policy and pinned role/model/context.
                 // A new producer still gets a distinct completed review receipt, without claiming a fresh model invocation.
                 for(int i=history.size()-1;i>=0;i--){
@@ -361,6 +364,7 @@ public final class BpmnProductService {
                     if(!n.role().equals(m.path("role").asText())||!policy.canonical().equals(m.path("collectivePolicy").asText())||
                         !mapper.valueToTree(meta.get("dependencyHashes")).equals(m.path("dependencyHashes"))||
                         !mapper.valueToTree(meta.get("dependencyRevisions")).equals(m.path("dependencyRevisions"))||
+                        !factsHash.equals(m.path("collectiveFactsSha256").asText())||
                         !pin.revision().equals(m.path("modelRevision").asText())||!pin.sha256().equals(m.path("modelSha256").asText())||
                         !ctx.contextId().toString().equals(m.path("contextId").asText())||!roleRegistry.role(n.role()).contractSha256().equals(m.path("roleSha256").asText()))continue;
                     String raw=value(w.result(),"opinion");BpmnCollectiveReview.parse(mapper,raw,material,type,n.role());
@@ -371,7 +375,7 @@ public final class BpmnProductService {
                 }
                 var messages=collectiveMessages(history,type,material,reviews);
                 var candidate=agents.collectiveOpinion(n.role(),type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
-                    pin.revision(),pin.sha256(),dependencyContent(history,type),factualEvidence(history),messages,"");
+                    pin.revision(),pin.sha256(),dependencyContent(history,type),actualFacts,messages,"");
                 meta.putAll(inferenceMeta(candidate,n.role()));meta.put("opinionSha256",candidate.sha256());
                 meta.put("receivedOpinionTaskIds",messages.stream().map(m->m.get("taskId")).toList());
                 return result(Map.of("opinion",candidate.content()),meta);
