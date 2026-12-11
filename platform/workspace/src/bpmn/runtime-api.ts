@@ -41,4 +41,4 @@ export const executeMigration=(c:AuthoringConnection,id:string,preview:Migration
 
 export type Consultation={id:string;role:string;question:string;state:"CLAIMED"|"COMPLETE"|"UNKNOWN";answer:string;artifactSha256:string;evidence:Record<string,unknown>;createdAt:string};
 export const consultations=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Consultation[]>(c.token,workPath(c,id,task)+"/consultations?inputSha256="+encodeURIComponent(inputSha256));
-export const consult=(c:AuthoringConnection,id:string,task:string,inputSha256:string,requestId:string,question:string)=>api<Consultation>(c.token,workPath(c,id,task)+"/consultations",{id:requestId,inputSha256,question});
+export const consult=(c:AuthoringConnection,id:string,task:string,inputSha256:string,requestId:string,question:string,targetRole?:string,teamDiscussion=false)=>api<Consultation>(c.token,workPath(c,id,task)+"/consultations",{id:requestId,inputSha256,question,targetRole,teamDiscussion});

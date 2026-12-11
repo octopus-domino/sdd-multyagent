@@ -1,0 +1,20 @@
+import type {Work,Route} from "./runtime-api.ts";
+const pending=new Set(["PENDING","CLAIMED","UNKNOWN"]);
+/** The runtime API is a snapshot, not an append-only event stream on the client. */
+export function uniqueWork(rows:Work[]):Work[]{
+ const byId=new Map<string,Work>();
+ for(const row of rows)byId.set(row.taskId,row);
+ return [...byId.values()];
+}
+export function splitWork(rows:Work[]){
+ const all=uniqueWork(rows);
+ return {current:all.filter(w=>pending.has(w.state)),history:all.filter(w=>!pending.has(w.state))};
+}
+export function activeConsultation(rows:Work[],route:Route|undefined,actor:string|undefined){
+ if(!actor||!route?.steps.some(s=>s.operation==="agent.review"))return null;
+ const matches=uniqueWork(rows).filter(w=>w.state==="PENDING"&&w.kind==="HUMAN"&&w.assignee===actor&&
+   ["human.review","human.decide"].includes(w.operation)&&typeof w.inputs.artifact==="string")
+  .map(work=>({work,step:route.steps.find(s=>s.id===work.activityId)}))
+  .filter(x=>x.step?.artifactType==="requirements"&&["analyst","architect","qa"].includes(x.step.role));
+ return matches.length===1?{work:matches[0].work,role:matches[0].step!.role}:null;
+}
