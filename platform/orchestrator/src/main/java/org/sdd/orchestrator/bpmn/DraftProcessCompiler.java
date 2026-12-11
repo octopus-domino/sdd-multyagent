@@ -44,6 +44,13 @@ public final class DraftProcessCompiler {
         catalog=Map.copyOf(entries);
     }
     public Compiled compile(String xml,String processKey,Map<String,String> assignments) {
+        return compile(xml,processKey,assignments,false);
+    }
+    /** Native persistent wait states instead of a synchronous network delegate. */
+    public Compiled compileQueued(String xml,String processKey,Map<String,String> assignments) {
+        return compile(xml,processKey,assignments,true);
+    }
+    private Compiled compile(String xml,String processKey,Map<String,String> assignments,boolean queued) {
         if(xml==null||xml.length()>240000||!processKey.matches("[A-Za-z][A-Za-z0-9_]{0,80}"))
             throw new IllegalArgumentException("invalid model size or key");
         try {
@@ -76,7 +83,7 @@ public final class DraftProcessCompiler {
                 require(NODES.contains(type),"unsupported node: "+type);
                 String id=identifier(in.getAttribute("id"));
                 require(!activities.containsKey(id),"duplicate id");
-                Element e=out.createElementNS(BPMN,"bpmn:"+type);process.appendChild(e);
+                Element e=out.createElementNS(BPMN,"bpmn:"+(queued&&"serviceTask".equals(type)?"userTask":type));process.appendChild(e);
                 e.setAttribute("id",id);if(in.hasAttribute("name"))e.setAttribute("name",in.getAttribute("name"));
                 activities.put(id,e);
                 // No nested expressions, event definitions, listeners, multi-instance or scripts in this slice.
@@ -114,12 +121,13 @@ public final class DraftProcessCompiler {
                         String actor=assignments.get(role);
                         require(actor!=null&&actor.matches("[A-Za-z0-9_-]{1,80}"),"assignment");
                         e.setAttributeNS(FLOWABLE,"flowable:assignee",actor);
-                    }else e.setAttributeNS(FLOWABLE,"flowable:delegateExpression","${sddOperation}");
+                    }else if(queued)e.setAttributeNS(FLOWABLE,"flowable:assignee","sdd-bpmn-worker");
+                    else e.setAttributeNS(FLOWABLE,"flowable:delegateExpression","${sddOperation}");
                     bindings.put(id,new Node(id,kind,role,key,rev,inputs,outputs));
                 }
             }
             Set<String> nodeIds=new HashSet<>(activities.keySet());for(Element in:flows)nodeIds.remove(in.getAttribute("id"));
-            require(nodeIds.size()<=100,"too many nodes");
+            require(nodeIds.size()<=100&&flows.size()<=240,"too many nodes");
             Map<String,List<String>> edges=new HashMap<>();
             Map<String,Integer> incoming=new HashMap<>();
             for(Element in:flows){
@@ -152,6 +160,12 @@ public final class DraftProcessCompiler {
             for(String id:nodeIds){
                 String type=activities.get(id).getLocalName();int n=incoming.getOrDefault(id,0),m=edges.getOrDefault(id,List.of()).size();
                 require("startEvent".equals(type)?n==0&&m==1:"endEvent".equals(type)?n>0&&m==0:n>0&&m>0,"disconnected node");
+                if(queued&&("userTask".equals(type)||"serviceTask".equals(type)))require(m==1,"use explicit gateway after a task");
+            }
+            if(queued){
+                // No gateway-only loop may run forever inside one engine transaction.
+                Set<String> automatic=new HashSet<>(nodeIds);automatic.removeAll(bindings.keySet());
+                for(String id:automatic)checkAcyclic(id,automatic,edges,new HashSet<>(),new HashSet<>());
             }
             var tf=TransformerFactory.newInstance();tf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING,true);
             tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD,"");tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET,"");
@@ -159,6 +173,12 @@ public final class DraftProcessCompiler {
             return new Compiled(writer.toString(),bindings);
         }catch(IllegalArgumentException ex){throw ex;}
         catch(Exception ex){throw new IllegalArgumentException("model rejected",ex);}
+    }
+    private static void checkAcyclic(String id,Set<String> automatic,Map<String,List<String>> edges,Set<String> active,Set<String> done){
+        if(!automatic.contains(id)||done.contains(id))return;
+        require(active.add(id),"loop without wait state");
+        for(String target:edges.getOrDefault(id,List.of()))checkAcyclic(target,automatic,edges,active,done);
+        active.remove(id);done.add(id);
     }
     static String identifier(String value){require(value.matches("[A-Za-z][A-Za-z0-9_]{0,100}"),"identifier");return value;}
     /** Stable injective encoding of source/target paths as safe Flowable variable identifiers. */

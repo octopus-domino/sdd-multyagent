@@ -65,6 +65,15 @@ public final class LocalJsonClient {
         return execute(request,token,15,false,true).body();
     }
 
+    /** Read one Kaneo task detail or project. Fixed host and resource path. */
+    public JsonNode kaneoRead(String resource,String id,String token) {
+        if(!List.of("task","project").contains(resource))throw new IllegalArgumentException("Invalid Kaneo resource");
+        Input.identifier(id);
+        HttpRequest.Builder request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8095/api/"+resource+"/"+id))
+                .timeout(Duration.ofSeconds(15)).GET();
+        return execute(request,token,15).body();
+    }
+
     /** Читает только пакет контекста по UUID через настроенный внутренний адрес. */
     public HttpResponse<JsonNode> getContextPackage(String endpoint, java.util.UUID id, String token, int seconds) {
         URI base = LocalEndpoint.validate(endpoint);
