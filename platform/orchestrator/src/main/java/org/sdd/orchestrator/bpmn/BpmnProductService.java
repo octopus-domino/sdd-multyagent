@@ -38,7 +38,7 @@ public final class BpmnProductService {
             if(!"demo".equals(config.scope())||!settings.scope().equals(config.scope())||!"calculator".equals(config.service())||
                 !config.teamId().equals(config.kaneo().teamId())||!config.projectId().equals(config.kaneo().projectId())||
                 !config.modelSha256().matches("[a-f0-9]{64}")||!config.modelRevision().matches("[A-Za-z0-9._-]{1,128}")||
-                !settings.validationPolicySha256().equals(config.admissionPolicySha256())||config.query().isBlank())throw new IllegalArgumentException();
+                !settings.validationPolicySha256().equals(config.admissionPolicySha256())||config.query().isBlank()||config.automaticDispatch())throw new IllegalArgumentException();
             Map<String,Access.Client> identities=new HashMap<>();for(var a:access.clients())identities.put(a.id(),a);
             Set<String> distinct=new HashSet<>();
             for(var e:config.humans().entrySet()){

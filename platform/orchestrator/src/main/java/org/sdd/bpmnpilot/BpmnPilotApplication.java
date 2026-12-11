@@ -21,7 +21,7 @@ import org.springframework.context.annotation.Import;
 @EnableConfigurationProperties({Access.Settings.class,OrchestratorSettings.class})
 @Import({ApiErrors.class,WorkspaceHeaders.class,TemplateCatalog.class,KaneoTeamDirectory.class,
     ProcessDraftStore.class,ProcessAuthoringController.class,KaneoStoryProvider.class,
-    BpmnProcessRuntime.class,BpmnRuntimeController.class})
+    BpmnProcessRuntime.class,BpmnRuntimeController.class,BpmnProductService.class})
 public class BpmnPilotApplication {
     public static void main(String[] args) {
         if(args.length!=1||!"--spring.config.location=classpath:/bpmn-pilot.yml".equals(args[0]))

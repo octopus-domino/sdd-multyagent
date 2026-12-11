@@ -73,12 +73,17 @@ public class BpmnRuntimeController {
     }
     @PostMapping("/instances/{id}/work/{taskId}/complete")
     public BpmnProcessRuntime.Detail complete(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
-        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","artifact");
-        return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),Input.text(b,"artifact",6000));
+        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","artifact","decision","feedback");
+        return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),optional(b,"artifact",24000),optional(b,"decision",32),optional(b,"feedback",6000));
     }
     @PostMapping("/instances/{id}/cancel")
     public BpmnProcessRuntime.Detail cancel(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));return runtime.cancel(a,teamId,id);
+    }
+    private static String optional(com.fasterxml.jackson.databind.JsonNode body,String field,int limit){
+        var value=body.get(field);if(value==null)return "";
+        if(!value.isTextual()||value.asText().length()>limit)throw ApiError.invalid("invalid-"+field);
+        return value.asText();
     }
     private static String hash(String value){if(!value.matches("[a-f0-9]{64}"))throw ApiError.invalid("bpmn-input-hash");return value;}
     private static UUID uuid(String value){try{return UUID.fromString(value);}catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-runtime-id");}}

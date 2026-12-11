@@ -11,6 +11,9 @@ public final class BpmnPackageAdmission {
     public record Check(boolean ready,List<Issue> issues,Map<UUID,Integer> versions,List<String> requiredInputs){}
     public record Candidate(Check check,BpmnPackageCompiler.Expanded expanded){}
     public static Candidate prepare(UUID root,List<ProcessDraftStore.Draft> drafts){
+        return prepare(root,drafts,Map.of());
+    }
+    public static Candidate prepare(UUID root,List<ProcessDraftStore.Draft> drafts,Map<String,String> productAssignments){
         Map<UUID,Integer> versions=new LinkedHashMap<>();
         List<Source> sources=new ArrayList<>();
         List<Issue> issues=new ArrayList<>();
@@ -33,6 +36,7 @@ public final class BpmnPackageAdmission {
             return new Candidate(new Check(false,List.copyOf(issues),Map.copyOf(versions),List.of()),null);
         }
         RuntimeAdmission.Check actual=RuntimeAdmission.check(expanded.xml());
+        if(!actual.ready()&&!productAssignments.isEmpty())actual=BpmnProductRuntimeSupport.check(expanded.xml(),productAssignments);
         for(var item:actual.issues()){
             var origin=expanded.origins().get(item.activity());
             issues.add(new Issue(origin==null?root:origin.draftId(),origin==null?item.activity():origin.activityId(),item.message()));
