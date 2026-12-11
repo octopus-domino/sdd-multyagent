@@ -74,7 +74,11 @@ class BpmnTeamReviewFlowableTest {
         }finally{engine.close();}
     }
     @Test void nativeV2HumanWaitMigratesToArchitectAgentWithoutReplayingIntake()throws Exception{
-        var v2=compile("SDD_Pilot_Overview","TeamOld");var v3=compile("SDD_Pilot_Team_Overview","TeamNew");
+        migrate(false);
+    }
+    @Test void nativeV3WaitMigratesToCollectiveV4()throws Exception{migrate(true);}
+    private void migrate(boolean v4)throws Exception{
+        var v2=compile(v4?"SDD_Pilot_Team_Overview":"SDD_Pilot_Overview","TeamOld");var v3=compile(v4?"SDD_Pilot_Collective_Overview":"SDD_Pilot_Team_Overview","TeamNew");
         var cfg=new StandaloneInMemProcessEngineConfiguration();
         cfg.setJdbcUrl("jdbc:h2:mem:team-migration-"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
         cfg.setDatabaseSchemaUpdate("true");cfg.setAsyncExecutorActivate(false);
@@ -115,6 +119,7 @@ class BpmnTeamReviewFlowableTest {
                         metadata.put("receipt",Map.of("status","PASS","artifactSha256",Workflow.hash(material),"receiptId","same-receipt"));
                     }
                     case "approval.plan"->outputs.put("nextRole","ANALYST");
+                    case "review.plan"->outputs.put("reviewAction","HUMAN");
                     default->{}
                 }
                 history.add(new Work(task.getId(),node.activityId(),node.operationKey(),node.kind().name(),task.getAssignee(),"COMPLETE",
@@ -125,8 +130,8 @@ class BpmnTeamReviewFlowableTest {
             Map<String,Object> live=rt.getVariables(run.getId());
             var proof=BpmnTeamMigration.check(mapper,v2.nodes(),history,live,humans,"");
             assertEquals("same-kaneo-task",proof.kaneoTaskId());assertEquals(Workflow.hash(material),proof.artifactSha256());
-            var target=BpmnTeamMigration.target(v2.nodes(),v3.nodes(),proof);
-            assertEquals("agent.review",target.operationKey());assertEquals("architect",target.role());
+            var target=v4?BpmnTeamMigration.collectiveTarget(v2.nodes(),v3.nodes(),proof):BpmnTeamMigration.target(v2.nodes(),v3.nodes(),proof);
+            assertEquals(v4?"collective.review":"agent.review",target.operationKey());assertEquals("architect",target.role());
             var changed=new HashMap<>(live);changed.put(target.inputs().get("artifact"),material+" ");
             assertThrows(ApiError.class,()->BpmnTeamMigration.check(mapper,v2.nodes(),history,changed,humans,""));
             var builder=engine.getProcessMigrationService().createProcessInstanceMigrationBuilder().migrateToProcessDefinition(def3.getId())

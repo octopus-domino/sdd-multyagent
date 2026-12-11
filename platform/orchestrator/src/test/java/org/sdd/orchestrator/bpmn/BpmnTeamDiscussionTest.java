@@ -16,6 +16,19 @@ class BpmnTeamDiscussionTest {
         assertThrows(ApiError.class,()->BpmnTeamDiscussion.recipient("analyst","qa",false));
         assertThrows(ApiError.class,()->BpmnTeamDiscussion.recipient("analyst","developer",true));
     }
+    @Test void completeRoundUsesConfiguredOwnerAndVerifiedPredecessors(){
+        var roles=List.of("analyst","developer","sdet","qa");
+        var turns=new ArrayList<Consultation>();String hash="a".repeat(64);
+        for(String role:roles){
+            var predecessors=turns.stream().map(t->t.id().toString()).toList();
+            turns.add(new Consultation(UUID.randomUUID(),role,"q","COMPLETE","actual answer",hash,
+                Map.of("mode","TEAM_DISCUSSION","inputConsultationIds",predecessors),"2026-01-01T00:00:00Z"));
+        }
+        assertEquals(4,BpmnTeamDiscussion.completedRound(turns,roles,turns.getLast().id(),hash).size());
+        assertEquals(3,BpmnTeamDiscussion.context(turns.subList(0,3),"q","qa",true,roles).size());
+        assertThrows(ApiError.class,()->BpmnTeamDiscussion.completedRound(turns,roles,turns.getLast().id(),"b".repeat(64)));
+        assertThrows(ApiError.class,()->BpmnTeamDiscussion.completedRound(turns,roles,turns.getFirst().id(),hash));
+    }
     @Test void actualPriorRepliesAreRequiredAndPassedInOrder(){
         var architect=turn("architect","question","COMPLETE","TEAM_DISCUSSION");
         var qa=turn("qa","question","COMPLETE","TEAM_DISCUSSION");

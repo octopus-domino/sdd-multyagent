@@ -1,0 +1,91 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import org.sdd.common.ApiError;
+import org.sdd.orchestrator.Workflow;
+import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
+import static org.junit.jupiter.api.Assertions.*;
+
+class BpmnCollectiveReviewTest {
+    private final ObjectMapper mapper=new ObjectMapper();
+    private final BpmnProductEvidence evidence=new BpmnProductEvidence(mapper);
+    private final String base="{\"schemaVersion\":\"1.0\",\"stepId\":\"requirements\",\"title\":\"Calculator\",\"summary\":\"Scope\",\"nodes\":[{\"id\":\"REQ_SUM\",\"kind\":\"REQUIREMENT\",\"title\":\"Sum\",\"statement\":\"Add numbers\",\"links\":[]},{\"id\":\"AC_SUM\",\"kind\":\"CRITERION\",\"title\":\"Example\",\"statement\":\"2+3=5\",\"links\":[\"REQ_SUM\"]}],\"files\":{},\"apiChange\":\"NONE\"}";
+    private final BpmnCollectiveReview.Policy policy=BpmnCollectiveReview.policy("analyst;architect,qa;1");
+    private Map<String,Object> meta(String material,String role){
+        return new LinkedHashMap<>(Map.of("artifactType","requirements","artifactSha256",Workflow.hash(material),"role",role,"dependencies",Map.of()));
+    }
+    private Work row(String id,String op,Map<String,Object> input,Map<String,Object> output,Map<String,Object> metadata){
+        return new Work(id,id,op,"AGENT",RuntimeAdmission.WORKER,"COMPLETE",input,"hash",
+            BpmnProductRuntimeSupport.storedResult(output,metadata),RuntimeAdmission.WORKER);
+    }
+    private Work producer(String id,String op,String material,String before){
+        Map<String,Object> m=meta(material,"analyst");m.put("collectivePolicy",policy.canonical());
+        return row(id,op,Map.of("artifact",before),Map.of("artifact",material),m);
+    }
+    private Work validation(String id,String material){
+        return row(id,"artifact.validate",Map.of("artifact",material),Map.of("verdict","PASS"),meta(material,""));
+    }
+    private Work review(String id,String producer,String role,String material,List<BpmnCollectiveReview.Finding> findings){
+        String raw=mapper.valueToTree(new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,"requirements",Workflow.hash(material),role,"Conclusion",findings)).toString();
+        Map<String,Object> m=meta(material,role);m.put("collectivePolicy",policy.canonical());m.put("producerTaskId",producer);
+        m.put("dependencyHashes",Map.of());m.put("dependencyRevisions",Map.of());m.put("opinionSha256",Workflow.hash(raw));
+        return row(id,"collective.review",Map.of("artifact",material),Map.of("opinion",raw),m);
+    }
+    @Test void policyIsRoleIndependentAndRejectsDuplicateOwnerOrExcessiveRounds(){
+        assertEquals(List.of("architect","qa","analyst"),policy.discussionRoles());
+        assertEquals("qa",BpmnCollectiveReview.policy("qa;analyst,developer,sdet;2").owner());
+        assertThrows(ApiError.class,()->BpmnCollectiveReview.policy("qa;qa,developer;1"));
+        assertThrows(ApiError.class,()->BpmnCollectiveReview.policy("qa;developer,developer;1"));
+        assertThrows(ApiError.class,()->BpmnCollectiveReview.policy("qa;developer;3"));
+    }
+    @Test void exactProducerAndAllOrderedReviewersRequiredAndIntegrationBounded(){
+        var h=new ArrayList<Work>();
+        h.add(producer("draft","agent.execute",base,""));h.add(validation("valid",base));
+        var finding=new BpmnCollectiveReview.Finding("REQ_SUM","MAJOR","Precision","Clarify");
+        h.add(review("architect","draft","architect",base,List.of(finding)));
+        assertThrows(ApiError.class,()->BpmnCollectiveReview.round(mapper,evidence,h,"requirements",base,policy));
+        h.add(review("qa","draft","qa",base,List.of()));
+        var round=BpmnCollectiveReview.round(mapper,evidence,h,"requirements",base,policy);
+        assertTrue(round.canIntegrate());assertEquals("analyst",round.issues().getFirst().to());
+        String updated=base.replace("Add numbers","Add decimals");
+        h.add(producer("integrated","collective.integrate",updated,base));h.add(validation("valid2",updated));
+        assertThrows(ApiError.class,()->BpmnCollectiveReview.round(mapper,evidence,h,"requirements",updated,policy));
+        h.add(review("architect2","integrated","architect",updated,List.of(finding)));
+        h.add(review("qa2","integrated","qa",updated,List.of()));
+        round=BpmnCollectiveReview.round(mapper,evidence,h,"requirements",updated,policy);
+        assertEquals(1,round.integrations());assertFalse(round.canIntegrate());
+        assertEquals(1,round.issues().size()); // Still explicitly visible to a human.
+    }
+    @Test void ownerDispositionCannotClaimUnchangedItemWasFixedOrOmitAReply()throws Exception{
+        var issue=new BpmnCollectiveReview.Issue("architect-1","work-a","architect","analyst","REQ_SUM","MAJOR","Precision","Clarify");
+        var issues=List.of(issue);var scope=BpmnReviewFeedback.read(mapper,BpmnCollectiveReview.feedback(mapper,base,issues),base);
+        var patch=mapper.createObjectNode().put("schemaVersion",BpmnAgentPatch.VERSION).put("baseSha256",Workflow.hash(base));
+        patch.putObject("fields");patch.putArray("nodes");patch.putObject("files");patch.putArray("resolutions");
+        assertThrows(ApiError.class,()->BpmnCollectiveReview.apply(mapper,base,patch.toString(),scope,BpmnArtifactProtection.Locks.empty(),"requirements",issues));
+        patch.withArray("resolutions").addObject().put("id","architect-1").put("status","APPLIED").put("rationale","Done");
+        assertThrows(ApiError.class,()->BpmnCollectiveReview.apply(mapper,base,patch.toString(),scope,BpmnArtifactProtection.Locks.empty(),"requirements",issues));
+        var changed=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(base).path("nodes").get(0).deepCopy();changed.put("statement","Add decimals");
+        patch.withArray("nodes").add(changed);
+        var applied=BpmnCollectiveReview.apply(mapper,base,patch.toString(),scope,BpmnArtifactProtection.Locks.empty(),"requirements",issues);
+        assertEquals(List.of("REQ_SUM"),applied.patch().changedTargets());assertEquals("APPLIED",applied.resolutions().getFirst().status());
+        var locked=new BpmnArtifactProtection.Locks(Map.of(),Map.of("REQ_SUM",mapper.readTree(base).path("nodes").get(0)));
+        assertThrows(ApiError.class,()->BpmnCollectiveReview.apply(mapper,base,patch.toString(),scope,locked,"requirements",issues));
+    }
+    @Test void fileAddressedReviewUsesSameProtocolForCodeAndTestPlan(){
+        for(String type:List.of("code","test-plan","deployment","runbook")){
+            String material=base.replace("\"requirements\"","\""+type+"\"").replace("\"files\":{}","\"files\":{\"src/Calc.java\":\"class Calc {}\"}");
+            var raw=mapper.valueToTree(new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,type,Workflow.hash(material),"developer","Review",
+                List.of(new BpmnCollectiveReview.Finding("FILE:src/Calc.java","MAJOR","File issue","Clarify")))).toString();
+            assertEquals("FILE:src/Calc.java",BpmnCollectiveReview.parse(mapper,raw,material,type,"developer").findings().getFirst().target());
+            assertThrows(ApiError.class,()->BpmnCollectiveReview.parse(mapper,raw,material+" ",type,"developer"));
+        }
+    }
+    @Test void checkedPullBodyContainsOnlyAdmittedEvidence(){
+        UUID run=UUID.randomUUID(),receipt=UUID.randomUUID();
+        String body=BpmnGitHubExecutor.checkedBody(run,"task-1","a".repeat(40),"b".repeat(64),"c".repeat(64),receipt.toString());
+        assertTrue(body.contains("Sandbox: PASS"));assertTrue(body.contains(receipt.toString()));assertTrue(body.contains("openspec/changes/"));
+        assertThrows(ApiError.class,()->BpmnGitHubExecutor.checkedBody(run,"task-1","unknown","b".repeat(64),"c".repeat(64),receipt.toString()));
+    }
+}
