@@ -103,34 +103,21 @@
 <bpmndi:BPMNLabel><dc:Bounds x="1570" y="456" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="SDD_Decomposition_task_out_di" bpmnElement="SDD_Decomposition_task_out"><dc:Bounds x="367" y="152" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="397" y="152" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Decomposition_task_assoc_di" bpmnElement="SDD_Decomposition_task_assoc"><di:waypoint x="379" y="139"/><di:waypoint x="379" y="152"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_task_assoc_di" bpmnElement="SDD_Decomposition_task_assoc"><di:waypoint x="362" y="115"/><di:waypoint x="352" y="115"/><di:waypoint x="352" y="169"/><di:waypoint x="367" y="169"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNShape id="SDD_Decomposition_review_out_di" bpmnElement="SDD_Decomposition_review_out"><dc:Bounds x="763" y="480" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="793" y="480" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Decomposition_review_assoc_di" bpmnElement="SDD_Decomposition_review_assoc"><di:waypoint x="775" y="467"/><di:waypoint x="775" y="480"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_review_assoc_di" bpmnElement="SDD_Decomposition_review_assoc"><di:waypoint x="758" y="445"/><di:waypoint x="748" y="445"/><di:waypoint x="748" y="497"/><di:waypoint x="763" y="497"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNShape id="SDD_Decomposition_publish_out_di" bpmnElement="SDD_Decomposition_publish_out"><dc:Bounds x="1159" y="152" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="1189" y="152" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Decomposition_publish_assoc_di" bpmnElement="SDD_Decomposition_publish_assoc"><di:waypoint x="1171" y="139"/><di:waypoint x="1171" y="152"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_publish_assoc_di" bpmnElement="SDD_Decomposition_publish_assoc"><di:waypoint x="1154" y="115"/><di:waypoint x="1110" y="115"/><di:waypoint x="1110" y="169"/><di:waypoint x="1159" y="169"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNShape id="SDD_Decomposition_save_out_di" bpmnElement="SDD_Decomposition_save_out"><dc:Bounds x="1357" y="152" width="25" height="34"/><bpmndi:BPMNLabel><dc:Bounds x="1387" y="152" width="120" height="34"/></bpmndi:BPMNLabel></bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Decomposition_save_assoc_di" bpmnElement="SDD_Decomposition_save_assoc"><di:waypoint x="1369" y="139"/><di:waypoint x="1369" y="152"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Decomposition_f0_di" bpmnElement="SDD_Decomposition_f0"><di:waypoint x="260" y="106"/><di:waypoint x="362" y="106"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Decomposition_f1_di" bpmnElement="SDD_Decomposition_f1"><di:waypoint x="520" y="106"/><di:waypoint x="540" y="106"/><di:waypoint x="540" y="270"/><di:waypoint x="560" y="270"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Decomposition_f2_di" bpmnElement="SDD_Decomposition_f2"><di:waypoint x="718" y="270"/><di:waypoint x="738" y="270"/><di:waypoint x="738" y="434"/><di:waypoint x="758" y="434"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Decomposition_f3_di" bpmnElement="SDD_Decomposition_f3"><di:waypoint x="916" y="434"/><di:waypoint x="1012" y="434"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Decomposition_f4_di" bpmnElement="SDD_Decomposition_f4"><di:waypoint x="1058" y="434"/><di:waypoint x="1106" y="434"/><di:waypoint x="1106" y="270"/><di:waypoint x="1154" y="270"/>
-<bpmndi:BPMNLabel><dc:Bounds x="1051" y="330" width="110" height="20"/></bpmndi:BPMNLabel>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Decomposition_f5_di" bpmnElement="SDD_Decomposition_f5"><di:waypoint x="1233" y="237"/><di:waypoint x="1233" y="205"/><di:waypoint x="837" y="205"/><di:waypoint x="837" y="401"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Decomposition_f6_di" bpmnElement="SDD_Decomposition_f6"><di:waypoint x="1058" y="434"/><di:waypoint x="1106" y="434"/><di:waypoint x="1106" y="106"/><di:waypoint x="1154" y="106"/>
-<bpmndi:BPMNLabel><dc:Bounds x="1051" y="248" width="110" height="20"/></bpmndi:BPMNLabel>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Decomposition_f7_di" bpmnElement="SDD_Decomposition_f7"><di:waypoint x="1058" y="434"/><di:waypoint x="1612" y="434"/>
-<bpmndi:BPMNLabel><dc:Bounds x="1280" y="412" width="110" height="20"/></bpmndi:BPMNLabel>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Decomposition_f8_di" bpmnElement="SDD_Decomposition_f8"><di:waypoint x="1312" y="106"/><di:waypoint x="1352" y="106"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Decomposition_f9_di" bpmnElement="SDD_Decomposition_f9"><di:waypoint x="1510" y="106"/><di:waypoint x="1612" y="106"/>
-</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_save_assoc_di" bpmnElement="SDD_Decomposition_save_assoc"><di:waypoint x="1352" y="115"/><di:waypoint x="1342" y="115"/><di:waypoint x="1342" y="169"/><di:waypoint x="1357" y="169"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f0_di" bpmnElement="SDD_Decomposition_f0"><di:waypoint x="260" y="106"/><di:waypoint x="352" y="106"/><di:waypoint x="352" y="97"/><di:waypoint x="362" y="97"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f1_di" bpmnElement="SDD_Decomposition_f1"><di:waypoint x="520" y="106"/><di:waypoint x="550" y="106"/><di:waypoint x="550" y="264"/><di:waypoint x="560" y="264"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f2_di" bpmnElement="SDD_Decomposition_f2"><di:waypoint x="718" y="276"/><di:waypoint x="748" y="276"/><di:waypoint x="748" y="423"/><di:waypoint x="758" y="423"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f3_di" bpmnElement="SDD_Decomposition_f3"><di:waypoint x="916" y="430"/><di:waypoint x="1002" y="430"/><di:waypoint x="1002" y="434"/><di:waypoint x="1012" y="434"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f4_di" bpmnElement="SDD_Decomposition_f4"><di:waypoint x="1035" y="411"/><di:waypoint x="1035" y="264"/><di:waypoint x="1154" y="264"/><bpmndi:BPMNLabel><dc:Bounds x="918" y="327.5" width="110" height="20"/></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f5_di" bpmnElement="SDD_Decomposition_f5"><di:waypoint x="1154" y="276"/><di:waypoint x="846" y="276"/><di:waypoint x="846" y="401"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f6_di" bpmnElement="SDD_Decomposition_f6"><di:waypoint x="1058" y="434"/><di:waypoint x="1144" y="434"/><di:waypoint x="1144" y="97"/><di:waypoint x="1154" y="97"/><bpmndi:BPMNLabel><dc:Bounds x="1151" y="322.9" width="110" height="20"/></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f7_di" bpmnElement="SDD_Decomposition_f7"><di:waypoint x="1058" y="434"/><di:waypoint x="1068" y="434"/><di:waypoint x="1068" y="438"/><di:waypoint x="1602" y="438"/><di:waypoint x="1602" y="434"/><di:waypoint x="1612" y="434"/><bpmndi:BPMNLabel><dc:Bounds x="1280" y="412" width="110" height="20"/></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f8_di" bpmnElement="SDD_Decomposition_f8"><di:waypoint x="1312" y="106"/><di:waypoint x="1342" y="106"/><di:waypoint x="1342" y="97"/><di:waypoint x="1352" y="97"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Decomposition_f9_di" bpmnElement="SDD_Decomposition_f9"><di:waypoint x="1510" y="106"/><di:waypoint x="1612" y="106"/></bpmndi:BPMNEdge>
 </bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>

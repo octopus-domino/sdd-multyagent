@@ -17,7 +17,7 @@
       "Владелец продукта",
       "Процесс команды"
     ],
-    "revision": 2
+    "revision": 3
   },
   {
     "id": "SDD_Requirements",
@@ -34,7 +34,7 @@
       "Архитектор · человек",
       "QA · человек"
     ],
-    "revision": 2
+    "revision": 3
   },
   {
     "id": "SDD_Approval",
@@ -49,7 +49,7 @@
       "Архитектор · человек",
       "QA · человек"
     ],
-    "revision": 2
+    "revision": 3
   },
   {
     "id": "SDD_Decomposition",
@@ -64,7 +64,7 @@
       "Тимлид · агент",
       "Тимлид · человек"
     ],
-    "revision": 2
+    "revision": 3
   },
   {
     "id": "SDD_Design",
@@ -84,7 +84,7 @@
     "roles": [
       "Процесс команды"
     ],
-    "revision": 2
+    "revision": 3
   },
   {
     "id": "SDD_Implementation",
@@ -102,7 +102,7 @@
       "Независимый разработчик",
       "Тимлид · человек"
     ],
-    "revision": 2
+    "revision": 3
   },
   {
     "id": "SDD_Release",
@@ -119,7 +119,7 @@
     "roles": [
       "Процесс команды"
     ],
-    "revision": 2
+    "revision": 3
   },
   {
     "id": "SDD_ADR",
@@ -135,7 +135,7 @@
       "Архитектор · человек",
       "Тимлид · согласующий"
     ],
-    "revision": 2
+    "revision": 3
   },
   {
     "id": "SDD_ArchitectureModel",
@@ -151,7 +151,7 @@
       "Архитектор · человек",
       "Тимлид · согласующий"
     ],
-    "revision": 2
+    "revision": 3
   },
   {
     "id": "SDD_API",

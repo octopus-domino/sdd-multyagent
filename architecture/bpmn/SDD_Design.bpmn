@@ -68,18 +68,11 @@
 <bpmndi:BPMNShape id="SDD_Design_done_di" bpmnElement="SDD_Design_done"><dc:Bounds x="1612" y="89" width="34" height="34"/>
 <bpmndi:BPMNLabel><dc:Bounds x="1570" y="128" width="130" height="32"/></bpmndi:BPMNLabel>
 </bpmndi:BPMNShape>
-<bpmndi:BPMNEdge id="SDD_Design_f0_di" bpmnElement="SDD_Design_f0"><di:waypoint x="260" y="106"/><di:waypoint x="362" y="106"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Design_f1_di" bpmnElement="SDD_Design_f1"><di:waypoint x="520" y="106"/><di:waypoint x="560" y="106"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Design_f2_di" bpmnElement="SDD_Design_f2"><di:waypoint x="718" y="106"/><di:waypoint x="758" y="106"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Design_f3_di" bpmnElement="SDD_Design_f3"><di:waypoint x="916" y="106"/><di:waypoint x="956" y="106"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Design_f4_di" bpmnElement="SDD_Design_f4"><di:waypoint x="1114" y="106"/><di:waypoint x="1154" y="106"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Design_f5_di" bpmnElement="SDD_Design_f5"><di:waypoint x="1312" y="106"/><di:waypoint x="1352" y="106"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="SDD_Design_f6_di" bpmnElement="SDD_Design_f6"><di:waypoint x="1510" y="106"/><di:waypoint x="1612" y="106"/>
-</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Design_f0_di" bpmnElement="SDD_Design_f0"><di:waypoint x="260" y="106"/><di:waypoint x="352" y="106"/><di:waypoint x="352" y="100"/><di:waypoint x="362" y="100"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Design_f1_di" bpmnElement="SDD_Design_f1"><di:waypoint x="520" y="112"/><di:waypoint x="550" y="112"/><di:waypoint x="550" y="100"/><di:waypoint x="560" y="100"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Design_f2_di" bpmnElement="SDD_Design_f2"><di:waypoint x="718" y="112"/><di:waypoint x="748" y="112"/><di:waypoint x="748" y="100"/><di:waypoint x="758" y="100"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Design_f3_di" bpmnElement="SDD_Design_f3"><di:waypoint x="916" y="112"/><di:waypoint x="946" y="112"/><di:waypoint x="946" y="100"/><di:waypoint x="956" y="100"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Design_f4_di" bpmnElement="SDD_Design_f4"><di:waypoint x="1114" y="112"/><di:waypoint x="1144" y="112"/><di:waypoint x="1144" y="100"/><di:waypoint x="1154" y="100"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Design_f5_di" bpmnElement="SDD_Design_f5"><di:waypoint x="1312" y="112"/><di:waypoint x="1342" y="112"/><di:waypoint x="1342" y="100"/><di:waypoint x="1352" y="100"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="SDD_Design_f6_di" bpmnElement="SDD_Design_f6"><di:waypoint x="1510" y="112"/><di:waypoint x="1602" y="112"/><di:waypoint x="1602" y="106"/><di:waypoint x="1612" y="106"/></bpmndi:BPMNEdge>
 </bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>
