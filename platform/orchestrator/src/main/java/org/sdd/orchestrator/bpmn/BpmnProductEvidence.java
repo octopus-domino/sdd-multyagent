@@ -109,6 +109,13 @@ public final class BpmnProductEvidence {
                 !Workflow.hash(content).equals(meta(last).path("artifactSha256").asText())||
                 !validated.taskId().equals(meta(last).path("validationTaskId").asText()))throw blocked();
             if("REQUIRED".equals(meta(last).path("teamReview").asText()))BpmnPeerReview.requireBoth(mapper,this,history,content);
+            String collective=meta(last).path("collectivePolicy").asText("");
+            if(!collective.isBlank()){
+                var round=BpmnCollectiveReview.round(mapper,this,history,type,content,BpmnCollectiveReview.policy(collective));
+                if(round.canIntegrate())throw blocked();
+                Work finalPlan=history.stream().filter(w->done(w)&&"collective.plan".equals(w.operation())&&type.equals(type(w))&&content.equals(w.inputs().get("artifact"))&&round.producer().taskId().equals(meta(w).path("producerTaskId").asText())).reduce((a,b)->b).orElseThrow(BpmnProductEvidence::blocked);
+                if(!"HUMAN".equals(finalPlan.result().get("reviewAction"))||!collective.equals(meta(finalPlan).path("collectivePolicy").asText())||!mapper.valueToTree(round.reviews().stream().map(Work::taskId).toList()).equals(meta(finalPlan).path("reviewTaskIds")))throw blocked();
+            }
             var scopes=BpmnReviewPlan.scopes(meta(last).path("roleScopes").asText(),type);
             var plan=new BpmnReviewPlan(mapper,this).plan(history,type,content,scopes,meta(last).path("legacyReviewTaskId").asText(""));
             if(!"COMPLETE".equals(plan.nextRole())||!mapper.valueToTree(plan).equals(meta(last).path("approvalPlan")))throw blocked();

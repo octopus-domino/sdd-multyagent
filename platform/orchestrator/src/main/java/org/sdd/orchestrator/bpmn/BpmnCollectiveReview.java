@@ -154,7 +154,7 @@ public final class BpmnCollectiveReview {
                 if(!p.canonical().equals(evidence.meta(w).path("collectivePolicy").asText()))throw invalid();
                 count++;continue;
             }
-            modelCycle="agent.execute".equals(w.operation())||"agent.rework".equals(w.operation())&&!evidence.meta(w).path("humanEditApplied").asBoolean(false);
+            modelCycle=Set.of("agent.execute","agent.integrate").contains(w.operation())||"agent.rework".equals(w.operation())&&!evidence.meta(w).path("humanEditApplied").asBoolean(false);
             break;
         }
         var findings=issues(mapper,evidence,reviews,type,material,p);
@@ -189,6 +189,7 @@ public final class BpmnCollectiveReview {
         JsonNode dispositions=delta.remove("resolutions");
         if(dispositions==null||!dispositions.isArray()||dispositions.size()!=issues.size())throw invalid();
         var applied=BpmnAgentPatch.apply(mapper,previous,delta.toString(),scope,locks,type);
+        if(issues.stream().noneMatch(f->!"QUESTION".equals(f.severity()))&&!applied.changedTargets().isEmpty())throw invalid();
         Map<String,Issue> required=new LinkedHashMap<>();
         for(Issue f:issues)if(required.put(f.id(),f)!=null)throw invalid();
         List<Resolution> result=new ArrayList<>();
