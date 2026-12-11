@@ -58,6 +58,7 @@ function registerRouting(m:Modeler){
  const modeling=service(m,"modeling");
  // A single command groups all the native geometry edits: undo/redo stays on the bpmn-js command stack.
  class RoutingBatchHandler{
+  static $inject:string[]=[];
   preExecute(ctx:RouteBatch){
    for(const c of ctx.changes){
     modeling.updateWaypoints(c.edge,c.points,{labelBehavior:false});
@@ -367,7 +368,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam}:{prev
    {conflict&&<button onClick={()=>void reloadConflict()}>Открыть серверную редакцию</button>}
    <button className="primary" disabled={!ready||busy} onClick={()=>void exportDiagram()}>Экспорт BPMN</button>
   </div>
-  {view==="diagram"&&<div className="bpmn-diagram-legend"><span><i className="legend-agent"/> Цифровой двойник</span><span><i className="legend-human"/> Человек</span><span><i className="legend-service"/> Автоматически</span><span><i className="legend-stage"/> Подпроцесс</span><small>Пробел + перетаскивание — перемещение холста</small></div>}
+  {view==="diagram"&&<div className="bpmn-diagram-legend"><span><i className="legend-agent"/> Цифровой двойник</span><span><i className="legend-human"/> Человек</span><span><i className="legend-service"/> Автоматически</span><span><i className="legend-stage"/> Подпроцесс</span><small>Перетаскивание пустого места — перемещение холста</small></div>}
   <datalist id="bpmn-input-sources">{Array.from(new Set(["story","task","context","feedback","previousRevision",...(ready&&engine?service(engine,"elementRegistry").getAll().filter(x=>isTask(x)).flatMap(x=>[text(x.businessObject,"sdd:outputName"),...outputReferences(x)]).filter(Boolean):[])])).map(value=><option key={value} value={value}/>)}</datalist>
   <div className={"bpmn-editor "+(!properties?"without-properties ":"")+(view==="route"?"route-mode":"")}>
    {view==="route"&&<BusinessRoute nodes={routeNodes} edges={routeEdges} selected={selected?.id??null} onSelect={focus} onOpenChild={id=>void openChildByKey(id)} onShowDiagram={showDiagram} disabled={busy}/>}
