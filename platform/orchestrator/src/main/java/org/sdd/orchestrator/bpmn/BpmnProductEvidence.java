@@ -43,21 +43,26 @@ public final class BpmnProductEvidence {
     }
     public Map<String,Accepted> dependencies(List<Work> history,String current){
         Map<String,Accepted> all=accepted(history);
-        // Reworking one artifact invalidates every transitive dependent; never pass stale material to the model.
-        Set<String> stale=new HashSet<>(Set.of(current));
-        boolean changed;do{
-            changed=false;for(var a:all.values())if(!stale.contains(a.type())&&a.dependencies().keySet().stream().anyMatch(stale::contains))changed|=stale.add(a.type());
-        }while(changed);
         Map<String,Accepted> valid=new LinkedHashMap<>();
-        for(var a:all.values())if(!stale.contains(a.type())){
-            currentIndex(history,a.type(),a.content());
-            for(var d:a.dependencies().entrySet())if(!all.containsKey(d.getKey())||!all.get(d.getKey()).sha256().equals(d.getValue()))throw blocked();
-            valid.put(a.type(),a);
+        var policy=BpmnArtifactPolicy.current();
+        for(String type:policy.dependencies(current)){
+            Accepted a=all.get(type);
+            if(a==null)throw blocked();
+            currentIndex(history,type,a.content());
+            Map<String,String> expected=new TreeMap<>();
+            for(String prerequisite:policy.dependencies(type)){
+                Accepted pinned=valid.get(prerequisite);
+                if(pinned==null)throw blocked();
+                expected.put(prerequisite,pinned.sha256());
+            }
+            if(!expected.equals(a.dependencies()))throw blocked();
+            valid.put(type,a);
         }
-        return valid;
+        return Collections.unmodifiableMap(valid);
     }
     public Map<String,String> hashes(Map<String,Accepted> dependencies){
-        Map<String,String> result=new TreeMap<>();dependencies.forEach((key,value)->result.put(key,value.sha256()));return Map.copyOf(result);
+        Map<String,String> result=new TreeMap<>();dependencies.forEach((key,value)->result.put(key,value.sha256()));
+        return Collections.unmodifiableMap(result);
     }
     public Work validation(List<Work> history,String type,String content){
         int current=currentIndex(history,type,content);Map<String,String> dependencies=hashes(dependencies(history,type));
@@ -71,26 +76,7 @@ public final class BpmnProductEvidence {
         throw blocked();
     }
     /** Minimum required roles are non-bypassable; their sequence, assignments and optional reviewers remain in BPMN. */
-    public static Set<String> requiredRoles(String type){
-        return switch(type){
-            case "requirements"->Set.of("analyst","architect","qa");
-            case "implementation-plan"->Set.of("lead");
-            case "architecture","architecture-model"->Set.of("architect","lead");
-            case "api"->Set.of("architect","analyst","developer","qa","sdet");
-            case "test-plan"->Set.of("qa","analyst");
-            case "contract-tests"->Set.of("sdet","qa");
-            case "code"->Set.of("developer","lead","peer");
-            case "automated-tests"->Set.of("sdet","qa","lead");
-            case "quality-review"->Set.of("qa","lead");
-            case "developer-review"->Set.of("peer","lead");
-            case "architecture-review"->Set.of("architect","lead");
-            case "pr-review"->Set.of("lead","peer","qa");
-            case "deployment"->Set.of("devops","lead","operations");
-            case "runbook"->Set.of("operations","devops");
-            case "release-review"->Set.of("lead","qa","devops","operations");
-            default->throw blocked();
-        };
-    }
+    public static Set<String> requiredRoles(String type){return BpmnArtifactPolicy.current().rule(type).requiredRoles();}
     public void approved(List<Work> history,String type,String content){
         Work validated=validation(history,type,content);int index=history.indexOf(validated);
         Set<String> roles=new HashSet<>(),actors=new HashSet<>();
@@ -108,12 +94,7 @@ public final class BpmnProductEvidence {
         Accepted a=accepted(history).get(type);
         if(a==null||!a.content().equals(content))throw blocked();
         currentIndex(history,type,content);
-        Map<String,Accepted> all=accepted(history);
-        for(var d:a.dependencies().entrySet()){
-            Accepted dependency=all.get(d.getKey());
-            if(dependency==null||!d.getValue().equals(dependency.sha256()))throw blocked();
-            currentIndex(history,dependency.type(),dependency.content());
-        }
+        if(!a.dependencies().equals(hashes(dependencies(history,type))))throw blocked();
         approved(history,type,content);
         return a;
     }
@@ -125,6 +106,20 @@ public final class BpmnProductEvidence {
                 approved="APPROVE".equals(string(w.result(),"decision"));
         }
         if(!passed||!approved)throw blocked();
+        requireCurrentCommit(history,pr,sha);
+    }
+    private void requireCurrentCommit(List<Work> history,String pr,String sha){
+        Work latest=history.stream().filter(w->done(w)&&"git.pr.upsert".equals(w.operation())).reduce((a,b)->b).orElseThrow(BpmnProductEvidence::blocked);
+        if(!pr.equals(string(latest.result(),"prRef"))||!sha.equals(string(latest.result(),"headSha")))throw blocked();
+        Work commit=history.stream().filter(w->done(w)&&"git.commit".equals(w.operation())).reduce((a,b)->b).orElseThrow(BpmnProductEvidence::blocked);
+        if(!sha.equals(string(commit.result(),"headSha")))throw blocked();
+        Map<String,Accepted> accepted=accepted(history);
+        for(String type:List.of("code","automated-tests")){
+            Accepted value=accepted.get(type);if(value==null)throw blocked();
+            requireAccepted(history,type,value.content());
+            String field="code".equals(type)?"codeSha256":"testsSha256";
+            if(!value.sha256().equals(meta(commit).path(field).asText()))throw blocked();
+        }
     }
     public void completeProduct(List<Work> history){
         Map<String,Accepted> all=accepted(history);

@@ -20,7 +20,14 @@ public final class BpmnProductService {
     public static final String PROFILE="PRODUCT_SYNTHETIC_V1";
     public record Config(String scope,String teamId,String projectId,String service,String query,String modelRevision,String modelSha256,
                          String sandboxImageId,KaneoTaskExecutor.Config kaneo,BpmnGitHubExecutor.Config github,Map<String,String> humans,
-                         String admissionPolicySha256,boolean automaticDispatch){}
+                         String admissionPolicySha256,boolean automaticDispatch,Map<String,ModelPin> modelPins){}
+    public record ModelPin(String profile,String revision,String sha256){
+        public ModelPin{
+            Input.identifier(profile);
+            if(revision==null||!revision.matches("[A-Za-z0-9._-]{1,128}")||sha256==null||!sha256.matches("[a-f0-9]{64}"))
+                throw new IllegalArgumentException("Invalid model pin");
+        }
+    }
     public record Context(UUID run,UUID operation,String team,String story,String creator,Node node,Map<String,Object> input,List<Work> history){}
     public record Result(Map<String,Object> outputs,Map<String,Object> evidence,boolean waiting){
         public Result{outputs=Map.copyOf(outputs);evidence=Map.copyOf(evidence);}
@@ -29,6 +36,7 @@ public final class BpmnProductService {
     private final BpmnArtifactVerifier verifier;private final KaneoTaskExecutor tracker;
     private final BpmnGitHubExecutor git;private final BpmnSandboxExecutor sandbox;private final KaneoStoryProvider story;
     private final BpmnProductEvidence evidence;private final String admissionDigest;
+    private final Map<String,ModelPin> modelPins;
     public BpmnProductService(OrchestratorSettings settings,Access.Settings access,LocalJsonClient client,ObjectMapper mapper,KaneoStoryProvider story,
         @Value("${sdd.bpmn.product.config:}") String raw,@Value("${sdd.bpmn.product.kaneo-write-token:}") String kaneoToken,
         @Value("${sdd.bpmn.product.github-token:}") String gitToken,@Value("${sdd.bpmn.product.sandbox-token:}") String sandboxToken){
@@ -37,7 +45,6 @@ public final class BpmnProductService {
             config=mapper.readValue(raw,Config.class);
             if(!"demo".equals(config.scope())||!settings.scope().equals(config.scope())||!"calculator".equals(config.service())||
                 !config.teamId().equals(config.kaneo().teamId())||!config.projectId().equals(config.kaneo().projectId())||
-                !config.modelSha256().matches("[a-f0-9]{64}")||!config.modelRevision().matches("[A-Za-z0-9._-]{1,128}")||
                 !settings.validationPolicySha256().equals(config.admissionPolicySha256())||config.query().isBlank())throw new IllegalArgumentException();
             Map<String,Access.Client> identities=new HashMap<>();for(var a:access.clients())identities.put(a.id(),a);
             Set<String> distinct=new HashSet<>();
@@ -47,12 +54,38 @@ public final class BpmnProductService {
                     throw new IllegalArgumentException();
             }
             if(!config.humans().keySet().containsAll(Set.of("product","analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security")))throw new IllegalArgumentException();
-            admissionDigest=Workflow.hash(mapper.writeValueAsString(config));
+            var roles=new RoleRegistry(settings);
+            Map<String,ModelPin> pins=new TreeMap<>();
+            for(var row:roles.list()){
+                String role=row.get("role"),profile=row.get("profile");
+                ModelPin pin=config.modelPins()==null||config.modelPins().isEmpty()
+                    ?new ModelPin(profile,config.modelRevision(),config.modelSha256()):config.modelPins().get(role);
+                if(pin==null||!profile.equals(pin.profile()))throw new IllegalArgumentException("Model profile not pinned");
+                pins.put(role,pin);
+            }
+            if(config.modelPins()!=null&&!config.modelPins().isEmpty()&&!pins.keySet().equals(config.modelPins().keySet()))
+                throw new IllegalArgumentException("Unexpected model pin");
+            modelPins=Collections.unmodifiableMap(pins);
             String pom;
             try(var in=getClass().getResourceAsStream("/bpmn-product/pom.xml")){
                 if(in==null)throw new IllegalArgumentException();pom=new String(in.readNBytes(12001),StandardCharsets.UTF_8);
             }
-            agents=new BpmnAgentExecutor(settings,new RoleRegistry(settings),client,mapper);
+            var canonical=mapper.copy().enable(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+            com.fasterxml.jackson.databind.node.ObjectNode manifest=canonical.valueToTree(config);
+            var reviewers=((com.fasterxml.jackson.databind.node.ObjectNode)manifest.get("github")).putArray("reviewers");
+            config.github().reviewers().stream().sorted().forEach(reviewers::add);
+            manifest.set("modelPins",canonical.valueToTree(modelPins));
+            manifest.set("roleContracts",canonical.valueToTree(roles.list()));
+            manifest.put("teamContractSha256",Workflow.hash(roles.teamContract()));
+            manifest.put("artifactControlsSha256",BpmnArtifactPolicy.current().digest());
+            manifest.put("buildPolicySha256",Workflow.hash(pom));
+            manifest.put("knowledgeEndpoint",settings.knowledgeEndpoint()).put("gatewayEndpoint",settings.gatewayEndpoint())
+                .put("toolEndpoint",settings.toolEndpoint()).put("searchMode",settings.searchMode())
+                .put("maxOutputTokens",settings.maxOutputTokens()).put("timeoutSeconds",settings.timeoutSeconds());
+            var contracts=manifest.putObject("artifactInstructions");
+            BpmnProductOperations.artifactTypes().stream().sorted().forEach(t->contracts.put(t,Workflow.hash(ArtifactValidation.instructionForType(t))));
+            admissionDigest=Workflow.hash(canonical.writeValueAsString(manifest));
+            agents=new BpmnAgentExecutor(settings,roles,client,mapper);
             verifier=new BpmnArtifactVerifier(settings,client,mapper);
             tracker=new KaneoTaskExecutor(client,mapper,config.kaneo(),kaneoToken);
             git=new BpmnGitHubExecutor(config.github(),gitToken,mapper,pom);
@@ -81,7 +114,34 @@ public final class BpmnProductService {
     private static Result result(Map<String,Object> output,Map<String,Object> evidence){return new Result(output,evidence,false);}
     private static Result result(Map<String,Object> output){return result(output,Map.of());}
     private Map<String,Object> artifactMeta(String type,String content,String role){return Map.of("artifactType",type,"artifactSha256",Workflow.hash(content),"role",role);}
-    private List<String> dependencyContent(List<Work> history,String type){return evidence.dependencies(history,type).values().stream().map(BpmnProductEvidence.Accepted::content).toList();}
+    private List<String> dependencyContent(List<Work> history,String type){
+        Set<String> direct=Set.copyOf(BpmnArtifactPolicy.current().rule(type).dependsOn());
+        List<String> result=new ArrayList<>();
+        for(var dependency:evidence.dependencies(history,type).values()){
+            if(direct.contains(dependency.type()))result.add(dependency.content());
+            else{
+                // Transitive context retains the traceability nodes, but not unrelated source files.
+                var original=json(dependency.content());
+                var summary=mapper.createObjectNode().put("stepId",dependency.type()).put("sha256",dependency.sha256())
+                    .put("title",original.path("title").asText()).put("summary",original.path("summary").asText()).put("projection","TRACEABILITY_ONLY");
+                summary.set("nodes",original.path("nodes"));
+                result.add(encode(summary));
+            }
+        }
+        return List.copyOf(result);
+    }
+    private Map<String,Object> factualEvidence(List<Work> history){
+        Map<String,Object> result=new LinkedHashMap<>();
+        for(Work w:history)if("COMPLETE".equals(w.state())){
+            switch(w.operation()){
+                case "git.pr.upsert"->{result.put("pullRequest",w.result());result.remove("sandbox");result.remove("prDecision");}
+                case "sandbox.test"->result.put("sandbox",w.result());
+                case "git.pr.await"->result.put("prDecision",w.result());
+                default->{}
+            }
+        }
+        return result;
+    }
     private BpmnArtifactProtection.Locks locks(List<Work> history,String type){
         BpmnArtifactProtection.Locks result=BpmnArtifactProtection.Locks.empty();
         for(Work w:history)if("COMPLETE".equals(w.state())&&"human.review".equals(w.operation())&&type.equals(evidence.type(w))){
@@ -136,8 +196,9 @@ public final class BpmnProductService {
             case "agent.execute","agent.rework":{
                 tracker.verifyTask(x.run(),value(in,"task"),n.role(),type);
                 UUID ctx=UUID.fromString(value(in,"context"));
-                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),config.modelRevision(),config.modelSha256());
-                Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());
+                ModelPin pin=modelPins.get(n.role());if(pin==null)throw blocked();
+                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),pin.revision(),pin.sha256(),factualEvidence(history));
+                Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());
                 return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
             }
             case "artifact.validate":{
@@ -168,7 +229,11 @@ public final class BpmnProductService {
                 return result(Map.of("taskRevision",(reconcile?tracker.reconcileRework(x.run(),x.operation(),value(in,"taskId"),value(in,"feedback"),revision):tracker.rework(x.run(),x.operation(),value(in,"taskId"),value(in,"feedback"),revision))));
             }
             case "git.checkout":{
-                if(!evidence.accepted(history).keySet().containsAll(Set.of("requirements","implementation-plan","architecture","architecture-model","api","test-plan","contract-tests")))throw blocked();
+                var accepted=evidence.accepted(history);
+                for(String required:Set.of("requirements","implementation-plan","architecture","architecture-model","api","test-plan","contract-tests")){
+                    var artifact=accepted.get(required);if(artifact==null)throw blocked();
+                    evidence.requireAccepted(history,required,artifact.content());
+                }
                 var checkout=reconcile?git.reconcileCheckout(x.run(),value(in,"baseSha")):git.checkout(x.run(),value(in,"baseSha"));
                 return result(Map.of("repoRef",checkout.repository(),"branch",checkout.branch(),"headSha",checkout.headSha()));
             }
