@@ -101,7 +101,7 @@ function routeOrthogonal(shapes,edges,clearance=12){
     for(let k=1;k<path.length;k++){const a=path[k-1],b=path[k];if(Math.abs(a-b)===1)uh[Math.min(a,b)]++;else if(Math.abs(a-b)===W)uv[Math.min(a,b)]++;}
     return points;
   }
-  for(const e of edges){const p=find(ports.get(e.id));if(p)routes[e.id]=p;else failed.push(e.id);}
+  for(const e of edges){const p=find(ports.get(e.id));if(p)Object.defineProperty(routes,e.id,{value:p,enumerable:true,configurable:true,writable:true});else failed.push(e.id);}
   return {routes,failed};
 }
 

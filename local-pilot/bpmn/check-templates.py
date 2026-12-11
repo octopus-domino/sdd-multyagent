@@ -2,6 +2,7 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import json
+import math
 
 ROOT=Path(__file__).resolve().parents[2]
 NS={"b":"http://www.omg.org/spec/BPMN/20100524/MODEL","di":"http://www.omg.org/spec/BPMN/20100524/DI"}
@@ -27,7 +28,42 @@ def check(path):
             if SDD+key in e.attrib:json.loads(e.attrib[SDD+key])
     if not root.findall("di:BPMNDiagram",NS):
         raise ValueError(f"{path.name}: missing visual coordinates")
-    print("PASS:",path.name,len(ids),"elements, draft only")
+    # DI geometry is independent of task/routing semantics. Verify actual authored waypoints.
+    b="{"+NS["b"]+"}"
+    di="{"+NS["di"]+"}"
+    dc="{http://www.omg.org/spec/DD/20100524/DC}"
+    waypoint="{http://www.omg.org/spec/DD/20100524/DI}waypoint"
+    by_id={e.get("id"):e for e in root.iter() if e.get("id")}
+    count=0
+    for plane in root.iter(di+"BPMNPlane"):
+        rects={}
+        for shape in plane.findall(di+"BPMNShape"):
+            key=shape.get("bpmnElement")
+            item=by_id.get(key)
+            if item is None:raise ValueError(f"{path.name}: unknown shape")
+            kind=item.tag.removeprefix(b)
+            if kind in {"lane","participant","group","process","collaboration"} or (kind=="subProcess" and shape.get("isExpanded")=="true"):continue
+            bounds=shape.find(dc+"Bounds")
+            if bounds is None:raise ValueError(f"{path.name}: missing bounds {key}")
+            x,y,w,h=(float(bounds.get(k)) for k in ("x","y","width","height"))
+            if not all(map(math.isfinite,(x,y,w,h))) or w<=0 or h<=0:raise ValueError(f"{path.name}: invalid bounds {key}")
+            rects[key]=(x,y,w,h)
+        for edge in plane.findall(di+"BPMNEdge"):
+            key=edge.get("bpmnElement")
+            item=by_id.get(key)
+            if item is None:raise ValueError(f"{path.name}: unknown edge")
+            source,target=item.get("sourceRef"),item.get("targetRef")
+            if source not in rects or target not in rects:continue
+            pts=[(float(p.get("x")),float(p.get("y"))) for p in edge.findall(waypoint)]
+            if len(pts)<2 or not all(math.isfinite(v) for p in pts for v in p):raise ValueError(f"{path.name}: invalid waypoints {key}")
+            for (ax,ay),(bx,by) in zip(pts,pts[1:]):
+                if ax!=bx and ay!=by:raise ValueError(f"{path.name}: diagonal edge {key}")
+                for rid,(x,y,w,h) in rects.items():
+                    if rid in (source,target):continue
+                    hit=(ax==bx and x<ax<x+w and max(ay,by)>y and min(ay,by)<y+h) or (ay==by and y<ay<y+h and max(ax,bx)>x and min(ax,bx)<x+w)
+                    if hit:raise ValueError(f"{path.name}: {key} intersects {rid}")
+            count+=1
+    print("PASS:",path.name,len(ids),"elements,",count,"orthogonal edges without block intersections; draft only")
 
 if __name__=="__main__":
     paths=sorted((ROOT/"architecture/bpmn").glob("*.bpmn"))
