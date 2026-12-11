@@ -541,15 +541,19 @@ public class BpmnProcessRuntime {
     /** Persist the claim before model invocation. No DB lock is held during the model request.
      * Consultation never writes BPMN variables, decisions, or engineering artifacts. */
     public Consultation consult(Access.Identity actor,String team,UUID id,String task,String hash,UUID requestId,String question){
+        return consult(actor,team,id,task,hash,requestId,question,"",false);
+    }
+    public Consultation consult(Access.Identity actor,String team,UUID id,String task,String hash,UUID requestId,String question,String targetRole,boolean teamDiscussion){
         if(question==null||question.isBlank()||question.length()>1500)throw ApiError.invalid("bpmn-consultation-question");
         Input.rejectKeyMaterial(question);
         var call=scoped(actor,team,()->{
             lockTeam(actor,team);
             var ctx=consultationContext(actor,team,id,task,hash);
+            String recipient=BpmnTeamDiscussion.recipient(ctx.node().role(),targetRole,teamDiscussion);
             var rows=consultationRows(actor,team,id,task,hash);
             var existing=rows.stream().filter(r->r.id().equals(requestId)).findFirst();
             if(existing.isPresent()){
-                if(!existing.get().question().equals(question))throw conflict();
+                if(!existing.get().question().equals(question)||!existing.get().role().equals(recipient))throw conflict();
                 return new ConsultationCall(ctx,existing.get(),List.of());
             }
             jdbc.update("""
@@ -562,18 +566,18 @@ public class BpmnProcessRuntime {
             int inserted=jdbc.update("""
                 INSERT INTO orchestration.bpmn_consultation(scope,team_id,instance_id,task_id,id,actor,role,input_sha256,artifact_sha256,question,state)
                 VALUES(?,?,?,?,?,?,?,?,?,?,'CLAIMED') ON CONFLICT DO NOTHING
-                """,actor.scope(),team,id,task,requestId,actor.id(),ctx.node().role(),hash,Workflow.hash((String)ctx.input().get("artifact")),question);
+                """,actor.scope(),team,id,task,requestId,actor.id(),recipient,hash,Workflow.hash((String)ctx.input().get("artifact")),question);
             if(inserted!=1)throw conflict();
-            var completed=rows.stream().filter(r->"COMPLETE".equals(r.state())).toList();
-            List<Map<String,Object>> messages=completed.subList(Math.max(0,completed.size()-2),completed.size()).stream()
-                .map(r->Map.<String,Object>of("kind","PREVIOUS_CONSULTATION","question",r.question(),"answer",r.answer())).toList();
+            var messages=BpmnTeamDiscussion.context(rows,question,recipient,teamDiscussion);
             return new ConsultationCall(ctx,null,messages);
         });
         if(call.existing()!=null)return call.existing();
         try{
-            var answer=product.consult(call.context(),actor,question,call.conversation());
+            String recipient=BpmnTeamDiscussion.recipient(call.context().node().role(),targetRole,teamDiscussion);
+            var answer=product.consult(call.context(),actor,question,call.conversation(),recipient,teamDiscussion);
             Map<String,Object> meta=Map.of("modelRevision",answer.modelRevision(),"modelSha256",answer.modelSha256(),
-                "roleSha256",answer.roleSha256(),"contextId",answer.contextId().toString(),"responseSha256",answer.sha256(),"inference",answer.inference());
+                "roleSha256",answer.roleSha256(),"contextId",answer.contextId().toString(),"responseSha256",answer.sha256(),"inference",answer.inference(),
+                "mode",teamDiscussion?"TEAM_DISCUSSION":"CONSULTATION","inputConsultationIds",call.conversation().stream().map(r->r.get("id")).filter(Objects::nonNull).toList());
             return scoped(actor,team,()->{
                 lockTeam(actor,team);
                 int changed=jdbc.update("""

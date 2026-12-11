@@ -109,9 +109,10 @@ public class BpmnRuntimeController {
     }
     @PostMapping("/instances/{id}/work/{taskId}/consultations")
     public BpmnProcessRuntime.Consultation consult(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
-        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"id","inputSha256","question");
+        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"id","inputSha256","question","targetRole","teamDiscussion");
+        if(b.has("teamDiscussion")&&!b.path("teamDiscussion").isBoolean())throw ApiError.invalid("bpmn-consultation-mode");
         return runtime.consult(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),
-            uuid(Input.text(b,"id",36)),Input.text(b,"question",1500));
+            uuid(Input.text(b,"id",36)),Input.text(b,"question",1500),optional(b,"targetRole",32),b.path("teamDiscussion").asBoolean(false));
     }
     @PostMapping("/instances/{id}/migration/prepare")
     public BpmnProcessRuntime.MigrationPreview prepareMigration(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){

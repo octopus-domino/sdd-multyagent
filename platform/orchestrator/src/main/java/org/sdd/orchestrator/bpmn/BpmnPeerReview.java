@@ -66,6 +66,25 @@ public final class BpmnPeerReview {
         if(!reviews.keySet().equals(ROLES))throw ApiError.invalid("bpmn-peer-review-required");
         return reviews;
     }
+    /** Actual prior agent messages. No synthetic conversation; no revision is silently substituted. */
+    public static List<Map<String,Object>> exchange(ObjectMapper mapper,BpmnProductEvidence evidence,List<Work> history,String material,String role){
+        var rows=new ArrayList<Map<String,Object>>();
+        var current=latest(mapper,evidence,history,material);
+        if("qa".equals(role)&&current.containsKey("architect")){
+            Work w=current.get("architect");
+            rows.add(Map.of("kind","CURRENT_PEER_OPINION","taskId",w.taskId(),"role","architect","opinion",w.result().get("opinion")));
+        }
+        Work producer=history.get(evidence.currentIndex(history,"requirements",material));
+        if("agent.integrate".equals(producer.operation())&&producer.inputs().get("artifact") instanceof String before&&!before.equals(material)){
+            var prior=latest(mapper,evidence,history.subList(0,history.indexOf(producer)),before);
+            Work w=prior.get(role);
+            if(w!=null)rows.add(Map.of("kind","PREVIOUS_REVISION_OPINION","taskId",w.taskId(),"role",role,"opinion",w.result().get("opinion")));
+            rows.add(Map.of("kind","ANALYST_INTEGRATION","taskId",producer.taskId(),"role","analyst",
+                "baseSha256",Workflow.hash(before),"newSha256",Workflow.hash(material),
+                "changes",evidence.meta(producer).path("inference").path("changedTargets")));
+        }
+        return List.copyOf(rows);
+    }
     /** One integration at most following each initial generation or ordinary model rework.
      * Human edits and already integrated revisions are advisory only, never silently rewritten. */
     public static boolean mayIntegrate(Work producer,BpmnProductEvidence evidence){

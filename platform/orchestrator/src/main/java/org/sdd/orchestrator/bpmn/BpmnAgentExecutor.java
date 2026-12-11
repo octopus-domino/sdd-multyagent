@@ -56,7 +56,8 @@ public final class BpmnAgentExecutor {
         data.set("knowledgeCandidates",context.items());data.set("artifact",BpmnReviewFeedback.parse(mapper,material));
         boolean consult=question!=null&&!question.isBlank();
         if(!consult&&!BpmnPeerReview.ROLES.contains(roleKey))throw ApiError.invalid("bpmn-peer-review-invalid");
-        if(consult){data.put("question",question);data.set("conversation",mapper.valueToTree(conversation));}
+        if(consult)data.put("question",question);
+        if(!conversation.isEmpty())data.set("conversation",mapper.valueToTree(conversation));
         var body=mapper.createObjectNode().put("model",role.profile()).put("max_tokens",Math.min(settings.maxOutputTokens(),3072)).put("stream",false);
         var messages=body.putArray("messages");
         String instruction=consult?"""
@@ -65,6 +66,7 @@ public final class BpmnAgentExecutor {
             Указывай ID пунктов, обоснование, альтернативы и неопределённость. Не выдумывай факты и проверки.
             Ответ на русском, обычный текст, до 3000 символов. Не возвращай весь документ.
             """:BpmnPeerReview.instruction(roleKey);
+        if(!conversation.isEmpty())instruction+="\nУчитывай реальные сообщения коллег в conversation. При командном обсуждении отвечай на доводы предыдущих ролей, явно отмечай согласие, возражения и нерешённые вопросы. Аналитик завершает обсуждение синтезом, а не утверждает ТЗ. При заключении сохраняй требуемый JSON; замечания прошлой редакции не считай автоматически актуальными.";
         messages.addObject().put("role","system").put("content",roles.teamContract()+"\n"+role.contract()+"\n"+instruction);
         messages.addObject().put("role","user").put("content",data.toString());
         String request=body.toString();

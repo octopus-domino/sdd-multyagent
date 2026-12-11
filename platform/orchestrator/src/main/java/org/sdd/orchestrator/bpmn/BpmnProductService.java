@@ -207,21 +207,24 @@ public final class BpmnProductService {
         return Map.of("modelProfile",modelPins.get(role).profile(),"modelRevision",candidate.modelRevision(),"modelSha256",candidate.modelSha256(),
             "roleSha256",candidate.roleSha256(),"contextId",candidate.contextId().toString(),"inference",candidate.inference());
     }
-    public BpmnAgentExecutor.Candidate consult(Context x,Access.Identity actor,String question,List<Map<String,Object>> conversation){
+    public BpmnAgentExecutor.Candidate consult(Context x,Access.Identity actor,String question,List<Map<String,Object>> conversation,String recipient,boolean teamDiscussion){
         Node n=x.node();String role=n.role();
         if(n.kind()!=Kind.HUMAN||!Set.of("human.review","human.decide").contains(n.operationKey())||
             !"requirements".equals(n.settings().get("artifactType"))||!actor.id().equals(config.humans().get(role))||
             !Set.of("analyst","architect","qa").contains(role))throw new ApiError(HttpStatus.FORBIDDEN,"forbidden");
         actor.require("approve:"+role);
         String material=value(x.input(),"artifact");evidence.currentIndex(x.history(),"requirements",material);
-        var ctx=reviewContext(x.history());var pin=modelPins.get(role);
+        var ctx=reviewContext(x.history());
+        recipient=BpmnTeamDiscussion.recipient(role,recipient,teamDiscussion);
+        var pin=modelPins.get(recipient);
         if(pin==null)throw blocked();
         var contextRows=new ArrayList<Map<String,Object>>();
         var opinions=BpmnPeerReview.latest(mapper,evidence,x.history(),material);
-        for(var e:opinions.entrySet())if("analyst".equals(role)||role.equals(e.getKey()))
+        for(var e:opinions.entrySet())if(teamDiscussion||"analyst".equals(recipient)||recipient.equals(e.getKey()))
             contextRows.add(Map.of("kind","EXACT_REVISION_OPINION","role",e.getKey(),"opinion",e.getValue().result().get("opinion")));
         contextRows.addAll(conversation);
-        return agents.advise(role,x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),question,contextRows);
+        if(teamDiscussion)contextRows.add(Map.of("kind","TEAM_DISCUSSION","recipient",recipient));
+        return agents.advise(recipient,x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),question,contextRows);
     }
     public Result dispatch(Context x){return execute(x,false);}
     /** Only independent readback or side-effect-free computation; never issues a second mutation. */
@@ -283,9 +286,11 @@ public final class BpmnProductService {
                         return result(Map.of("opinion",prior.result().get("opinion")),meta);
                     }
                 }
-                var answer=agents.advise(n.role(),x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),"",List.of());
+                var exchange=BpmnPeerReview.exchange(mapper,evidence,history,material,n.role());
+                var answer=agents.advise(n.role(),x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),"",exchange);
                 Map<String,Object> meta=new LinkedHashMap<>(artifactMeta("requirements",material,n.role()));
                 meta.putAll(inferenceMeta(answer,n.role()));meta.put("opinionSha256",answer.sha256());
+                meta.put("receivedOpinionTaskIds",exchange.stream().map(row->row.get("taskId")).filter(Objects::nonNull).distinct().toList());
                 return result(Map.of("opinion",answer.content()),meta);
             }
             case "review.plan":{
