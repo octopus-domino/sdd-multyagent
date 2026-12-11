@@ -69,6 +69,27 @@ class BpmnHumanEditTest {
         h.add(row("new-validation","artifact.validate","",Map.of("artifact",after),Map.of("verdict","PASS"),meta("",after)));
         assertEquals("ARCHITECT",planner.plan(h,"requirements",after,scopes).nextRole());
     }
+    @Test void explicitAmendmentApprovalIsEffectiveOnlyAfterExactAppliedRevisionAndPass(){
+        var proposal=BpmnHumanEdit.prepare(mapper,base,after,"architect","architect-reviewer","Clarify",BpmnArtifactProtection.Locks.empty());
+        var h=history(proposal);
+        var planner=new BpmnReviewPlan(mapper,evidence);
+        var scopes=BpmnReviewPlan.scopes("analyst=ALL;architect=ALL;qa=ALL;product=ALL","requirements");
+        Work source=h.removeLast();
+        var meta=new LinkedHashMap<String,Object>(meta("architect",base));
+        meta.put("approvalScope","ALL");meta.put("humanEditProposal",proposal);
+        meta.put("humanEditApprovalIntent",true);meta.put("humanEditApproval",planner.decisionMeta(h,"requirements",after,"ALL"));
+        h.add(row(source.taskId(),"human.decide","architect",source.inputs(),Map.of("decision","REWORK","feedback",BpmnHumanEdit.reference(mapper,proposal)),meta));
+        var m=meta("architect",after);m.put("humanEditApplied",true);m.put("executionMode","EXACT_HUMAN_EDIT_NO_MODEL");
+        m.put("humanEditSourceTaskId",source.taskId());m.put("humanEditAuthor","architect-reviewer");m.put("humanEditBaseSha256",proposal.baseSha256());
+        h.add(row("applied","agent.rework","architect",Map.of("previousRevision",base),Map.of("artifact",after),m));
+        assertThrows(ApiError.class,()->planner.plan(h,"requirements",after,scopes));
+        h.add(row("pass","artifact.validate","",Map.of("artifact",after),Map.of("verdict","PASS"),meta("",after)));
+        var plan=planner.plan(h,"requirements",after,scopes);
+        assertEquals("ANALYST",plan.nextRole());
+        assertEquals("APPROVED",plan.roles().stream().filter(r->r.role().equals("architect")).findFirst().orElseThrow().state());
+        h.removeLast();h.add(row("fail","artifact.validate","",Map.of("artifact",after),Map.of("verdict","FAIL"),meta("",after)));
+        assertThrows(ApiError.class,()->planner.plan(h,"requirements",after,scopes));
+    }
     @Test void canAddNewRequirementAndCriterionWithoutChangingExistingIds()throws Exception{
         var doc=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(base);
         var nodes=(com.fasterxml.jackson.databind.node.ArrayNode)doc.path("nodes");

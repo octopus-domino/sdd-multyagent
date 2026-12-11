@@ -110,6 +110,54 @@ public final class BpmnReviewPlan {
         }catch(ApiError invalid){return false;}
         return false;
     }
+    /** A reviewer explicitly approved their proposed new bytes. The engine's REWORK output only routes
+     * those bytes through the deterministic apply and independent validation. No approval on failed/unapplied edits. */
+    private String checkedHumanAmendment(List<Work> history,int index,String type,String scope){
+        Work source=history.get(index);var meta=evidence.meta(source);
+        if(!"human.decide".equals(source.operation())||!"HUMAN".equals(source.kind())||
+            !"REWORK".equals(value(source.result(),"decision"))||!meta.path("humanEditApprovalIntent").asBoolean(false)||
+            source.actor()==null||!source.actor().equals(source.assignee()))return "";
+        BpmnHumanEdit.Proposal proposal;
+        try{proposal=mapper.treeToValue(meta.path("humanEditProposal"),BpmnHumanEdit.Proposal.class);}
+        catch(Exception rejected){return "";}
+        if(proposal==null||!source.actor().equals(proposal.actor())||!meta.path("role").asText().equals(proposal.role())||
+            !Workflow.hash(value(source.inputs(),"artifact")).equals(proposal.baseSha256())||
+            !Workflow.hash(proposal.artifact()).equals(proposal.artifactSha256())||
+            !type.equals(evidence.artifactType(proposal.artifact()))||
+            !BpmnHumanEdit.reference(mapper,proposal).equals(value(source.result(),"feedback"))||
+            !scope.equals(meta.path("humanEditApproval").path("approvalScope").asText()))return "";
+        try{
+            evidence.validation(history.subList(0,index),type,value(source.inputs(),"artifact"));
+            Work applied=null;
+            for(int j=index+1;j<history.size();j++){
+                Work next=history.get(j);
+                if(!done(next)||!type.equals(evidence.type(next)))continue;
+                if(PRODUCERS.contains(next.operation())){
+                    if(applied!=null)break;
+                    var m=evidence.meta(next);
+                    if(!"agent.rework".equals(next.operation())||!m.path("humanEditApplied").asBoolean(false)||
+                        !"EXACT_HUMAN_EDIT_NO_MODEL".equals(m.path("executionMode").asText())||
+                        !source.taskId().equals(m.path("humanEditSourceTaskId").asText())||
+                        !source.actor().equals(m.path("humanEditAuthor").asText())||
+                        !proposal.baseSha256().equals(m.path("humanEditBaseSha256").asText())||
+                        !proposal.artifactSha256().equals(m.path("artifactSha256").asText())||
+                        !proposal.artifact().equals(value(next.result(),"artifact"))||
+                        !value(source.inputs(),"artifact").equals(value(next.inputs(),"previousRevision")))return "";
+                    applied=next;
+                }else if(applied!=null&&"artifact.validate".equals(next.operation())){
+                    if(!"PASS".equals(value(next.result(),"verdict"))||!proposal.artifact().equals(value(next.inputs(),"artifact")))return "";
+                    evidence.validation(history.subList(0,j+1),type,proposal.artifact());
+                    var approval=meta.path("humanEditApproval");
+                    var deps=evidence.dependencies(history.subList(0,j+1),type);
+                    if(!mapper.valueToTree(evidence.hashes(deps)).equals(approval.path("approvalDependencyHashes"))||
+                        !mapper.valueToTree(evidence.revisions(deps)).equals(approval.path("approvalDependencyRevisions"))||
+                        !mapper.valueToTree(parts(proposal.artifact(),scope)).equals(approval.path("approvalParts")))return "";
+                    return proposal.artifact();
+                }
+            }
+        }catch(ApiError rejected){return "";}
+        return "";
+    }
     /** Journal names the exact legacy review, not a generic permission to reuse legacy decisions. */
     private boolean legacyAnalystDecision(List<Work> history,Work decision,int index,String material,String reviewId){
         Work review=history.get(evidence.currentIndex(history,"requirements",material));
@@ -159,12 +207,15 @@ public final class BpmnReviewPlan {
             if(index!=null){
                 Work w=history.get(index);var meta=evidence.meta(w);
                 String previous="human.review".equals(w.operation())?value(w.result(),"artifact"):value(w.inputs(),"artifact");
-                if("APPROVE".equals(value(w.result(),"decision"))&&!previous.isEmpty()&&scope.equals(meta.path("approvalScope").asText())&&
-                    Workflow.hash(previous).equals(meta.path("artifactSha256").asText())&&
-                    hashes.equals(meta.path("approvalDependencyHashes"))&&revisions.equals(meta.path("approvalDependencyRevisions"))&&
-                    checkedDecision(history,index,type,previous)){
+                String amended=checkedHumanAmendment(history,index,type,scope);
+                JsonNode approval=amended.isEmpty()?meta:meta.path("humanEditApproval");
+                if(!amended.isEmpty())previous=amended;
+                if((!amended.isEmpty()||"APPROVE".equals(value(w.result(),"decision"))&&!previous.isEmpty()&&
+                    Workflow.hash(previous).equals(meta.path("artifactSha256").asText())&&checkedDecision(history,index,type,previous))&&
+                    scope.equals(approval.path("approvalScope").asText())&&
+                    hashes.equals(approval.path("approvalDependencyHashes"))&&revisions.equals(approval.path("approvalDependencyRevisions"))){
                     Map<String,String> prior=parts(previous,scope);
-                    if(!mapper.valueToTree(prior).equals(meta.path("approvalParts"))||w.actor()==null||w.actor().isBlank())throw invalid();
+                    if(!mapper.valueToTree(prior).equals(approval.path("approvalParts"))||w.actor()==null||w.actor().isBlank())throw invalid();
                     source=w.taskId();actor=w.actor();
                     pending.clear();
                     for(var part:current.entrySet()){

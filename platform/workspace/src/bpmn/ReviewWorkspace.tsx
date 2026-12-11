@@ -41,8 +41,8 @@ export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;ow
  const discard=()=>{if(!changed||window.confirm("Отменить только несохранённые правки? Замечания останутся.")){setDraft(raw);setExpanded([]);setNote("");}};
  const submitEdits=()=>{
   if(!changed||issue||hasRemarks||busy)return;
-  if(window.confirm(owner?"Сохранить новую редакцию и согласовать свою область после автоматической проверки?":"Сохранить точные правки как предложение новой редакции и направить её на автоматическую проверку?")){
-   onSubmit(draft,owner?"APPROVE":"REWORK",owner?"":note);
+  if(window.confirm("Сохранить точные правки и согласовать новую редакцию в своей области при успешной автоматической проверке? При ошибке проверки согласование не засчитывается.")){
+   onSubmit(draft,"APPROVE",owner?"":note);
   }
  };
  const submitDecision=(decision:"APPROVE"|"REWORK"|"REJECT")=>{
@@ -78,7 +78,7 @@ export function ReviewWorkspace({raw,owner,canEdit,busy,onSubmit}:{raw:string;ow
   <div className="review-toolbar">
    <button className="primary" disabled={busy||changed||hasRemarks} onClick={()=>submitDecision("APPROVE")}>Согласовать без изменений</button>
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REWORK")}>Направить замечания</button>
-   <button className="primary" disabled={busy||!canEdit||!changed||!!issue||hasRemarks} onClick={submitEdits}>{owner?"Сохранить и согласовать":"Сохранить правки и отправить на проверку"}</button>
+   <button className="primary" disabled={busy||!canEdit||!changed||!!issue||hasRemarks} onClick={submitEdits}>Сохранить и согласовать после проверки</button>
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REJECT")}>Отклонить</button>
   </div>
   {canEdit&&addButton("review-add")}

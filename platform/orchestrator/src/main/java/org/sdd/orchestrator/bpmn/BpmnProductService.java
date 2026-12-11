@@ -374,7 +374,7 @@ public final class BpmnProductService {
             // Only the v2 scoped artifact decision can submit an exact human-authored amendment.
             // It is a return for revalidation, not APPROVE on the old or the unvalidated new material.
             String scope=n.settings().getOrDefault("approvalScope","");
-            if(!"REWORK".equals(decision)||scope.isBlank()||feedback.length()>1000||
+            if(!Set.of("APPROVE","REWORK").contains(decision)||scope.isBlank()||feedback.length()>1000||
                 feedback.stripLeading().startsWith("{\"schemaVersion\":\"sdd-review-1\""))
                 throw ApiError.invalid("bpmn-human-edit-requires-rework");
             evidence.validation(history,type,before);
@@ -382,6 +382,12 @@ public final class BpmnProductService {
             Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,before,n.role()));
             meta.putAll(new BpmnReviewPlan(mapper,evidence).decisionMeta(history,type,before,scope));
             meta.put("humanEditProposal",proposal);
+            // The graph uses REWORK to apply and validate the material. This is NOT a second human decision:
+            // an explicit APPROVE of the edited document becomes effective only after exact readback and PASS.
+            if("APPROVE".equals(decision)){
+                meta.put("humanEditApprovalIntent",true);
+                meta.put("humanEditApproval",new BpmnReviewPlan(mapper,evidence).decisionMeta(history,type,proposal.artifact(),scope));
+            }
             return result(Map.of("decision","REWORK","feedback",BpmnHumanEdit.reference(mapper,proposal)),meta);
         }
         if(!"APPROVE".equals(decision)&&feedback.isBlank())throw ApiError.invalid("bpmn-human-decision");
