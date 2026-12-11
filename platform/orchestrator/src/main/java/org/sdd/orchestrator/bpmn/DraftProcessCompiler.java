@@ -44,13 +44,16 @@ public final class DraftProcessCompiler {
         catalog=Map.copyOf(entries);
     }
     public Compiled compile(String xml,String processKey,Map<String,String> assignments) {
-        return compile(xml,processKey,assignments,false);
+        return compile(xml,processKey,assignments,false,false);
     }
     /** Native persistent wait states instead of a synchronous network delegate. */
     public Compiled compileQueued(String xml,String processKey,Map<String,String> assignments) {
-        return compile(xml,processKey,assignments,true);
+        return compile(xml,processKey,assignments,true,false);
     }
-    private Compiled compile(String xml,String processKey,Map<String,String> assignments,boolean queued) {
+    public Compiled compileProduct(String xml,String processKey,Map<String,String> assignments){
+        return compile(xml,processKey,assignments,true,true);
+    }
+    private Compiled compile(String xml,String processKey,Map<String,String> assignments,boolean queued,boolean product) {
         if(xml==null||xml.length()>(queued?1500000:240000)||!processKey.matches("[A-Za-z][A-Za-z0-9_]{0,80}"))
             throw new IllegalArgumentException("invalid model size or key");
         try {
@@ -118,7 +121,13 @@ public final class DraftProcessCompiler {
                     // Prototype supports no connection-specific parameters or real external effects.
                     require(in.getAttributeNS(SDD,"connectionRef").isBlank(),"connection not admitted");
                     String settings=in.getAttributeNS(SDD,"settings");
-                    require(settings.isBlank()||mapper.readTree(settings).isObject()&&mapper.readTree(settings).isEmpty(),"provider settings not admitted");
+                    Map<String,String> parameters=new LinkedHashMap<>();
+                    if(!settings.isBlank()){
+                        JsonNode rawSettings=mapper.readTree(settings);
+                        require(rawSettings.isObject()&&rawSettings.size()<=16,"provider settings");
+                        rawSettings.fields().forEachRemaining(entry->{require(entry.getValue().isTextual()&&entry.getValue().asText().length()<=300,"provider parameter");parameters.put(entry.getKey(),entry.getValue().asText());});
+                    }
+                    require(product||parameters.isEmpty(),"provider settings not admitted");
                     require(inputs.keySet().equals(d.inputs())&&outputs.keySet().equals(d.outputs()),"port contract");
                     require(kind==Kind.SERVICE||ROLES.contains(role),"role");
                     if(kind==Kind.HUMAN){
@@ -127,7 +136,10 @@ public final class DraftProcessCompiler {
                         e.setAttributeNS(FLOWABLE,"flowable:assignee",actor);
                     }else if(queued)e.setAttributeNS(FLOWABLE,"flowable:assignee","sdd-bpmn-worker");
                     else e.setAttributeNS(FLOWABLE,"flowable:delegateExpression","${sddOperation}");
-                    bindings.put(id,new Node(id,kind,role,key,rev,inputs,outputs));
+                    String binding=in.getAttributeNS(SDD,"taskBinding");
+                    Node node=new Node(id,kind,role,key,rev,inputs,outputs,in.getAttributeNS(SDD,"instruction"),parameters,binding.isBlank()?"EXISTING":binding);
+                    if(product)BpmnProductOperations.validateSettings(node);
+                    bindings.put(id,node);
                 }
             }
             Set<String> nodeIds=new HashSet<>(activities.keySet());for(Element in:flows)nodeIds.remove(in.getAttribute("id"));

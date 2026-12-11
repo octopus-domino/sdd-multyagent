@@ -40,7 +40,11 @@ public final class ArtifactValidation {
     }
 
     /** Машинный контракт для роли. Схема и правила исполнения находятся вне модели. */
-    public static String instruction(Workflow.Step step) {
+    public static String instruction(Workflow.Step step) {return instructionForType(step.id());}
+
+    /** Artifact format contract, not an execution route. */
+    public static String instructionForType(String type) {
+        if(!KINDS.containsKey(type))throw new IllegalArgumentException("Unknown artifact type");
         return """
             Верни только JSON-объект, без Markdown-ограждений, с полями:
             schemaVersion:"1.0", stepId:"%s", title, summary, nodes, files, apiChange.
@@ -75,7 +79,7 @@ public final class ArtifactValidation {
             Для всех остальных шагов apiChange NONE. Не создавай файлы иных шагов.
             Код: src/main/java/...java; автотесты: src/test/java/...java; поставка: deploy/...sh.
             Ссылайся на уже созданные узлы, не меняй их ID или содержание. Не добавляй статус PASS, правила или базовый API.
-            """.formatted(step.id(),KINDS.get(step.id()));
+            """.formatted(type,KINDS.get(type));
     }
 
     /** Формирует пакет из ранее принятых результатов и одного нового кандидата. */
@@ -178,7 +182,7 @@ public final class ArtifactValidation {
     }
 
     /** A cumulative graph receipt is not a substitute for the artifact's own tools. */
-    static boolean requiredChecks(String step,List<Workflow.ValidationCheck> checks) {
+    public static boolean requiredChecks(String step,List<Workflow.ValidationCheck> checks) {
         java.util.function.Predicate<String> pass=id->checks.stream().anyMatch(c->id.equals(c.ruleId())&&"PASS".equals(c.status()));
         java.util.function.Predicate<String> na=id->checks.stream().anyMatch(c->id.equals(c.ruleId())&&"NOT_APPLICABLE".equals(c.status()));
         if(!pass.test("TRC-GRAPH")||!pass.test("TRC-SPHINX"))return false;

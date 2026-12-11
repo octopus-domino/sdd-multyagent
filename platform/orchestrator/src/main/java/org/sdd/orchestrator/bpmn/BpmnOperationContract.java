@@ -15,8 +15,12 @@ public final class BpmnOperationContract {
         }
     }
     public record Node(String activityId,Kind kind,String role,String operationKey,int operationRevision,
-                       Map<String,String> inputs,Map<String,String> outputs) {
-        public Node {inputs=Map.copyOf(inputs);outputs=Map.copyOf(outputs);}
+                       Map<String,String> inputs,Map<String,String> outputs,String instruction,Map<String,String> settings,String taskBinding) {
+        public Node {inputs=Map.copyOf(inputs);outputs=Map.copyOf(outputs);instruction=instruction==null?"":instruction;
+            settings=settings==null?Map.of():Map.copyOf(settings);taskBinding=taskBinding==null?"EXISTING":taskBinding;}
+        public Node(String activityId,Kind kind,String role,String operationKey,int operationRevision,Map<String,String> inputs,Map<String,String> outputs){
+            this(activityId,kind,role,operationKey,operationRevision,inputs,outputs,"",Map.of(),"EXISTING");
+        }
     }
     public record Request(String processInstanceId,String executionId,Node node,Map<String,Object> inputs) {
         public Request {inputs=Map.copyOf(inputs);}
