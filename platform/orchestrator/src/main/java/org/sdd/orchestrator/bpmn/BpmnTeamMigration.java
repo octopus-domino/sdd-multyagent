@@ -1,0 +1,72 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.*;
+import org.sdd.orchestrator.Workflow;
+import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
+import org.sdd.orchestrator.bpmn.BpmnOperationContract.Node;
+import org.sdd.orchestrator.bpmn.BpmnOperationContract.Kind;
+import static org.sdd.orchestrator.bpmn.BpmnMigrationCheckpoint.blocked;
+
+/** Only an unclaimed, validated requirements human wait in the exact v2 package may enter v3. */
+public final class BpmnTeamMigration {
+    private BpmnTeamMigration(){}
+    public static BpmnMigrationCheckpoint.Proof check(ObjectMapper mapper,Map<String,Node> source,List<Work> history,
+            Map<String,Object> live,Map<String,String> humans,String legacyReview){
+        var pendingRows=history.stream().filter(w->Set.of("PENDING","CLAIMED","UNKNOWN").contains(w.state())).toList();
+        if(pendingRows.size()!=1)throw blocked("not-single-wait");
+        Work pending=pendingRows.getFirst();Node n=source.get(pending.activityId());
+        if(n==null||n.kind()!=Kind.HUMAN||!"PENDING".equals(pending.state())||pending.attempts()!=0||
+            !Set.of("human.review","human.decide").contains(n.operationKey())||!n.operationKey().equals(pending.operation())||
+            !"requirements".equals(n.settings().get("artifactType"))||!"ALL".equals(n.settings().get("approvalScope"))||
+            !Objects.equals(humans.get(n.role()),pending.assignee())||!pending.result().isEmpty()||
+            !pending.inputs().keySet().equals(Set.of("artifact")))throw blocked("checkpoint-not-supported");
+        if(!(pending.inputs().get("artifact") instanceof String material)||!material.equals(live.get(n.inputs().get("artifact"))))
+            throw blocked("input-mismatch");
+        BpmnProductEvidence evidence=new BpmnProductEvidence(mapper);
+        Work current=history.get(evidence.currentIndex(history,"requirements",material));
+        Work validation=evidence.validation(history,"requirements",material);
+        var receipt=evidence.meta(validation).path("receipt");
+        if(!"PASS".equals(receipt.path("status").asText())||!Workflow.hash(material).equals(receipt.path("artifactSha256").asText())||
+            !Objects.equals(validation.result().get("receipt"),receipt.path("receiptId").asText()))throw blocked("validation-not-proven");
+        Work review=legacyReview.isBlank()?current:history.stream().filter(w->w.taskId().equals(legacyReview)&&"COMPLETE".equals(w.state())).findFirst().orElseThrow(()->blocked("review-not-proven"));
+        String task="";
+        for(Work w:history)if("COMPLETE".equals(w.state())){
+            if(!Set.of("kaneo.story.read","knowledge.pin","kaneo.task.create","kaneo.task.rework","agent.execute","agent.rework","human.review","human.decide","artifact.validate","approval.plan").contains(w.operation()))
+                throw blocked("later-work-exists");
+            Node contract=source.get(w.activityId());
+            if(contract==null){
+                // Historical v1 redundant analyst approval, preserved by the prior migration.
+                if(legacyReview.isBlank()||!"human.decide".equals(w.operation())||!w.activityId().endsWith("_approve_analyst"))throw blocked("target-history-mapping");
+            }else if(!contract.operationKey().equals(w.operation())||
+                !Set.of("","requirements").contains(contract.settings().getOrDefault("artifactType","")))throw blocked("later-work-exists");
+            if("kaneo.task.create".equals(w.operation())){
+                if(!task.isEmpty()||!(w.result().get("taskId") instanceof String id)||id.isBlank())throw blocked("task-mismatch");
+                task=id;
+            }
+        }
+        if(task.isBlank())throw blocked("task-mismatch");
+        Map<String,Object> variables=new TreeMap<>();
+        live.forEach((key,value)->{
+            if(value instanceof String||value instanceof Boolean||value instanceof Integer||value instanceof Long)variables.put(key,value);
+            else throw blocked("variable-mismatch");
+        });
+        return new BpmnMigrationCheckpoint.Proof(pending,review,validation,Workflow.hash(material),task,Collections.unmodifiableMap(variables));
+    }
+    public static Node target(Map<String,Node> source,Map<String,Node> destination,BpmnMigrationCheckpoint.Proof proof){
+        // All old contracts must survive byte-for-byte, apart from the one explicitly extended approval-plan setting.
+        for(Node a:source.values()){
+            Node b=destination.get(a.activityId());
+            if(b==null||a.kind()!=b.kind()||!a.role().equals(b.role())||!a.operationKey().equals(b.operationKey())||
+                a.operationRevision()!=b.operationRevision()||!a.inputs().equals(b.inputs())||!a.outputs().equals(b.outputs())||
+                !a.taskBinding().equals(b.taskBinding())||!a.instruction().equals(b.instruction()))throw blocked("target-history-mapping");
+            Map<String,String> expected=new HashMap<>(a.settings());
+            if("approval.plan".equals(a.operationKey())&&"requirements".equals(expected.get("artifactType")))expected.put("teamReview","REQUIRED");
+            if(!expected.equals(b.settings()))throw blocked("target-history-mapping");
+        }
+        Node old=source.get(proof.pending().activityId());
+        var reviews=destination.values().stream().filter(n->"agent.review".equals(n.operationKey())&&"architect".equals(n.role())&&"requirements".equals(n.settings().get("artifactType"))).toList();
+        if(reviews.size()!=1||!reviews.getFirst().inputs().equals(old.inputs()))throw blocked("target-contract");
+        return reviews.getFirst();
+    }
+}

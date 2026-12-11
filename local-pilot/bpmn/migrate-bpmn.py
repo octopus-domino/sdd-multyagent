@@ -89,6 +89,17 @@ def main():
     validate(migration)
     if pg.sql(pg.DATABASE,"SELECT NOT has_table_privilege('orchestration_app','orchestration.bpmn_instance_migration','UPDATE') AND NOT has_table_privilege('orchestration_app','orchestration.bpmn_instance_migration','DELETE') AND has_column_privilege('orchestration_app','orchestration.bpmn_instance','publication_id','UPDATE') AND has_column_privilege('orchestration_app','orchestration.bpmn_work_order','activity_id','UPDATE');")!="t":
         raise RuntimeError("Incorrect migration journal grants")
+    consultation=("bpmn_consultation",)
+    if count(consultation)==0:
+        if not args.apply:raise RuntimeError("Missing BPMN team review migration. Use -ApplySchema explicitly.")
+        sql=(ROOT/"database"/"orchestrator"/"011-bpmn-team-review.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 011-bpmn-team-review.sql")
+    validate(consultation)
+    if pg.sql(pg.DATABASE,"SELECT count(*) FROM pg_constraint WHERE conrelid='orchestration.bpmn_instance_migration'::regclass AND conname='bpmn_migration_target_unique';")!="1":
+        raise RuntimeError("Missing migration target uniqueness")
+    if pg.sql(pg.DATABASE,"SELECT NOT has_table_privilege('orchestration_app','orchestration.bpmn_consultation','DELETE') AND NOT has_column_privilege('orchestration_app','orchestration.bpmn_consultation','question','UPDATE') AND has_column_privilege('orchestration_app','orchestration.bpmn_consultation','answer','UPDATE');")!="t":
+        raise RuntimeError("Incorrect consultation grants")
     if count(LEGACY,True)!=len(LEGACY):raise RuntimeError("Legacy schema verification failed")
     print("PASS: additive BPMN schema; original tables retained")
 if __name__=="__main__":main()
