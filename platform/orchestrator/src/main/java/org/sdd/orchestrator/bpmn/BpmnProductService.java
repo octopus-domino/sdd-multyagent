@@ -184,7 +184,7 @@ public final class BpmnProductService {
     private Result execute(Context x,boolean reconcile){
         if(reconcile&&!Set.of("kaneo.story.read","kaneo.task.create","kaneo.task.createMany","kaneo.task.assign",
             "kaneo.task.publish","kaneo.task.rework","kaneo.task.completePr","kaneo.task.pick","git.checkout","git.commit",
-            "git.pr.upsert","git.pr.await","artifact.validate","artifact.accept","sandbox.test","product.ready").contains(x.node().operationKey()))
+            "git.pr.upsert","git.pr.await","artifact.validate","approval.plan","artifact.accept","sandbox.test","product.ready").contains(x.node().operationKey()))
             throw ApiError.unavailable("bpmn-reconciliation-provider-not-supported");
         if(!config.teamId().equals(x.team())||x.node().kind()==Kind.HUMAN)throw ApiError.invalid("bpmn-product-dispatch");
         Node n=x.node();BpmnProductOperations.validateSettings(n);
@@ -244,6 +244,16 @@ public final class BpmnProductService {
                     :verifier.verify(x.operation(),x.run(),snapshot,x.story(),config.service(),type,documents,material);
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));m.put("receipt",checked);m.put("dependencies",evidence.hashes(deps));
                 return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),m);
+            }
+            case "approval.plan":{
+                String material=value(in,"artifact");
+                var scopes=BpmnReviewPlan.scopes(n.settings().get("roleScopes"),type);
+                var plan=new BpmnReviewPlan(mapper,evidence).plan(history,type,material,scopes);
+                Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));
+                m.put("roleScopes",n.settings().get("roleScopes"));m.put("approvalPlan",plan);
+                m.put("dependencies",evidence.hashes(evidence.dependencies(history,type)));
+                m.put("validationTaskId",evidence.validation(history,type,material).taskId());
+                return result(Map.of("nextRole",plan.nextRole()),m);
             }
             case "artifact.accept":{
                 String material=value(in,"artifact");evidence.approved(history,type,material);
@@ -341,11 +351,20 @@ public final class BpmnProductService {
             if(!type.equals(evidence.artifactType(artifact)))throw blocked();
             BpmnArtifactProtection.edited(json(before),json(artifact),locks(history,type));
             String boundFeedback=BpmnReviewFeedback.bind(mapper,feedback,artifact,n.role(),actor.id());
-            return result(Map.of("artifact",artifact,"decision",decision,"feedback",boundFeedback),artifactMeta(type,artifact,n.role()));
+            Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,artifact,n.role()));
+            String scope=n.settings().getOrDefault("approvalScope","");
+            if(!scope.isBlank()){
+                meta.putAll(new BpmnReviewPlan(mapper,evidence).decisionMeta(history,type,artifact,scope));
+                meta.put("reviewIntent",decision);
+            }
+            return result(Map.of("artifact",artifact,"decision",decision,"feedback",boundFeedback),meta);
         }
         if(!"human.decide".equals(n.operationKey())||!artifact.isBlank()&&!artifact.equals(before))throw blocked();
         if("APPROVE".equals(decision))evidence.validation(history,type,before);
         String boundFeedback=BpmnReviewFeedback.bind(mapper,feedback,before,n.role(),actor.id());
-        return result(Map.of("decision",decision,"feedback",boundFeedback),artifactMeta(type,before,n.role()));
+        Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,before,n.role()));
+        String scope=n.settings().getOrDefault("approvalScope","");
+        if(!scope.isBlank())meta.putAll(new BpmnReviewPlan(mapper,evidence).decisionMeta(history,type,before,scope));
+        return result(Map.of("decision",decision,"feedback",boundFeedback),meta);
     }
 }

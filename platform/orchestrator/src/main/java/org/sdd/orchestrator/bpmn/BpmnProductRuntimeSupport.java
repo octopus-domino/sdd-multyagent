@@ -28,7 +28,23 @@ public final class BpmnProductRuntimeSupport {
             // Mandatory controls are independent of the team's chosen route.
             for(String type:BpmnProductOperations.artifactTypes()){
                 Set<String> present=new HashSet<>();
-                for(Node node:compiled.nodes().values())if("human.decide".equals(node.operationKey())&&type.equals(node.settings().get("artifactType")))present.add(node.role());
+                var plans=compiled.nodes().values().stream().filter(n->"approval.plan".equals(n.operationKey())&&type.equals(n.settings().get("artifactType"))).toList();
+                if(plans.size()>1)throw new IllegalArgumentException("duplicate approval plan");
+                if(plans.isEmpty()){
+                    for(Node node:compiled.nodes().values())if(type.equals(node.settings().get("artifactType"))){
+                        if(!node.settings().getOrDefault("approvalScope","").isBlank())throw new IllegalArgumentException("scope requires an approval plan");
+                        if("human.decide".equals(node.operationKey()))present.add(node.role());
+                    }
+                }else{
+                    var scopes=BpmnReviewPlan.scopes(plans.getFirst().settings().get("roleScopes"),type);
+                    for(Node node:compiled.nodes().values())if(type.equals(node.settings().get("artifactType"))&&Set.of("human.review","human.decide").contains(node.operationKey())){
+                        String scope=node.settings().getOrDefault("approvalScope","");
+                        if(scope.isBlank())continue; // e.g. an independent sandbox-failure decision, not a reusable approval
+                        if(!scope.equals(scopes.get(node.role()))||!present.add(node.role()))
+                            throw new IllegalArgumentException("approval plan and role scope disagree");
+                    }
+                    if(!present.equals(scopes.keySet()))throw new IllegalArgumentException("missing scoped human action");
+                }
                 if(!present.containsAll(BpmnProductEvidence.requiredRoles(type)))return new RuntimeAdmission.Check(false,
                     List.of(new RuntimeAdmission.Issue("","Mandatory approval roles missing for "+type)),List.of());
             }

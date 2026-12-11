@@ -26,6 +26,7 @@ public final class BpmnProductOperations {
             op("human.decide",Kind.HUMAN,"artifact","decision,feedback"),
             op("human.work",Kind.HUMAN,"task,inputs","artifact"),
             op("artifact.validate",Kind.SERVICE,"artifact","receipt,verdict"),
+            op("approval.plan",Kind.SERVICE,"artifact","nextRole"),
             op("artifact.accept",Kind.SERVICE,"artifact","artifactRevision"),
             op("product.ready",Kind.SERVICE,"","package,verdict"),
             op("kaneo.task.completePr",Kind.SERVICE,"taskId,prRef,headSha","taskRevision,resultRef"),
@@ -42,13 +43,18 @@ public final class BpmnProductOperations {
     public static void validateSettings(Node node){
         Set<String> allowed=switch(node.operationKey()){
             case "agent.execute","agent.rework"->Set.of("artifactType","profile","maxOutputTokens");
-            case "human.produce","human.rework","human.review","human.decide","artifact.validate","artifact.accept","kaneo.task.publish"->Set.of("artifactType","profile");
+            case "human.review","human.decide"->Set.of("artifactType","profile","approvalScope");
+            case "approval.plan"->Set.of("artifactType","roleScopes");
+            case "human.produce","human.rework","artifact.validate","artifact.accept","kaneo.task.publish"->Set.of("artifactType","profile");
             case "kaneo.task.create"->Set.of("title","artifactType","role");
             case "kaneo.task.pick"->Set.of("artifactType");
             case "sandbox.test"->Set.of("profile");
             default->Set.of();
         };
         if(!allowed.containsAll(node.settings().keySet()))throw new IllegalArgumentException("operation settings not admitted");
+        String scope=node.settings().get("approvalScope");
+        if(scope!=null&&!scope.isBlank()&&!BpmnReviewPlan.validScope(scope))throw new IllegalArgumentException("invalid approval scope");
+        if("approval.plan".equals(node.operationKey()))BpmnReviewPlan.scopes(node.settings().get("roleScopes"),node.settings().get("artifactType"));
         String budget=node.settings().get("maxOutputTokens");
         if(budget!=null&&!budget.isBlank()&&(!budget.matches("[0-9]{3,4}")||Integer.parseInt(budget)<256||Integer.parseInt(budget)>8192))
             throw new IllegalArgumentException("invalid agent token budget");

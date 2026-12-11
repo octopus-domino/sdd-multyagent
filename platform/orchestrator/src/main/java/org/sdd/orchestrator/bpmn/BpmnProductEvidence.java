@@ -96,6 +96,23 @@ public final class BpmnProductEvidence {
     public static Set<String> requiredRoles(String type){return BpmnArtifactPolicy.current().rule(type).requiredRoles();}
     public void approved(List<Work> history,String type,String content){
         Work validated=validation(history,type,content);int index=history.indexOf(validated);
+        boolean scoped=history.stream().anyMatch(w->done(w)&&type.equals(type(w))&&
+            ("approval.plan".equals(w.operation())||!meta(w).path("approvalScope").asText("").isBlank()));
+        if(scoped){
+            Work last=null;
+            for(int i=index+1;i<history.size();i++){
+                Work w=history.get(i);
+                if(done(w)&&"approval.plan".equals(w.operation())&&type.equals(type(w)))last=w;
+            }
+            if(last==null||!"COMPLETE".equals(string(last.result(),"nextRole"))||
+                !content.equals(string(last.inputs(),"artifact"))||
+                !Workflow.hash(content).equals(meta(last).path("artifactSha256").asText())||
+                !validated.taskId().equals(meta(last).path("validationTaskId").asText()))throw blocked();
+            var scopes=BpmnReviewPlan.scopes(meta(last).path("roleScopes").asText(),type);
+            var plan=new BpmnReviewPlan(mapper,this).plan(history,type,content,scopes);
+            if(!"COMPLETE".equals(plan.nextRole())||!mapper.valueToTree(plan).equals(meta(last).path("approvalPlan")))throw blocked();
+            return;
+        }
         Set<String> roles=new HashSet<>(),actors=new HashSet<>();
         for(int i=index+1;i<history.size();i++){
             Work w=history.get(i);

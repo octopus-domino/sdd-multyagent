@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /** Append-only revision and control evidence. All calls run inside the scoped engine transaction. */
 public final class BpmnArtifactJournal {
     private static final Set<String> PRODUCERS=Set.of("agent.execute","agent.rework","human.produce","human.rework","human.review");
-    private static final Set<String> CONTROLS=Set.of("artifact.validate","human.decide","artifact.accept","kaneo.task.publish","kaneo.task.completePr");
+    private static final Set<String> CONTROLS=Set.of("artifact.validate","approval.plan","human.decide","artifact.accept","kaneo.task.publish","kaneo.task.completePr");
     public record Pin(UUID revisionId,String sha256){}
     public record Revision(UUID id,String type,int version,String sha256,String author,String sourceTaskId,String createdAt){}
     public record Control(UUID revisionId,long sequence,String kind,String actor,Map<String,Object> evidence,Map<String,Pin> dependencies){}
@@ -61,10 +61,10 @@ public final class BpmnArtifactJournal {
             if(!dependency.sha256().equals(entry.getValue().asText()))throw invalid();
             pins.put(entry.getKey(),new Pin(dependency.id(),dependency.sha256()));
         });
-        if(Set.of("artifact.validate","artifact.accept").contains(work.operation())&&
+        if(Set.of("artifact.validate","approval.plan","artifact.accept").contains(work.operation())&&
             !pins.keySet().equals(Set.copyOf(BpmnArtifactPolicy.current().dependencies(type))))throw invalid();
         Map<String,Object> data=new LinkedHashMap<>(evidence);
-        for(String field:List.of("decision","verdict","receipt","taskRevision"))if(outputs.containsKey(field)&&!data.containsKey(field))data.put(field,outputs.get(field));
+        for(String field:List.of("decision","verdict","receipt","taskRevision","nextRole"))if(outputs.containsKey(field)&&!data.containsKey(field))data.put(field,outputs.get(field));
         jdbc.update("""
             INSERT INTO orchestration.bpmn_artifact_event(scope,team_id,instance_id,task_id,revision_id,completion_no,kind,actor,evidence,dependency_pins)
             VALUES(?,?,?,?,?,?,?,?,CAST(? AS jsonb),CAST(? AS jsonb))
@@ -104,6 +104,7 @@ public final class BpmnArtifactJournal {
                         String decision=String.valueOf(c.evidence().get("decision"));
                         state="APPROVE".equals(decision)?"AWAITING_APPROVALS":"REWORK".equals(decision)?"REWORK":"REJECTED";
                     }
+                    case "approval.plan"->{state="AWAITING_APPROVALS";pins.put(r.id(),c.dependencies());}
                     case "artifact.accept"->{state="ACCEPTED";pins.put(r.id(),c.dependencies());}
                     case "kaneo.task.publish","kaneo.task.completePr"->state="PUBLISHED";
                     default->{}
