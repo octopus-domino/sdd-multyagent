@@ -2,7 +2,8 @@ import {useEffect,useRef,useState} from "react";
 import {errorText} from "../api";
 import {listDrafts,type AuthoringConnection,type ServerDraft} from "./authoring-api";
 import * as R from "./runtime-api";
-import {RuntimeRoute,stepLabel,actorLabel,opLabel} from "./RuntimeRoute";
+import {RuntimeRoute,workLabel,actorLabel,opLabel} from "./RuntimeRoute";
+import {ReviewWorkspace} from "./ReviewWorkspace";
 import {ArtifactDocument,ArtifactDocumentEditor} from "./ArtifactDocument";
 import {OpenSpecPreview} from "./OpenSpecPreview";
 import {artifactIssue,parseArtifact,validFeedback} from "./artifact-document";
@@ -58,13 +59,19 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
   {active.instance.state==="ENDED"&&active.publication.profile.startsWith("PRODUCT_")&&<p className="notice">{active.work.some(w=>w.operation==="product.ready"&&w.state==="COMPLETE"&&w.result.verdict==="READY")?"Комплект готов к подготовке выпуска. Это не промышленный выпуск.":"Процесс остановлен без подтверждения готовности."}</p>}
   {[...active.work].sort((a,b)=>Number(["PENDING","CLAIMED","UNKNOWN"].includes(b.state))-Number(["PENDING","CLAIMED","UNKNOWN"].includes(a.state))).map(w=>{const form=notes[w.taskId]??{artifact:typeof w.inputs.artifact==="string"?w.inputs.artifact:"",decision:"",feedback:""};const update=(field:"artifact"|"decision"|"feedback",value:string)=>setNotes(old=>({...old,[w.taskId]:{...form,[field]:value}}));const review=w.operation==="human.review",decide=w.operation==="human.decide",diagnostic=w.operation==="human.work";const step=active.route?.steps.find(s=>s.id===w.activityId);
     const currentRaw=typeof w.inputs.artifact==="string"?form.artifact:typeof w.result.artifact==="string"?w.result.artifact:"";
+    const originalRaw=typeof w.inputs.artifact==="string"?w.inputs.artifact:"";
+    const inlineReview=w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&(review||decide)&&
+        !!parseArtifact(originalRaw)&&parseArtifact(originalRaw)?.stepId===step?.artifactType;
+    const canEditReview=review||!!active.route?.steps.some(s=>s.operation==="approval.plan"&&s.artifactType===step?.artifactType);
     const index=active.work.findIndex(row=>row.taskId===w.taskId);
     const lastPatch=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="agent.rework"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const oldRaw=typeof lastPatch?.inputs.previousRevision==="string"?lastPatch.inputs.previousRevision:undefined;
     const planRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="approval.plan"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const planMeta=planRow?.result._sdd as Record<string,unknown>|undefined;
-    return <article className="runtime-work" key={w.taskId} id={"work-"+w.taskId}><div className="panel-heading"><strong>{stepLabel(step,w.operation)}</strong><small>{states[w.state]??w.state}</small></div>
+    return <article className="runtime-work" key={w.taskId} id={"work-"+w.taskId}><div className="panel-heading"><strong>{workLabel(step,w)}</strong><small>{states[w.state]??w.state}</small></div>
   <small>{actorLabel(step,w)}</small>
+  {inlineReview&&<ReviewWorkspace key={w.taskId+"|"+w.inputSha256} raw={originalRaw} owner={review} canEdit={canEditReview} busy={busy}
+     onSubmit={(artifact,decision,feedback)=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,artifact,decision,feedback))}/>}
   {planMeta?.approvalPlan!==undefined&&(w.operation==="approval.plan"||(w.state==="PENDING"&&(review||decide)))&&<ApprovalPlanView plan={planMeta.approvalPlan}/>}
   {typeof w.inputs.inputs==="string"&&<div className="runtime-story"><strong>Полученная история</strong><pre>{w.inputs.inputs}</pre></div>}
   {typeof w.result.story==="string"&&<div className="runtime-story"><strong>Фактический результат чтения</strong><pre>{w.result.story}</pre></div>}
@@ -72,11 +79,11 @@ export default function RuntimePanel({connection,onClose}:{connection:AuthoringC
   {typeof w.result.feedback==="string"&&w.result.feedback.trim()&&w.state==="COMPLETE"&&<details><summary>Замечания согласующего</summary><FeedbackView feedback={w.result.feedback}/></details>}
   {oldRaw&&currentRaw&&(w.operation==="agent.rework"||((review||decide)&&w.state==="PENDING"))&&<ArtifactDiff before={oldRaw} after={currentRaw}/>}
   {typeof w.result.artifact==="string"&&<details className="artifact-result"><summary>Открыть результат как документ</summary><ArtifactDocument raw={w.result.artifact} heading="Результат задания" status={artifactStates[active.artifacts?.find(a=>a.revision.sourceTaskId===w.taskId)?.status??""]??"Редакция процесса"}/></details>}
-  {w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&!(editing[w.taskId]&&identity?.id===w.assignee&&review)&&<ArtifactDocument raw={form.artifact} heading={review?"Проект для ручного ревью":"Редакция на рассмотрении"} status={review?"Не утверждён":"Решение ещё не принято"}/>}
+  {!inlineReview&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&!(editing[w.taskId]&&identity?.id===w.assignee&&review)&&<ArtifactDocument raw={form.artifact} heading={review?"Проект для ручного ревью":"Редакция на рассмотрении"} status={review?"Не утверждён":"Решение ещё не принято"}/>}
   {step?.artifactType==="requirements"&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&<OpenSpecPreview key={active.instance.id+"|"+w.taskId+"|"+w.inputSha256} connection={connection} runId={active.instance.id} taskId={w.taskId}/>}
   <details><summary>Технические данные (JSON)</summary><pre className="runtime-story">{JSON.stringify(w.inputs,null,2)}</pre><pre className="runtime-story">{JSON.stringify(w.result,null,2)}</pre></details>
   {w.state==="PENDING"&&(w.kind==="SERVICE"||w.kind==="AGENT")&&edit&&!active.automaticDispatch&&<button className="primary" disabled={busy} onClick={()=>void action(()=>R.dispatch(connection,active.instance.id,w.taskId,w.inputSha256))}>{w.operation==="git.pr.await"?"Проверить решение GitHub":w.kind==="AGENT"?"Выдать задание цифровому двойнику":"Выполнить операцию"}</button>}
-  {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&<>
+  {!inlineReview&&w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&<>
     {!decide&&(diagnostic?<label>Комментарий к проверке<textarea value={form.artifact} maxLength={6000} onChange={e=>update("artifact",e.target.value)} rows={4}/></label>:review?<><div className="actions"><button disabled={busy} onClick={()=>setEditing(old=>({...old,[w.taskId]:!old[w.taskId]}))}>{editing[w.taskId]?"Предпросмотр документа":"Редактировать документ по пунктам"}</button>{editing[w.taskId]&&<button disabled={busy} onClick={()=>{if(window.confirm("Отменить несохранённые изменения?")){update("artifact",String(w.inputs.artifact??""));setEditing(old=>({...old,[w.taskId]:false}));}}}>Отменить правки</button>}</div>{editing[w.taskId]&&<ArtifactDocumentEditor raw={form.artifact} expectedType={step?.artifactType??""} disabled={busy} onChange={value=>update("artifact",value)}/>}</>:<ArtifactDocumentEditor raw={form.artifact} expectedType={step?.artifactType??""} disabled={busy} onChange={value=>update("artifact",value)}/>)}
     {(review||decide)&&<><label>Решение<select value={form.decision} onChange={e=>update("decision",e.target.value)}><option value="">Выберите решение</option><option value="APPROVE">Согласовать</option><option value="REWORK">На доработку</option><option value="REJECT">Отклонить</option></select></label>{form.decision==="REWORK"||form.decision==="REJECT"?<FeedbackEditor raw={form.artifact} feedback={form.feedback} onChange={value=>update("feedback",value)} disabled={busy}/>:<p className="muted tiny">При согласовании комментарий не обязателен. Для возврата выберите пункт и опишите замечание.</p>}</>}
     <button className="primary" disabled={busy||(!decide&&(!form.artifact.trim()||(!diagnostic&&(form.artifact.length>24000||!parseArtifact(form.artifact)||!!artifactIssue(parseArtifact(form.artifact)!)))))||((review||decide)&&(!form.decision||(form.decision!=="APPROVE"&&!validFeedback(form.feedback,parseArtifact(form.artifact)))))} onClick={()=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,decide?"":form.artifact,form.decision,form.decision==="APPROVE"?"":form.feedback))}>{review||decide?"Зафиксировать решение":"Завершить задание"}</button>

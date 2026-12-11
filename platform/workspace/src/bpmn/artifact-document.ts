@@ -85,3 +85,50 @@ export function documentDiff(before:ArtifactDocument,after:ArtifactDocument):Art
  }
  return out;
 }
+
+
+/** Keep generated IDs local to the artifact's type, rather than reusing a generic REVIEW_001. */
+const kindByStep:Record<string,string>={"architecture":"ADR","architecture-model":"ARCH_MODEL","api":"INTERFACE","test-plan":"SCENARIO",
+ "contract-tests":"CONTRACT_TEST","implementation-plan":"TASK","code":"IMPLEMENTATION","automated-tests":"AUTOTEST",
+ "quality-review":"REVIEW","developer-review":"REVIEW","architecture-review":"REVIEW","pr-review":"REVIEW",
+ "deployment":"DEPLOYMENT","runbook":"RUNBOOK","release-review":"REVIEW"};
+export function addTypedNode(doc:ArtifactDocument):ArtifactDocument{
+ if(doc.stepId==="requirements")return addRequirement(doc);
+ const kind=doc.stepId==="api"&&doc.apiChange==="NONE"?"REVIEW":kindByStep[doc.stepId];
+ if(!kind||doc.nodes.length>=30)return doc;
+ const prefix=doc.stepId.replaceAll("-","_").toUpperCase();
+ const node:ArtifactNode={id:newId(prefix,doc.nodes),kind,title:"",statement:"",links:[]};
+ if(kind==="INTERFACE")node.operationId="";
+ if(["ARCH_MODEL","IMPLEMENTATION","AUTOTEST","DEPLOYMENT"].includes(kind))node.file=kind==="ARCH_MODEL"?"architecture-model.json":"";
+ if(kind==="TASK"){node.role="";node.artifactType="";}
+ return {...doc,nodes:[...doc.nodes,node]};
+}
+export function editNodeFields(doc:ArtifactDocument,id:string,patch:Partial<Pick<ArtifactNode,"title"|"statement"|"links"|"operationId"|"file"|"role"|"artifactType">>):ArtifactDocument{
+ return {...doc,nodes:doc.nodes.map(n=>n.id===id?{...n,...patch}:n)};
+}
+export type HumanEditRef={schemaVersion:"sdd-human-edit-1";baseSha256:string;artifactSha256:string;role:string;actor:string;note:string};
+export function parseHumanEditRef(raw:unknown):HumanEditRef|null{
+ if(typeof raw!=="string")return null;
+ try{
+  const x=JSON.parse(raw);
+  if(!x||x.schemaVersion!=="sdd-human-edit-1"||typeof x.role!=="string"||typeof x.actor!=="string"||typeof x.note!=="string"||
+   !/^[a-f0-9]{64}$/.test(x.baseSha256)||!/^[a-f0-9]{64}$/.test(x.artifactSha256))return null;
+  return x;
+ }catch{return null;}
+}
+export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
+ const issue=artifactIssue(doc);
+ if(issue)return issue;
+ if(doc.title.length>200||doc.summary.length>3000||doc.nodes.length>30||doc.nodes.some(n=>n.title.length>200||n.statement.length>1500||
+   n.links.length>20||new Set(n.links).size!==n.links.length||n.links.some(id=>!/^[A-Z][A-Z0-9_]{2,63}$/.test(id))))
+  return "Проверьте длину формулировок, число пунктов и формат ссылок (ID заглавными латинскими буквами).";
+ if(doc.nodes.some(n=>n.kind==="INTERFACE"&&(!n.operationId||!/^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(n.operationId))))
+  return "Заполните корректный operationId для интерфейса.";
+ if(doc.nodes.some(n=>["ARCH_MODEL","IMPLEMENTATION","AUTOTEST","DEPLOYMENT"].includes(n.kind)&&(!n.file||!Object.hasOwn(doc.files,n.file))))
+  return "Для инженерного объекта укажите существующий файл артефакта.";
+ if(doc.nodes.some(n=>n.kind==="TASK"&&(!n.role||!n.artifactType)))return "Укажите роль и тип результата для каждой задачи.";
+ if(Object.values(doc.files).some(s=>!s.trim()||s.length>12000))return "Заполните содержимое файлов в пределах допустимого размера.";
+ if(raw.length>8000||raw.replaceAll("\\","\\\\").replaceAll("@","\\u0040").length>9200)
+  return "Новая редакция превышает транспортный предел текущего пилота (8000 символов, с учётом экранирования Kaneo). Ничего не обрезано.";
+ return "";
+}
