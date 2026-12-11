@@ -38,3 +38,7 @@ export const openSpecPreview=(c:AuthoringConnection,id:string,task:string)=>api<
 
 export const prepareMigration=(c:AuthoringConnection,id:string)=>api<MigrationPreview>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/migration/prepare",{});
 export const executeMigration=(c:AuthoringConnection,id:string,preview:MigrationPreview,reason:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/migration/execute",{targetPublicationId:preview.targetPublicationId,previewToken:preview.token,reason,confirm:true});
+
+export type Consultation={id:string;role:string;question:string;state:"CLAIMED"|"COMPLETE"|"UNKNOWN";answer:string;artifactSha256:string;evidence:Record<string,unknown>;createdAt:string};
+export const consultations=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Consultation[]>(c.token,workPath(c,id,task)+"/consultations?inputSha256="+encodeURIComponent(inputSha256));
+export const consult=(c:AuthoringConnection,id:string,task:string,inputSha256:string,requestId:string,question:string)=>api<Consultation>(c.token,workPath(c,id,task)+"/consultations",{id:requestId,inputSha256,question});
