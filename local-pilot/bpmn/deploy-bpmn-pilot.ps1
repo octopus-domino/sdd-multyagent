@@ -39,6 +39,13 @@ try {
     if((Get-Item -LiteralPath $report).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw 'Stale native wait-state report.'}
     [xml]$result=Get-Content -LiteralPath $report -Raw
     if([int]$result.testsuite.tests -lt 2 -or [int]$result.testsuite.failures -ne 0 -or [int]$result.testsuite.errors -ne 0 -or [int]$result.testsuite.skipped -ne 0){throw 'Native wait-state tests incomplete.'}
+    foreach($test in @('BpmnProductRuntimeSupportTest','BpmnProductPackageTest')){
+        $productReport=Join-Path $root ("platform\orchestrator\target-bpmn\surefire-reports\TEST-org.sdd.orchestrator."+ $test +".xml")
+        if(-not (Test-Path -LiteralPath $productReport)){throw "Product test report missing: $test"}
+        if((Get-Item -LiteralPath $productReport).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw "Stale product test report: $test"}
+        [xml]$productResult=Get-Content -LiteralPath $productReport -Raw
+        if([int]$productResult.testsuite.tests -lt 1 -or [int]$productResult.testsuite.failures -ne 0 -or [int]$productResult.testsuite.errors -ne 0 -or [int]$productResult.testsuite.skipped -ne 0){throw "Product tests incomplete: $test"}
+    }
     Write-Host 'PASS: integrated UI and candidate Maven tests. No existing JAR replaced.'
     if($BuildOnly){return}
     if(-not $env:KANEO_API_KEY){
