@@ -99,6 +99,9 @@ public final class KaneoTaskExecutor {
             if(!BpmnProductOperations.artifactType(type)||Set.of("requirements","implementation-plan").contains(type)||items.putIfAbsent(type,new Item(title,statement,role,type))!=null)
                 throw ApiError.invalid("bpmn-decomposition-task-type");
         }
+        Set<String> required=new HashSet<>(BpmnProductOperations.artifactTypes());
+        required.removeAll(Set.of("requirements","implementation-plan"));
+        if(!items.keySet().equals(required))throw ApiError.invalid("bpmn-decomposition-incomplete");
         Map<String,TaskRef> tasks=new LinkedHashMap<>();
         for(var item:items.values()){
             UUID sub=UUID.nameUUIDFromBytes((operation+"|"+item.type()).getBytes(java.nio.charset.StandardCharsets.UTF_8));

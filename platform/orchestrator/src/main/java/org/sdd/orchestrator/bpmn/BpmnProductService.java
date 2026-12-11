@@ -154,7 +154,11 @@ public final class BpmnProductService {
                 String revision=tracker.publish(x.run(),x.operation(),value(in,"taskId"),material,Workflow.hash(material));
                 return result(Map.of("taskRevision",revision,"resultRef",material),artifactMeta(type,material,""));
             }
-            case "kaneo.task.rework":return result(Map.of("taskRevision",tracker.rework(x.run(),x.operation(),value(in,"taskId"),value(in,"feedback"),value(in,"revision"))));
+            case "kaneo.task.rework":{
+                String revision=value(in,"revision");
+                if(!revision.matches("[a-f0-9]{40}|[a-f0-9]{64}"))revision=Workflow.hash(revision);
+                return result(Map.of("taskRevision",tracker.rework(x.run(),x.operation(),value(in,"taskId"),value(in,"feedback"),revision)));
+            }
             case "git.checkout":{
                 if(!evidence.accepted(history).keySet().containsAll(Set.of("requirements","implementation-plan","architecture","architecture-model","api","test-plan","contract-tests")))throw blocked();
                 var checkout=git.checkout(x.run(),value(in,"baseSha"));
@@ -213,6 +217,7 @@ public final class BpmnProductService {
         if(!type.equals(evidence.artifactType(before)))throw blocked();
         if("human.review".equals(n.operationKey())){
             if(artifact.isBlank())artifact=before;
+            if(!type.equals(evidence.artifactType(artifact)))throw blocked();
             BpmnArtifactProtection.edited(json(before),json(artifact),locks(history,type));
             return result(Map.of("artifact",artifact,"decision",decision,"feedback",feedback),artifactMeta(type,artifact,n.role()));
         }

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_Pilot_release_review_definitions" targetNamespace="urn:sdd:authoring">
+<bpmn:process id="SDD_Pilot_release_review" name="Ревью выпуска · CALC pilot" isExecutable="false">
+<bpmn:startEvent id="start" name="Начало"/>
+<bpmn:endEvent id="success" name="Готово" sdd:endOutcome="SUCCESS"/>
+<bpmn:serviceTask id="taskPick" name="Получить задачу · Ревью выпуска" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.pick" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;target&quot;:&quot;task&quot;}]" sdd:outputName="Получить задачу · Ревью выпуска" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Получить задачу · Ревью выпуска"/>
+<bpmn:serviceTask id="produce" name="Подготовить · Ревью выпуска" sdd:executorKind="AGENT" sdd:roleKey="lead" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;story&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;material&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;produceOutcome&quot;}]" sdd:outputName="Подготовить · Ревью выпуска" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Подготовь артефакт release-review. Используй закреплённый контекст, историю и принятые зависимости. Не выдавай проект за фактическое выполнение."/>
+<bpmn:userTask id="review" name="Ручное ревью · Ревью выпуска" sdd:executorKind="HUMAN" sdd:roleKey="lead" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;material&quot;},{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;decision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;feedback&quot;}]" sdd:outputName="Ручное ревью · Ревью выпуска" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Ручное ревью · Ревью выпуска"/>
+<bpmn:exclusiveGateway id="reviewGate" name="Решение ревью" default="f16"/>
+<bpmn:serviceTask id="validate" name="Валидировать редакцию" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.validate" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;receipt&quot;,&quot;target&quot;:&quot;receipt&quot;},{&quot;port&quot;:&quot;verdict&quot;,&quot;target&quot;:&quot;verdict&quot;}]" sdd:outputName="Валидировать редакцию" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Валидировать редакцию"/>
+<bpmn:exclusiveGateway id="validGate" name="Проверка" default="f18"/>
+<bpmn:userTask id="approve_lead" name="Согласовать · lead" sdd:executorKind="HUMAN" sdd:roleKey="lead" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;decision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;feedback&quot;}]" sdd:outputName="Согласовать · lead" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Согласовать · lead"/>
+<bpmn:exclusiveGateway id="gate_lead" name="Решение · lead" default="f20"/>
+<bpmn:userTask id="approve_qa" name="Согласовать · qa" sdd:executorKind="HUMAN" sdd:roleKey="qa" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;decision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;feedback&quot;}]" sdd:outputName="Согласовать · qa" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Согласовать · qa"/>
+<bpmn:exclusiveGateway id="gate_qa" name="Решение · qa" default="f22"/>
+<bpmn:userTask id="approve_devops" name="Согласовать · devops" sdd:executorKind="HUMAN" sdd:roleKey="devops" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;decision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;feedback&quot;}]" sdd:outputName="Согласовать · devops" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Согласовать · devops"/>
+<bpmn:exclusiveGateway id="gate_devops" name="Решение · devops" default="f24"/>
+<bpmn:userTask id="approve_operations" name="Согласовать · operations" sdd:executorKind="HUMAN" sdd:roleKey="operations" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;decision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;feedback&quot;}]" sdd:outputName="Согласовать · operations" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Согласовать · operations"/>
+<bpmn:exclusiveGateway id="gate_operations" name="Решение · operations" default="f26"/>
+<bpmn:serviceTask id="accept" name="Принять точную редакцию" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.accept" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifactRevision&quot;,&quot;target&quot;:&quot;accepted&quot;}]" sdd:outputName="Принять точную редакцию" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Принять точную редакцию"/>
+<bpmn:serviceTask id="publish" name="Сохранить итог в Kaneo" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.publish" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;accepted&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskRevision&quot;,&quot;target&quot;:&quot;taskRevision&quot;},{&quot;port&quot;:&quot;resultRef&quot;,&quot;target&quot;:&quot;resultRef&quot;}]" sdd:outputName="Сохранить итог в Kaneo" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Сохранить итог в Kaneo"/>
+<bpmn:serviceTask id="returnTask" name="Вернуть ту же задачу" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.rework" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;feedback&quot;},{&quot;port&quot;:&quot;revision&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskRevision&quot;,&quot;target&quot;:&quot;reworkRevision&quot;}]" sdd:outputName="Вернуть ту же задачу" sdd:settings="{}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Вернуть ту же задачу"/>
+<bpmn:serviceTask id="rework" name="Доработать · Ревью выпуска" sdd:executorKind="AGENT" sdd:roleKey="lead" sdd:operationKey="agent.rework" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;previousRevision&quot;,&quot;source&quot;:&quot;material&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;feedback&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;material&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;reworkOutcome&quot;}]" sdd:outputName="Доработать · Ревью выпуска" sdd:settings="{&quot;artifactType&quot;:&quot;release-review&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Доработать · Ревью выпуска"/>
+<bpmn:endEvent id="stopped" name="Остановлено" sdd:endOutcome="STOPPED"/>
+<bpmn:sequenceFlow id="f1" sourceRef="validGate" targetRef="approve_lead" sdd:condition="{&quot;field&quot;:&quot;verdict&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;PASS&quot;}"/>
+<bpmn:sequenceFlow id="f2" sourceRef="approve_lead" targetRef="gate_lead"/>
+<bpmn:sequenceFlow id="f3" sourceRef="gate_lead" targetRef="approve_qa" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="f4" sourceRef="approve_qa" targetRef="gate_qa"/>
+<bpmn:sequenceFlow id="f5" sourceRef="gate_qa" targetRef="approve_devops" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="f6" sourceRef="approve_devops" targetRef="gate_devops"/>
+<bpmn:sequenceFlow id="f7" sourceRef="gate_devops" targetRef="approve_operations" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="f8" sourceRef="approve_operations" targetRef="gate_operations"/>
+<bpmn:sequenceFlow id="f9" sourceRef="gate_operations" targetRef="accept" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="f10" sourceRef="accept" targetRef="publish"/>
+<bpmn:sequenceFlow id="f11" sourceRef="taskPick" targetRef="produce"/>
+<bpmn:sequenceFlow id="f12" sourceRef="produce" targetRef="review"/>
+<bpmn:sequenceFlow id="f13" sourceRef="review" targetRef="reviewGate"/>
+<bpmn:sequenceFlow id="f14" sourceRef="reviewGate" targetRef="validate" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="f15" sourceRef="reviewGate" targetRef="returnTask" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="f16" sourceRef="reviewGate" targetRef="stopped"/>
+<bpmn:sequenceFlow id="f17" sourceRef="validate" targetRef="validGate"/>
+<bpmn:sequenceFlow id="f18" sourceRef="validGate" targetRef="review"/>
+<bpmn:sequenceFlow id="f19" sourceRef="gate_lead" targetRef="returnTask" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="f20" sourceRef="gate_lead" targetRef="stopped"/>
+<bpmn:sequenceFlow id="f21" sourceRef="gate_qa" targetRef="returnTask" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="f22" sourceRef="gate_qa" targetRef="stopped"/>
+<bpmn:sequenceFlow id="f23" sourceRef="gate_devops" targetRef="returnTask" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="f24" sourceRef="gate_devops" targetRef="stopped"/>
+<bpmn:sequenceFlow id="f25" sourceRef="gate_operations" targetRef="returnTask" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="f26" sourceRef="gate_operations" targetRef="stopped"/>
+<bpmn:sequenceFlow id="f27" sourceRef="returnTask" targetRef="rework"/>
+<bpmn:sequenceFlow id="f28" sourceRef="rework" targetRef="review"/>
+<bpmn:sequenceFlow id="f29" sourceRef="start" targetRef="taskPick"/>
+<bpmn:sequenceFlow id="f30" sourceRef="publish" targetRef="success"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="SDD_Pilot_release_review_diagram"><bpmndi:BPMNPlane id="SDD_Pilot_release_review_plane" bpmnElement="SDD_Pilot_release_review">
+<bpmndi:BPMNShape id="di_start" bpmnElement="start"><dc:Bounds x="119" y="586" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_taskPick" bpmnElement="taskPick"><dc:Bounds x="265" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_produce" bpmnElement="produce"><dc:Bounds x="470" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_review" bpmnElement="review"><dc:Bounds x="675" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_reviewGate" bpmnElement="reviewGate"><dc:Bounds x="932" y="579" width="50" height="50"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_validate" bpmnElement="validate"><dc:Bounds x="1085" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_validGate" bpmnElement="validGate"><dc:Bounds x="1342" y="579" width="50" height="50"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_approve_lead" bpmnElement="approve_lead"><dc:Bounds x="1495" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_gate_lead" bpmnElement="gate_lead"><dc:Bounds x="1752" y="579" width="50" height="50"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_approve_qa" bpmnElement="approve_qa"><dc:Bounds x="1905" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_gate_qa" bpmnElement="gate_qa"><dc:Bounds x="2162" y="579" width="50" height="50"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_approve_devops" bpmnElement="approve_devops"><dc:Bounds x="2315" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_gate_devops" bpmnElement="gate_devops"><dc:Bounds x="2572" y="579" width="50" height="50"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_approve_operations" bpmnElement="approve_operations"><dc:Bounds x="2725" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_gate_operations" bpmnElement="gate_operations"><dc:Bounds x="2982" y="579" width="50" height="50"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_accept" bpmnElement="accept"><dc:Bounds x="3135" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_publish" bpmnElement="publish"><dc:Bounds x="3340" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_returnTask" bpmnElement="returnTask"><dc:Bounds x="3545" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_rework" bpmnElement="rework"><dc:Bounds x="3750" y="560" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_success" bpmnElement="success"><dc:Bounds x="4014" y="586" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_stopped" bpmnElement="stopped"><dc:Bounds x="4219" y="586" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="di_f1" bpmnElement="f1"><di:waypoint x="1392" y="604"/><di:waypoint x="1495" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f2" bpmnElement="f2"><di:waypoint x="1649" y="604"/><di:waypoint x="1752" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f3" bpmnElement="f3"><di:waypoint x="1802" y="604"/><di:waypoint x="1905" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f4" bpmnElement="f4"><di:waypoint x="2059" y="604"/><di:waypoint x="2162" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f5" bpmnElement="f5"><di:waypoint x="2212" y="604"/><di:waypoint x="2315" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f6" bpmnElement="f6"><di:waypoint x="2469" y="604"/><di:waypoint x="2572" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f7" bpmnElement="f7"><di:waypoint x="2622" y="604"/><di:waypoint x="2725" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f8" bpmnElement="f8"><di:waypoint x="2879" y="604"/><di:waypoint x="2982" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f9" bpmnElement="f9"><di:waypoint x="3032" y="604"/><di:waypoint x="3135" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f10" bpmnElement="f10"><di:waypoint x="3289" y="604"/><di:waypoint x="3340" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f11" bpmnElement="f11"><di:waypoint x="419" y="604"/><di:waypoint x="470" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f12" bpmnElement="f12"><di:waypoint x="624" y="604"/><di:waypoint x="675" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f13" bpmnElement="f13"><di:waypoint x="829" y="604"/><di:waypoint x="932" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f14" bpmnElement="f14"><di:waypoint x="982" y="604"/><di:waypoint x="1085" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f15" bpmnElement="f15"><di:waypoint x="957" y="579"/><di:waypoint x="957" y="312"/><di:waypoint x="3622" y="312"/><di:waypoint x="3622" y="560"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f16" bpmnElement="f16"><di:waypoint x="957" y="579"/><di:waypoint x="957" y="296"/><di:waypoint x="4237" y="296"/><di:waypoint x="4237" y="586"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f17" bpmnElement="f17"><di:waypoint x="1239" y="604"/><di:waypoint x="1342" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f18" bpmnElement="f18"><di:waypoint x="1367" y="579"/><di:waypoint x="1367" y="264"/><di:waypoint x="752" y="264"/><di:waypoint x="752" y="560"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f19" bpmnElement="f19"><di:waypoint x="1777" y="579"/><di:waypoint x="1777" y="248"/><di:waypoint x="3622" y="248"/><di:waypoint x="3622" y="560"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f20" bpmnElement="f20"><di:waypoint x="1777" y="579"/><di:waypoint x="1777" y="232"/><di:waypoint x="4237" y="232"/><di:waypoint x="4237" y="586"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f21" bpmnElement="f21"><di:waypoint x="2187" y="579"/><di:waypoint x="2187" y="216"/><di:waypoint x="3622" y="216"/><di:waypoint x="3622" y="560"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f22" bpmnElement="f22"><di:waypoint x="2187" y="579"/><di:waypoint x="2187" y="200"/><di:waypoint x="4237" y="200"/><di:waypoint x="4237" y="586"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f23" bpmnElement="f23"><di:waypoint x="2597" y="579"/><di:waypoint x="2597" y="184"/><di:waypoint x="3622" y="184"/><di:waypoint x="3622" y="560"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f24" bpmnElement="f24"><di:waypoint x="2597" y="579"/><di:waypoint x="2597" y="168"/><di:waypoint x="4237" y="168"/><di:waypoint x="4237" y="586"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f25" bpmnElement="f25"><di:waypoint x="3007" y="579"/><di:waypoint x="3007" y="152"/><di:waypoint x="3622" y="152"/><di:waypoint x="3622" y="560"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f26" bpmnElement="f26"><di:waypoint x="3007" y="579"/><di:waypoint x="3007" y="136"/><di:waypoint x="4237" y="136"/><di:waypoint x="4237" y="586"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f27" bpmnElement="f27"><di:waypoint x="3699" y="604"/><di:waypoint x="3750" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f28" bpmnElement="f28"><di:waypoint x="3827" y="560"/><di:waypoint x="3827" y="104"/><di:waypoint x="752" y="104"/><di:waypoint x="752" y="560"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f29" bpmnElement="f29"><di:waypoint x="155" y="604"/><di:waypoint x="265" y="604"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f30" bpmnElement="f30"><di:waypoint x="3417" y="560"/><di:waypoint x="3417" y="72"/><di:waypoint x="4032" y="72"/><di:waypoint x="4032" y="586"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>

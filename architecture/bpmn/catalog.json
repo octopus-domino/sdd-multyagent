@@ -298,5 +298,281 @@
       "Аналитик"
     ],
     "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_requirements",
+    "name": "Требования / ТЗ · CALC pilot",
+    "description": "Типизированный процесс requirements: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 12,
+    "roles": [
+      "analyst",
+      "architect",
+      "qa",
+      "product"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_implementation_plan",
+    "name": "Декомпозиция · CALC pilot",
+    "description": "Типизированный процесс implementation-plan: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "lead"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_architecture",
+    "name": "ADR · CALC pilot",
+    "description": "Типизированный процесс architecture: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "architect",
+      "lead"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_architecture_model",
+    "name": "Архитектурная модель · CALC pilot",
+    "description": "Типизированный процесс architecture-model: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "architect",
+      "lead"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_api",
+    "name": "API-контракт · CALC pilot",
+    "description": "Типизированный процесс api: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 13,
+    "roles": [
+      "architect",
+      "analyst",
+      "developer",
+      "qa",
+      "sdet"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_test_plan",
+    "name": "План тестирования · CALC pilot",
+    "description": "Типизированный процесс test-plan: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "qa",
+      "analyst"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_contract_tests",
+    "name": "Контрактные тесты · CALC pilot",
+    "description": "Типизированный процесс contract-tests: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "sdet",
+      "qa"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_quality_review",
+    "name": "Ревью качества · CALC pilot",
+    "description": "Типизированный процесс quality-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "qa",
+      "lead"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_developer_review",
+    "name": "Ревью разработчика · CALC pilot",
+    "description": "Типизированный процесс developer-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "developer",
+      "peer",
+      "lead"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_architecture_review",
+    "name": "Ревью архитектуры · CALC pilot",
+    "description": "Типизированный процесс architecture-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "architect",
+      "lead"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_pr_review",
+    "name": "Ревью PR · CALC pilot",
+    "description": "Типизированный процесс pr-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 11,
+    "roles": [
+      "lead",
+      "peer",
+      "qa"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_deployment",
+    "name": "Комплект поставки · CALC pilot",
+    "description": "Типизированный процесс deployment: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 11,
+    "roles": [
+      "devops",
+      "lead",
+      "operations"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_runbook",
+    "name": "Runbook · CALC pilot",
+    "description": "Типизированный процесс runbook: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "operations",
+      "devops"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_release_review",
+    "name": "Ревью выпуска · CALC pilot",
+    "description": "Типизированный процесс release-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [],
+    "tasks": 12,
+    "roles": [
+      "lead",
+      "qa",
+      "devops",
+      "operations"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_Design",
+    "name": "Проектирование · CALC pilot",
+    "description": "Кандидат исполняемого профиля; требуется локальная приёмка.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [
+      "SDD_Pilot_architecture",
+      "SDD_Pilot_architecture_model",
+      "SDD_Pilot_api",
+      "SDD_Pilot_test_plan",
+      "SDD_Pilot_contract_tests"
+    ],
+    "tasks": 5,
+    "roles": [],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_Implementation",
+    "name": "Разработка и PR · CALC pilot",
+    "description": "Кандидат: код и автотесты с независимыми решениями, точный GitHub SHA, Sandbox, реальный PR и возврат той же задачи с замечаниями.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [
+      "SDD_Pilot_quality_review",
+      "SDD_Pilot_developer_review",
+      "SDD_Pilot_architecture_review",
+      "SDD_Pilot_pr_review"
+    ],
+    "tasks": 33,
+    "roles": [
+      "developer",
+      "lead",
+      "peer",
+      "sdet",
+      "qa"
+    ],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_Release",
+    "name": "Подготовка выпуска · CALC pilot",
+    "description": "Кандидат исполняемого профиля; требуется локальная приёмка.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [
+      "SDD_Pilot_deployment",
+      "SDD_Pilot_runbook",
+      "SDD_Pilot_release_review"
+    ],
+    "tasks": 3,
+    "roles": [],
+    "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_Overview",
+    "name": "CALC-PILOT · исполняемый кандидат",
+    "description": "Полный типизированный маршрут отдельного синтетического калькулятора, без промышленного развёртывания. Требуется проверка и отдельный допуск.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат, не допущен к запуску",
+    "children": [
+      "SDD_Pilot_requirements",
+      "SDD_Pilot_implementation_plan",
+      "SDD_Pilot_Design",
+      "SDD_Pilot_Implementation",
+      "SDD_Pilot_Release"
+    ],
+    "tasks": 8,
+    "roles": [],
+    "revision": 1
   }
 ]
