@@ -37,11 +37,11 @@ export const catalog:Operation[]=[
  op("artifact.publish","Сохранить редакцию","Артефакты",["SERVICE"],["artifact","receipt"],["artifactRevision"]),
  op("git.checkout","Подготовить рабочую ветку","GitHub",["SERVICE"],["task","baseSha"],["repoRef","branch","headSha"]),
  op("git.commit","Зафиксировать изменения","GitHub",["SERVICE"],["changes","tests","branch","baseSha"],["headSha"]),
- op("git.pr.upsert","Создать или обновить PR","GitHub",["SERVICE"],["taskId","branch","headSha"],["prRef","headSha"]),
+ op("git.pr.upsert","Создать или обновить PR","GitHub",["SERVICE"],["taskId","branch","headSha"],["prRef","headSha"],[field("checkedCommit","Только проверенный коммит: REQUIRED",false)]),
  op("git.pr.await","Получить решение по PR","GitHub",["SERVICE"],["prRef","headSha"],["decision","feedback"]),
  op("build.run","Запустить сборку и тесты","Jenkins",["SERVICE"],["headSha"],["buildRef","report","verdict"],[field("jobRef","Задание Jenkins")]),
  op("scan.run","Запустить проверку","Solar",["SERVICE"],["headSha"],["scanRef","report","verdict"],[field("scanProfile","Профиль проверки")]),
- op("sandbox.test","Выполнить локальные тесты","Sandbox",["SERVICE"],["artifact"],["receipt","verdict"],[field("profile","Профиль тестирования")],"EXISTING_COMPONENT")
+ op("sandbox.test","Выполнить локальные тесты","Sandbox",["SERVICE"],["artifact"],["receipt","verdict"],[field("profile","Профиль тестирования",false),field("commitFirst","Проверить коммит до PR: REQUIRED",false)],"EXISTING_COMPONENT")
 ];
 export const roles=[["product","Владелец продукта"],["analyst","Аналитик"],["architect","Архитектор"],["lead","Тимлид / ИТ-лид"],["developer","Разработчик"],["peer","Независимый разработчик"],["qa","QA"],["sdet","SDET"],["devops","DevOps"],["operations","Сопровождение"],["security","ИБ"]] as const;
 export const supportedRoles=(kind:Kind)=>roles.filter(([key])=>kind!=="AGENT"||!["product","peer","security"].includes(key));

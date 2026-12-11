@@ -279,6 +279,47 @@ public final class BpmnGitHubExecutor {
         if(!"open".equals(row.path("state").asText())||!row.path("body").asText("").equals("SDD-RUN:"+run+"\nKaneo: "+taskId))throw ApiError.invalid("bpmn-git-pr-not-open");
         return new Pull(number,"https://github.com/"+config.repository()+"/pull/"+number,head);
     }
+    /** V4 publication body is constructed from verified runtime facts, not model claims. */
+    static String checkedBody(UUID run,String taskId,String head,String codeSha,String testsSha,String receipt){
+        Input.identifier(taskId);
+        if(!sha(head)||!codeSha.matches("[a-f0-9]{64}")||!testsSha.matches("[a-f0-9]{64}"))throw ApiError.invalid("bpmn-git-checked-body");
+        try{UUID.fromString(receipt);}catch(RuntimeException invalid){throw ApiError.invalid("bpmn-git-checked-body");}
+        return "SDD-RUN:"+run+"\nKaneo: "+taskId+"\n\n## Проверенный комплект разработчика\n"+
+            "- Commit: "+head+"\n- Code artifact SHA-256: "+codeSha+"\n- Tests artifact SHA-256: "+testsSha+
+            "\n- Sandbox: PASS\n- Receipt: "+receipt+"\n\nOpenSpec: openspec/changes/"+BpmnOpenSpec.changeId(run)+
+            "\n\nСлияние и независимые решения выполняются отдельно.";
+    }
+    public Pull upsertChecked(UUID run,String taskId,String branch,String head,String codeSha,String testsSha,String receipt,boolean reconcile){
+        verifyRepository();String expected=checkedBody(run,taskId,head,codeSha,testsSha,receipt);
+        if(!branch(run).equals(branch)||!head.equals(ref(branch,false)))throw ApiError.invalid("bpmn-git-head-changed");
+        String owner=config.repository().split("/")[0];
+        JsonNode list=get("/pulls?state=all&head="+enc(owner+":"+branch)+"&base="+enc(config.baseBranch())+"&per_page=100");
+        if(!list.isArray()||list.size()>1)throw ApiError.unavailable("bpmn-git-pr-ambiguous");
+        int number;
+        if(list.isEmpty()){
+            if(reconcile)throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
+            number=post("/pulls",mapper.createObjectNode().put("title","SDD: "+taskId).put("head",branch).put("base",config.baseBranch()).put("body",expected)).path("number").asInt(-1);
+        }else number=list.get(0).path("number").asInt(-1);
+        JsonNode row=pr(run,number,head);
+        if(!"open".equals(row.path("state").asText()))throw ApiError.invalid("bpmn-git-pr-not-open");
+        String old=row.path("body").asText("");
+        if(!expected.equals(old)){
+            String[] lines=old.split("\n",-1);
+            boolean ours=false;
+            if(lines.length>=9&&lines[0].equals("SDD-RUN:"+run)&&lines[1].equals("Kaneo: "+taskId)&&
+                lines[4].startsWith("- Commit: ")&&lines[5].startsWith("- Code artifact SHA-256: ")&&
+                lines[6].startsWith("- Tests artifact SHA-256: ")&&lines[8].startsWith("- Receipt: ")){
+                try{ours=old.equals(checkedBody(run,taskId,lines[4].substring("- Commit: ".length()),lines[5].substring("- Code artifact SHA-256: ".length()),
+                    lines[6].substring("- Tests artifact SHA-256: ".length()),lines[8].substring("- Receipt: ".length())));}
+                catch(RuntimeException ignored){ours=false;}
+            }
+            if(reconcile||!ours)throw ApiError.unavailable("bpmn-git-pr-body-conflict");
+            request("PATCH","/pulls/"+number,mapper.createObjectNode().put("body",expected),false);
+            row=pr(run,number,head);
+        }
+        if(!"open".equals(row.path("state").asText())||!expected.equals(row.path("body").asText("")))throw ApiError.unavailable("bpmn-git-pr-body-unconfirmed");
+        return new Pull(number,"https://github.com/"+config.repository()+"/pull/"+number,head);
+    }
     private List<JsonNode> pages(String path){
         List<JsonNode> rows=new ArrayList<>();
         for(int p=1;p<=10;p++){

@@ -237,6 +237,18 @@ public final class BpmnProductService {
         if(!"HUMAN".equals(plan.result().get("reviewAction"))||!p.canonical().equals(evidence.meta(plan).path("collectivePolicy").asText())||
             !mapper.valueToTree(round.reviews().stream().map(Work::taskId).toList()).equals(evidence.meta(plan).path("reviewTaskIds")))throw blocked();
     }
+    private Work verifiedCommit(List<Work> history,String sha){
+        Work commit=history.stream().filter(w->"COMPLETE".equals(w.state())&&"git.commit".equals(w.operation())).reduce((a,b)->b).orElseThrow(BpmnProductService::blocked);
+        if(!sha.equals(commit.result().get("headSha")))throw blocked();
+        var accepted=evidence.accepted(history);
+        for(String type:List.of("code","automated-tests")){
+            var a=accepted.get(type);if(a==null)throw blocked();
+            evidence.requireAccepted(history,type,a.content());
+            if(!a.sha256().equals(evidence.meta(commit).path("code".equals(type)?"codeSha256":"testsSha256").asText()))throw blocked();
+            if(!a.equals(evidence.accepted(history.subList(0,history.indexOf(commit))).get(type)))throw blocked();
+        }
+        return commit;
+    }
     private record ReviewContext(UUID contextId,String story,String taskId){}
     private ReviewContext reviewContext(List<Work> history){
         String original=history.stream().filter(w->"COMPLETE".equals(w.state())&&"kaneo.story.read".equals(w.operation()))
@@ -542,12 +554,27 @@ public final class BpmnProductService {
                 return result(Map.of("headSha",sha),Map.of("codeSha256",Workflow.hash(changes),"testsSha256",Workflow.hash(tests),"openSpecChange",BpmnOpenSpec.changeId(x.run())));
             }
             case "git.pr.upsert":{
+                if("REQUIRED".equals(n.settings().get("checkedCommit"))){
+                    String sha=value(in,"headSha");
+                    Work commit=verifiedCommit(history,sha);
+                    Work tested=history.stream().filter(w->"COMPLETE".equals(w.state())&&"sandbox.test".equals(w.operation())&&
+                        sha.equals(evidence.meta(w).path("commitSha").asText())).reduce((a,b)->b).orElseThrow(BpmnProductService::blocked);
+                    var receipt=evidence.meta(tested).path("receipt");
+                    if(!"PASS".equals(tested.result().get("verdict"))||!"PASS".equals(receipt.path("status").asText())||
+                        !sha.equals(receipt.path("commitSha").asText())||!x.run().toString().equals(receipt.path("runId").asText())||
+                        !Objects.equals(tested.result().get("receipt"),receipt.path("receiptId").asText()))throw blocked();
+                    var pr=git.upsertChecked(x.run(),value(in,"taskId"),value(in,"branch"),sha,
+                        evidence.meta(commit).path("codeSha256").asText(),evidence.meta(commit).path("testsSha256").asText(),receipt.path("receiptId").asText(),reconcile);
+                    return result(Map.of("prRef",Integer.toString(pr.number()),"headSha",pr.headSha()),
+                        Map.of("url",pr.url(),"headSha",pr.headSha(),"verifiedReceipt",receipt.path("receiptId").asText(),"ownerRole","developer"));
+                }
                 var pr=reconcile?git.reconcilePull(x.run(),value(in,"taskId"),value(in,"branch"),value(in,"headSha")):git.upsert(x.run(),value(in,"taskId"),value(in,"branch"),value(in,"headSha"));
                 return result(Map.of("prRef",Integer.toString(pr.number()),"headSha",pr.headSha()),Map.of("url",pr.url(),"headSha",pr.headSha()));
             }
             case "sandbox.test":{
                 String sha=value(in,"artifact");
-                if(history.stream().noneMatch(w->"COMPLETE".equals(w.state())&&"git.pr.upsert".equals(w.operation())&&sha.equals(w.result().get("headSha"))))throw blocked();
+                if("REQUIRED".equals(n.settings().get("commitFirst")))verifiedCommit(history,sha);
+                else if(history.stream().noneMatch(w->"COMPLETE".equals(w.state())&&"git.pr.upsert".equals(w.operation())&&sha.equals(w.result().get("headSha"))))throw blocked();
                 String snapshot=Workflow.hash(x.run()+"|"+sha);
                 requireOpenSpec(x,sha);
                 var exactFiles=git.readFiles(sha);

@@ -72,6 +72,8 @@ public final class BpmnTeamMigration {
                 Set.of("human.review","human.decide").contains(a.operationKey())&&!expected.getOrDefault("approvalScope","").isBlank()){
                 String policy=BpmnCollectiveReview.policyOf(b);BpmnCollectiveReview.policy(policy);expected.put("collectivePolicy",policy);
             }
+            if("sandbox.test".equals(a.operationKey()))expected.put("commitFirst","REQUIRED");
+            if("git.pr.upsert".equals(a.operationKey()))expected.put("checkedCommit","REQUIRED");
             if(!expected.equals(b.settings()))throw blocked("target-history-mapping");
         }
         var plans=destination.values().stream().filter(n->"approval.plan".equals(n.operationKey())&&"requirements".equals(n.settings().get("artifactType"))).toList();

@@ -58,7 +58,8 @@ public final class BpmnProductOperations {
             case "human.produce","human.rework","artifact.validate","kaneo.task.publish"->Set.of("artifactType","profile");
             case "kaneo.task.create"->Set.of("title","artifactType","role");
             case "kaneo.task.pick"->Set.of("artifactType");
-            case "sandbox.test"->Set.of("profile");
+            case "sandbox.test"->Set.of("profile","commitFirst");
+            case "git.pr.upsert"->Set.of("checkedCommit");
             default->Set.of();
         };
         if(!allowed.containsAll(node.settings().keySet()))throw new IllegalArgumentException("operation settings not admitted");
@@ -70,6 +71,7 @@ public final class BpmnProductOperations {
         if(node.settings().containsKey("teamReview")&&
             (!"requirements".equals(node.settings().get("artifactType"))||!"REQUIRED".equals(node.settings().get("teamReview"))))
             throw new IllegalArgumentException("team review setting");
+        for(String flag:List.of("commitFirst","checkedCommit"))if(node.settings().containsKey(flag)&&!"REQUIRED".equals(node.settings().get(flag)))throw new IllegalArgumentException("PR evidence flag");
         String collective=BpmnCollectiveReview.policyOf(node);
         if(BpmnCollectiveReview.OPERATIONS.contains(node.operationKey())||!collective.isBlank()){
             var policy=BpmnCollectiveReview.policy(collective);
