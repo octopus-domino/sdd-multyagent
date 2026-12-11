@@ -13,7 +13,7 @@ import org.xml.sax.helpers.DefaultHandler;
 public final class BpmnApprovalProjection {
     private BpmnApprovalProjection(){}
     public record Transition(String label,String targetId,String targetName){}
-    public record Step(String activityId,String name,String role,String operation,String artifact,List<Transition> next){}
+    public record Step(String activityId,String name,String role,String operation,String artifact,String approvalScope,List<Transition> next){}
     public static List<Step> extract(String xml){
         try{
             var f=DocumentBuilderFactory.newInstance();
@@ -43,10 +43,15 @@ public final class BpmnApprovalProjection {
                     var map=new com.fasterxml.jackson.databind.ObjectMapper().readTree(e.getAttributeNS(sdd,"inputMappings"));
                     if(map!=null&&map.isArray())for(var port:map)if("artifact".equals(port.path("port").asText()))artifact=port.path("source").asText();
                 }catch(Exception invalid){/* A draft may have incomplete settings. Do not invent an input. */}
+                String scope="";
+                try{
+                    var settings=new com.fasterxml.jackson.databind.ObjectMapper().readTree(e.getAttributeNS(sdd,"settings"));
+                    if(settings!=null)scope=settings.path("approvalScope").asText("");
+                }catch(Exception invalid){/* A draft may have incomplete settings. */}
                 List<Transition> next=new ArrayList<>();
                 for(Element flow:out.getOrDefault(e.getAttribute("id"),List.of()))
                     follow(flow,"",ids,out,new HashSet<>(),next);
-                rows.add(new Step(e.getAttribute("id"),e.getAttribute("name"),e.getAttributeNS(sdd,"roleKey"),op,artifact,List.copyOf(next)));
+                rows.add(new Step(e.getAttribute("id"),e.getAttribute("name"),e.getAttributeNS(sdd,"roleKey"),op,artifact,scope,List.copyOf(next)));
             }
             return List.copyOf(rows);
         }catch(ApiError e){throw e;}catch(Exception invalid){throw ApiError.invalid("bpmn-draft-invalid");}

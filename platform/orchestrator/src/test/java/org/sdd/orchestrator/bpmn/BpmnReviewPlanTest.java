@@ -61,6 +61,20 @@ class BpmnReviewPlanTest {
         decide(h,"human.decide",changed,"architect","APPROVE");
         assertEquals("ANALYST",planner.plan(h,"requirements",changed,scopes).nextRole());
     }
+    @Test void acceptanceRequiresTheCompletePlanForExactCurrentRevision(){
+        List<Work> h=new ArrayList<>();produce(h,"agent.execute",base);validate(h,base,"PASS");
+        decide(h,"human.review",base,"analyst","APPROVE");validate(h,base,"PASS");
+        decide(h,"human.decide",base,"architect","APPROVE");decide(h,"human.decide",base,"qa","APPROVE");
+        decide(h,"human.decide",base,"product","APPROVE");
+        assertThrows(ApiError.class,()->evidence.approved(h,"requirements",base));
+        var plan=planner.plan(h,"requirements",base,scopes);
+        String validation=evidence.validation(h,"requirements",base).taskId();
+        h.add(row("approval.plan",base,"",Map.of("artifact",base),Map.of("nextRole","COMPLETE"),
+            Map.of("roleScopes","analyst=ALL;architect=ALL;qa=ALL;product=KINDS:REQUIREMENT","approvalPlan",plan,"validationTaskId",validation)));
+        assertDoesNotThrow(()->evidence.approved(h,"requirements",base));
+        decide(h,"human.decide",base,"architect","REWORK");
+        assertThrows(ApiError.class,()->evidence.approved(h,"requirements",base));
+    }
     @Test void rejectUnknownOrEmptyScopeAndMissingMandatoryRole(){
         assertFalse(BpmnReviewPlan.validScope("KINDS:UNKNOWN"));
         assertThrows(ApiError.class,()->planner.parts(base,"KINDS:ADR"));

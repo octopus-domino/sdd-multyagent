@@ -23,7 +23,7 @@ public final class BpmnReviewFeedback {
     static JsonNode parse(ObjectMapper mapper,String raw){
         try(var parser=mapper.getFactory().createParser(raw)){
             parser.enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-            var value=mapper.readTree(parser);
+            JsonNode value=mapper.readTree(parser);
             if(value==null||!value.isObject()||parser.nextToken()!=null)throw invalid();
             return value;
         }catch(java.io.IOException e){throw invalid();}
