@@ -72,6 +72,18 @@ function Get-BpmnProductConfig {
         $id="$role-reviewer";$humans[$role]=$id;$grants[$id]=@($TeamId)
         $clients+=@{id=$id;token=[string]$roleTokens[$role];scope='demo';permissions=@('read',"approve:$role")}
     }
+    # Restore the prior workspace knowledge duties, using existing separate service credentials.
+    # Missing optional credentials leave the knowledge workspace readable, not editable.
+    $editor=$env:SDD_KNOWLEDGE_WRITE_TOKEN
+    $approver=$env:SDD_KNOWLEDGE_APPROVE_TOKEN
+    $hasEditor=$editor -cmatch '^[!-~]{32,1024}$' -and $editor -cne $knowledge
+    $hasApprover=$approver -cmatch '^[!-~]{32,1024}$' -and $approver -cne $knowledge
+    if($hasEditor -and $hasApprover -and $editor -ceq $approver){throw 'Knowledge editor and approver credentials must be distinct.'}
+    foreach($identity in $clients){
+        $identity.permissions+=@('roles:read','knowledge:read')
+        if($hasEditor -and $identity.id -ceq 'operator'){$identity.permissions+=@('knowledge:write')}
+        if($hasApprover -and $identity.id -ceq 'architect-reviewer'){$identity.permissions+=@('knowledge:activate')}
+    }
     if(@($clients.token|Sort-Object -CaseSensitive -Unique).Count -ne $clients.Count){throw 'Role credentials must be distinct.'}
     $product=@{
         scope='demo';teamId=$TeamId;projectId=[string]$manifest.projectId;service='calculator';query=[string]$manifest.query

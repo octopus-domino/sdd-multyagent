@@ -1,7 +1,7 @@
 import {useEffect,useState,type FormEvent} from "react";
 import {api,errorText} from "./api";
 import {SafeMarkdown} from "./Artifacts";
-import {can,lineDiff} from "./view-model";
+import {lineDiff} from "./view-model";
 import type {Identity} from "./types";
 
 type CatalogRow={documentId:string;activeRevision:string|null;revision:string;title:string;service:string;sha256:string};
@@ -12,8 +12,8 @@ const base="/v1/workspace/knowledge";
 const docPath=(id:string)=>base+"/documents/"+encodeURIComponent(id);
 const revisionPath=(id:string,rev:string)=>docPath(id)+"/revisions/"+encodeURIComponent(rev);
 const fresh=()=>({id:"",title:"",service:"calculator",revision:"r-"+crypto.randomUUID(),content:""});
-export function KnowledgeWorkspace({token,me}:{token:string;me:Identity}){
-  const write=can(me,"knowledge:write"),approve=can(me,"knowledge:activate"),review=write||approve;
+export function KnowledgeWorkspace({token,me}:{token:string;me:Pick<Identity,"permissions">}){
+  const write=me.permissions.includes("knowledge:write"),approve=me.permissions.includes("knowledge:activate"),review=write||approve;
   const [catalog,setCatalog]=useState<Page<CatalogRow>|null>(null),[offset,setOffset]=useState(0),[refresh,setRefresh]=useState(0);
   const [selected,setSelected]=useState<CatalogRow|null>(null),[doc,setDoc]=useState<Doc|null>(null),[history,setHistory]=useState<Page<RevisionRow>|null>(null),[historyOffset,setHistoryOffset]=useState(0);
   const [error,setError]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);

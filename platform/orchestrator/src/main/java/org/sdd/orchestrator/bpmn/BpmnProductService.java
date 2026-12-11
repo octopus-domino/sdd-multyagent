@@ -37,6 +37,7 @@ public final class BpmnProductService {
     private final BpmnGitHubExecutor git;private final BpmnSandboxExecutor sandbox;private final KaneoStoryProvider story;
     private final BpmnProductEvidence evidence;private final String admissionDigest;
     private final Map<String,ModelPin> modelPins;
+    private final RoleRegistry roleRegistry;
     public BpmnProductService(OrchestratorSettings settings,Access.Settings access,LocalJsonClient client,ObjectMapper mapper,KaneoStoryProvider story,
         @Value("${sdd.bpmn.product.config:}") String raw,@Value("${sdd.bpmn.product.kaneo-write-token:}") String kaneoToken,
         @Value("${sdd.bpmn.product.github-token:}") String gitToken,@Value("${sdd.bpmn.product.sandbox-token:}") String sandboxToken){
@@ -56,6 +57,7 @@ public final class BpmnProductService {
             }
             if(!config.humans().keySet().containsAll(Set.of("product","analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security")))throw new IllegalArgumentException();
             var roles=new RoleRegistry(settings);
+            roleRegistry=roles;
             Map<String,ModelPin> pins=new TreeMap<>();
             for(var row:roles.list()){
                 String role=row.get("role"),profile=row.get("profile");
@@ -93,6 +95,19 @@ public final class BpmnProductService {
             sandbox=new BpmnSandboxExecutor(settings,client,mapper,sandboxToken,config.sandboxImageId());
             evidence=new BpmnProductEvidence(mapper);
         }catch(Exception invalid){throw new IllegalStateException("Product admission configuration invalid");}
+    }
+    /** Readback of the exact immutable role instructions used by the current product executor. */
+    public Map<String,Object> rolePassports(){
+        List<Map<String,Object>> rows=new ArrayList<>();
+        for(var item:roleRegistry.list()){
+            var role=roleRegistry.role(item.get("role"));
+            var pin=modelPins.get(role.role());
+            rows.add(Map.of("role",role.role(),"contract",role.contract(),"contractSha256",role.contractSha256(),
+                "profile",pin.profile(),"modelRevision",pin.revision(),"modelSha256",pin.sha256(),
+                "reviewer",config.humans().get(role.role())));
+        }
+        return Map.of("teamId",config.teamId(),"executionProfile",profile(),"roles",List.copyOf(rows),
+            "teamContract",roleRegistry.teamContract(),"teamContractSha256",Workflow.hash(roleRegistry.teamContract()));
     }
     public String team(){return config.teamId();}
     public String scope(){return config.scope();}
