@@ -1,0 +1,214 @@
+import {decisionModel,decisionFeedback,failureMessage,readableAnswer,nextTurn,type Issue} from "./decision-model";
+import {parseArtifact} from "./artifact-document";
+import "./decisions.css";
+import {useEffect,useState} from "react";
+import {errorText} from "../api";
+import {SafeMarkdown} from "../Artifacts";
+import type {AuthoringConnection} from "./authoring-api";
+import * as R from "./runtime-api";
+import {agentRoles} from "./runtime-work";
+
+type Finding={target:string;severity:string;observation:string;recommendation:string};
+type Opinion={role:string;summary:string;artifactSha256:string;findings:Finding[]};
+const roles:Record<string,string>={architect:"Цифровой архитектор",qa:"Цифровой QA",analyst:"Цифровой аналитик",lead:"Цифровой ИТ-лид",developer:"Цифровой разработчик",sdet:"Цифровой SDET",devops:"Цифровой DevOps",operations:"Цифровое сопровождение"};
+const severities:Record<string,string>={BLOCKER:"Критично",MAJOR:"Существенно",MINOR:"Уточнение",QUESTION:"Открытый вопрос"};
+function readOpinion(w:R.Work):Opinion|null{
+ if(!["agent.review","collective.review"].includes(w.operation)||w.state!=="COMPLETE"||typeof w.result.opinion!=="string")return null;
+ try{
+  const o=JSON.parse(w.result.opinion);
+  if(!["sdd-peer-review-1","sdd-collective-opinion-1"].includes(o.schemaVersion)||!agentRoles.includes(o.role)||typeof o.summary!=="string"||
+   !/^[a-f0-9]{64}$/.test(o.artifactSha256)||!Array.isArray(o.findings)||
+   o.findings.some((f:Finding)=>!f||typeof f.target!=="string"||typeof f.observation!=="string"||typeof f.recommendation!=="string"||!Object.hasOwn(severities,f.severity)))return null;
+  return o;
+ }catch{return null;}
+}
+function OpinionCard({opinion,own=false}:{opinion:Opinion;own?:boolean}){
+ return <article className={"team-opinion"+(own?" own":"")}>
+  <header><span className="team-opinion-icon" aria-hidden>{opinion.role==="architect"?"⌘":"✓"}</span><div><strong>{roles[opinion.role]}</strong>{own&&<small>Ваш цифровой двойник</small>}</div><span className="team-opinion-count">{opinion.findings.length} замечаний</span></header>
+  <SafeMarkdown content={opinion.summary}/>
+  {opinion.findings.length===0?<p className="muted tiny">Замечаний в заключении нет. Это не заменяет проверку человеком.</p>:opinion.findings.map((f,i)=><div className="team-finding" key={i}>
+    <div><strong>{severities[f.severity]}</strong><small>{f.target==="DOCUMENT"?"Документ целиком":f.target}</small></div>
+    <SafeMarkdown content={f.observation}/><p className="muted tiny">Рекомендация</p><SafeMarkdown content={f.recommendation}/>
+  </div>)}
+  <details><summary>Привязка к редакции</summary><code className="wrap">{opinion.artifactSha256}</code></details>
+ </article>;
+}
+export function TeamOpinions({work,raw,role}:{work:R.Work[];raw:string;role:string}){
+ const latest=new Map<string,Opinion>();
+ for(const w of work)if(w.inputs.artifact===raw){const opinion=readOpinion(w);if(opinion)latest.set(opinion.role,opinion);}
+ const own=latest.get(role),others=[...latest.values()].filter(o=>o.role!==role);
+ if(!latest.size)return <section className="artifact-document"><h3>Заключения цифровых специалистов</h3><p className="muted">Для этой редакции ещё нет заключений. Они не заменяются заключениями по старому ТЗ.</p></section>;
+ return <section className="artifact-document team-opinions">
+   <span className="eyebrow">Командное ревью</span><h2>Заключения по этой редакции артефакта</h2>
+   <p className="muted tiny">Независимые рекомендации. Не являются формальной проверкой или решением человека.</p>
+   {own&&<OpinionCard opinion={own} own/>}
+   {others.map(o=><OpinionCard key={o.role} opinion={o}/>)}
+ </section>;
+}
+export function StoredOpinion({work}:{work:R.Work}){const o=readOpinion(work);return o?<OpinionCard opinion={o}/>:null;}
+function diagnostic(code:unknown){
+ const value=String(code??"unknown");
+ return failureMessage(value)+" ("+value+")";
+}
+function Conversation({rows,teamRoles}:{rows:R.Consultation[];teamRoles:string[]}){
+ const threads:R.Consultation[][]=[];
+ for(const row of rows){
+  const thread=threads.at(-1),prev=thread?.at(-1);
+  if(thread&&prev&&prev.state==="COMPLETE"&&prev.evidence.mode==="TEAM_DISCUSSION"&&row.evidence.mode==="TEAM_DISCUSSION"&&
+     row.question===prev.question&&row.artifactSha256===prev.artifactSha256&&teamRoles.indexOf(row.role)===teamRoles.indexOf(prev.role)+1){
+   thread.push(row);
+  }else threads.push([row]);
+ }
+ return <div className="conversation">{threads.map((thread,index)=>{
+  const team=thread[0].evidence.mode==="TEAM_DISCUSSION";
+  const owner=team&&thread.length===teamRoles.length&&thread.at(-1)?.state==="COMPLETE"?thread.at(-1):undefined;
+  const reply=(row:R.Consultation)=><article className={"reply"+(row===owner?" synthesis":"")} key={row.id}>
+   <header>{row===owner?"Итог команды · ":""}{roles[row.role]??row.role}</header>
+   {row.state==="COMPLETE"?<SafeMarkdown content={readableAnswer(row.answer)}/>:<p>{row.state==="CLAIMED"?"Запрос отправлен, ожидаем ответ":diagnostic(row.evidence.failureCode)}</p>}
+  </article>;
+  const body=<>
+   <div className="thread-question"><strong>{team?"Вопрос команде":"Ваш вопрос"}</strong><p>{thread[0].question}</p></div>
+   {owner?<>{reply(owner)}<details><summary>Как обсуждали вопрос · {thread.length-1} ответов</summary>{thread.slice(0,-1).map(reply)}</details></>:thread.map(reply)}
+  </>;
+  return index===threads.length-1?<div key={thread[0].id}>{body}</div>:<details key={thread[0].id}><summary>{thread[0].question.slice(0,100)}{thread[0].question.length>100?"…":""}</summary>{body}</details>;
+ })}</div>;
+}
+export function TwinConsultation({topic,connection,runId,work,role,teamRoles,busy,onBusy,onApplied}:{topic?:{task:string;text:string};connection:AuthoringConnection;runId:string;work:R.Work;role:string;teamRoles:string[];busy:boolean;onBusy:(busy:boolean)=>void;onApplied:(row:R.Detail)=>void}){
+ const [open,setOpen]=useState(false),[rows,setRows]=useState<R.Consultation[]>([]),[question,setQuestion]=useState(""),[loading,setLoading]=useState(false),[error,setError]=useState("");
+ const ownAvailable=agentRoles.includes(role);
+ const [teamMode,setTeamMode]=useState(!ownAvailable);
+ useEffect(()=>{
+  if(!topic||topic.task!==work.taskId)return;
+  setTeamMode(true);setOpen(true);setQuestion(topic.text);
+  requestAnimationFrame(()=>document.getElementById("team-dialog")?.scrollIntoView({block:"center"}));
+ },[topic,work.taskId]);
+ const offset=teamMode?nextTurn(rows,teamRoles,question):0;
+ const tail=rows.slice(-teamRoles.length),last=tail.at(-1);
+ const completeRound=teamRoles.length>0&&tail.length===teamRoles.length&&!!last&&tail.every((r,i)=>r.role===teamRoles[i]&&r.state==="COMPLETE"&&r.question===last.question&&r.artifactSha256===last.artifactSha256&&r.evidence.mode==="TEAM_DISCUSSION");
+ const apply=async()=>{
+  if(!completeRound||!last||loading||busy||!window.confirm("Передать итог обсуждения ответственному двойнику для новой редакции артефакта? Текущее задание будет возвращено на доработку."))return;
+  setLoading(true);onBusy(true);setError("");
+  try{onApplied(await R.applyDiscussion(connection,runId,work.taskId,work.inputSha256,last.id));}catch(e){setError(errorText(e));}finally{setLoading(false);onBusy(false);}
+ };
+ const refresh=async()=>{setLoading(true);setError("");try{setRows(await R.consultations(connection,runId,work.taskId,work.inputSha256));}catch(e){setError(errorText(e));}finally{setLoading(false);}};
+ useEffect(()=>{if(open)void refresh();},[open,runId,work.taskId,work.inputSha256]);
+ const send=async(rework=false)=>{
+  if(loading||busy||!question.trim())return;
+  const targets=teamMode?teamRoles.slice(offset):[role];
+  if(rows.length+targets.length>12)return;
+  setLoading(true);onBusy(true);setError("");
+  try{
+   let ownerAnswer="";
+   for(const target of targets){
+    const row=await R.consult(connection,runId,work.taskId,work.inputSha256,crypto.randomUUID(),question.trim(),target,teamMode);
+    ownerAnswer=row.id;
+    setRows(old=>[...old.filter(r=>r.id!==row.id),row]);
+    if(row.state!=="COMPLETE"){setError("Ответ "+(roles[target]??target)+" не подтверждён: "+diagnostic(row.evidence.failureCode??row.state)+". Обсуждение остановлено. Автоматического повтора нет.");return;}
+   }
+   if(rework&&teamMode&&ownerAnswer){
+    onApplied(await R.applyDiscussion(connection,runId,work.taskId,work.inputSha256,ownerAnswer));
+   }
+   setQuestion("");
+  }catch(e){
+   setError(errorText(e)+" Текст вопроса сохранён в форме.");
+   try{setRows(await R.consultations(connection,runId,work.taskId,work.inputSha256));}
+   catch{setError(errorText(e)+" Не удалось сверить историю. Обновите её перед повтором.");}
+  }
+  finally{setLoading(false);onBusy(false);}
+ };
+ return <section id="team-dialog" className="artifact-document twin-consultation">
+  <div className="panel-heading"><div><span className="eyebrow">Консультация</span><h3>{teamMode?"Обсуждение команды":"Консультация с двойником"}</h3><p className="muted tiny">{ownAvailable?roles[role]??role:"Команда специалистов"} · та же редакция артефакта и закреплённые знания</p></div><button type="button" aria-expanded={open} onClick={()=>setOpen(x=>!x)}>{open?"Свернуть":"Открыть диалог"}</button></div>
+  {open&&<>
+   <p className="muted tiny">История сохраняется в задании. Для изменения документа выберите доработку.</p>
+   <Conversation rows={rows} teamRoles={teamRoles}/>
+   {error&&<p className="notice error" role="alert">{error}</p>}
+   <div className="actions">{ownAvailable&&<button type="button" aria-pressed={!teamMode} disabled={loading} onClick={()=>setTeamMode(false)}>Свой двойник</button>}<button type="button" aria-pressed={teamMode} disabled={loading} onClick={()=>setTeamMode(true)}>Обсуждение команды</button></div>
+   {teamMode&&<p className="muted tiny">{teamRoles.map(r=>roles[r]??r).join(" → ")}. Последний участник — ответственный владелец, получает ответы остальных и формирует итог.</p>}
+   <label>Вопрос по артефакту<textarea rows={3} maxLength={6000} disabled={loading||busy} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="Например: какие ограничения необходимо уточнить в REQ_...?" /></label>
+   {completeRound&&<div className="review-delta"><strong>Итог обсуждения сформирован владельцем</strong><p>Передать его в реальную доработку, затем автоматически проверить новую редакцию и определить согласующих.</p><button type="button" className="primary" disabled={loading||busy} onClick={()=>void apply()}>Учесть обсуждение и отправить на доработку</button></div>}
+   {teamMode&&<p className="muted tiny">При выборе доработки итог автоматически получит владелец. Согласовать новую редакцию можно будет после проверки.</p>}
+   <div className="actions">{teamMode&&<button className="primary" disabled={loading||busy||!question.trim()||rows.length+teamRoles.length-offset>12} onClick={()=>void send(true)}>Обсудить и доработать документ</button>}
+   <button disabled={loading||busy||!question.trim()||rows.length+(teamMode?teamRoles.length-offset:1)>12} onClick={()=>void send()}>{loading?"Получаем ответ…":teamMode?offset?"Продолжить обсуждение":"Только обсудить":"Отправить вопрос"}</button><button disabled={loading} onClick={()=>void refresh()}>Обновить историю</button><small>{rows.length}/12 модельных ответов в задании</small></div>
+  </>}
+ </section>;
+}
+
+
+/** Read actual completed work and receipts. Never generate a fictional discussion. */
+export function AgentExchange({work,onFocus}:{work:R.Work[];onFocus:(id:string)=>void}){
+ const rows=work.filter(w=>w.state==="COMPLETE"&&["agent.review","agent.integrate","review.plan","collective.review","collective.integrate","collective.plan"].includes(w.operation));
+ if(!rows.length)return null;
+ return <details className="artifact-document agent-exchange"><summary><strong>Взаимодействие цифровых двойников ({rows.length} операций)</strong></summary>
+  <p className="muted tiny">Фактические заключения, решение о доработке и передача замечаний. Исторические независимые заключения не являются диалогом.</p>
+  {rows.map(w=>{const m=w.result._sdd as Record<string,unknown>|undefined;const role=String(m?.role??"");
+    const refs=Array.isArray(m?.peerReviewTaskIds)?m.peerReviewTaskIds:Array.isArray(m?.reviewTaskIds)?m.reviewTaskIds:Array.isArray(m?.receivedOpinionTaskIds)?m.receivedOpinionTaskIds:[];
+    return <article className="agent-exchange-row" key={w.taskId}><strong>{["agent.review","collective.review"].includes(w.operation)?roles[role]??role:["agent.integrate","collective.integrate"].includes(w.operation)?(roles[role]??role)+" · итоговая редакция":"Оркестратор · решение по заключениям"}</strong>
+    {["agent.review","collective.review"].includes(w.operation)&&<><small>{m?.reusedOpinionTaskId?"Повторно использовано ранее полученное заключение":"Получено заключение модели"}</small><StoredOpinion work={w}/></>}
+    {["review.plan","collective.plan"].includes(w.operation)&&<p>{w.result.reviewAction==="INTEGRATE"?"Передать замечания владельцу":"Завершить раунд проверки"} · замечаний в раунде — {Array.isArray(m?.issues)?m.issues.length:String(m?.actionable??"—")}</p>}
+    {["agent.integrate","collective.integrate"].includes(w.operation)&&<p>Владелец получил замечания коллег и вернул редакцию. {(m?.inference as Record<string,unknown>|undefined)?.changedTargets instanceof Array?"Изменены: "+((m?.inference as Record<string,unknown>).changedTargets as string[]).join(", "):""}</p>}
+    {refs.length>0&&<div className="actions">{refs.filter(x=>typeof x==="string").map((id,i)=><button type="button" key={id} onClick={()=>onFocus(id)}>Входное сообщение / результат {i+1}</button>)}</div>}
+    </article>;
+  })}
+ </details>;
+}
+
+
+type Resolution={id:string;status:string;rationale:string};
+const resolutionLabels:Record<string,string>={APPLIED:"Правка внесена",REJECTED:"Возражение владельца",OPEN:"Открытый вопрос"};
+export function CollectiveResults({work,raw,type,policy,disabled,onReturn,onDiscuss,revision}:{
+ work:R.Work[];raw:string;type:string;policy:string;disabled:boolean;onReturn?:(feedback:string)=>void;onDiscuss?:(q:string)=>void;revision?:number
+}){
+ const {groups,technical,ready,producer}=decisionModel(work,raw,type,policy);
+ const [answers,setAnswers]=useState<Record<string,string>>({});
+ const doc=parseArtifact(raw),owner=roles[policy.split(";")[0]]??policy.split(";")[0];
+ const latest=work.find(w=>w.taskId===producer&&w.operation==="collective.integrate"&&w.result.artifact===raw);
+ const meta=latest?.result._sdd as {issues?:Issue[];inference?:{resolutions?:Resolution[]}}|undefined;
+ const resolutions=meta?.inference?.resolutions??[];
+ const applied=resolutions.filter(a=>a.status==="APPLIED").length;
+ const feedback=decisionFeedback(groups,answers);
+ const remaining=groups.filter(g=>!answers[g.key]?.trim()).length;
+ const choose=(key:string,value:string)=>setAnswers(old=>({...old,[key]:value}));
+ if(!ready)return null;
+ return <section className="artifact-document collective-results">
+  <span className="eyebrow">Итог работы команды · {owner}</span>
+  <h2>{doc?.title}{revision?" · Редакция "+revision:""}</h2>
+  <div className="progress-line"><span>✓ Обсуждение завершено</span>
+   {applied>0&&<span>Замечаний с внесёнными правками — {applied}</span>}
+   {groups.length?<span className="pending-count">Требуют решения — {groups.length}</span>:<span>Открытых вопросов к вам нет</span>}
+  </div>
+  {groups.map(({key,target,items},index)=>{
+   const title=doc?.nodes.find(n=>n.id===target)?.title??(target==="DOCUMENT"?"Документ целиком":target);
+   const ownerOptions=items.flatMap(item=>{
+    const prior=meta?.issues?.find(i=>i.id===item.id&&i.sourceTaskId===item.sourceTaskId);
+    const answer=prior&&resolutions.find(a=>a.id===prior.id&&a.status==="OPEN");
+    return answer?[answer.rationale]:[];
+   });
+   const options=[...new Set([...ownerOptions,...items.map(i=>i.recommendation)])];
+   const answer=answers[key];
+   return <article className="decision-card" key={key}>
+    <small>Вопрос {index+1} из {groups.length} · {target}</small><h3>{title}</h3>
+    {[...new Set(items.map(i=>i.observation))].map(text=><p key={text}>{text}</p>)}
+    {options.map(option=><div className="choice" key={option}><span><strong>{ownerOptions.includes(option)?owner:[...new Set(items.filter(i=>i.recommendation===option).map(i=>roles[i.from]??i.from))].join(", ")}</strong><br/>{option}</span>
+     {onReturn&&<button type="button" disabled={disabled} aria-pressed={answer===option} onClick={()=>choose(key,option)}>{answer===option?"Предложение выбрано":"Принять предложение"}</button>}</div>)}
+    {onReturn&&<><div className="actions">
+     <button type="button" disabled={disabled} onClick={()=>choose(key,answer&&!options.includes(answer)?answer:"")}>Указать своё решение</button>
+     {onDiscuss&&<button type="button" disabled={disabled} onClick={()=>onDiscuss([target,items[0].observation,answer||options[0]].join("\n").slice(0,1500))}>Обсудить с командой</button>}
+    </div>
+    {answer!==undefined&&!options.includes(answer)&&<label>Ваше решение<textarea rows={3} disabled={disabled} maxLength={6000} value={answer} onChange={e=>choose(key,e.target.value)}/></label>}</>}
+   </article>;
+  })}
+  {technical.length>0&&<details><summary>Технические замечания команды ({technical.length})</summary>
+   <p>Остались после последней проверки. При возврате владелец получит их вместе с вашими решениями.</p>
+   {technical.map(i=><article key={i.id}><strong>{i.target} · {severities[i.severity]}</strong><p>{i.observation}</p><p>{i.recommendation}</p></article>)}
+  </details>}
+  {resolutions.length>0&&<details><summary>Как владелец обработал замечания ({resolutions.length})</summary>
+   {resolutions.map(a=><article key={a.id}><p>{meta?.issues?.find(i=>i.id===a.id)?.observation}</p><strong>{resolutionLabels[a.status]}</strong><p>{a.rationale}</p></article>)}
+  </details>}
+  {onReturn&&(groups.length>0||technical.length>0)&&<>
+   <p aria-live="polite">{remaining?"Осталось ответить — "+remaining:feedback.length>23000?"Сократите ответы на "+(feedback.length-23000)+" символов.":"После доработки вы сможете проверить новую редакцию. Согласование выполняется отдельно."}</p>
+   <button type="button" className="primary" disabled={disabled||!feedback||feedback.length>23000} onClick={()=>onReturn(feedback)}>
+    {groups.length?"Передать решения для подготовки итоговой редакции":"Передать технические замечания на доработку"} · {owner}
+   </button>
+  </>}
+ </section>;
+}

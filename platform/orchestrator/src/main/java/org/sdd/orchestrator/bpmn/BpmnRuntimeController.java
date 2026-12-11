@@ -30,10 +30,21 @@ public class BpmnRuntimeController {
         actor(request,teamId,false);Input.identifier(projectId);if(page<1||page>10000)throw ApiError.invalid("bpmn-page");
         return kaneo.stories(teamId,projectId,page);
     }
+    @PostMapping("/instances/{id}/work/{taskId}/retry-agent")
+    public BpmnProcessRuntime.Detail retryAgent(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256","reason","confirm");
+        if(!b.path("confirm").isBoolean()||!b.path("confirm").booleanValue())throw ApiError.invalid("bpmn-agent-retry-confirmation-required");
+        return runtime.retryAgent(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),Input.text(b,"reason",1000));
+    }
     @PostMapping("/instances/{id}/work/{taskId}/recover")
     public BpmnProcessRuntime.Detail recover(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));
         return runtime.recover(a,teamId,id,Input.identifier(taskId));
+    }
+    @PostMapping("/instances/{id}/work/{taskId}/reconcile")
+    public BpmnProcessRuntime.Detail reconcile(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256");
+        return runtime.reconcile(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)));
     }
     @GetMapping("/drafts/{id}/check")
     public BpmnPackageAdmission.Check check(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
@@ -66,6 +77,21 @@ public class BpmnRuntimeController {
     public BpmnProcessRuntime.Detail detail(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         return runtime.detail(actor(request,teamId,false),teamId,id);
     }
+    /** Read-only preview from the exact stored work material, including unapproved drafts. */
+    @GetMapping("/instances/{id}/work/{taskId}/openspec")
+    public Map<String,Object> openSpecPreview(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var detail=runtime.detail(actor(request,teamId,false),teamId,id);
+        if(!detail.publication().profile().startsWith("PRODUCT_"))throw ApiError.invalid("bpmn-openspec-invalid");
+        var work=detail.work().stream().filter(w->Input.identifier(taskId).equals(w.taskId())).findFirst()
+            .orElseThrow(()->new ApiError(HttpStatus.NOT_FOUND,"bpmn-runtime-not-found"));
+        if(detail.route().steps().stream().noneMatch(s->s.id().equals(work.activityId())&&"requirements".equals(s.artifactType())))
+            throw ApiError.invalid("bpmn-openspec-invalid");
+        Object material=work.result().get("artifact");
+        if(!(material instanceof String))material=work.inputs().get("artifact");
+        if(!(material instanceof String raw))throw ApiError.invalid("bpmn-openspec-invalid");
+        return Map.of("markdown",new BpmnOpenSpec(mapper).specification(raw),"sha256",org.sdd.orchestrator.Workflow.hash(raw),
+            "state","PREVIEW_ONLY","changeId",BpmnOpenSpec.changeId(id));
+    }
     @PostMapping("/instances/{id}/work/{taskId}/dispatch")
     public BpmnProcessRuntime.Detail dispatch(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256");
@@ -73,12 +99,45 @@ public class BpmnRuntimeController {
     }
     @PostMapping("/instances/{id}/work/{taskId}/complete")
     public BpmnProcessRuntime.Detail complete(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
-        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","artifact");
-        return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),Input.text(b,"artifact",6000));
+        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","artifact","decision","feedback");
+        return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),optional(b,"artifact",24000),optional(b,"decision",32),optional(b,"feedback",24000));
+    }
+    @GetMapping("/instances/{id}/work/{taskId}/consultations")
+    public List<BpmnProcessRuntime.Consultation> consultations(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,
+            @RequestParam String inputSha256,HttpServletRequest request){
+        return runtime.consultations(actor(request,teamId,false),teamId,id,Input.identifier(taskId),hash(inputSha256));
+    }
+    @PostMapping("/instances/{id}/work/{taskId}/consultations")
+    public BpmnProcessRuntime.Consultation consult(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"id","inputSha256","question","targetRole","teamDiscussion");
+        if(b.has("teamDiscussion")&&!b.path("teamDiscussion").isBoolean())throw ApiError.invalid("bpmn-consultation-mode");
+        return runtime.consult(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),
+            uuid(Input.text(b,"id",36)),Input.text(b,"question",6000),optional(b,"targetRole",32),b.path("teamDiscussion").asBoolean(false));
+    }
+    @PostMapping("/instances/{id}/work/{taskId}/consultations/apply")
+    public BpmnProcessRuntime.Detail applyDiscussion(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","ownerAnswerId");
+        return runtime.applyDiscussion(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),uuid(Input.text(b,"ownerAnswerId",36)));
+    }
+    @PostMapping("/instances/{id}/migration/prepare")
+    public BpmnProcessRuntime.MigrationPreview prepareMigration(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));
+        return runtime.prepareMigration(a,teamId,id);
+    }
+    @PostMapping("/instances/{id}/migration/execute")
+    public BpmnProcessRuntime.Detail migrate(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"targetPublicationId","previewToken","reason","confirm");
+        if(!b.path("confirm").isBoolean()||!b.path("confirm").booleanValue())throw ApiError.invalid("bpmn-migration-confirmation-required");
+        return runtime.migrate(a,teamId,id,uuid(Input.text(b,"targetPublicationId",36)),hash(Input.text(b,"previewToken",64)),Input.text(b,"reason",1000));
     }
     @PostMapping("/instances/{id}/cancel")
     public BpmnProcessRuntime.Detail cancel(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));return runtime.cancel(a,teamId,id);
+    }
+    private static String optional(com.fasterxml.jackson.databind.JsonNode body,String field,int limit){
+        var value=body.get(field);if(value==null)return "";
+        if(!value.isTextual()||value.asText().length()>limit)throw ApiError.invalid("invalid-"+field);
+        return value.asText();
     }
     private static String hash(String value){if(!value.matches("[a-f0-9]{64}"))throw ApiError.invalid("bpmn-input-hash");return value;}
     private static UUID uuid(String value){try{return UUID.fromString(value);}catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-runtime-id");}}

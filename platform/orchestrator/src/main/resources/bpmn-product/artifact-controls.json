@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "rules": {
+    "requirements": {
+      "dependsOn": [],
+      "requiredRoles": [
+        "analyst",
+        "architect",
+        "qa",
+        "product"
+      ]
+    },
+    "implementation-plan": {
+      "dependsOn": [
+        "requirements"
+      ],
+      "requiredRoles": [
+        "lead"
+      ]
+    },
+    "architecture": {
+      "dependsOn": [
+        "requirements",
+        "implementation-plan"
+      ],
+      "requiredRoles": [
+        "architect",
+        "lead"
+      ]
+    },
+    "architecture-model": {
+      "dependsOn": [
+        "architecture"
+      ],
+      "requiredRoles": [
+        "architect",
+        "lead"
+      ]
+    },
+    "api": {
+      "dependsOn": [
+        "architecture",
+        "architecture-model",
+        "requirements"
+      ],
+      "requiredRoles": [
+        "architect",
+        "analyst",
+        "developer",
+        "qa",
+        "sdet"
+      ]
+    },
+    "test-plan": {
+      "dependsOn": [
+        "requirements",
+        "api"
+      ],
+      "requiredRoles": [
+        "qa",
+        "analyst"
+      ]
+    },
+    "contract-tests": {
+      "dependsOn": [
+        "test-plan",
+        "api"
+      ],
+      "requiredRoles": [
+        "sdet",
+        "qa"
+      ]
+    },
+    "code": {
+      "dependsOn": [
+        "requirements",
+        "implementation-plan",
+        "architecture-model",
+        "api",
+        "contract-tests"
+      ],
+      "requiredRoles": [
+        "developer",
+        "lead",
+        "peer"
+      ]
+    },
+    "automated-tests": {
+      "dependsOn": [
+        "code",
+        "test-plan",
+        "contract-tests"
+      ],
+      "requiredRoles": [
+        "sdet",
+        "qa",
+        "lead"
+      ]
+    },
+    "quality-review": {
+      "dependsOn": [
+        "code",
+        "automated-tests",
+        "test-plan"
+      ],
+      "requiredRoles": [
+        "qa",
+        "lead"
+      ]
+    },
+    "developer-review": {
+      "dependsOn": [
+        "code",
+        "automated-tests",
+        "quality-review"
+      ],
+      "requiredRoles": [
+        "peer",
+        "lead"
+      ]
+    },
+    "architecture-review": {
+      "dependsOn": [
+        "architecture",
+        "architecture-model",
+        "api",
+        "code",
+        "quality-review"
+      ],
+      "requiredRoles": [
+        "architect",
+        "lead"
+      ]
+    },
+    "pr-review": {
+      "dependsOn": [
+        "quality-review",
+        "developer-review",
+        "architecture-review"
+      ],
+      "requiredRoles": [
+        "lead",
+        "peer",
+        "qa"
+      ]
+    },
+    "deployment": {
+      "dependsOn": [
+        "pr-review",
+        "code",
+        "implementation-plan"
+      ],
+      "requiredRoles": [
+        "devops",
+        "lead",
+        "operations"
+      ]
+    },
+    "runbook": {
+      "dependsOn": [
+        "deployment",
+        "architecture-model"
+      ],
+      "requiredRoles": [
+        "operations",
+        "devops"
+      ]
+    },
+    "release-review": {
+      "dependsOn": [
+        "pr-review",
+        "deployment",
+        "runbook",
+        "quality-review"
+      ],
+      "requiredRoles": [
+        "lead",
+        "qa",
+        "devops",
+        "operations"
+      ]
+    }
+  }
+}

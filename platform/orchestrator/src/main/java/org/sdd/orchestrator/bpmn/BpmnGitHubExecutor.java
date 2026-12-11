@@ -16,14 +16,21 @@ import org.sdd.orchestrator.Workflow;
 
 /** Real Git data / PR API, restricted to an explicitly admitted synthetic repository. No merge or delete operation. */
 public final class BpmnGitHubExecutor {
-    public enum Acceptance { REVIEW, MERGE }
-    public record Config(String repository,long repositoryId,String baseBranch,String baseSha,Set<String> reviewers,Acceptance acceptance){
+    public enum Acceptance { REVIEW, MERGE, SINGLE_OPERATOR_PILOT }
+    public record Config(String repository,long repositoryId,String baseBranch,String baseSha,Set<String> reviewers,Acceptance acceptance,boolean allowPublicSynthetic){
+        public Config(String repository,long repositoryId,String baseBranch,String baseSha,Set<String> reviewers,Acceptance acceptance){
+            this(repository,repositoryId,baseBranch,baseSha,reviewers,acceptance,false);
+        }
         public Config{
             if(repository==null||!repository.matches("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")||repositoryId<=0||
                 baseBranch==null||!baseBranch.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")||!sha(baseSha)||acceptance==null)
                 throw new IllegalArgumentException("Invalid GitHub admission");
+            if(allowPublicSynthetic&&(!"octopus-domino/sdd-calculator-pilot".equalsIgnoreCase(repository)||repositoryId!=1492867049L))
+                throw new IllegalArgumentException("Public synthetic repository not allowlisted");
             reviewers=Set.copyOf(reviewers);
             if(reviewers.isEmpty()||reviewers.size()>10||reviewers.stream().anyMatch(x->!x.matches("[A-Za-z0-9-]{1,39}")))throw new IllegalArgumentException("GitHub reviewers required");
+            if(acceptance==Acceptance.SINGLE_OPERATOR_PILOT&&(!allowPublicSynthetic||!"octopus-domino/sdd-calculator-pilot".equalsIgnoreCase(repository)||repositoryId!=1492867049L||!reviewers.equals(Set.of("octopus-domino"))))
+                throw new IllegalArgumentException("Single operator admission is limited to the explicit synthetic CALC repository and owner");
         }
     }
     public record Checkout(String repository,String branch,String headSha){}
@@ -59,13 +66,20 @@ public final class BpmnGitHubExecutor {
     }
     private JsonNode get(String path){return request("GET",path,null,false);}
     private JsonNode post(String path,JsonNode data){return request("POST",path,data,false);}
+    /** Fail closed on unknown visibility, changed repository identity or archived state. */
+    static boolean repositoryAdmitted(Config config,JsonNode repo){
+        return repo.path("id").asLong(-1)==config.repositoryId()&&config.repository().equalsIgnoreCase(repo.path("full_name").asText())
+            &&repo.path("private").isBoolean()&&repo.path("archived").isBoolean()&&!repo.path("archived").asBoolean()
+            &&(repo.path("private").asBoolean()||config.allowPublicSynthetic());
+    }
     public void verifyRepository(){
-        JsonNode repo=get("");
-        if(repo.path("id").asLong(-1)!=config.repositoryId()||!config.repository().equalsIgnoreCase(repo.path("full_name").asText())
-                ||!repo.path("private").asBoolean(false)||repo.path("archived").asBoolean(false))
-            throw ApiError.invalid("bpmn-git-repository-not-admitted");
+        if(!repositoryAdmitted(config,get("")))throw ApiError.invalid("bpmn-git-repository-not-admitted");
     }
     private String branch(UUID run){return "sdd/"+run.toString();}
+    public void verifyAdmission(){
+        verifyRepository();verifyDedicatedBase();
+        if(!config.baseSha().equals(ref(config.baseBranch(),false)))throw ApiError.invalid("bpmn-git-base-changed");
+    }
     private String ref(String branch,boolean optional){
         var value=request("GET","/git/ref/heads/"+branch,null,optional);
         if(value==null)return null;
@@ -82,6 +96,78 @@ public final class BpmnGitHubExecutor {
         }
         if(!requestedBase.equals(head))throw ApiError.invalid("bpmn-git-branch-exists");
         return new Checkout(config.repository(),branch,head);
+    }
+    public Checkout reconcileCheckout(UUID run,String requestedBase){
+        verifyRepository();
+        String branch=branch(run),head=ref(branch,true);
+        if(!config.baseSha().equals(requestedBase)||!requestedBase.equals(head)||!requestedBase.equals(ref(config.baseBranch(),false)))
+            throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
+        return new Checkout(config.repository(),branch,head);
+    }
+    /** Materialize the approved OpenSpec change before code generation; exact readback is mandatory. */
+    public Checkout prepareOpenSpec(UUID run,UUID operation,String requestedBase,Map<String,String> files,boolean reconcile){
+        verifyRepository();verifyDedicatedBase();
+        if(!config.baseSha().equals(requestedBase)||!requestedBase.equals(ref(config.baseBranch(),false)))throw ApiError.invalid("bpmn-git-base-changed");
+        String branch=branch(run),head=ref(branch,true);
+        if(head==null){
+            if(reconcile)throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
+            head=checkout(run,requestedBase).headSha();
+        }
+        String message="SDD OpenSpec "+run+" / "+operation;
+        if(requestedBase.equals(head)){
+            if(reconcile)throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
+            var treeRequest=mapper.createObjectNode().put("base_tree",hash(tree(head)));
+            var entries=treeRequest.putArray("tree");
+            files.forEach((name,content)->entries.addObject().put("path",name).put("mode","100644").put("type","blob").put("content",content));
+            var body=mapper.createObjectNode().put("message",message).put("tree",hash(post("/git/trees",treeRequest)));
+            body.putArray("parents").add(requestedBase);
+            String next=hash(post("/git/commits",body));
+            request("PATCH","/git/refs/heads/"+branch,mapper.createObjectNode().put("sha",next).put("force",false),false);
+            head=next;
+        }
+        JsonNode commit=get("/git/commits/"+head);
+        if(!head.equals(ref(branch,false))||!head.equals(commit.path("sha").asText())||
+            !message.equals(commit.path("message").asText())||commit.path("parents").size()!=1||
+            !requestedBase.equals(commit.path("parents").path(0).path("sha").asText()))throw ApiError.unavailable("bpmn-openspec-commit-unconfirmed");
+        verifyOpenSpec(head,files);
+        // Everything outside the new OpenSpec directory must remain byte-identical to the base.
+        Map<String,String> before=new TreeMap<>(),after=new TreeMap<>();
+        for(JsonNode entry:tree(requestedBase).path("tree")){
+            if(!"tree".equals(entry.path("type").asText()))before.put(entry.path("path").asText(),entry.path("mode").asText()+":"+hash(entry));
+        }
+        for(JsonNode entry:tree(head).path("tree")){
+            String path=entry.path("path").asText();
+            if(!path.startsWith("openspec/")&&!"tree".equals(entry.path("type").asText()))after.put(path,entry.path("mode").asText()+":"+hash(entry));
+        }
+        if(!before.equals(after))throw ApiError.invalid("bpmn-openspec-unexpected-source");
+        return new Checkout(config.repository(),branch,head);
+    }
+    public void verifyOpenSpec(String commit,Map<String,String> expected){
+        Set<String> seen=new HashSet<>();
+        for(JsonNode entry:tree(commit).path("tree")){
+            String path=entry.path("path").asText();
+            if(!path.startsWith("openspec/")||"tree".equals(entry.path("type").asText()))continue;
+            if(!expected.containsKey(path)||!seen.add(path)||!"blob".equals(entry.path("type").asText())||!"100644".equals(entry.path("mode").asText()))
+                throw ApiError.invalid("bpmn-openspec-unexpected-file");
+            String id=hash(entry);JsonNode blob=get("/git/blobs/"+id);
+            if(!id.equals(blob.path("sha").asText())||!"base64".equals(blob.path("encoding").asText()))throw ApiError.unavailable("bpmn-openspec-blob");
+            byte[] data;
+            try{data=Base64.getMimeDecoder().decode(blob.path("content").asText());}catch(IllegalArgumentException ex){throw ApiError.unavailable("bpmn-openspec-blob");}
+            if(data.length>98304||data.length!=blob.path("size").asInt(-1)||!Arrays.equals(data,expected.get(path).getBytes(StandardCharsets.UTF_8)))
+                throw ApiError.unavailable("bpmn-openspec-content-mismatch");
+        }
+        if(!seen.equals(expected.keySet()))throw ApiError.unavailable("bpmn-openspec-content-mismatch");
+    }
+    public String reconcileCommit(UUID run,UUID operation,String branch,String expectedHead,String changes,String tests){
+        verifyRepository();verifyDedicatedBase();
+        if(!branch(run).equals(branch)||!sha(expectedHead))throw ApiError.invalid("bpmn-git-head-changed");
+        String head=ref(branch,false);
+        JsonNode row=get("/git/commits/"+head);
+        if(!head.equals(row.path("sha").asText())||!row.path("parents").isArray()||row.path("parents").size()!=1||
+            !expectedHead.equals(row.path("parents").path(0).path("sha").asText())||
+            !("SDD "+run+" / "+operation).equals(row.path("message").asText())||!artifacts(changes,tests).equals(readFiles(head)))
+            throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
+        return head;
     }
     private static boolean sourcePath(String path){return path!=null&&path.length()<=160&&path.matches("src/(main|test)/java/([A-Za-z0-9][A-Za-z0-9_.-]{0,79}/)*[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\\.java");}
     private Map<String,String> artifacts(String changes,String tests){
@@ -116,7 +202,7 @@ public final class BpmnGitHubExecutor {
     private void verifyDedicatedBase(){
         for(JsonNode entry:tree(config.baseSha()).path("tree")){
             String path=entry.path("path").asText();
-            if(path.equals("src")||path.startsWith("src/")||path.equals("pom.xml"))
+            if(path.equals("src")||path.startsWith("src/")||path.equals("pom.xml")||path.equals(".github")||path.startsWith(".github/")||path.equals("openspec")||path.startsWith("openspec/"))
                 throw ApiError.invalid("bpmn-git-base-not-empty");
         }
     }
@@ -174,7 +260,9 @@ public final class BpmnGitHubExecutor {
             throw ApiError.invalid("bpmn-git-pr-head-changed");
         return row;
     }
-    public Pull upsert(UUID run,String taskId,String branch,String head){
+    public Pull upsert(UUID run,String taskId,String branch,String head){return upsert(run,taskId,branch,head,false);}
+    public Pull reconcilePull(UUID run,String taskId,String branch,String head){return upsert(run,taskId,branch,head,true);}
+    private Pull upsert(UUID run,String taskId,String branch,String head,boolean reconcile){
         verifyRepository();Input.identifier(taskId);
         if(!branch(run).equals(branch)||!head.equals(ref(branch,false)))throw ApiError.invalid("bpmn-git-head-changed");
         String owner=config.repository().split("/")[0];
@@ -182,12 +270,54 @@ public final class BpmnGitHubExecutor {
         if(!list.isArray()||list.size()>1)throw ApiError.unavailable("bpmn-git-pr-ambiguous");
         int number;
         if(list.isEmpty()){
+            if(reconcile)throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
             var body=mapper.createObjectNode().put("title","SDD: "+taskId).put("head",branch).put("base",config.baseBranch())
                 .put("body","SDD-RUN:"+run+"\nKaneo: "+taskId);
             number=post("/pulls",body).path("number").asInt(-1);
         }else number=list.get(0).path("number").asInt(-1);
         JsonNode row=pr(run,number,head);
-        if(!"open".equals(row.path("state").asText())||!row.path("body").asText("").contains("SDD-RUN:"+run))throw ApiError.invalid("bpmn-git-pr-not-open");
+        if(!"open".equals(row.path("state").asText())||!row.path("body").asText("").equals("SDD-RUN:"+run+"\nKaneo: "+taskId))throw ApiError.invalid("bpmn-git-pr-not-open");
+        return new Pull(number,"https://github.com/"+config.repository()+"/pull/"+number,head);
+    }
+    /** V4 publication body is constructed from verified runtime facts, not model claims. */
+    static String checkedBody(UUID run,String taskId,String head,String codeSha,String testsSha,String receipt){
+        Input.identifier(taskId);
+        if(!sha(head)||!codeSha.matches("[a-f0-9]{64}")||!testsSha.matches("[a-f0-9]{64}"))throw ApiError.invalid("bpmn-git-checked-body");
+        try{UUID.fromString(receipt);}catch(RuntimeException invalid){throw ApiError.invalid("bpmn-git-checked-body");}
+        return "SDD-RUN:"+run+"\nKaneo: "+taskId+"\n\n## Проверенный комплект разработчика\n"+
+            "- Commit: "+head+"\n- Code artifact SHA-256: "+codeSha+"\n- Tests artifact SHA-256: "+testsSha+
+            "\n- Sandbox: PASS\n- Receipt: "+receipt+"\n\nOpenSpec: openspec/changes/"+BpmnOpenSpec.changeId(run)+
+            "\n\nСлияние и независимые решения выполняются отдельно.";
+    }
+    public Pull upsertChecked(UUID run,String taskId,String branch,String head,String codeSha,String testsSha,String receipt,boolean reconcile){
+        verifyRepository();String expected=checkedBody(run,taskId,head,codeSha,testsSha,receipt);
+        if(!branch(run).equals(branch)||!head.equals(ref(branch,false)))throw ApiError.invalid("bpmn-git-head-changed");
+        String owner=config.repository().split("/")[0];
+        JsonNode list=get("/pulls?state=all&head="+enc(owner+":"+branch)+"&base="+enc(config.baseBranch())+"&per_page=100");
+        if(!list.isArray()||list.size()>1)throw ApiError.unavailable("bpmn-git-pr-ambiguous");
+        int number;
+        if(list.isEmpty()){
+            if(reconcile)throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
+            number=post("/pulls",mapper.createObjectNode().put("title","SDD: "+taskId).put("head",branch).put("base",config.baseBranch()).put("body",expected)).path("number").asInt(-1);
+        }else number=list.get(0).path("number").asInt(-1);
+        JsonNode row=pr(run,number,head);
+        if(!"open".equals(row.path("state").asText()))throw ApiError.invalid("bpmn-git-pr-not-open");
+        String old=row.path("body").asText("");
+        if(!expected.equals(old)){
+            String[] lines=old.split("\n",-1);
+            boolean ours=false;
+            if(lines.length>=9&&lines[0].equals("SDD-RUN:"+run)&&lines[1].equals("Kaneo: "+taskId)&&
+                lines[4].startsWith("- Commit: ")&&lines[5].startsWith("- Code artifact SHA-256: ")&&
+                lines[6].startsWith("- Tests artifact SHA-256: ")&&lines[8].startsWith("- Receipt: ")){
+                try{ours=old.equals(checkedBody(run,taskId,lines[4].substring("- Commit: ".length()),lines[5].substring("- Code artifact SHA-256: ".length()),
+                    lines[6].substring("- Tests artifact SHA-256: ".length()),lines[8].substring("- Receipt: ".length())));}
+                catch(RuntimeException ignored){ours=false;}
+            }
+            if(reconcile||!ours)throw ApiError.unavailable("bpmn-git-pr-body-conflict");
+            request("PATCH","/pulls/"+number,mapper.createObjectNode().put("body",expected),false);
+            row=pr(run,number,head);
+        }
+        if(!"open".equals(row.path("state").asText())||!expected.equals(row.path("body").asText("")))throw ApiError.unavailable("bpmn-git-pr-body-unconfirmed");
         return new Pull(number,"https://github.com/"+config.repository()+"/pull/"+number,head);
     }
     private List<JsonNode> pages(String path){
@@ -198,8 +328,37 @@ public final class BpmnGitHubExecutor {
             batch.forEach(rows::add);if(batch.size()<100)return List.copyOf(rows);
         }throw ApiError.unavailable("bpmn-git-list-incomplete");
     }
+    /** Explicit owner decision in a public synthetic pilot; not an independent GitHub review. */
+    static Review pilotDecision(Config config,JsonNode pr,List<JsonNode> comments,String head){
+        if(config.acceptance()!=Acceptance.SINGLE_OPERATOR_PILOT||!sha(head))throw ApiError.invalid("bpmn-git-pilot-mode");
+        if(!"open".equals(pr.path("state").asText())||pr.path("merged").asBoolean(false))
+            return new Review("WAITING","Учебный PR должен оставаться открытым; слияние не требуется.",head);
+        String accept="SDD-PILOT ACCEPT "+head;
+        String rework="SDD-PILOT REWORK "+head;
+        JsonNode latest=null;String decision="",feedback="";
+        for(JsonNode row:comments){
+            if(!config.reviewers().contains(row.path("user").path("login").asText())||
+                !"OWNER".equals(row.path("author_association").asText())||!row.path("id").isIntegralNumber()||row.path("id").asLong()<=0||
+                !row.path("body").isTextual())continue;
+            String body=row.path("body").asText().replace("\r\n","\n").strip();
+            String candidate="",details="";
+            if(body.equals(accept))candidate="APPROVE";
+            else if(body.startsWith(rework+"\n")&&!body.substring(rework.length()+1).isBlank()){
+                candidate="REWORK";details=body.substring(rework.length()+1).strip();
+            }
+            if(candidate.isEmpty()||latest!=null&&row.path("id").asLong()<=latest.path("id").asLong())continue;
+            latest=row;decision=candidate;feedback=details;
+        }
+        if(latest==null)return new Review("WAITING","Ожидается явное решение владельца в комментарии PR: "+accept+" либо "+rework+" с замечаниями на следующей строке. Это учебная приёмка, не независимое ревью.",head);
+        if(feedback.length()>7600)throw ApiError.invalid("bpmn-git-feedback-limit");
+        Input.rejectKeyMaterial(feedback);
+        String label="Учебное решение владельца, НЕ независимое ревью; GitHub comment "+latest.path("id").asLong()+"; commit "+head+".";
+        return new Review(decision,feedback.isBlank()?label:label+"\n"+feedback,head);
+    }
     public Review review(UUID run,int number,String head){
         verifyRepository();JsonNode pr=pr(run,number,head);
+        if(config.acceptance()==Acceptance.SINGLE_OPERATOR_PILOT)
+            return pilotDecision(config,pr,pages("/issues/"+number+"/comments"),head);
         String author=pr.path("user").path("login").asText("");
         Map<String,JsonNode> latest=new HashMap<>();
         for(var review:pages("/pulls/"+number+"/reviews")){

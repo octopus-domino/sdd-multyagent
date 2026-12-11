@@ -17,9 +17,15 @@ public final class BpmnArtifactVerifier {
     public BpmnArtifactVerifier(OrchestratorSettings settings,LocalJsonClient client,ObjectMapper mapper){this.settings=settings;this.client=client;this.mapper=mapper;}
     private JsonNode parse(String raw)throws java.io.IOException{
         try(var p=mapper.getFactory().createParser(raw)){p.enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-            var node=mapper.readTree(p);if(node==null||!node.isObject()||p.nextToken()!=null)throw new java.io.IOException();return node;}
+            JsonNode node=mapper.readTree(p);if(node==null||!node.isObject()||p.nextToken()!=null)throw new java.io.IOException();return node;}
     }
     public Evidence verify(UUID operationId,UUID runId,String snapshot,String storyId,String service,String type,List<String> dependencies,String candidate){
+        return verify(operationId,runId,snapshot,storyId,service,type,dependencies,candidate,false);
+    }
+    public Evidence reconcile(UUID operationId,UUID runId,String snapshot,String storyId,String service,String type,List<String> dependencies,String candidate){
+        return verify(operationId,runId,snapshot,storyId,service,type,dependencies,candidate,true);
+    }
+    private Evidence verify(UUID operationId,UUID runId,String snapshot,String storyId,String service,String type,List<String> dependencies,String candidate,boolean readOnly){
         if(!snapshot.matches("[a-f0-9]{64}")||!BpmnProductOperations.artifactType(type))throw ApiError.invalid("bpmn-artifact-contract");
         try{
             ObjectNode bundle=mapper.createObjectNode().put("schemaVersion","3.0").put("storyId",storyId).put("service",service).put("expectedStep",type).put("architectureReviewRequired",true);
@@ -33,9 +39,9 @@ public final class BpmnArtifactVerifier {
             ObjectNode request=mapper.createObjectNode().put("requestId",operationId.toString()).put("runId",runId.toString()).put("snapshotSha256",snapshot).put("profile","artifact-verify");
             request.putObject("files").put("bundle.json",raw);
             if(Input.utf8Bytes(request.toString())>Input.MAX_BYTES)throw ApiError.invalid("bpmn-artifact-size");
-            var response=client.post(settings.toolEndpoint(),"/v1/tools/validate",request,settings.artifactValidateToken(),235).body();
+            JsonNode response=readOnly?null:client.post(settings.toolEndpoint(),"/v1/tools/validate",request,settings.artifactValidateToken(),235).body();
             var evidence=client.post(settings.toolEndpoint(),"/v1/tools/evidence",mapper.createObjectNode().put("receiptId",operationId.toString()).put("runId",runId.toString()).put("snapshotSha256",snapshot),settings.toolEvidenceToken(),30).body();
-            if(!response.equals(evidence))throw ApiError.unavailable("bpmn-receipt-readback");
+            if(!readOnly&&!response.equals(evidence))throw ApiError.unavailable("bpmn-receipt-readback");
             JsonNode result=evidence.path("result"),report=result.path("validationReport");
             String status=evidence.path("status").asText();
             if(!operationId.toString().equals(evidence.path("receiptId").asText())||!runId.toString().equals(evidence.path("runId").asText())

@@ -20,12 +20,19 @@ public final class BpmnProductOperations {
             op("kaneo.task.rework",Kind.SERVICE,"taskId,feedback,revision","taskRevision"),
             op("agent.execute",Kind.AGENT,"task,context,inputs","artifact,outcome"),
             op("agent.rework",Kind.AGENT,"task,previousRevision,feedback,context","artifact,outcome"),
+            op("agent.review",Kind.AGENT,"artifact","opinion"),
+            op("agent.integrate",Kind.AGENT,"artifact","artifact,outcome"),
+            op("review.plan",Kind.SERVICE,"artifact","reviewAction"),
+            op("collective.review",Kind.AGENT,"artifact","opinion"),
+            op("collective.plan",Kind.SERVICE,"artifact","reviewAction"),
+            op("collective.integrate",Kind.AGENT,"artifact","artifact,outcome"),
             op("human.produce",Kind.HUMAN,"task,context,inputs","artifact,outcome"),
             op("human.rework",Kind.HUMAN,"task,previousRevision,feedback,context","artifact,outcome"),
             op("human.review",Kind.HUMAN,"artifact","artifact,decision,feedback"),
             op("human.decide",Kind.HUMAN,"artifact","decision,feedback"),
             op("human.work",Kind.HUMAN,"task,inputs","artifact"),
             op("artifact.validate",Kind.SERVICE,"artifact","receipt,verdict"),
+            op("approval.plan",Kind.SERVICE,"artifact","nextRole"),
             op("artifact.accept",Kind.SERVICE,"artifact","artifactRevision"),
             op("product.ready",Kind.SERVICE,"","package,verdict"),
             op("kaneo.task.completePr",Kind.SERVICE,"taskId,prRef,headSha","taskRevision,resultRef"),
@@ -41,13 +48,44 @@ public final class BpmnProductOperations {
     public static Set<String> artifactTypes(){return ARTIFACT_TYPES;}
     public static void validateSettings(Node node){
         Set<String> allowed=switch(node.operationKey()){
-            case "agent.execute","agent.rework","human.produce","human.rework","human.review","human.decide","artifact.validate","artifact.accept","kaneo.task.publish"->Set.of("artifactType","profile");
+            case "agent.execute","agent.rework","agent.review","agent.integrate"->Set.of("artifactType","profile","maxOutputTokens");
+            case "review.plan"->Set.of("artifactType");
+            case "collective.review","collective.integrate"->Set.of("artifactType","collectivePolicy","maxOutputTokens");
+            case "collective.plan"->Set.of("artifactType","collectivePolicy");
+            case "human.review","human.decide"->Set.of("artifactType","profile","approvalScope","collectivePolicy");
+            case "approval.plan"->Set.of("artifactType","roleScopes","teamReview","collectivePolicy");
+            case "artifact.accept"->Set.of("artifactType","profile","collectivePolicy");
+            case "human.produce","human.rework","artifact.validate","kaneo.task.publish"->Set.of("artifactType","profile");
             case "kaneo.task.create"->Set.of("title","artifactType","role");
             case "kaneo.task.pick"->Set.of("artifactType");
-            case "sandbox.test"->Set.of("profile");
+            case "sandbox.test"->Set.of("profile","commitFirst");
+            case "git.pr.upsert"->Set.of("checkedCommit");
             default->Set.of();
         };
         if(!allowed.containsAll(node.settings().keySet()))throw new IllegalArgumentException("operation settings not admitted");
+        if(Set.of("agent.review","agent.integrate","review.plan").contains(node.operationKey())&&
+            (!"requirements".equals(node.settings().get("artifactType"))||
+             "agent.review".equals(node.operationKey())&&!BpmnPeerReview.ROLES.contains(node.role())||
+             "agent.integrate".equals(node.operationKey())&&!"analyst".equals(node.role())))
+            throw new IllegalArgumentException("team review operation not admitted");
+        if(node.settings().containsKey("teamReview")&&
+            (!"requirements".equals(node.settings().get("artifactType"))||!"REQUIRED".equals(node.settings().get("teamReview"))))
+            throw new IllegalArgumentException("team review setting");
+        for(String flag:List.of("commitFirst","checkedCommit"))if(node.settings().containsKey(flag)&&!"REQUIRED".equals(node.settings().get(flag)))throw new IllegalArgumentException("PR evidence flag");
+        String collective=BpmnCollectiveReview.policyOf(node);
+        if(BpmnCollectiveReview.OPERATIONS.contains(node.operationKey())||!collective.isBlank()){
+            var policy=BpmnCollectiveReview.policy(collective);
+            if(!artifactType(node.settings().get("artifactType"))||node.settings().containsKey("teamReview")||
+                "collective.review".equals(node.operationKey())&&!policy.reviewers().contains(node.role())||
+                "collective.integrate".equals(node.operationKey())&&!policy.owner().equals(node.role()))
+                throw new IllegalArgumentException("collective role/policy");
+        }
+        String scope=node.settings().get("approvalScope");
+        if(scope!=null&&!scope.isBlank()&&!BpmnReviewPlan.validScope(scope))throw new IllegalArgumentException("invalid approval scope");
+        if("approval.plan".equals(node.operationKey()))BpmnReviewPlan.scopes(node.settings().get("roleScopes"),node.settings().get("artifactType"));
+        String budget=node.settings().get("maxOutputTokens");
+        if(budget!=null&&!budget.isBlank()&&(!budget.matches("[0-9]{3,4}")||Integer.parseInt(budget)<256||Integer.parseInt(budget)>8192))
+            throw new IllegalArgumentException("invalid agent token budget");
         if(Set.of("agent.execute","agent.rework","human.produce","human.rework","human.review","human.decide","artifact.validate","artifact.accept","kaneo.task.publish","kaneo.task.create","kaneo.task.pick").contains(node.operationKey())
             &&!artifactType(node.settings().getOrDefault("artifactType","")))throw new IllegalArgumentException("artifact type required");
         if("kaneo.task.create".equals(node.operationKey())&&!Set.of("analyst","lead","architect","developer","qa","sdet","devops","operations","peer","security").contains(node.settings().getOrDefault("role","")))throw new IllegalArgumentException("task role required");

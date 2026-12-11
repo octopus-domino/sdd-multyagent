@@ -12,9 +12,9 @@ export function PublicationPanel({connection,draftId,version,dirty,onClose,onFoc
  }catch(e){setError(errorText(e));}finally{setBusy(false);}}
  return <section className="panel bpmn-admission">
  <div className="panel-heading"><div><h2>Публикация процесса</h2><p>Проверяются сохранённые редакции всего пакета и привязки подпроцессов.</p></div><button onClick={onClose}>Закрыть</button></div>
- <p className="notice">Сейчас разрешён только диагностический маршрут чтения истории Kaneo и проверки её текста человеком. Создание задач, цифровые двойники, GitHub и выпуск не допущены. Публикация не запускает процесс.</p>
+ <p className="notice">Сервер проверяет активный профиль исполнения и весь сохранённый пакет. Продуктовые операции требуют отдельного допуска. Публикация не запускает процесс.</p>
  {dirty||version===undefined?<p>Сначала сохраните изменения.</p>:<button className="primary" disabled={busy} onClick={()=>void check()}>Проверить допуск к исполнению</button>}
- {checked&&checked.version===version&&!dirty&&<div>{checked.result.ready?<><p>Модель соответствует доступному профилю чтения.</p><button disabled={busy||!!published} className="primary" onClick={()=>void deploy()}>Опубликовать редакцию {version}</button></>:<><h3>Публикация заблокирована</h3>{checked.result.issues.map((i,n)=><div className="bpmn-issue" key={n}><span>{i.message}</span>{i.activity&&<button onClick={()=>onFocus(i.activity,i.draftId)}>Показать шаг</button>}</div>)}</>}</div>}
+ {checked&&checked.version===version&&!dirty&&<div>{checked.result.ready?<><p>Модель соответствует доступному профилю исполнения.</p><button disabled={busy||!!published} className="primary" onClick={()=>void deploy()}>Опубликовать редакцию {version}</button></>:<><h3>Публикация заблокирована</h3>{checked.result.issues.map((i,n)=><div className="bpmn-issue" key={n}><span>{i.message}</span>{i.activity&&<button onClick={()=>onFocus(i.activity,i.draftId)}>Показать шаг</button>}</div>)}</>}</div>}
  {published&&<p className="notice">Редакция {published.draftVersion} опубликована в Flowable. Для запуска откройте «Исполнение».</p>}
  {error&&<p role="alert" className="notice error">{error}</p>}
  </section>;

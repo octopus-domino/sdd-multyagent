@@ -11,7 +11,7 @@ gateway:
       approval-ref: PUBLIC-SYNTHETIC-CLOUD-PILOT
       capability: CHAT
       max-parallel: 1
-      max-input-bytes: 65536
-      max-output-tokens: 4096
+      max-input-bytes: 262144
+      max-output-tokens: 8192
       embedding-dimensions: 0
       timeout-seconds: 140

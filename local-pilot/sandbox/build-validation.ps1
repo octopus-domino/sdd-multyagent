@@ -1,11 +1,12 @@
 # Transfer only committed public source into the isolated Linux filesystem.
 # Do not remount Windows disks or copy .env, Maven settings, or credentials.
-param([switch]$ReuseBase)
+param([switch]$ReuseBase,[string]$AdmissionManifest='',[string]$JavaImageId='')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
 $archive = Join-Path ([IO.Path]::GetTempPath()) ('sdd-source-' + [guid]::NewGuid().ToString('N') + '.tar')
 try {
+    if($AdmissionManifest -and ($JavaImageId -cnotmatch '^sha256:[a-f0-9]{64}$' -or (Test-Path -LiteralPath $AdmissionManifest))){throw 'Use a new admission manifest path and the independently admitted Java image ID.'}
     $sha = (git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify Git revision.' }
     $dest = '/home/sddpilot/sdd-src-' + $sha.Substring(0,12) + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
@@ -24,8 +25,19 @@ try {
     cmd.exe /d /c "wsl.exe -d Ubuntu-24.04 -u sddpilot --cd $dest --exec python3 local-pilot/sandbox/prepare-source.py build-validation.sh 2>&1"
     if ($LASTEXITCODE -ne 0) { throw 'Linux shell source preparation failed.' }
     $buildOption = if ($ReuseBase) { "--reuse-base" } else { "" }
-    cmd.exe /d /c "wsl.exe -d Ubuntu-24.04 -u sddpilot --cd $dest --exec bash local-pilot/sandbox/build-validation.sh $buildOption 2>&1"
+    cmd.exe /d /c "wsl.exe -d Ubuntu-24.04 -u sddpilot --cd $dest --exec bash local-pilot/sandbox/build-validation.sh $buildOption 2>&1" | Tee-Object -Variable buildOutput
     if ($LASTEXITCODE -ne 0) { throw 'Artifact Validation build or smoke failed; do not activate agents.' }
+    if($AdmissionManifest){
+        $images=@($buildOutput|Where-Object {$_ -cmatch '^SDD_ARTIFACT_VALIDATION_IMAGE_ID=sha256:[a-f0-9]{64}$'})
+        $policies=@($buildOutput|Where-Object {$_ -cmatch '^SDD_VALIDATION_POLICY_SHA256=[a-f0-9]{64}$'})
+        $expected=(& python.exe -B .\local-pilot\orchestrator\policy-hash.py).Trim()
+        if($LASTEXITCODE -ne 0 -or $images.Count -ne 1 -or $policies.Count -ne 1 -or $policies[0].Split('=')[1] -cne $expected){throw 'Validator admission evidence is incomplete.'}
+        $admission=@{sourceCommit=$sha;javaImageId=$JavaImageId;validationImageId=$images[0].Split('=')[1];policySha256=$expected}
+        $path=[IO.Path]::GetFullPath($AdmissionManifest)
+        $stream=[IO.File]::Open($path,[IO.FileMode]::CreateNew)
+        try{$bytes=[Text.Encoding]::UTF8.GetBytes(($admission|ConvertTo-Json -Compress));$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
+        Write-Host "Candidate validator admission recorded: $path"
+    }
 } finally {
     Remove-Item -LiteralPath $archive -ErrorAction SilentlyContinue
     Pop-Location

@@ -30,7 +30,7 @@ public class RequirementsEditor {
 
     /** Only requirement/criterion text and new nodes may change. Existing IDs and kinds are stable. */
     static ObjectNode candidate(ObjectNode old,ObjectNode request,ObjectMapper mapper) {
-        Input.only(request,"expectedVersion","snapshotSha256","attempt","sha256","title","summary","nodes","reason");
+        Input.only(request,"expectedVersion","snapshotSha256","attempt","sha256","title","summary","nodes","reason","action","feedback");
         String title=Input.text(request,"title",200),summary=Input.text(request,"summary",3000);
         Input.rejectKeyMaterial(title);Input.rejectKeyMaterial(summary);
         if(!"requirements".equals(old.path("stepId").asText())||!old.path("nodes").isArray())
@@ -66,6 +66,33 @@ public class RequirementsEditor {
         return out;
     }
 
+    @org.springframework.transaction.annotation.Transactional
+    public Map<String,Object> review(Access.Identity actor,UUID id,ObjectNode body) {
+        Input.only(body,"expectedVersion","snapshotSha256","attempt","sha256","action","feedback");
+        Workflow.Run run=runs.lock(actor.scope(),id);
+        approvals.requireRequirementsEditor(actor,run);
+        if(run.graphVersion()!=4||!"REVIEW".equals(run.approvalPhase())||
+            run.version()!=Input.integer(body,"expectedVersion",-1,0,Integer.MAX_VALUE))
+            throw new ApiError(HttpStatus.CONFLICT,"requirements-review-conflict");
+        String snapshot=Input.text(body,"snapshotSha256",64),sha=Input.text(body,"sha256",64);
+        int attempt=Input.integer(body,"attempt",-1,1,Workflow.MAX_ATTEMPTS);
+        String action=Input.text(body,"action",16);
+        String feedback=body.has("feedback")?Input.text(body,"feedback",1500):null;
+        if(feedback!=null)Input.rejectKeyMaterial(feedback);
+        runtime.verifyContext(run);runtime.verifyArtifacts(run);
+        Workflow.Run next;
+        try {
+            next=switch(action) {
+                case "SUBMIT"->Workflow.submitRequirementsReview(run,actor.id(),snapshot,attempt,sha,feedback);
+                case "REWORK"->Workflow.reworkFrom(run,actor.id(),snapshot,"requirements",attempt,sha,feedback);
+                default->throw ApiError.invalid("requirements-action-invalid");
+            };
+        }catch(IllegalStateException conflict){throw new ApiError(HttpStatus.CONFLICT,"requirements-review-conflict");}
+        if(!runs.replace(actor.scope(),run,next))throw new ApiError(HttpStatus.CONFLICT,"version-conflict");
+        approvals.synchronize(actor.scope(),id);
+        return OrchestratorController.summary(next);
+    }
+
     public Map<String,Object> edit(Access.Identity actor,UUID id,ObjectNode body) {
         Workflow.Run before=runs.get(actor.scope(),id);
         approvals.requireRequirementsEditor(actor,before);
@@ -76,6 +103,11 @@ public class RequirementsEditor {
             ||!original.sha256().equals(Input.text(body,"sha256",64)))
             throw new ApiError(HttpStatus.CONFLICT,"version-conflict");
         String reason=Input.text(body,"reason",1500);Input.rejectKeyMaterial(reason);
+        String action=body.has("action")?Input.text(body,"action",16):"SAVE";
+        if(!List.of("SAVE","REWORK").contains(action))throw ApiError.invalid("requirements-action-invalid");
+        String feedback="REWORK".equals(action)?Input.text(body,"feedback",1500):null;
+        if(feedback!=null)Input.rejectKeyMaterial(feedback);
+        if("REWORK".equals(action)&&before.graphVersion()!=4)throw ApiError.invalid("requirements-action-invalid");
         String content;
         try {content=mapper.writeValueAsString(candidate(validation.parse(original.content()),body,mapper));}
         catch(java.io.IOException error){throw ApiError.invalid("requirements-invalid");}
@@ -97,6 +129,13 @@ public class RequirementsEditor {
             try {next=Workflow.editRequirements(current,actor.id(),original,edited,reason);}
             catch(IllegalStateException conflict){throw new ApiError(HttpStatus.CONFLICT,"requirements-edit-conflict");}
             if(!runs.replace(actor.scope(),current,next))throw new ApiError(HttpStatus.CONFLICT,"version-conflict");
+            if("REWORK".equals(action)) {
+                Workflow.Run queued;
+                try {queued=Workflow.reworkFrom(next,actor.id(),next.snapshotSha256(),"requirements",edited.attempt(),edited.sha256(),feedback);}
+                catch(IllegalStateException conflict){throw new ApiError(HttpStatus.CONFLICT,"requirements-rework-conflict");}
+                if(!runs.replace(actor.scope(),next,queued))throw new ApiError(HttpStatus.CONFLICT,"version-conflict");
+                next=queued;
+            }
             approvals.synchronize(actor.scope(),id);
             return Map.of("saved",true,"validation",checked,"summary",OrchestratorController.summary(next));
         });

@@ -1,0 +1,24 @@
+.collective-results .decision-card {margin:14px 0;padding:16px 18px;border:1px solid #d5e0e6;border-left:4px solid #bd7919;border-radius:10px;background:white;overflow-wrap:anywhere}
+.decision-card h3 {margin:4px 0 10px}
+.decision-card .choice {display:flex;align-items:flex-start;gap:10px;padding:12px;background:#f1f7f8;border-radius:8px;margin:8px 0}
+.decision-card .choice span {flex:1}
+.decision-card textarea {width:100%;margin-top:8px}
+.decision-card button[aria-pressed=true] {background:#15596a;color:white}
+.collective-results details {margin:12px 0}
+.collective-results .progress-line {display:flex;flex-wrap:wrap;gap:8px 20px;color:#186256;font-weight:600}
+.collective-results .pending-count {color:#875408}
+.collective-results summary {cursor:pointer}
+@media(max-width:640px){.decision-card .choice {flex-direction:column}.collective-results .decision-card {padding:10px}}
+.conversation {margin:16px 0;overflow-wrap:anywhere;color:#203346}
+.conversation details {margin:10px 0}
+.conversation summary {padding:8px 0;color:#28576c;cursor:pointer;font-size:14px}
+.conversation .thread-question {margin:12px 0 16px auto;width:fit-content;max-width:90%;padding:14px 18px;background:#e6f1f8;border-radius:14px 14px 3px 14px}
+.conversation .thread-question p {white-space:pre-wrap;line-height:1.55;margin:5px 0;font-size:15px}
+.conversation .reply {background:white;border:1px solid #d6e0ea;border-radius:12px;padding:18px 22px;margin:12px 0}
+.conversation .reply.synthesis {border-top:3px solid #187864}
+.conversation .reply header {font-size:15px;font-weight:650;color:#135e59;margin-bottom:8px}
+.conversation .reply .markdown {max-width:78ch;font-size:16px;line-height:1.6;color:#203346}
+.conversation .reply .markdown :is(p,li) {font-size:inherit;line-height:inherit;margin:7px 0}
+.conversation .reply .markdown :is(h1,h2,h3,h4) {font-size:15px;margin:18px 0 6px;padding-top:12px;border-top:1px solid #e1e9ee;color:#284e63}
+.conversation .reply .markdown :is(pre,table) {display:block;max-width:100%;overflow:auto}
+@media(max-width:640px){.conversation .reply {padding:14px}.conversation .thread-question {max-width:100%}}

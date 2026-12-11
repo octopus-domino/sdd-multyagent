@@ -49,6 +49,8 @@ sdd:
       team-grants: ${SDD_BPMN_TEAM_GRANTS}
     runtime:
       enabled: true
+    product:
+      enabled: false
 pilot:
   access:
     clients:

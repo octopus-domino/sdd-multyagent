@@ -4,8 +4,13 @@ export type Identity={id:string;scope:string;permissions:string[]};
 export type Admission={ready:boolean;issues:{draftId?:string;activity:string;message:string}[];requiredInputs:string[];versions:Record<string,number>};
 export type Publication={id:string;draftId:string;draftVersion:number;sourceSha256:string;definitionId:string;compiledSha256:string;profile:string;author:string;createdAt:string;sourceMembers:{draftId:string;version:number;sha256:string;key:string}[]};
 export type Instance={id:string;publicationId:string;engineId:string;storyId:string;creator:string;state:"ACTIVE"|"ENDED"|"CANCELLED";updatedAt:string};
-export type Work={taskId:string;activityId:string;operation:string;kind:string;assignee:string;state:string;inputs:Record<string,unknown>;inputSha256:string;result:Record<string,unknown>;actor:string|null};
-export type Detail={instance:Instance;publication:Publication;work:Work[]};
+export type Work={taskId:string;activityId:string;operation:string;kind:string;assignee:string;state:string;inputs:Record<string,unknown>;inputSha256:string;result:Record<string,unknown>;actor:string|null;attempts?:number;failureCode?:string|null};
+export type ArtifactRevisionView={revision:{id:string;type:string;version:number;sha256:string;author:string;sourceTaskId:string;createdAt:string};status:string;controls:{kind:string;actor:string;sequence:number;evidence:Record<string,unknown>;dependencies:Record<string,{revisionId:string;sha256:string}>}[]};
+export type RouteStep={id:string;name:string;kind:string;role:string;operation:string;artifactType:string;assignee:string;collectivePolicy?:string};
+export type Route={steps:RouteStep[];edges:{from:string;to:string;condition:string}[]};
+export type Migration={id:string;sourcePublicationId:string;targetPublicationId:string;oldTaskId:string;newTaskId:string;legacyReviewTaskId:string;validationTaskId:string;artifactSha256:string;actor:string;reason:string;createdAt:string};
+export type MigrationPreview={sourcePublicationId:string;targetPublicationId:string;oldActivityId:string;targetActivityId:string;oldTaskId:string;reviewTaskId:string;validationTaskId:string;artifactSha256:string;kaneoTaskId:string;completedCount:number;nextRole:string;initiator:string;token:string};
+export type Detail={instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
 export type Project={id:string;name:string};
 export type StoryPage={rows:{id:string;title:string;status:string}[];page:number;totalPages:number};
 const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id)+"/runtime";
@@ -20,6 +25,22 @@ export const start=(c:AuthoringConnection,id:string,publicationId:string,storyId
 export const detail=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id));
 const workPath=(c:AuthoringConnection,id:string,task:string)=>base(c)+"/instances/"+encodeURIComponent(id)+"/work/"+encodeURIComponent(task);
 export const dispatch=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Detail>(c.token,workPath(c,id,task)+"/dispatch",{inputSha256});
-export const complete=(c:AuthoringConnection,id:string,task:string,inputSha256:string,artifact:string)=>api<Detail>(c.token,workPath(c,id,task)+"/complete",{inputSha256,artifact});
+export const complete=(c:AuthoringConnection,id:string,task:string,inputSha256:string,artifact:string,decision="",feedback="")=>api<Detail>(c.token,workPath(c,id,task)+"/complete",{inputSha256,artifact,decision,feedback});
 export const recover=(c:AuthoringConnection,id:string,task:string)=>api<Detail>(c.token,workPath(c,id,task)+"/recover",{});
 export const cancel=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/cancel",{});
+
+export const reconcile=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Detail>(c.token,workPath(c,id,task)+"/reconcile",{inputSha256});
+
+export const retryAgent=(c:AuthoringConnection,id:string,task:string,inputSha256:string,reason:string)=>api<Detail>(c.token,workPath(c,id,task)+"/retry-agent",{inputSha256,reason,confirm:true});
+
+export type OpenSpecPreview={markdown:string;sha256:string;state:"PREVIEW_ONLY";changeId:string};
+export const openSpecPreview=(c:AuthoringConnection,id:string,task:string)=>api<OpenSpecPreview>(c.token,workPath(c,id,task)+"/openspec");
+
+export const prepareMigration=(c:AuthoringConnection,id:string)=>api<MigrationPreview>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/migration/prepare",{});
+export const executeMigration=(c:AuthoringConnection,id:string,preview:MigrationPreview,reason:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/migration/execute",{targetPublicationId:preview.targetPublicationId,previewToken:preview.token,reason,confirm:true});
+
+export type Consultation={id:string;role:string;question:string;state:"CLAIMED"|"COMPLETE"|"UNKNOWN";answer:string;artifactSha256:string;evidence:Record<string,unknown>;createdAt:string};
+export const consultations=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Consultation[]>(c.token,workPath(c,id,task)+"/consultations?inputSha256="+encodeURIComponent(inputSha256));
+export const consult=(c:AuthoringConnection,id:string,task:string,inputSha256:string,requestId:string,question:string,targetRole?:string,teamDiscussion=false)=>api<Consultation>(c.token,workPath(c,id,task)+"/consultations",{id:requestId,inputSha256,question,targetRole,teamDiscussion});
+
+export const applyDiscussion=(c:AuthoringConnection,id:string,task:string,inputSha256:string,ownerAnswerId:string)=>api<Detail>(c.token,workPath(c,id,task)+"/consultations/apply",{inputSha256,ownerAnswerId});

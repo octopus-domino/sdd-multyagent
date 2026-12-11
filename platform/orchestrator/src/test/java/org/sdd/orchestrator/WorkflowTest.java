@@ -95,4 +95,22 @@ class WorkflowTest {
         assertThrows(IllegalStateException.class,()->Workflow.claim(next));
         assertEquals(1,Workflow.afterArtifactApproval(next).step());
     }
+
+    @Test void productStoryRequiresAnalystReviewOfExactRevisionBeforeApproval() {
+        var story=Workflow.createProductStory(UUID.randomUUID(),"US","calculator","story","query",false,"product","digest");
+        assertEquals(4,story.graphVersion());
+        var claimed=Workflow.claim(story);
+        var receipt=new Workflow.Validation("receipt",claimed.snapshotSha256(),"policy","bundle","PASS",java.util.List.of());
+        String sha=Workflow.hash("requirements");
+        var waiting=Workflow.validatedSuccess(claimed,UUID.randomUUID(),new Workflow.Draft("requirements","analyst",
+            Workflow.Stage.DESIGN,claimed.attempts(),"requirements",sha,"model","hash","contract",receipt));
+        assertEquals("REVIEW",waiting.approvalPhase());
+        assertThrows(IllegalStateException.class,()->Workflow.afterArtifactApproval(waiting));
+        assertThrows(IllegalStateException.class,()->Workflow.submitRequirementsReview(waiting,"product",waiting.snapshotSha256(),1,sha,null));
+        assertThrows(IllegalStateException.class,()->Workflow.submitRequirementsReview(waiting,"analyst",waiting.snapshotSha256(),1,"wrong",null));
+        var reviewed=Workflow.submitRequirementsReview(waiting,"analyst",waiting.snapshotSha256(),claimed.attempts(),sha,null);
+        assertEquals("ARTIFACT",reviewed.approvalPhase());
+        assertThrows(IllegalStateException.class,()->Workflow.claim(reviewed));
+        assertEquals(1,Workflow.afterArtifactApproval(reviewed).step());
+    }
 }

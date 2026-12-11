@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_C4_Design_definitions" targetNamespace="urn:sdd:authoring">
+<bpmn:process id="SDD_C4_Design" name="Проектирование · CALC pilot" isExecutable="false">
+<bpmn:startEvent id="start" name="Начало"/>
+<bpmn:endEvent id="success" name="Готово" sdd:endOutcome="SUCCESS"/>
+<bpmn:callActivity id="call_architecture" name="ADR" calledElement="SDD_C4_architecture" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:callActivity id="call_architecture_model" name="Архитектурная модель" calledElement="SDD_C4_architecture_model" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:callActivity id="call_api" name="API-контракт" calledElement="SDD_C4_api" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:callActivity id="call_test_plan" name="План тестирования" calledElement="SDD_C4_test_plan" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:callActivity id="call_contract_tests" name="Контрактные тесты" calledElement="SDD_C4_contract_tests" sdd:callInputs="[{&quot;port&quot;:&quot;story&quot;,&quot;source&quot;:&quot;story&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:callOutputs="[]"/>
+<bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="call_architecture"/>
+<bpmn:sequenceFlow id="f2" sourceRef="call_architecture" targetRef="call_architecture_model"/>
+<bpmn:sequenceFlow id="f3" sourceRef="call_architecture_model" targetRef="call_api"/>
+<bpmn:sequenceFlow id="f4" sourceRef="call_api" targetRef="call_test_plan"/>
+<bpmn:sequenceFlow id="f5" sourceRef="call_test_plan" targetRef="call_contract_tests"/>
+<bpmn:sequenceFlow id="f6" sourceRef="call_contract_tests" targetRef="success"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="SDD_C4_Design_diagram"><bpmndi:BPMNPlane id="SDD_C4_Design_plane" bpmnElement="SDD_C4_Design">
+<bpmndi:BPMNShape id="di_start" bpmnElement="start"><dc:Bounds x="119" y="202" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_call_architecture" bpmnElement="call_architecture" isExpanded="false"><dc:Bounds x="265" y="176" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_call_architecture_model" bpmnElement="call_architecture_model" isExpanded="false"><dc:Bounds x="470" y="176" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_call_api" bpmnElement="call_api" isExpanded="false"><dc:Bounds x="675" y="176" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_call_test_plan" bpmnElement="call_test_plan" isExpanded="false"><dc:Bounds x="880" y="176" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_call_contract_tests" bpmnElement="call_contract_tests" isExpanded="false"><dc:Bounds x="1085" y="176" width="154" height="88"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_success" bpmnElement="success"><dc:Bounds x="1349" y="202" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="di_f1" bpmnElement="f1"><di:waypoint x="155" y="220"/><di:waypoint x="265" y="220"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f2" bpmnElement="f2"><di:waypoint x="419" y="220"/><di:waypoint x="470" y="220"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f3" bpmnElement="f3"><di:waypoint x="624" y="220"/><di:waypoint x="675" y="220"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f4" bpmnElement="f4"><di:waypoint x="829" y="220"/><di:waypoint x="880" y="220"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f5" bpmnElement="f5"><di:waypoint x="1034" y="220"/><di:waypoint x="1085" y="220"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f6" bpmnElement="f6"><di:waypoint x="1239" y="220"/><di:waypoint x="1349" y="220"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>

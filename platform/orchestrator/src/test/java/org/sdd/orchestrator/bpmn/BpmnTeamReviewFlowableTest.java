@@ -1,0 +1,146 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.*;
+import org.flowable.engine.impl.cfg.StandaloneInMemProcessEngineConfiguration;
+import org.flowable.engine.migration.ActivityMigrationMapping;
+import org.junit.jupiter.api.Test;
+import org.sdd.common.ApiError;
+import org.sdd.orchestrator.Workflow;
+import org.sdd.orchestrator.bpmn.BpmnOperationContract.*;
+import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Exercise the actual expanded v2/v3 packages in native Flowable; provider outputs are fixtures. */
+class BpmnTeamReviewFlowableTest {
+    private final ObjectMapper mapper=new ObjectMapper();
+    private final String material="{\"schemaVersion\":\"1.0\",\"stepId\":\"requirements\",\"title\":\"Calculator\",\"summary\":\"Scope\",\"nodes\":[{\"id\":\"REQ_SUM\",\"kind\":\"REQUIREMENT\",\"title\":\"Sum\",\"statement\":\"Add numbers\",\"links\":[]},{\"id\":\"AC_SUM\",\"kind\":\"CRITERION\",\"title\":\"Example\",\"statement\":\"2+3=5\",\"links\":[\"REQ_SUM\"]}],\"files\":{},\"apiChange\":\"NONE\"}";
+    private final Map<String,String> humans=Map.ofEntries(Map.entry("analyst","analyst-reviewer"),Map.entry("architect","architect-reviewer"),
+        Map.entry("product","product-reviewer"),Map.entry("lead","lead-reviewer"),Map.entry("developer","developer-reviewer"),Map.entry("peer","peer-reviewer"),
+        Map.entry("qa","qa-reviewer"),Map.entry("sdet","sdet-reviewer"),Map.entry("devops","devops-reviewer"),
+        Map.entry("operations","operations-reviewer"),Map.entry("security","security-reviewer"));
+    private DraftProcessCompiler.Compiled compile(String root,String key)throws Exception{
+        var catalog=new TemplateCatalog(mapper);
+        var members=catalog.packageFor(root);
+        assertEquals(18,members.size());
+        var sources=members.stream().map(t->new BpmnPackageCompiler.Source(UUID.randomUUID(),t.id(),t.revision(),Workflow.hash(catalog.xml(t.id())),catalog.xml(t.id()))).toList();
+        var expanded=new BpmnPackageCompiler().expand(sources.getFirst(),sources);
+        var admission=BpmnProductRuntimeSupport.check(expanded.xml(),humans);
+        assertTrue(admission.ready(),()->admission.issues().toString());
+        return new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(expanded.xml(),key,humans);
+    }
+    @Test void v3HasRealAgentRolesAndNativeBoundedReviewRoute()throws Exception{
+        var v3=compile("SDD_Pilot_Team_Overview","TeamReview");
+        var cfg=new StandaloneInMemProcessEngineConfiguration();
+        cfg.setJdbcUrl("jdbc:h2:mem:team-review-"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
+        cfg.setDatabaseSchemaUpdate("true");cfg.setAsyncExecutorActivate(false);
+        var engine=cfg.buildProcessEngine();
+        try{
+            var dep=engine.getRepositoryService().createDeployment().addString("v3.bpmn20.xml",v3.xml()).deploy();
+            var def=engine.getRepositoryService().createProcessDefinitionQuery().deploymentId(dep.getId()).singleResult();
+            var rt=engine.getRuntimeService();var tasks=engine.getTaskService();
+            Map<String,Object> initial=new HashMap<>();
+            for(String input:BpmnProductRuntimeSupport.START_INPUTS)initial.put(DraftProcessCompiler.variable(input),input);
+            var run=rt.startProcessInstanceById(def.getId(),UUID.randomUUID().toString(),initial);
+            List<String> trace=new ArrayList<>();int integrations=0;
+            for(int i=0;i<60;i++){
+                var task=tasks.createTaskQuery().processInstanceId(run.getId()).singleResult();
+                assertNotNull(task);
+                Node node=v3.nodes().get(task.getTaskDefinitionKey());assertNotNull(node);
+                trace.add(node.operationKey()+":"+node.role());
+                if(node.kind()==Kind.HUMAN){
+                    assertEquals("analyst",node.role());
+                    break;
+                }
+                Map<String,Object> values=new HashMap<>();
+                for(var entry:node.outputs().entrySet())values.put(entry.getValue(),entry.getKey());
+                switch(node.operationKey()){
+                    case "agent.execute"->values.put(node.outputs().get("artifact"),material);
+                    case "artifact.validate"->values.put(node.outputs().get("verdict"),"PASS");
+                    case "agent.review"->assertEquals(RuntimeAdmission.WORKER,task.getAssignee());
+                    case "review.plan"->values.put(node.outputs().get("reviewAction"),integrations==0?"INTEGRATE":"HUMAN");
+                    case "agent.integrate"->{integrations++;values.put(node.outputs().get("artifact"),material);}
+                    case "approval.plan"->values.put(node.outputs().get("nextRole"),"ANALYST");
+                    default->{}
+                }
+                tasks.complete(task.getId(),values);
+            }
+            assertEquals(1,integrations);
+            assertEquals(2,trace.stream().filter(s->s.equals("agent.review:architect")).count());
+            assertEquals(2,trace.stream().filter(s->s.equals("agent.review:qa")).count());
+            assertEquals("human.review:analyst",trace.getLast());
+            int a=trace.indexOf("agent.review:architect"),q=trace.indexOf("agent.review:qa"),integrate=trace.indexOf("agent.integrate:analyst");
+            assertTrue(a>=0&&q>a&&integrate>q);
+        }finally{engine.close();}
+    }
+    @Test void nativeV2HumanWaitMigratesToArchitectAgentWithoutReplayingIntake()throws Exception{
+        migrate(false);
+    }
+    @Test void nativeV3WaitMigratesToCollectiveV4()throws Exception{migrate(true);}
+    private void migrate(boolean v4)throws Exception{
+        var v2=compile(v4?"SDD_Pilot_Team_Overview":"SDD_Pilot_Overview","TeamOld");var v3=compile(v4?"SDD_Pilot_Collective_Overview":"SDD_Pilot_Team_Overview","TeamNew");
+        var cfg=new StandaloneInMemProcessEngineConfiguration();
+        cfg.setJdbcUrl("jdbc:h2:mem:team-migration-"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
+        cfg.setDatabaseSchemaUpdate("true");cfg.setAsyncExecutorActivate(false);
+        var engine=cfg.buildProcessEngine();
+        try{
+            var repo=engine.getRepositoryService();var rt=engine.getRuntimeService();var tasks=engine.getTaskService();
+            var dep2=repo.createDeployment().addString("v2.bpmn20.xml",v2.xml()).deploy();
+            var dep3=repo.createDeployment().addString("v3.bpmn20.xml",v3.xml()).deploy();
+            var def2=repo.createProcessDefinitionQuery().deploymentId(dep2.getId()).singleResult();
+            var def3=repo.createProcessDefinitionQuery().deploymentId(dep3.getId()).singleResult();
+            Map<String,Object> initial=new HashMap<>();
+            for(String input:BpmnProductRuntimeSupport.START_INPUTS)initial.put(DraftProcessCompiler.variable(input),input);
+            var run=rt.startProcessInstanceById(def2.getId(),"same-business",initial);
+            List<Work> history=new ArrayList<>();
+            for(int i=0;i<40;i++){
+                var task=tasks.createTaskQuery().processInstanceId(run.getId()).singleResult();assertNotNull(task);
+                Node node=v2.nodes().get(task.getTaskDefinitionKey());assertNotNull(node);
+                Map<String,Object> inputs=new TreeMap<>();
+                node.inputs().forEach((port,variable)->inputs.put(port,tasks.getVariable(task.getId(),variable)));
+                String inputHash=Workflow.hash(mapper.writeValueAsString(inputs));
+                if(node.kind()==Kind.HUMAN){
+                    assertEquals("human.review",node.operationKey());
+                    history.add(new Work(task.getId(),node.activityId(),node.operationKey(),"HUMAN",task.getAssignee(),"PENDING",inputs,inputHash,Map.of(),null));
+                    break;
+                }
+                Map<String,Object> outputs=new LinkedHashMap<>();
+                node.outputs().forEach((port,variable)->outputs.put(port,port));
+                var metadata=new HashMap<String,Object>();
+                if("requirements".equals(node.settings().get("artifactType"))){
+                    metadata.put("artifactType","requirements");metadata.put("artifactSha256",Workflow.hash(material));
+                    metadata.put("role",node.role());metadata.put("dependencies",Map.of());
+                }
+                switch(node.operationKey()){
+                    case "agent.execute"->outputs.put("artifact",material);
+                    case "kaneo.task.create"->outputs.put("taskId","same-kaneo-task");
+                    case "artifact.validate"->{
+                        outputs.put("verdict","PASS");outputs.put("receipt","same-receipt");
+                        metadata.put("receipt",Map.of("status","PASS","artifactSha256",Workflow.hash(material),"receiptId","same-receipt"));
+                    }
+                    case "approval.plan"->outputs.put("nextRole","ANALYST");
+                    case "review.plan"->outputs.put("reviewAction","HUMAN");
+                    default->{}
+                }
+                history.add(new Work(task.getId(),node.activityId(),node.operationKey(),node.kind().name(),task.getAssignee(),"COMPLETE",
+                    inputs,inputHash,BpmnProductRuntimeSupport.storedResult(outputs,metadata),task.getAssignee()));
+                Map<String,Object> vars=new HashMap<>();
+                node.outputs().forEach((port,variable)->vars.put(variable,outputs.get(port)));tasks.complete(task.getId(),vars);
+            }
+            Map<String,Object> live=rt.getVariables(run.getId());
+            var proof=BpmnTeamMigration.check(mapper,v2.nodes(),history,live,humans,"");
+            assertEquals("same-kaneo-task",proof.kaneoTaskId());assertEquals(Workflow.hash(material),proof.artifactSha256());
+            var target=v4?BpmnTeamMigration.collectiveTarget(v2.nodes(),v3.nodes(),proof):BpmnTeamMigration.target(v2.nodes(),v3.nodes(),proof);
+            assertEquals(v4?"collective.review":"agent.review",target.operationKey());assertEquals("architect",target.role());
+            var changed=new HashMap<>(live);changed.put(target.inputs().get("artifact"),material+" ");
+            assertThrows(ApiError.class,()->BpmnTeamMigration.check(mapper,v2.nodes(),history,changed,humans,""));
+            var builder=engine.getProcessMigrationService().createProcessInstanceMigrationBuilder().migrateToProcessDefinition(def3.getId())
+                .addActivityMigrationMapping(ActivityMigrationMapping.createMappingFor(proof.pending().activityId(),target.activityId()).withNewAssignee(RuntimeAdmission.WORKER));
+            assertTrue(builder.validateMigration(run.getId()).isMigrationValid());builder.migrate(run.getId());
+            var active=tasks.createTaskQuery().processInstanceId(run.getId()).singleResult();
+            assertEquals(target.activityId(),active.getTaskDefinitionKey());assertEquals(RuntimeAdmission.WORKER,active.getAssignee());
+            assertEquals(material,tasks.getVariable(active.getId(),target.inputs().get("artifact")));
+            for(var entry:live.entrySet())assertEquals(entry.getValue(),rt.getVariable(run.getId(),entry.getKey()));
+        }finally{engine.close();}
+    }
+}

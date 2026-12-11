@@ -298,5 +298,618 @@
       "Аналитик"
     ],
     "revision": 1
+  },
+  {
+    "id": "SDD_Pilot_requirements",
+    "name": "Требования / ТЗ · CALC pilot",
+    "description": "Типизированный процесс requirements: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 12,
+    "roles": [
+      "analyst",
+      "architect",
+      "qa",
+      "product"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_implementation_plan",
+    "name": "Декомпозиция · CALC pilot",
+    "description": "Типизированный процесс implementation-plan: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "lead"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_architecture",
+    "name": "ADR · CALC pilot",
+    "description": "Типизированный процесс architecture: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "architect",
+      "lead"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_architecture_model",
+    "name": "Архитектурная модель · CALC pilot",
+    "description": "Типизированный процесс architecture-model: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "architect",
+      "lead"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_api",
+    "name": "API-контракт · CALC pilot",
+    "description": "Типизированный процесс api: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 13,
+    "roles": [
+      "architect",
+      "analyst",
+      "developer",
+      "qa",
+      "sdet"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_test_plan",
+    "name": "План тестирования · CALC pilot",
+    "description": "Типизированный процесс test-plan: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "qa",
+      "analyst"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_contract_tests",
+    "name": "Контрактные тесты · CALC pilot",
+    "description": "Типизированный процесс contract-tests: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "sdet",
+      "qa"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_quality_review",
+    "name": "Ревью качества · CALC pilot",
+    "description": "Типизированный процесс quality-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "qa",
+      "lead"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_developer_review",
+    "name": "Ревью разработчика · CALC pilot",
+    "description": "Типизированный процесс developer-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 11,
+    "roles": [
+      "developer",
+      "peer",
+      "lead"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_architecture_review",
+    "name": "Ревью архитектуры · CALC pilot",
+    "description": "Типизированный процесс architecture-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "architect",
+      "lead"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_pr_review",
+    "name": "Ревью PR · CALC pilot",
+    "description": "Типизированный процесс pr-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 11,
+    "roles": [
+      "lead",
+      "peer",
+      "qa"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_deployment",
+    "name": "Комплект поставки · CALC pilot",
+    "description": "Типизированный процесс deployment: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 11,
+    "roles": [
+      "devops",
+      "lead",
+      "operations"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_runbook",
+    "name": "Runbook · CALC pilot",
+    "description": "Типизированный процесс runbook: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 10,
+    "roles": [
+      "operations",
+      "devops"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_release_review",
+    "name": "Ревью выпуска · CALC pilot",
+    "description": "Типизированный процесс release-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [],
+    "tasks": 12,
+    "roles": [
+      "lead",
+      "qa",
+      "devops",
+      "operations"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_Design",
+    "name": "Проектирование · CALC pilot",
+    "description": "Кандидат исполняемого профиля; требуется локальная приёмка.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [
+      "SDD_Pilot_architecture",
+      "SDD_Pilot_architecture_model",
+      "SDD_Pilot_api",
+      "SDD_Pilot_test_plan",
+      "SDD_Pilot_contract_tests"
+    ],
+    "tasks": 5,
+    "roles": [],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_Implementation",
+    "name": "Разработка и PR · CALC pilot",
+    "description": "Кандидат: код и автотесты с независимыми решениями, точный GitHub SHA, Sandbox, реальный PR и возврат той же задачи с замечаниями.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [
+      "SDD_Pilot_quality_review",
+      "SDD_Pilot_developer_review",
+      "SDD_Pilot_architecture_review",
+      "SDD_Pilot_pr_review"
+    ],
+    "tasks": 29,
+    "roles": [
+      "developer",
+      "lead",
+      "peer",
+      "sdet",
+      "qa"
+    ],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_Release",
+    "name": "Подготовка выпуска · CALC pilot",
+    "description": "Кандидат исполняемого профиля; требуется локальная приёмка.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [
+      "SDD_Pilot_deployment",
+      "SDD_Pilot_runbook",
+      "SDD_Pilot_release_review"
+    ],
+    "tasks": 3,
+    "roles": [],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_Overview",
+    "name": "CALC-PILOT · исполняемый кандидат",
+    "description": "Полный типизированный маршрут отдельного синтетического калькулятора, без промышленного развёртывания. Требуется проверка и отдельный допуск.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v2 · адресные согласования",
+    "children": [
+      "SDD_Pilot_requirements",
+      "SDD_Pilot_implementation_plan",
+      "SDD_Pilot_Design",
+      "SDD_Pilot_Implementation",
+      "SDD_Pilot_Release"
+    ],
+    "tasks": 8,
+    "roles": [],
+    "revision": 2
+  },
+  {
+    "id": "SDD_Pilot_requirements_team",
+    "name": "Требования / ТЗ · командное ревью v3",
+    "description": "Два независимых заключения цифровых специалистов, ограниченная доработка аналитиком, валидация и решения людей.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v3 · командное ревью",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "analyst",
+      "architect",
+      "qa",
+      "product"
+    ],
+    "revision": 3
+  },
+  {
+    "id": "SDD_Pilot_Team_Overview",
+    "name": "CALC-PILOT · команда цифровых двойников v3",
+    "description": "Полный маршрут CALC с предварительным архитектурным и QA-ревью ТЗ.",
+    "category": "Пилот · кандидат",
+    "status": "Кандидат v3 · командное ревью",
+    "children": [
+      "SDD_Pilot_requirements_team",
+      "SDD_Pilot_implementation_plan",
+      "SDD_Pilot_Design",
+      "SDD_Pilot_Implementation",
+      "SDD_Pilot_Release"
+    ],
+    "tasks": 8,
+    "roles": [],
+    "revision": 3
+  },
+  {
+    "id": "SDD_Pilot_Collective_Overview",
+    "name": "CALC-PILOT · коллективная подготовка SDLC v4",
+    "description": "Полный типизированный маршрут отдельного синтетического калькулятора, без промышленного развёртывания. Требуется проверка и отдельный допуск. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [
+      "SDD_C4_requirements",
+      "SDD_C4_implementation_plan",
+      "SDD_C4_Design",
+      "SDD_C4_Implementation",
+      "SDD_C4_Release"
+    ],
+    "tasks": 8,
+    "roles": [],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_requirements",
+    "name": "Требования / ТЗ · CALC pilot · v4",
+    "description": "Типизированный процесс requirements: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "analyst",
+      "architect",
+      "qa",
+      "product"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_implementation_plan",
+    "name": "Декомпозиция · CALC pilot · v4",
+    "description": "Типизированный процесс implementation-plan: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "lead",
+      "analyst",
+      "architect",
+      "developer",
+      "qa"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_Design",
+    "name": "Проектирование · CALC pilot · v4",
+    "description": "Кандидат исполняемого профиля; требуется локальная приёмка. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [
+      "SDD_C4_architecture",
+      "SDD_C4_architecture_model",
+      "SDD_C4_api",
+      "SDD_C4_test_plan",
+      "SDD_C4_contract_tests"
+    ],
+    "tasks": 5,
+    "roles": [],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_architecture",
+    "name": "ADR · CALC pilot · v4",
+    "description": "Типизированный процесс architecture: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "architect",
+      "lead",
+      "analyst",
+      "developer",
+      "devops"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_architecture_model",
+    "name": "Архитектурная модель · CALC pilot · v4",
+    "description": "Типизированный процесс architecture-model: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 14,
+    "roles": [
+      "architect",
+      "lead",
+      "developer",
+      "devops"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_api",
+    "name": "API-контракт · CALC pilot · v4",
+    "description": "Типизированный процесс api: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 19,
+    "roles": [
+      "architect",
+      "analyst",
+      "developer",
+      "qa",
+      "sdet"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_test_plan",
+    "name": "План тестирования · CALC pilot · v4",
+    "description": "Типизированный процесс test-plan: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "qa",
+      "analyst",
+      "architect",
+      "developer",
+      "sdet"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_contract_tests",
+    "name": "Контрактные тесты · CALC pilot · v4",
+    "description": "Типизированный процесс contract-tests: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "sdet",
+      "qa",
+      "architect",
+      "developer"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_Implementation",
+    "name": "Разработка и PR · CALC pilot · v4",
+    "description": "Кандидат: код и автотесты с независимыми решениями, точный GitHub SHA, Sandbox, реальный PR и возврат той же задачи с замечаниями. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [
+      "SDD_C4_quality_review",
+      "SDD_C4_developer_review",
+      "SDD_C4_architecture_review",
+      "SDD_C4_pr_review"
+    ],
+    "tasks": 39,
+    "roles": [
+      "developer",
+      "lead",
+      "peer",
+      "sdet",
+      "qa",
+      "architect"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_quality_review",
+    "name": "Ревью качества · CALC pilot · v4",
+    "description": "Типизированный процесс quality-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "qa",
+      "lead",
+      "sdet",
+      "developer"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_developer_review",
+    "name": "Ревью разработчика · CALC pilot · v4",
+    "description": "Типизированный процесс developer-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "developer",
+      "peer",
+      "lead",
+      "architect",
+      "qa"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_architecture_review",
+    "name": "Ревью архитектуры · CALC pilot · v4",
+    "description": "Типизированный процесс architecture-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "architect",
+      "lead",
+      "developer",
+      "devops"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_pr_review",
+    "name": "Ревью PR · CALC pilot · v4",
+    "description": "Типизированный процесс pr-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "lead",
+      "peer",
+      "qa",
+      "developer",
+      "architect"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_Release",
+    "name": "Подготовка выпуска · CALC pilot · v4",
+    "description": "Кандидат исполняемого профиля; требуется локальная приёмка. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [
+      "SDD_C4_deployment",
+      "SDD_C4_runbook",
+      "SDD_C4_release_review"
+    ],
+    "tasks": 3,
+    "roles": [],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_deployment",
+    "name": "Комплект поставки · CALC pilot · v4",
+    "description": "Типизированный процесс deployment: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "devops",
+      "lead",
+      "operations",
+      "architect",
+      "developer"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_runbook",
+    "name": "Runbook · CALC pilot · v4",
+    "description": "Типизированный процесс runbook: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "operations",
+      "devops",
+      "architect",
+      "developer"
+    ],
+    "revision": 4
+  },
+  {
+    "id": "SDD_C4_release_review",
+    "name": "Ревью выпуска · CALC pilot · v4",
+    "description": "Типизированный процесс release-review: проект, ручная редакция, валидация, независимые согласования, принятая редакция и readback Kaneo. Коллективная подготовка с синтезом владельца и проверкой точной редакции.",
+    "category": "Пилот · коллективная подготовка",
+    "status": "Кандидат v4 · коллективная подготовка",
+    "children": [],
+    "tasks": 18,
+    "roles": [
+      "lead",
+      "qa",
+      "devops",
+      "operations",
+      "architect"
+    ],
+    "revision": 4
   }
 ]

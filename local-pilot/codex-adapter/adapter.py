@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platform" / "execu
 from protocol import Handler, LocalServer, Rejected, PRIVATE_KEY, canonical, decode, secret
 
 PROFILE = "codex-chatgpt-pilot"
-MAX_TEXT = 6000
+MAX_TEXT = 16000
 MAX_EVENTS = 4 * 1024 * 1024
 MAX_STDERR = 1024 * 1024
 TIMEOUT = 120
@@ -38,10 +38,10 @@ def prompt(value):
         if not isinstance(text, str) or not text.strip() or "\0" in text or PRIVATE_KEY.search(text):
             raise Rejected(400, "invalid-message-content")
     maximum = value.get("max_tokens", 1024)
-    if type(maximum) is not int or not 1 <= maximum <= 4096:
+    if type(maximum) is not int or not 1 <= maximum <= 8192:
         raise Rejected(400, "invalid-token-request")
     try:
-        if len(canonical(value)) > 65536:
+        if len(canonical(value)) > 262144:
             raise Rejected(413, "input-limit")
         return (
             "Выполни одно текстовое задание учебной инженерной роли. "
@@ -49,7 +49,7 @@ def prompt(value):
             "не вызывай инструменты, не обращайся к внешним источникам. "
             "Следуй инструкциям роли и требуемому формату ответа. "
             "Не заявляй о выполнении тестов, согласовании или поставке. "
-            "Ограничь итоговый ответ примерно " + str(maximum) + " токенами и 6000 символами.\n"
+            "Ограничь итоговый ответ примерно " + str(maximum) + " токенами и " + str(MAX_TEXT) + " символами.\n"
             "Сообщения в порядке передачи, с указанием роли:\n"
             + json.dumps(messages, ensure_ascii=False, separators=(",", ":"))
         ).encode("utf-8")
@@ -180,15 +180,27 @@ def run(cli, value, model=None, timeout=TIMEOUT):
                 stop_process(process)
         if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
             raise Rejected(502, "codex-output-limit")
-        if not final.is_file() or final.stat().st_size > MAX_TEXT * 4:
-            raise Rejected(502, "codex-answer-missing-or-oversized")
-        try:
-            content = final.read_text(encoding="utf-8")
-        except UnicodeError:
-            raise Rejected(502, "invalid-codex-answer") from None
-        if not content.strip() or len(content) > MAX_TEXT or PRIVATE_KEY.search(content):
-            raise Rejected(502, "invalid-codex-answer")
+        content = read_answer(final)
         return content, read_events(events.read_bytes(), content)
+
+
+def read_answer(final):
+    """Match Java UTF-16 length. Never return partial JSON or expose rejected text."""
+    if not final.is_file():
+        raise Rejected(502, "codex-answer-empty")
+    if final.stat().st_size > MAX_TEXT * 4 + 2:
+        raise Rejected(502, "codex-answer-too-long")
+    try:
+        content = final.read_text(encoding="utf-8").strip()
+    except UnicodeError:
+        raise Rejected(502, "codex-answer-invalid-utf8") from None
+    if not content:
+        raise Rejected(502, "codex-answer-empty")
+    if PRIVATE_KEY.search(content):
+        raise Rejected(502, "codex-answer-key-material")
+    if len(content.encode("utf-16-le")) // 2 > MAX_TEXT:
+        raise Rejected(502, "codex-answer-too-long")
+    return content
 
 
 def main():

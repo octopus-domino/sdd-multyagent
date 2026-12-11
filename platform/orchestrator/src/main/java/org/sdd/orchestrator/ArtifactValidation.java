@@ -84,7 +84,14 @@ public final class ArtifactValidation {
 
     /** Формирует пакет из ранее принятых результатов и одного нового кандидата. */
     public Workflow.Validation validate(Workflow.Run run,String content) {
-        return validateCandidate(run,Workflow.steps(run).get(run.step()).id(),run.current(),content);
+        String step=Workflow.steps(run).get(run.step()).id();
+        if(run.graphVersion()==4&&"requirements".equals(step)) {
+            try {
+                if(!HumanRequirements.preserved(run,parse(content),this))
+                    return failed(run,"HUMAN-REQUIREMENTS-CHANGED","Изменён или потерян пункт, зафиксированный человеком. Сохраните его без изменений; предложите уточнение отдельно.");
+            }catch(IOException invalid){return failed(run,"ARTIFACT-JSON","Некорректный JSON или исходная редакция.");}
+        }
+        return validateCandidate(run,step,run.current(),content);
     }
 
     /** Validate a proposed human edit against the real current snapshot, not an invented model claim. */

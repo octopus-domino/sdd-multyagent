@@ -60,6 +60,46 @@ def main():
         pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n"+sql+"\nRESET ROLE;\n")
         print("PASS: 007-bpmn-publication-members.sql")
     elif cols!="2":raise RuntimeError("Partial publication membership migration")
+    queue_cols=pg.sql(pg.DATABASE,"SELECT count(*) FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code');")
+    if queue_cols=="0":
+        if not args.apply:raise RuntimeError("Missing BPMN durable dispatch migration")
+        sql=(ROOT/"database"/"orchestrator"/"008-bpmn-work-dispatch.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 008-bpmn-work-dispatch.sql")
+    elif queue_cols!="5":raise RuntimeError("Partial durable dispatch migration")
+    journal=("bpmn_artifact_revision","bpmn_artifact_event")
+    exists=count(journal)
+    if exists==0:
+        if not args.apply:raise RuntimeError("Missing BPMN artifact journal migration")
+        sql=(ROOT/"database"/"orchestrator"/"009-bpmn-artifact-journal.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 009-bpmn-artifact-journal.sql")
+    elif exists!=len(journal):raise RuntimeError("Partial artifact journal migration")
+    validate(journal)
+    if pg.sql(pg.DATABASE,"SELECT count(*) FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name='completion_no';")!="1":
+        raise RuntimeError("Missing durable completion sequence")
+    migration=("bpmn_instance_migration",)
+    exists=count(migration)
+    if exists==0:
+        if not args.apply:raise RuntimeError("Missing BPMN instance migration journal. Use -ApplySchema explicitly.")
+        sql=(ROOT/"database"/"orchestrator"/"010-bpmn-instance-migration.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 010-bpmn-instance-migration.sql")
+    elif exists!=1:raise RuntimeError("Partial instance migration journal")
+    validate(migration)
+    if pg.sql(pg.DATABASE,"SELECT NOT has_table_privilege('orchestration_app','orchestration.bpmn_instance_migration','UPDATE') AND NOT has_table_privilege('orchestration_app','orchestration.bpmn_instance_migration','DELETE') AND has_column_privilege('orchestration_app','orchestration.bpmn_instance','publication_id','UPDATE') AND has_column_privilege('orchestration_app','orchestration.bpmn_work_order','activity_id','UPDATE');")!="t":
+        raise RuntimeError("Incorrect migration journal grants")
+    consultation=("bpmn_consultation",)
+    if count(consultation)==0:
+        if not args.apply:raise RuntimeError("Missing BPMN team review migration. Use -ApplySchema explicitly.")
+        sql=(ROOT/"database"/"orchestrator"/"011-bpmn-team-review.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 011-bpmn-team-review.sql")
+    validate(consultation)
+    if pg.sql(pg.DATABASE,"SELECT count(*) FROM pg_constraint WHERE conrelid='orchestration.bpmn_instance_migration'::regclass AND conname='bpmn_migration_target_unique';")!="1":
+        raise RuntimeError("Missing migration target uniqueness")
+    if pg.sql(pg.DATABASE,"SELECT NOT has_table_privilege('orchestration_app','orchestration.bpmn_consultation','DELETE') AND NOT has_column_privilege('orchestration_app','orchestration.bpmn_consultation','question','UPDATE') AND has_column_privilege('orchestration_app','orchestration.bpmn_consultation','answer','UPDATE');")!="t":
+        raise RuntimeError("Incorrect consultation grants")
     if count(LEGACY,True)!=len(LEGACY):raise RuntimeError("Legacy schema verification failed")
     print("PASS: additive BPMN schema; original tables retained")
 if __name__=="__main__":main()

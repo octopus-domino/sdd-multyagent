@@ -20,6 +20,13 @@ public class RequirementsController {
     public RequirementsController(Access access,OrchestratorSettings settings,RequirementsEditor editor,ObjectMapper mapper) {
         this.access=access;this.settings=settings;this.editor=editor;this.mapper=mapper;
     }
+    @PostMapping("/review")
+    public Map<String,Object> review(@PathVariable UUID id,HttpServletRequest request) {
+        Access.Identity actor=access.authenticate(request);actor.require("read");
+        if(!settings.scope().equals(actor.scope()))throw new ApiError(HttpStatus.FORBIDDEN,"scope-not-served");
+        actor.require("approve:analyst");
+        return editor.review(actor,id,Input.read(request,mapper));
+    }
     @PostMapping("/edit")
     public Map<String,Object> edit(@PathVariable UUID id,HttpServletRequest request) {
         Access.Identity actor=access.authenticate(request);actor.require("read");
