@@ -11,7 +11,7 @@ public final class BpmnAgentRetry {
     private BpmnAgentRetry(){}
     public static boolean allowed(Work work){
         return "UNKNOWN".equals(work.state())&&"AGENT".equals(work.kind())&&
-            Set.of("agent.execute","agent.rework","agent.review","agent.integrate").contains(work.operation())&&
+            Set.of("agent.execute","agent.rework","agent.review","agent.integrate","collective.review","collective.integrate").contains(work.operation())&&
             work.attempts()>=1&&work.attempts()<BpmnDispatchPolicy.MAX_ATTEMPTS;
     }
     private static List<Object> previous(Map<String,Object> result){

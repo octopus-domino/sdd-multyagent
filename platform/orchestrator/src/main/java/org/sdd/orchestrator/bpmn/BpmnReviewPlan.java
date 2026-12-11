@@ -13,7 +13,7 @@ public final class BpmnReviewPlan {
     private static final Set<String> ROLES=Set.of("analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security","product");
     private static final Set<String> KINDS=Set.of("REQUIREMENT","CRITERION","ADR","INTERFACE","SCENARIO","CONTRACT_TEST","TASK",
         "IMPLEMENTATION","AUTOTEST","REVIEW","DEPLOYMENT","RUNBOOK","ARCH_MODEL");
-    private static final Set<String> PRODUCERS=Set.of("agent.execute","agent.rework","agent.integrate","human.produce","human.rework","human.review");
+    private static final Set<String> PRODUCERS=Set.of("agent.execute","agent.rework","agent.integrate","collective.integrate","human.produce","human.rework","human.review");
     private final ObjectMapper mapper;
     private final BpmnProductEvidence evidence;
     public BpmnReviewPlan(ObjectMapper mapper,BpmnProductEvidence evidence){this.mapper=mapper;this.evidence=evidence;}

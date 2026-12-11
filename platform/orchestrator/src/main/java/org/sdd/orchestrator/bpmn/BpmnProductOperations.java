@@ -23,6 +23,9 @@ public final class BpmnProductOperations {
             op("agent.review",Kind.AGENT,"artifact","opinion"),
             op("agent.integrate",Kind.AGENT,"artifact","artifact,outcome"),
             op("review.plan",Kind.SERVICE,"artifact","reviewAction"),
+            op("collective.review",Kind.AGENT,"artifact","opinion"),
+            op("collective.plan",Kind.SERVICE,"artifact","reviewAction"),
+            op("collective.integrate",Kind.AGENT,"artifact","artifact,outcome"),
             op("human.produce",Kind.HUMAN,"task,context,inputs","artifact,outcome"),
             op("human.rework",Kind.HUMAN,"task,previousRevision,feedback,context","artifact,outcome"),
             op("human.review",Kind.HUMAN,"artifact","artifact,decision,feedback"),
@@ -47,9 +50,12 @@ public final class BpmnProductOperations {
         Set<String> allowed=switch(node.operationKey()){
             case "agent.execute","agent.rework","agent.review","agent.integrate"->Set.of("artifactType","profile","maxOutputTokens");
             case "review.plan"->Set.of("artifactType");
-            case "human.review","human.decide"->Set.of("artifactType","profile","approvalScope");
-            case "approval.plan"->Set.of("artifactType","roleScopes","teamReview");
-            case "human.produce","human.rework","artifact.validate","artifact.accept","kaneo.task.publish"->Set.of("artifactType","profile");
+            case "collective.review","collective.integrate"->Set.of("artifactType","collectivePolicy","maxOutputTokens");
+            case "collective.plan"->Set.of("artifactType","collectivePolicy");
+            case "human.review","human.decide"->Set.of("artifactType","profile","approvalScope","collectivePolicy");
+            case "approval.plan"->Set.of("artifactType","roleScopes","teamReview","collectivePolicy");
+            case "artifact.accept"->Set.of("artifactType","profile","collectivePolicy");
+            case "human.produce","human.rework","artifact.validate","kaneo.task.publish"->Set.of("artifactType","profile");
             case "kaneo.task.create"->Set.of("title","artifactType","role");
             case "kaneo.task.pick"->Set.of("artifactType");
             case "sandbox.test"->Set.of("profile");
@@ -64,6 +70,14 @@ public final class BpmnProductOperations {
         if(node.settings().containsKey("teamReview")&&
             (!"requirements".equals(node.settings().get("artifactType"))||!"REQUIRED".equals(node.settings().get("teamReview"))))
             throw new IllegalArgumentException("team review setting");
+        String collective=BpmnCollectiveReview.policyOf(node);
+        if(BpmnCollectiveReview.OPERATIONS.contains(node.operationKey())||!collective.isBlank()){
+            var policy=BpmnCollectiveReview.policy(collective);
+            if(!artifactType(node.settings().get("artifactType"))||node.settings().containsKey("teamReview")||
+                "collective.review".equals(node.operationKey())&&!policy.reviewers().contains(node.role())||
+                "collective.integrate".equals(node.operationKey())&&!policy.owner().equals(node.role()))
+                throw new IllegalArgumentException("collective role/policy");
+        }
         String scope=node.settings().get("approvalScope");
         if(scope!=null&&!scope.isBlank()&&!BpmnReviewPlan.validScope(scope))throw new IllegalArgumentException("invalid approval scope");
         if("approval.plan".equals(node.operationKey()))BpmnReviewPlan.scopes(node.settings().get("roleScopes"),node.settings().get("artifactType"));

@@ -31,12 +31,14 @@ public final class BpmnProductRuntimeSupport {
                 var plans=compiled.nodes().values().stream().filter(n->"approval.plan".equals(n.operationKey())&&type.equals(n.settings().get("artifactType"))).toList();
                 if(plans.size()>1)throw new IllegalArgumentException("duplicate approval plan");
                 if(plans.isEmpty()){
+                    if(compiled.nodes().values().stream().anyMatch(n->type.equals(n.settings().get("artifactType"))&&BpmnCollectiveReview.OPERATIONS.contains(n.operationKey())))throw new IllegalArgumentException("collective approval plan missing");
                     for(Node node:compiled.nodes().values())if(type.equals(node.settings().get("artifactType"))){
                         if(!node.settings().getOrDefault("approvalScope","").isBlank())throw new IllegalArgumentException("scope requires an approval plan");
                         if("human.decide".equals(node.operationKey()))present.add(node.role());
                     }
                 }else{
                     Node approval=plans.getFirst();
+                    BpmnCollectiveReview.verifyGraph(compiled.nodes().values(),type,approval);
                     var scopes=BpmnReviewPlan.scopes(approval.settings().get("roleScopes"),type);
                     if("REQUIRED".equals(approval.settings().get("teamReview"))){
                         String material=approval.inputs().get("artifact");
