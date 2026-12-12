@@ -10,7 +10,7 @@ import org.sdd.common.ApiError;
 public final class RunPassport {
     private RunPassport(){}
     public record Activation(UUID contextId,Map<String,String> policy,String actor,String createdAt,String checkpoint){}
-    public record Contract(String version,String sha256){}
+    public record Contract(String version,String sha256,String mission,List<String> outputs){}
     public record Knowledge(String documentId,String revision,String approvalRef,String sha256){}
     public record Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls){}
     public record View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,

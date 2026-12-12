@@ -18,6 +18,11 @@ public final class ProjectRegistry {
                         BpmnGitHubExecutor.Config github,Map<String,ModelPin> models,Map<String,String> focus){
             this(name,service,query,publicationId,kaneo,github,models,focus,null);
         }
+        Settings effective(){
+            var active=practice!=null?PracticeCatalog.current(practice):
+                "calculator".equals(service)?PracticeCatalog.calculator():PracticeCatalog.bind(name,"По паспорту проекта",List.of());
+            return new Settings(name,service,query,publicationId,kaneo,github,models,focus,active);
+        }
         public Settings {
             models=Map.copyOf(models);
             focus=Map.copyOf(focus);
@@ -128,7 +133,7 @@ public final class ProjectRegistry {
     }
     void capture(UUID run,Revision revision,BpmnProcessRuntime.Publication pub,String commit){
         var root=product.defaults();
-        var snapshot=new Snapshot(revision.id(),revision.version(),revision.settings(),commit,pub.profile(),
+        var snapshot=new Snapshot(revision.id(),revision.version(),revision.settings().effective(),commit,product.profile(),
             pub.compiledSha256(),root.sandboxImageId(),root.admissionPolicySha256(),product.maxTokens(),root.humans(),product.contracts(revision.settings()));
         String text=encode(snapshot);
         db.update("""

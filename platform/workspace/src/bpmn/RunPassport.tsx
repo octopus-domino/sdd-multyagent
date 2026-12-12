@@ -62,7 +62,7 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
   </details>}
   <div className="passport-grid">
    {s&&<div><small>Репозиторий</small><b>{s.github.repository}</b></div>}
-   {p&&<div><small>Ролей в команде</small><b>{Object.keys(p.contracts).length}</b></div>}
+   {p&&<div><small>Паспортов ролей</small><b>{Object.keys(p.contracts).length}</b></div>}
    <div><small>Общая память</small><b>{p?modes[p.policy.contextMode]:"нет данных"}</b></div>
   </div>
   {p&&<>
@@ -76,22 +76,27 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
    </fieldset>}
    {error&&<p role="alert">{error}</p>}
    <details><summary>Паспорта ролей и модели · {Object.keys(p.contracts).length}</summary>
+    <p>{detail.instance.state==="ACTIVE"?"Новые задания используют текущий каталог. Завершённые задания сохраняют свои версии.":"Версия в каталоге показана для сравнения. История запуска сохранена."}</p>
     {Object.entries(p.contracts).map(([k,c])=>{
-     const initial=snapshot?.contracts?.[k],role=practice?.roles[k],model=s?.models[k];
-     const names=[...new Set(p.usage.filter(r=>r.role===k&&r.model).map(r=>r.model))];
-     return <article key={k}><b>{roles[k]??k} · v{c.version}</b>
-      <small>При старте · {initial?<>v{initial.version}</>:"версия не записана"}</small>
-      {role&&<p>{role.mission}</p>}
-      {k==="developer"&&practice?.roles.frontend&&<details><summary>Фронтенд-разработчик · v{practice.roles.frontend.version}</summary><p>{practice.roles.frontend.mission}</p></details>}
-      <p>Специализация · {s?.focus[k]||"базовая"}</p>
+     const initial=snapshot?.contracts?.[k],executor=k==="frontend"?"developer":k,model=s?.models[executor];
+     const original=practice?.roles[k];
+     const version=initial?.version??original?.version;
+     const names=[...new Set(p.usage.filter(r=>r.role===executor&&r.model).map(r=>r.model))];
+     return <article key={k}><b>{k==="frontend"?"Фронтенд-разработчик":roles[k]??k}</b>
+      <small>При старте · {version?"v"+version:"версия не записана"} · В каталоге сейчас · v{c.version}</small>
+      {c.mission&&<p>{c.mission}</p>}
+      {initial&&initial.sha256!==c.sha256&&<details><summary>История паспорта</summary>
+        {original&&<p>{original.mission}</p>}<small className="wrap">При старте · {initial.sha256}</small>
+        <small className="wrap">Сейчас · {c.sha256}</small></details>}
+      <p>Специализация · {s?.focus[executor]||"базовая"}</p>
       {model&&<small>Профиль {model.profile} · {model.revision}</small>}
       <small>Имя модели в настройках шлюза · {names.join(", ")||"не передано"}</small>
-      {role&&<small>Артефакты · {role.outputs.map(key=>artifactNames[key]??key).join(", ")}</small>}
+      {c.outputs&&<small>Артефакты · {c.outputs.map(key=>artifactNames[key]??key).join(", ")}</small>}
      </article>;
     })}
    </details>
-   <details><summary>Навыки · {practice?"отдельный каталог":"встроены в паспорта ролей"}</summary>
-    {!practice&&<p>В этом запуске действуют прежние инструкции. Раздельные навыки применяются в новых версиях проекта.</p>}
+   <details><summary>Навыки · {practice?"отдельный каталог":"базовый набор"}</summary>
+    {!practice&&<p>На старте список навыков не фиксировался. Для новых заданий используется базовый набор.</p>}
     {practice&&Object.entries(practice.skills).map(([key,value])=><p key={key}><b>{artifactNames[key]??key} · v{value.version}</b> · {value.role==="*"?"Команда":roles[value.role]}<small>{value.instruction}</small></p>)}
    </details>
    {p.contextId&&<Documents key={p.contextId} connection={connection} id={detail.instance.id} pin={p.contextId}/>}

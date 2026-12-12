@@ -5,7 +5,7 @@ import type { AuthoringConnection } from "./authoring-api";
 
 type Pin = { profile: string; revision: string; sha256: string };
 export type Skill={version:string;role:string;instruction:string;optional:boolean};
-export type Contract={version:string;sha256:string};
+export type Contract={version:string;sha256:string;mission?:string;outputs?:string[]};
 export type Practice={purpose:string;technology:string;extras:string[];skills:Record<string,Skill>;roles:Record<string,{mission:string;version:string;outputs:string[]}>};
 export type Settings = {
   practice?:Practice|null;
