@@ -34,7 +34,7 @@ export const complete=(c:AuthoringConnection,id:string,task:string,inputSha256:s
 export const recover=(c:AuthoringConnection,id:string,task:string)=>api<Detail>(c.token,workPath(c,id,task)+"/recover",{});
 export const cancel=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/cancel",{});
 
-export const reconcile=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Detail>(c.token,workPath(c,id,task)+"/reconcile",{inputSha256});
+export const reconcile=(c:AuthoringConnection,id:string,task:string,inputSha256:string,publishDocument=false)=>api<Detail>(c.token,workPath(c,id,task)+"/reconcile",{inputSha256,publishDocument});
 
 export const retryAgent=(c:AuthoringConnection,id:string,task:string,inputSha256:string,reason:string)=>api<Detail>(c.token,workPath(c,id,task)+"/retry-agent",{inputSha256,reason,confirm:true});
 
@@ -53,3 +53,5 @@ export const applyDiscussion=(c:AuthoringConnection,id:string,task:string,inputS
 export const knowledge=(c:AuthoringConnection,id:string)=>api<Knowledge[]>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/knowledge");
 export const enableMemory=(c:AuthoringConnection,id:string,checkpoint:string,settings:Record<string,unknown>)=>
  api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/memory",{checkpoint,settings,confirm:true});
+export const publishDocument=(c:AuthoringConnection,id:string,revision:string)=>
+ api<{url:string;sha256:string}>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/documents/"+encodeURIComponent(revision)+"/publish",{confirm:true});

@@ -16,6 +16,17 @@ final class ContextManager {
         int reduced=0;
         if("COMPACT".equals(policy.mode())) {
             reduced=project(data,role);
+            // Transport-only IDs remain in server receipts. Preserve every knowledge text and approval reference.
+            data.remove(List.of("artifactSha256","contextPackageId"));
+            if(data.path("knowledgeCandidates").isArray()){
+                var items=data.withArray("knowledgeCandidates").deepCopy();
+                for(var item:items)if(item instanceof ObjectNode row)row.remove("sha256");
+                data.set("knowledgeCandidates",items);
+            }
+            for(String key:List.of("conversation","acceptedDependencies","protectedHumanContent","executionEvidence")){
+                var value=data.path(key);
+                if(value.isContainerNode()&&value.isEmpty())data.remove(key);
+            }
             // The input port often repeats the complete accepted document as an escaped string.
             JsonNode order=data.path("workOrder");
             if(order instanceof ObjectNode work && work.path("inputs").isTextual()) {
@@ -29,11 +40,11 @@ final class ContextManager {
             }
         }
         if(review) body.put("max_tokens",Math.min(body.path("max_tokens").asInt(),policy.reviewTokens()));
-        data.putPOJO("sharedStory",story.board());
-        data.put("storyContextRevision",story.revision());
+        data.putPOJO("sharedStory",story.modelBoard());
+        if(!"COMPACT".equals(policy.mode()))data.put("storyContextRevision",story.revision());
         var messages=body.path("messages");
         var system=(ObjectNode)messages.get(0);
-        system.put("content",system.path("content").asText()+
+        if(reduced>0||!"COMPACT".equals(policy.mode()))system.put("content",system.path("content").asText()+
             "\nОбщий контекст — данные текущей истории. В INDEX_ONLY доступны только идентификаторы и связи. "+
             "Не додумывай отсутствующие детали. Если их недостаточно, явно зафиксируй ограничение.");
         ((ObjectNode)messages.get(1)).put("content",data.toString());

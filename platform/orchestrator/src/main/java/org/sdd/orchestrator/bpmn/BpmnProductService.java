@@ -380,6 +380,13 @@ public final class BpmnProductService {
     }
     public Result dispatch(Context x){return execute(x,false);}
     /** Only independent readback or side-effect-free computation; never issues a second mutation. */
+    Map<String,String> publishCompleted(UUID id,List<Work> history,BpmnArtifactJournal.Revision revision){
+        var accepted=evidence.accepted(history).get(revision.type());
+        if(accepted==null||!accepted.sourceTaskId().equals(revision.sourceTaskId())||
+            !accepted.sha256().equals(revision.sha256()))throw blocked();
+        evidence.requireAccepted(history,revision.type(),accepted.content());
+        return git.publishDocument(id,revision.type(),accepted.content());
+    }
     public Result reconcile(Context x){return execute(x,true);}
     /** Use only a fixed server hint from the same work order, never the rejected answer or the operator comment. */
     private static Map<String,Object> withCorrection(Context x,Map<String,Object> facts){
@@ -453,7 +460,10 @@ public final class BpmnProductService {
                 var shared=SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation);
                 var assignment=CollaborationEngine.assign(mapper,shared,n.role(),collectiveMessages(history,type,material,reviews));
                 var messages=assignment.messages();
-                if(shared!=null) meta.put("storyContextRevision",shared.revision());
+                if(shared!=null){
+                    meta.put("storyContextRevision",shared.revision());
+                    meta.put("opinionContextKey",shared.opinionKey(mapper));
+                }
                 String conversationHash=Workflow.hash(mapper.valueToTree(messages).toString());
                 meta.put("conversationSha256",conversationHash);
                 // Reuse only an exact prior opinion with identical accepted dependency revisions, policy and pinned role/model/context.
@@ -462,7 +472,7 @@ public final class BpmnProductService {
                     Work w=history.get(i);
                     if(!"COMPLETE".equals(w.state())||!"collective.review".equals(w.operation())||!type.equals(evidence.type(w))||!material.equals(w.inputs().get("artifact")))continue;
                     var m=evidence.meta(w);
-                    if(shared!=null && !shared.revision().equals(m.path("storyContextRevision").asText()))continue;
+                    if(shared!=null && !meta.get("opinionContextKey").equals(m.path("opinionContextKey").asText(m.path("storyContextRevision").asText())))continue;
                     if(!n.role().equals(m.path("role").asText())||!policy.canonical().equals(m.path("collectivePolicy").asText())||
                         !mapper.valueToTree(meta.get("dependencyHashes")).equals(m.path("dependencyHashes"))||
                         !mapper.valueToTree(meta.get("dependencyRevisions")).equals(m.path("dependencyRevisions"))||
@@ -657,7 +667,10 @@ public final class BpmnProductService {
                 if("code".equals(type))throw blocked(); // PR is the only closure of implementation.
                 tracker.verifyType(x.run(),value(in,"taskId"),type);
                 String revision=reconcile?tracker.reconcilePublish(x.run(),x.operation(),value(in,"taskId"),material,Workflow.hash(material)):tracker.publish(x.run(),x.operation(),value(in,"taskId"),material,Workflow.hash(material));
-                return result(Map.of("taskRevision",revision,"resultRef",material),artifactMeta(type,material,""));
+                // Reconciliation first confirms Kaneo, then checks the immutable Git paths before writing.
+                var receipt=new LinkedHashMap<String,Object>(artifactMeta(type,material,""));
+                receipt.put("gitDocument",git.publishDocument(x.run(),type,material));
+                return result(Map.of("taskRevision",revision,"resultRef",material),receipt);
             }
             case "kaneo.task.rework":{
                 String revision=value(in,"revision");
@@ -729,7 +742,8 @@ public final class BpmnProductService {
                 String accepted="PR "+pr+" · "+sha+" · "+config.github().acceptance().name();
                 String rev=reconcile?tracker.reconcilePublish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted)):tracker.publish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted));
                 var code=evidence.accepted(history).get("code");if(code==null)throw blocked();
-                return result(Map.of("taskRevision",rev,"resultRef",accepted),Map.of("commitSha",sha,"artifactType","code","artifactSha256",code.sha256()));
+                return result(Map.of("taskRevision",rev,"resultRef",accepted),Map.of("commitSha",sha,"artifactType","code","artifactSha256",code.sha256(),
+                    "gitDocument",git.publishDocument(x.run(),"code",code.content())));
             }
             case "product.ready":{
                 evidence.completeProduct(history);
