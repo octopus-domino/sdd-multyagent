@@ -67,6 +67,13 @@ def main():
     path = "src/test/java/org/sdd/pilot/ProbeTest.java"
     files[path] = files[path].replace("assertEquals(7,", "assertEquals(8,")
     run(image, "maven-verify", files, 1, "negative JUnit", ("BUILD FAILURE", "Tests run: 1, Failures: 1, Errors: 0", "expected: <8> but was: <7>"))
+    files[path] = (seed / path).read_text(encoding="utf-8")
+    ui = HERE / "browser-seed"
+    files.update({p.relative_to(ui).as_posix(): p.read_text(encoding="utf-8") for p in ui.rglob("*") if p.is_file()})
+    run(image, "maven-verify", files, 0, "Chromium + Spring + API", ("UI_PASS AC_UI 360", "UI_PASS AC_UI 1280"))
+    suite = "src/test/browser/ui.json"
+    files[suite] = files[suite].replace('"7"', '"8"')
+    run(image, "maven-verify", files, 1, "negative Chromium", ("UI_FAILED",))
     print("PASS: exact Sandbox Java/Maven container command; not a full security audit")
 
 

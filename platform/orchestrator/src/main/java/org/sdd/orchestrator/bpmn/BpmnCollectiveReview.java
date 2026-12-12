@@ -227,12 +227,37 @@ public final class BpmnCollectiveReview {
             break;
         }
         var findings=issues(mapper,evidence,reviews,type,material,p);
-        // First synthesis always produces an explicit owner disposition, even if it is an empty patch.
-        // A no-op can mean disagreement. Allow the configured second pass with fresh peer evidence.
-        // Never rewrite an exact human edition, or cycle solely on authority questions.
-        // Keep the existing bounded PATCH contract. Excess findings remain visible to the human.
-        boolean can=modelCycle&&findings.size()<=16&&count<p.rounds()&&(count==0||findings.stream().anyMatch(f->!"QUESTION".equals(f.severity())));
+        boolean can=modelCycle&&findings.size()<=16&&count<depth(type,p,findings);
+        // Repeating the same patch on unchanged input cannot demonstrate resolution.
+        if(count>0&&material.equals(producer.inputs().get("artifact")))can=false;
+        // Honour a transition already committed by Flowable before an upgrade, for this exact producer only.
+        if(!can&&modelCycle&&count<p.rounds()&&findings.size()<=16){
+            var prior=history.subList(current+1,history.size()).stream()
+                .filter(w->done(w)&&"collective.plan".equals(w.operation())&&type.equals(evidence.type(w)))
+                .reduce((first,last)->last).orElse(null);
+            if(prior!=null&&"INTEGRATE".equals(prior.result().get("reviewAction"))&&material.equals(prior.inputs().get("artifact"))){
+                var m=evidence.meta(prior);
+                can=!m.has("adaptiveDepth")&&producer.taskId().equals(m.path("producerTaskId").asText())
+                    &&p.canonical().equals(m.path("collectivePolicy").asText())
+                    &&mapper.valueToTree(reviews.stream().map(Work::taskId).toList()).equals(m.path("reviewTaskIds"));
+            }
+        }
         return new Round(producer,reviews,findings,count,can);
+    }
+    /** Bound author revisions, never remove mandatory reviewers, validation or approval. */
+    static int depth(String type,Policy policy,List<Issue> issues){
+        if(issues.stream().allMatch(i->"QUESTION".equals(i.severity())))return 0;
+        if(Set.of("architecture","architecture-model","api","code","architecture-review","pr-review",
+                "deployment","runbook","release-review").contains(type))return policy.rounds();
+        if(issues.stream().anyMatch(i->Set.of("MAJOR","BLOCKER").contains(i.severity())))return policy.rounds();
+        return 1;
+    }
+    static String reason(Round round){
+        if(round.issues().isEmpty())return "Замечаний нет. Повторная сборка не нужна.";
+        if(round.issues().stream().allMatch(i->"QUESTION".equals(i.severity())))
+            return "Остались только вопросы к человеку. Автор не меняет документ.";
+        if(!round.canIntegrate())return "Автоматические правки завершены. Оставшиеся замечания видны согласующему.";
+        return "Автор исправит замечания. Изменённую редакцию проверят повторно.";
     }
     /** Carry unresolved authority decisions across owner passes, even if a reviewer goes silent.
      * Stop at the initiating producer so previous human cycles never leak into this one. */

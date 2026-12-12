@@ -11,7 +11,8 @@ import static org.mockito.Mockito.*;
 class ProjectRegistryTest {
     private final ObjectMapper json=new ObjectMapper();
     private final UUID publication=UUID.randomUUID();
-    private BpmnProductService product()throws Exception{
+    private BpmnProductService product()throws Exception{return product("a".repeat(64),null);}
+    private BpmnProductService product(String policy,String previous)throws Exception{
         var humans=new HashMap<String,String>();
         var clients=new ArrayList<Access.Client>();
         var profiles=new HashMap<String,String>();
@@ -20,15 +21,15 @@ class ProjectRegistryTest {
             clients.add(new Access.Client(role+"-reviewer",UUID.randomUUID().toString(),"demo",Set.of("approve:"+role)));
             profiles.put(role,"reasoning");
         }
-        String endpoint="http://127.0.0.1:8088",policy="a".repeat(64);
+        String endpoint="http://127.0.0.1:8088";
         var settings=new OrchestratorSettings("demo",endpoint,"k".repeat(32),endpoint,"g".repeat(32),"lexical",8192,150,profiles,
             false,endpoint,"e".repeat(32),"v".repeat(32),policy);
         var board=new KaneoTaskExecutor.Config("team","calc","todo","todo","done",humans);
         var git=new BpmnGitHubExecutor.Config("org/calc",11,"main","b".repeat(40),Set.of("reviewer"),BpmnGitHubExecutor.Acceptance.REVIEW);
-        var cfg=new BpmnProductService.Config("demo","team","calc","calculator","calculatorpilot","r1",policy,"sha256:"+policy,
+        var cfg=new BpmnProductService.Config("demo","team","calc","calculator","calculatorpilot","r1","a".repeat(64),"sha256:"+policy,
             board,git,humans,policy,true,null);
         return new BpmnProductService(settings,new Access.Settings(clients),mock(LocalJsonClient.class),json,mock(KaneoStoryProvider.class),
-            json.writeValueAsString(cfg),"K".repeat(32),"G".repeat(32),"S".repeat(32));
+            previous==null?json.writeValueAsString(cfg):((com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(cfg)).put("browserUpgradeFrom",previous).toString(),"K".repeat(32),"G".repeat(32),"S".repeat(32));
     }
     @Test void launchUsesImmutableProjectRolesAndNoServiceSecrets()throws Exception{
         var root=product();
@@ -66,5 +67,13 @@ class ProjectRegistryTest {
         pins.put("qa",new BpmnProductService.ModelPin("reasoning","changed","b".repeat(64)));
         var changed=new ProjectRegistry.Settings("Calc","calculator","calc",publication,root.defaults().kaneo(),root.defaults().github(),pins,Map.of());
         assertThrows(ApiError.class,()->root.forProject(changed));
+    }
+    @Test void browserUpgradeOnlyAdmitsExactPriorConfiguration()throws Exception{
+        var old=product("81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77",null);
+        var upgraded=product("b".repeat(64),old.defaults().sandboxImageId());
+        assertTrue(upgraded.matches("team",old.profile()));
+        assertFalse(upgraded.matches("other",old.profile()));
+        assertFalse(upgraded.matches("team",product().profile()));
+        assertFalse(product("b".repeat(64),null).matches("team",old.profile()));
     }
 }

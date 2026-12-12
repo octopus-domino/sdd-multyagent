@@ -572,8 +572,8 @@ public class BpmnProcessRuntime {
                 FROM orchestration.bpmn_instance i,orchestration.bpmn_publication p
                 WHERE w.scope=? AND w.team_id=? AND w.state='CLAIMED' AND (w.lease_until IS NULL OR w.lease_until<=now())
                   AND i.scope=w.scope AND i.team_id=w.team_id AND i.id=w.instance_id AND i.state='ACTIVE'
-                  AND p.scope=i.scope AND p.team_id=i.team_id AND p.id=i.publication_id AND p.profile=?
-                """,BpmnDispatchPolicy.MAX_ATTEMPTS,actor.scope(),team,product.profile());return null;
+                  AND p.scope=i.scope AND p.team_id=i.team_id AND p.id=i.publication_id AND p.profile IN (?,?)
+                """,BpmnDispatchPolicy.MAX_ATTEMPTS,actor.scope(),team,product.profile(),product.previousProfile());return null;
         });
         if(!product.automaticDispatch())return;
         var ready=scoped(actor,team,()->jdbc.query("""
@@ -581,12 +581,12 @@ public class BpmnProcessRuntime {
             FROM orchestration.bpmn_work_order w
             JOIN orchestration.bpmn_instance i ON i.scope=w.scope AND i.team_id=w.team_id AND i.id=w.instance_id
             JOIN orchestration.bpmn_publication p ON p.scope=i.scope AND p.team_id=i.team_id AND p.id=i.publication_id
-            WHERE w.scope=? AND w.team_id=? AND i.state='ACTIVE' AND p.profile=?
+            WHERE w.scope=? AND w.team_id=? AND i.state='ACTIVE' AND p.profile IN (?,?)
               AND w.state='PENDING' AND w.executor_kind IN ('SERVICE','AGENT') AND w.next_attempt_at<=now()
               AND NOT EXISTS (SELECT 1 FROM orchestration.bpmn_work_order b WHERE b.scope=w.scope AND b.team_id=w.team_id
                 AND b.instance_id=w.instance_id AND b.state IN ('CLAIMED','UNKNOWN'))
             ORDER BY w.next_attempt_at,w.created_at,w.task_id LIMIT 1
-            """,(rs,n)->new Ready(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3)),actor.scope(),team,product.profile()));
+            """,(rs,n)->new Ready(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3)),actor.scope(),team,product.profile(),product.previousProfile()));
         if(!ready.isEmpty()){
             var r=ready.getFirst();
             try{dispatchInternal(actor,team,r.run(),r.task(),r.inputHash(),true);}

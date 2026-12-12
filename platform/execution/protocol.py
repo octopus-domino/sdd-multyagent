@@ -82,6 +82,37 @@ def sha(value):
     return value
 
 
+WEB_ROOT = "src/main/resources/static/"
+WEB_SUITE = "src/test/browser/ui.json"
+
+
+def browser_cases(content):
+    """Bounded, declarative UI scenarios. No executable test scripts or caller-selected URLs."""
+    suite = decode(content.encode())
+    exact(suite, ("cases",))
+    cases = suite["cases"]
+    if not isinstance(cases, list) or not 1 <= len(cases) <= 16:
+        raise Rejected(400, "browser-cases")
+    seen = set()
+    for case in cases:
+        exact(case, ("id", "steps"))
+        key, steps = case["id"], case["steps"]
+        if (not isinstance(key, str) or not re.fullmatch("[A-Z][A-Z0-9_]{2,63}", key) or key in seen
+                or not isinstance(steps, list) or not 2 <= len(steps) <= 40):
+            raise Rejected(400, "browser-case")
+        seen.add(key)
+        for step in steps:
+            if (not isinstance(step, list) or not 2 <= len(step) <= 3
+                    or not all(isinstance(s, str) and len(s) <= 240 for s in step)
+                    or not step[1].strip() or step[0] not in ("click", "fill", "select", "press", "text", "value", "visible")
+                    or len(step) != (2 if step[0] in ("click", "visible") else 3)):
+                raise Rejected(400, "browser-step")
+        if steps[-1][0] not in ("text", "value", "visible") or not any(
+                s[0] in ("click", "fill", "select", "press") for s in steps):
+            raise Rejected(400, "browser-assertion")
+    return cases
+
+
 def validate_files(profile, files):
     """Проверяет текстовые файлы без архивов, ссылок, скрытых путей и специальных имён."""
     if not isinstance(profile, str) or profile not in PROFILES or not isinstance(files, dict) or not 1 <= len(files) <= MAX_FILES:
@@ -108,6 +139,13 @@ def validate_files(profile, files):
         if profile == "java-verify":
             if "/" in path or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*\.java", path):
                 raise Rejected(400, "java-source-required")
+        elif path.startswith(WEB_ROOT):
+            if not path.endswith((".html", ".css", ".js")) or not content.strip() or len(path)>160:
+                raise Rejected(400, "browser-asset")
+        elif path.startswith("src/test/browser/"):
+            if path != WEB_SUITE:
+                raise Rejected(400, "browser-suite")
+            browser_cases(content)
         elif path != "pom.xml" and not (path.startswith(("src/main/", "src/test/"))
                 and path.endswith((".java", ".xml", ".properties", ".yaml", ".yml", ".json", ".txt", ".md"))):
             raise Rejected(400, "maven-source-required")
@@ -115,6 +153,9 @@ def validate_files(profile, files):
         raise Rejected(400, "test-source-required")
     if profile == "maven-verify" and ("pom.xml" not in files or not any(p.startswith("src/test/") and p.endswith(".java") for p in files)):
         raise Rejected(400, "pom-and-test-required")
+    if any(p.startswith(WEB_ROOT) or p == WEB_SUITE for p in files):
+        if WEB_ROOT+"index.html" not in files or WEB_SUITE not in files:
+            raise Rejected(400, "browser-pair-required")
     return files
 
 

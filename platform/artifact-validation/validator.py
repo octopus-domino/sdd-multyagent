@@ -15,7 +15,7 @@ from diagnostics import findings
 
 ROOT = Path(__file__).resolve().parent
 POLICY_FILES = ("typed-artifact.schema.json", "artifact-bundle.schema.json", "validation-report.schema.json", "architecture-model.schema.json",
-                "policy.json", "spectral.yaml", "checkstyle.xml", "pmd.xml", "api-baselines.json", "sphinx-conf.py", "graph_rules.py", "diagnostics.py", "validator.py")
+                "policy.json", "spectral.yaml", "checkstyle.xml", "pmd.xml", "api-baselines.json", "sphinx-conf.py", "graph_rules.py", "diagnostics.py", "validator.py", "protocol.py")
 METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 

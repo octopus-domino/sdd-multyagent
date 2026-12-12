@@ -39,7 +39,7 @@ public final class BpmnProductService {
     private final Config config;private final ObjectMapper mapper;private final BpmnAgentExecutor agents;
     private final BpmnArtifactVerifier verifier;private final KaneoTaskExecutor tracker;
     private final BpmnGitHubExecutor git;private final BpmnSandboxExecutor sandbox;private final KaneoStoryProvider story;
-    private final BpmnProductEvidence evidence;private final String admissionDigest;
+    private final BpmnProductEvidence evidence;private final String admissionDigest,previousProfile;
     private final Map<String,ModelPin> modelPins;
     private final RoleRegistry roleRegistry;
     private final RunPassport.Activation activation;
@@ -56,7 +56,9 @@ public final class BpmnProductService {
         this.client=client;this.settings=settings;this.gitToken=gitToken;this.kaneoToken=kaneoToken;
         integrations=new IntegrationChecks(settings,client,mapper,gitToken,kaneoToken);
         try{
-            config=mapper.readValue(raw,Config.class);
+            var submitted=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(raw);
+            var priorImage=submitted.remove("browserUpgradeFrom");
+            config=mapper.treeToValue(submitted,Config.class);
             if(!"demo".equals(config.scope())||!settings.scope().equals(config.scope())||!"calculator".equals(config.service())||
                 !config.teamId().equals(config.kaneo().teamId())||!config.projectId().equals(config.kaneo().projectId())||
                 "octopus-domino/sdd-multyagent".equalsIgnoreCase(config.github().repository())||
@@ -102,6 +104,7 @@ public final class BpmnProductService {
             var contracts=manifest.putObject("artifactInstructions");
             BpmnProductOperations.artifactTypes().stream().sorted().forEach(t->contracts.put(t,Workflow.hash(ArtifactValidation.instructionForType(t))));
             admissionDigest=Workflow.hash(canonical.writeValueAsString(manifest));
+            previousProfile=priorImage==null?profile():legacyBrowserProfile(canonical,manifest,priorImage.asText());
             agents=new BpmnAgentExecutor(settings,roles,client,mapper);
             verifier=new BpmnArtifactVerifier(settings,client,mapper);
             tracker=new KaneoTaskExecutor(client,mapper,config.kaneo(),kaneoToken);
@@ -155,7 +158,7 @@ public final class BpmnProductService {
         gitToken=integrations.github(p.github().repository());
         kaneoToken=integrations.kaneo(p.kaneo().projectId());
         buildPom=base.buildPom;
-        admissionDigest=base.admissionDigest;verifier=base.verifier;sandbox=base.sandbox;evidence=base.evidence;
+        admissionDigest=base.admissionDigest;previousProfile=base.previousProfile;verifier=base.verifier;sandbox=base.sandbox;evidence=base.evidence;
         var root=base.config;
         if(!base.team().equals(p.kaneo().teamId()))throw ApiError.invalid("bpmn-team-forbidden");
         modelPins=p.models();
@@ -188,7 +191,20 @@ public final class BpmnProductService {
     public boolean automaticDispatch(){return config.automaticDispatch();}
     public String profile(){return PROFILE+":"+admissionDigest;}
     public Map<String,String> assignments(){return Map.copyOf(config.humans());}
-    public boolean matches(String team,String profile){return config.teamId().equals(team)&&profile().equals(profile);}
+    // A verified, explicit Windows cutover may replace only the pre-browser policy and image.
+    // Reconstruct the original fingerprint. Any other change (models, team, repo, roles, etc.) fails closed.
+    static String legacyBrowserProfile(ObjectMapper canonical,com.fasterxml.jackson.databind.node.ObjectNode current,String image)
+            throws java.io.IOException{
+        if(!image.matches("sha256:[a-f0-9]{64}")||image.equals(current.path("sandboxImageId").asText()))
+            throw new IllegalArgumentException("Invalid browser upgrade");
+        var old=current.deepCopy().put("sandboxImageId",image)
+            .put("admissionPolicySha256","81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77");
+        return PROFILE+":"+Workflow.hash(canonical.writeValueAsString(old));
+    }
+    String previousProfile(){return previousProfile;}
+    public boolean matches(String team,String profile){
+        return config.teamId().equals(team)&&(profile().equals(profile)||previousProfile.equals(profile));
+    }
     public Map<String,Object> startVariables(String team,String storyId){
         if(!config.teamId().equals(team))throw new ApiError(HttpStatus.FORBIDDEN,"bpmn-team-forbidden");
         tracker.verifyProject(team,storyId);git.verifyAdmission();
@@ -224,7 +240,13 @@ public final class BpmnProductService {
         Map<String,Object> result=new LinkedHashMap<>();
         for(Work w:history)if("COMPLETE".equals(w.state())){
             switch(w.operation()){
-                case "git.pr.upsert"->{result.put("pullRequest",w.result());result.remove("sandbox");result.remove("prDecision");}
+                case "git.commit"->{result.remove("sandbox");result.remove("prDecision");result.remove("pullRequest");}
+                case "git.pr.upsert"->{
+                    result.put("pullRequest",w.result());
+                    var tested=mapper.valueToTree(result.get("sandbox")).path("_sdd").path("commitSha");
+                    if(!tested.isTextual()||!tested.asText().equals(w.result().get("headSha")))result.remove("sandbox");
+                    result.remove("prDecision");
+                }
                 case "sandbox.test"->result.put("sandbox",w.result());
                 case "git.pr.await"->result.put("prDecision",w.result());
                 default->{}
@@ -521,6 +543,8 @@ public final class BpmnProductService {
                 var meta=collectiveMeta(type,material,policy.owner(),policy,history);
                 meta.put("reviewTaskIds",round.reviews().stream().map(Work::taskId).toList());
                 meta.put("issues",round.issues());meta.put("integrationRounds",round.integrations());meta.put("maxRounds",policy.rounds());
+                meta.put("adaptiveDepth",BpmnCollectiveReview.depth(type,policy,round.issues()));
+                meta.put("routingReason",BpmnCollectiveReview.reason(round));
                 if(!round.canIntegrate())meta.put("decisions",BpmnCollectiveReview.decisions(mapper,evidence,history,round));
                 meta.put("actionable",round.issues().stream().filter(f->!"QUESTION".equals(f.severity())).count());
                 meta.put("openIssues",round.issues().size());meta.put("blockingIssues",round.issues().stream().filter(f->"BLOCKER".equals(f.severity())).count());
@@ -748,7 +772,16 @@ public final class BpmnProductService {
                 var exactFiles=git.readFiles(sha);
                 var checked=reconcile?sandbox.reconcile(x.operation(),x.run(),snapshot,sha,exactFiles)
                     :sandbox.execute(x.operation(),x.run(),snapshot,sha,exactFiles);
-                return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),Map.of("commitSha",sha,"receipt",checked));
+                var resultMeta=new LinkedHashMap<String,Object>();
+                resultMeta.put("commitSha",sha);resultMeta.put("receipt",checked);
+                if(exactFiles.containsKey(BpmnGitHubExecutor.UI_TEST)){
+                    resultMeta.put("browserSuite",BpmnGitHubExecutor.UI_TEST);
+                    if("PASS".equals(checked.status())){
+                        resultMeta.put("verifiedWidths",List.of(360,1280));
+                        resultMeta.put("verifiedCases",json(exactFiles.get(BpmnGitHubExecutor.UI_TEST)).path("cases").findValuesAsText("id"));
+                    }
+                }
+                return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),resultMeta);
             }
             case "git.pr.await":{
                 String pr=value(in,"prRef"),sha=value(in,"headSha");

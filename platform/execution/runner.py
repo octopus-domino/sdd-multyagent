@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from protocol import MAX_BODY, decode, execution
+from protocol import MAX_BODY, decode, execution, canonical, WEB_SUITE
 
 WORK = Path("/work")
 JAVA = "/usr/bin/java"
@@ -46,10 +46,17 @@ def main():
     # cache is immutable, so cross-process file locking is unnecessary. Retain
     # read/write locks inside the Maven JVM instead of opening a file per artifact.
     # Do not use the noop lock factory or relax the container's descriptor limit.
-    return invoke([MAVEN, "-o", "-B", "-ntp", "-e", "-Dmaven.repo.local=/opt/maven-repo",
+    code = invoke([MAVEN, "-o", "-B", "-ntp", "-e", "-Dmaven.repo.local=/opt/maven-repo",
                    "-Daether.syncContext.named.factory=rwlock-local",
                    "-Daether.syncContext.named.nameMapper=gav",
                    "-DfailIfNoTests=true", "-DskipTests=false", "-Dmaven.test.skip=false", "verify"])
+
+    if code or WEB_SUITE not in job["files"]:
+        return code
+    env = {"PATH": "/usr/bin:/bin", "HOME": "/work", "LANG": "C.UTF-8", "TMPDIR": "/tmp",
+           "PLAYWRIGHT_BROWSERS_PATH": "/opt/browsers"}
+    return subprocess.run(["/opt/ui/bin/python", "-B", "/opt/sdd/browser.py"], cwd=WORK,
+                          input=canonical(job["files"]), env=env, check=False).returncode
 
 
 if __name__ == "__main__":

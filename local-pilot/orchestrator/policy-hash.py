@@ -12,6 +12,7 @@ FILES = {
     **{name: "standards/validation/" + name for name in ("policy.json", "spectral.yaml", "checkstyle.xml",
         "pmd.xml", "api-baselines.json")},
     **{name: "platform/artifact-validation/" + name for name in ("sphinx-conf.py", "graph_rules.py", "diagnostics.py", "validator.py")},
+    "protocol.py": "platform/execution/protocol.py",
 }
 
 
