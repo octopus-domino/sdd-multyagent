@@ -181,7 +181,7 @@ public final class BpmnProductService {
                 "reviewer",config.humans().get(role.role())));
         }
         return Map.of("teamId",config.teamId(),"executionProfile",profile(),"roles",List.copyOf(rows),
-            "teamContract",roleRegistry.teamContract(),"teamContractSha256",Workflow.hash(roleRegistry.teamContract()));
+            "projectRoles",PracticeCatalog.ROLES,"teamContract",roleRegistry.teamContract(),"teamContractSha256",Workflow.hash(roleRegistry.teamContract()));
     }
     public String team(){return config.teamId();}
     public String scope(){return config.scope();}

@@ -1,3 +1,4 @@
+import {artifactNames} from "./RuntimeRoute";
 import { ProjectSummary } from "./ProjectSummary";
 import { useEffect, useState } from "react";
 import { errorText } from "../api";
@@ -335,10 +336,37 @@ function Editor({
         </section>
         <section className="panel">
           <h2>Навыки команды · Skills</h2>
-          <p>Основной навык выбирается по заданию BPMN. Дополнительные проверки применяются ко всей команде. Технологии проекта не меняют допуск стенда.</p>
-          {Object.entries(data.skills).filter(([,s])=>s.optional).map(([id,s])=><label key={id}>
+          <p>Основной навык выбирается по заданию BPMN. Дополнительные навыки получает указанная роль, когда выполняет задание. Технологии проекта не меняют допуск стенда.</p>
+          <label><input type="checkbox" checked={f.extras.includes("frontend")} onChange={e=>{
+            confirm(false);
+            set({...f,extras:e.target.checked?[...f.extras,"frontend"]:f.extras.filter(k=>k!=="frontend")});
+          }}/> Фронтенд-разработчик · специализация разработчика</label>
+          <details><summary>Паспорт фронтенд-разработчика</summary>
+            <p>{data.defaults.practice?.roles.frontend?.mission}</p>
+            <p>Использует модель и согласующего разработчика. Включение профиля не разрешает публикацию HTML, CSS и JavaScript на Java-стенде.</p>
+          </details>
+          {Object.entries(data.skills).filter(([key,s])=>s.optional&&key!=="frontend").map(([id,s])=><label key={id}>
             <input type="checkbox" checked={f.extras.includes(id)} onChange={e=>set({...f,extras:e.target.checked?[...f.extras,id]:f.extras.filter(k=>k!==id)})}/>
-            {s.instruction} <small>{id} · v{s.version}</small></label>)}
+            <b>{roleNames[s.role]??"Команда"}</b> · {s.instruction} <small>{id} · v{s.version}</small></label>)}
+          <h3>Проверки этого проекта</h3>
+          <p>Одна проверка на пару «роль и этап». Она применяется только при вызове этой роли на выбранном этапе. Состав команды задаёт BPMN.</p>
+          {f.checks.map((check,i)=>{
+            const change=(patch:Partial<typeof check>)=>set({...f,checks:f.checks.map((x,j)=>i===j?{...x,...patch}:x)});
+            return <fieldset key={i}>
+              <div className="project-fields">
+                <label>Роль<select value={check.role} onChange={e=>change({role:e.target.value})}>
+                  {Object.keys(f.profiles).map(k=><option key={k} value={k}>{roleNames[k]??k}</option>)}
+                </select></label>
+                <label>Этап<select value={check.stage} onChange={e=>change({stage:e.target.value})}>
+                  {Object.entries(artifactNames).map(([k,name])=><option key={k} value={k}>{name}</option>)}
+                </select></label>
+              </div>
+              <label>Что проверить<textarea required rows={2} maxLength={500} placeholder="Например, после деления на ноль следующее вычисление доступно без перезагрузки."
+                value={check.instruction} onChange={e=>change({instruction:e.target.value})}/></label>
+              <button type="button" onClick={()=>{confirm(false);set({...f,checks:f.checks.filter((_,j)=>i!==j)})}}>Удалить проверку</button>
+            </fieldset>;
+          })}
+          <button type="button" disabled={f.checks.length>=16} onClick={()=>{confirm(false);set({...f,checks:[...f.checks,{role:"qa",stage:"requirements",instruction:""}]})}}>Добавить проверку</button>
           <details><summary>Основные навыки по операциям</summary>
             {Object.entries(data.skills).filter(([,s])=>!s.optional).map(([id,s])=><p key={id}><b>{id} · v{s.version}</b> {s.instruction}</p>)}
           </details>

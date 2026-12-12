@@ -62,7 +62,7 @@ public final class ProjectRegistry {
     }
     Settings prepare(String team,UUID publication,JsonNode body){
         Input.only((com.fasterxml.jackson.databind.node.ObjectNode)body,"name","service","query","projectId","openStatus","reworkStatus","doneStatus",
-            "assignees","repository","branch","reviewers","profiles","focus","purpose","technology","extras");
+            "assignees","repository","branch","reviewers","profiles","focus","purpose","technology","extras","checks");
         Input.rejectKeyMaterial(body.toString());
         String name=Input.text(body,"name",120).strip(),service=Input.text(body,"service",63);
         String query=Input.text(body,"query",500).strip(),project=Input.id(body,"projectId");
@@ -74,8 +74,8 @@ public final class ProjectRegistry {
             if(!body.path("extras").isArray())throw invalid();
             for(var key:body.path("extras")){if(!key.isTextual())throw invalid();extras.add(key.asText());}
         }
-        var practice=PracticeCatalog.bind(body.has("purpose")?Input.text(body,"purpose",1200):name,
-            body.has("technology")?Input.text(body,"technology",600):"По допуску текущего стенда",extras);
+        var practice=PracticeCatalog.extend(PracticeCatalog.bind(body.has("purpose")?Input.text(body,"purpose",1200):name,
+            body.has("technology")?Input.text(body,"technology",600):"По допуску текущего стенда",extras),body.path("checks"));
         var people=strings(body.path("assignees"),128);
         var profiles=strings(body.path("profiles"),128);
         var focus=strings(body.path("focus"),600);
