@@ -573,8 +573,13 @@ public final class BpmnProductService {
                         if(!"collective.plan".equals(prior.operation()))continue;
                         if("HUMAN".equals(prior.result().get("reviewAction"))&&value(in,"previousRevision").equals(prior.inputs().get("artifact"))){
                             var plan=evidence.meta(prior);
-                            facts.put("remainingTeamIssues",plan.path("issues"));
-                            if(plan.has("decisions"))facts.put("decisionContext",plan.path("decisions"));
+                            if(plan.path("decisions").isArray()&&plan.path("issues").isArray()){
+                                var packet=DecisionConsolidation.prepare(
+                                    List.of(mapper.convertValue(plan.path("decisions"),BpmnCollectiveReview.Issue[].class)),
+                                    List.of(mapper.convertValue(plan.path("issues"),BpmnCollectiveReview.Issue[].class)));
+                                facts.put("remainingTeamIssues",packet.technical());
+                                facts.put("decisionContext",packet.questions());
+                            }else facts.put("remainingTeamIssues",plan.path("issues"));
                         }
                         break;
                     }

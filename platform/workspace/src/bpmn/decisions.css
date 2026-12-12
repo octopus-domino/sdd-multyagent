@@ -22,3 +22,11 @@
 .conversation .reply .markdown :is(h1,h2,h3,h4) {font-size:15px;margin:18px 0 6px;padding-top:12px;border-top:1px solid #e1e9ee;color:#284e63}
 .conversation .reply .markdown :is(pre,table) {display:block;max-width:100%;overflow:auto}
 @media(max-width:640px){.conversation .reply {padding:14px}.conversation .thread-question {max-width:100%}}
+.decision-card .proposal {flex:1;min-width:0;line-height:1.55}
+.decision-card .proposal ol {padding-left:22px;margin:8px 0}
+.decision-card .proposal p {margin:6px 0}
+.decision-card .proposal small {color:#465f70}
+.decision-card .decision-sources summary {color:#23586b;font-size:14px}
+.decision-card .decision-sources article {padding:12px 0;border-bottom:1px solid #d5e0e6}
+.decision-card .decision-sources p {margin:4px 0}
+.decision-card .proposal mark {background:#ffe5a7;color:#372700;border-radius:3px;padding:1px 3px}

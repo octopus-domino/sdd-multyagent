@@ -216,7 +216,7 @@ public final class BpmnAgentExecutor {
             systemMessage.put("content",systemMessage.path("content").asText()+"\nИсправь ошибку прошлой попытки. "+hint);
         }
         if(rework&&factualEvidence.containsKey("remainingTeamIssues"))systemMessage.put("content",systemMessage.path("content").asText()+
-            "\nВыполни доработку документа сейчас. Учти решения из reviewRemarks и технические предложения remainingTeamIssues в разрешённой области. Верни только PATCH, не заключение или обсуждение.");
+            "\nВыполни доработку документа сейчас. Выполни решения человека из reviewRemarks. В decisionContext собраны обсуждавшиеся варианты, выбор делает только человек. Учти remainingTeamIssues в разрешённой области. Верни только PATCH, не заключение или обсуждение.");
         if(collectiveIssues!=null)systemMessage.put("content",systemMessage.path("content").asText()+"\n"+BpmnCollectiveReview.integrationInstruction());
         messages.addObject().put("role","user").put("content",data.toString());
         var metrics=ContextManager.prepare(shared,body,data,node.role(),false);

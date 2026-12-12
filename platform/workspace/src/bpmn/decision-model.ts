@@ -1,3 +1,4 @@
+import {subject} from "./decision-consolidation.ts";
 import type {Work,Consultation} from "./runtime-api.ts";
 
 export type Issue={id:string;sourceTaskId:string;from:string;to:string;target:string;severity:string;observation:string;recommendation:string;topic?:string};
@@ -12,7 +13,7 @@ export function decisionModel(work:Work[],raw:string,type:string,policy:string){
  const decisions:Issue[]=Array.isArray(data?.decisions)?data.decisions:issues.filter(i=>["BLOCKER","QUESTION"].includes(i.severity));
  const groups=new Map<string,Group>();
  for(const i of decisions){
-  const key=JSON.stringify([i.target,i.topic||i.severity]);
+  const key=JSON.stringify([plan?.taskId,i.target,...subject(i)]);
   if(!groups.has(key))groups.set(key,{key,target:i.target,items:[]});
   groups.get(key)!.items.push(i);
  }
@@ -22,7 +23,7 @@ export function decisionModel(work:Work[],raw:string,type:string,policy:string){
 export function decisionFeedback(groups:Group[],answers:Record<string,string>){
  if(groups.some(g=>!answers[g.key]?.trim()))return "";
  return ["Решения по текущей редакции. Внеси их в документ и связанные критерии. Остальные технические замечания отработай самостоятельно в пределах принятых требований.",
-  ...groups.map(g=>g.target+" ["+g.items.map(i=>i.id).join(", ")+"] — "+answers[g.key].trim())].join("\n");
+  ...groups.map(g=>g.target+" ["+[...new Set(g.items.map(i=>i.id))].join(", ")+"] — "+answers[g.key].trim())].join("\n");
 }
 export function readableAnswer(raw:string){
  const text=raw.trim().replace(/^\x60{3}(?:json)?\s*/i,"").replace(/\x60{3}$/,"").trim();

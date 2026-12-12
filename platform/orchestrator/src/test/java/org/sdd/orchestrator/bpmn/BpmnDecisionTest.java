@@ -15,6 +15,24 @@ class BpmnDecisionTest {
         return new Work(id,id,op,"AGENT","worker","COMPLETE",Map.of("artifact","raw"),"hash",
             Map.of("artifact","raw","reviewAction","HUMAN","_sdd",meta),"worker");
     }
+    @Test void decisionsKeepEachSourceWithoutRepeatingProposalsOrTurningQuestionsIntoTechnicalTasks(){
+        var evidence=new BpmnProductEvidence(mapper);
+        var qa=new BpmnCollectiveReview.Issue("qa-1","t1","qa","analyst","DOC","QUESTION","When?","After tests","DATE");
+        var peer=new BpmnCollectiveReview.Issue("architect-1","t2","architect","analyst","DOC","QUESTION","When?","After tests","DATE");
+        var other=new BpmnCollectiveReview.Issue("qa-2","t1","qa","analyst","DOC","QUESTION","When?","Before tests","DATE");
+        var risk=new BpmnCollectiveReview.Issue("qa-3","t1","qa","analyst","DOC","BLOCKER","Risk","After tests","RISK");
+        var tech=new BpmnCollectiveReview.Issue("qa-4","t1","qa","analyst","DOC","MINOR","Typo","Correct","TEXT");
+        var issues=List.of(qa,peer,other,risk,tech);
+        var round=new BpmnCollectiveReview.Round(row("owner","agent.execute",Map.of()),List.of(),issues,0,false);
+        var decisions=BpmnCollectiveReview.decisions(mapper,evidence,List.of(),round);
+        assertEquals(4,decisions.size());
+        var packet=DecisionConsolidation.prepare(decisions,issues);
+        assertEquals(2,packet.questions().size());
+        var options=packet.questions().getFirst().options();
+        assertEquals(2,options.size());
+        assertEquals(List.of("qa","architect"),options.getFirst().roles());
+        assertEquals(List.of(tech),packet.technical());
+    }
     @Test void ownerOpenSurvivesSilentReviewAndApprovalCannotCarry(){
         var evidence=new BpmnProductEvidence(mapper);
         var open=new BpmnCollectiveReview.Issue("qa-1","t","qa","analyst","REQ_UI","QUESTION","Which UI?","Web","SCOPE");
