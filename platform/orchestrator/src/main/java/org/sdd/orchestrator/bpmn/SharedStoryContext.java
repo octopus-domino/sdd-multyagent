@@ -42,9 +42,15 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
     }
     static SharedStoryContext snapshot(ObjectMapper mapper, BpmnProductEvidence evidence, List<Work> history,
                                        UUID context, String type) {
+        return snapshot(mapper,evidence,history,context,type,null);
+    }
+    static SharedStoryContext snapshot(ObjectMapper mapper,BpmnProductEvidence evidence,List<Work> history,
+                                       UUID context,String type,RunPassport.Activation activation){
         Work pin=history.stream().filter(w -> "COMPLETE".equals(w.state()) && "knowledge.pin".equals(w.operation())
             && context.toString().equals(w.result().get("contextPackage"))).reduce((a,b)->b).orElseThrow(()->ApiError.invalid("bpmn-story-context-not-pinned"));
         JsonNode config=evidence.meta(pin).path("storySettings");
+        if(activation!=null&&activation.contextId().equals(context)&&"LEGACY".equals(config.path("contextMode").asText("LEGACY")))
+            config=mapper.valueToTree(activation.policy());
         if(config.isMissingNode()) return null; // Existing publications retain the previous wire contract.
         Map<String,String> settings=new TreeMap<>();
         config.fields().forEachRemaining(e -> settings.put(e.getKey(),e.getValue().asText()));

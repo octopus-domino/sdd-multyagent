@@ -65,12 +65,16 @@ public final class RoleRegistry {
 
     /** Project specialization extends the built-in contract without changing human permissions. */
     public RoleRegistry specialize(Map<String,String> profiles,Map<String,String> focus) {
+        return specialize(profiles,focus,Map.of());
+    }
+    public RoleRegistry specialize(Map<String,String> profiles,Map<String,String> focus,Map<String,String> contracts) {
+        if(!contracts.isEmpty()&&!contracts.keySet().equals(roles.keySet()))throw new IllegalArgumentException("Role set");
         if(!roles.keySet().equals(profiles.keySet())||!roles.keySet().containsAll(focus.keySet()))
             throw new IllegalArgumentException("Invalid role mapping");
         Map<String,Role> selected=new LinkedHashMap<>();
         for(var base:roles.values()){
             String extra=focus.getOrDefault(base.role(),"").strip();
-            String text=base.contract()+(extra.isEmpty()?"":"\nСпециализация для проекта в рамках полномочий роли: "+extra);
+            String text=contracts.getOrDefault(base.role(),base.contract())+(extra.isEmpty()?"":"\nСпециализация для проекта в рамках полномочий роли: "+extra);
             selected.put(base.role(),new Role(base.role(),text,Workflow.hash(text),Input.identifier(profiles.get(base.role()))));
         }
         return new RoleRegistry(this,selected);

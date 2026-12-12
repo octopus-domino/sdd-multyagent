@@ -5,14 +5,14 @@ import "./story-context.css";
 
 export const artifactStates:Record<string,string>={DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Опубликовано",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"};
 
-export function StorySettings({settings,onChange}:{settings:Record<string,unknown>;onChange:(next:Record<string,unknown>)=>void}){
+export function StorySettings({settings,onChange,live=false}:{live?:boolean;settings:Record<string,unknown>;onChange:(next:Record<string,unknown>)=>void}){
  const mode=String(settings.contextMode??"LEGACY");
  const stages=new Set(String(settings.fullStages??"").split(",").filter(Boolean));
  const change=(key:string,value:string)=>onChange(changePolicy(settings,key,value));
  return <fieldset className="story-config"><legend>Совместная работа · SDLC</legend>
   <small>Для коллективной подготовки SDLC v4</small>
   <label>Контекст всей истории<select value={mode} onChange={e=>change("contextMode",e.target.value)}>
-   <option value="LEGACY">Исходные настройки процесса</option>
+   {!live&&<option value="LEGACY">Исходные настройки процесса</option>}
    <option value="COMPACT">Компактный по роли и связям</option>
    <option value="FULL">Полный с общей памятью</option>
   </select></label>
@@ -40,13 +40,13 @@ export function StorySettings({settings,onChange}:{settings:Record<string,unknow
    <label>Подтверждение исправлений<select value={String(settings.verifyChanges??defaults.verifyChanges)} onChange={e=>change("verifyChanges",e.target.value)}>
     <option value="true">Требовать от автора замечания</option><option value="false">Обычное повторное ревью</option>
    </select></label>
-   <small>Обязательные роли и согласования остаются. Настройки действуют с новой публикации.</small>
+   <small>Обязательные роли и согласования остаются. {live?"Настройки применятся со следующего вызова в этом запуске.":"Настройки действуют с новой публикации."}</small>
   </>}
  </fieldset>;
 }
 
 export function StoryContextPanel({detail}:{detail:Detail}){
- const s=contextSummary(detail.work);
+ const s={...contextSummary(detail.work),...(detail.passport?{policy:detail.passport.policy}:{})};
  if(!s.policy||s.policy.contextMode==="LEGACY")return null;
  const n=(v:number)=>v.toLocaleString("ru-RU");
  return <details className="story-board">

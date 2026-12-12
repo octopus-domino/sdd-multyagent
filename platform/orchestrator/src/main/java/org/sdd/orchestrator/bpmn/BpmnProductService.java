@@ -42,6 +42,7 @@ public final class BpmnProductService {
     private final BpmnProductEvidence evidence;private final String admissionDigest;
     private final Map<String,ModelPin> modelPins;
     private final RoleRegistry roleRegistry;
+    private final RunPassport.Activation activation;
     private final OrchestratorSettings settings;
     private final LocalJsonClient client;
     private final String gitToken,kaneoToken,buildPom;
@@ -66,7 +67,7 @@ public final class BpmnProductService {
             }
             if(!config.humans().keySet().containsAll(Set.of("product","analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security")))throw new IllegalArgumentException();
             var roles=new RoleRegistry(settings);
-            roleRegistry=roles;
+            roleRegistry=roles;activation=null;
             Map<String,ModelPin> pins=new TreeMap<>();
             for(var row:roles.list()){
                 String role=row.get("role"),profile=row.get("profile");
@@ -122,9 +123,30 @@ public final class BpmnProductService {
     }
     /** Each operation gets an isolated view. Never mutate the shared product bean. */
     BpmnProductService forProject(ProjectRegistry.Settings project){
-        return new BpmnProductService(this,project);
+        return new BpmnProductService(this,project,null,null);
     }
-    private BpmnProductService(BpmnProductService base,ProjectRegistry.Settings p){
+    BpmnProductService forRun(ProjectRegistry.Settings p,RunPassport.Activation memory,java.util.function.Consumer<RunPassport.Meter> meter){
+        return new BpmnProductService(this,p,memory,meter);
+    }
+    List<RunPassport.Knowledge> knowledge(UUID context,String storyId){
+        return RunPassport.documents(agents.read(context,storyId).items());
+    }
+    Map<String,RunPassport.Contract> contracts(ProjectRegistry.Settings project){
+        Map<String,String> profiles=new TreeMap<>();
+        modelPins.forEach((role,pin)->profiles.put(role,pin.profile()));
+        var registry=roleRegistry.specialize(profiles,project.practice()==null?project.focus():Map.of(),project.practice()==null?Map.of():project.practice().contracts());
+        var result=new TreeMap<String,RunPassport.Contract>();
+        var pattern=java.util.regex.Pattern.compile("Версия: ([0-9]+(?:[.][0-9]+)*)");
+        for(String key:profiles.keySet()){
+            var role=registry.role(key);
+            var match=pattern.matcher(role.contract());
+            result.put(key,new RunPassport.Contract(match.find()?match.group(1):"—",role.contractSha256()));
+        }
+        return result;
+    }
+    private BpmnProductService(BpmnProductService base,ProjectRegistry.Settings p,RunPassport.Activation memory,
+                               java.util.function.Consumer<RunPassport.Meter> meter){
+        activation=memory;
         mapper=base.mapper;story=base.story;client=base.client;settings=base.settings;
         gitToken=base.gitToken;kaneoToken=base.kaneoToken;buildPom=base.buildPom;
         admissionDigest=base.admissionDigest;verifier=base.verifier;sandbox=base.sandbox;evidence=base.evidence;
@@ -135,10 +157,10 @@ public final class BpmnProductService {
             throw ApiError.invalid("project-model-changed");
         Map<String,String> profiles=new TreeMap<>();
         modelPins.forEach((role,pin)->profiles.put(role,pin.profile()));
-        roleRegistry=base.roleRegistry.specialize(profiles,p.focus());
+        roleRegistry=base.roleRegistry.specialize(profiles,p.practice()==null?p.focus():Map.of(),p.practice()==null?Map.of():p.practice().contracts());
         config=new Config(root.scope(),root.teamId(),p.kaneo().projectId(),p.service(),p.query(),null,null,
             root.sandboxImageId(),p.kaneo(),p.github(),root.humans(),root.admissionPolicySha256(),root.automaticDispatch(),modelPins);
-        agents=new BpmnAgentExecutor(settings,roleRegistry,client,mapper);
+        agents=new BpmnAgentExecutor(settings,roleRegistry,client,mapper,meter,p);
         tracker=new KaneoTaskExecutor(client,mapper,config.kaneo(),kaneoToken);
         git=new BpmnGitHubExecutor(config.github(),gitToken,mapper,buildPom.replace("<artifactId>calculator</artifactId>","<artifactId>"+p.service()+"</artifactId>"));
     }
@@ -260,13 +282,16 @@ public final class BpmnProductService {
         List<Map<String,Object>> messages=new ArrayList<>();
         for(Work w:reviews)messages.add(Map.of("kind","CURRENT_PEER_OPINION","taskId",w.taskId(),
             "role",evidence.meta(w).path("role").asText(),"opinion",w.result().get("opinion")));
+        var decisions=HumanDecisionLedger.messages(history,type,null);
+        messages.addAll(decisions);
         Work producer=history.get(evidence.currentIndex(history,type,material));
         for(int i=history.indexOf(producer);i>=0;i--){
             Work source=history.get(i);
             if(!"COMPLETE".equals(source.state())||!type.equals(evidence.type(source)))continue;
             if("agent.execute".equals(source.operation()))break;
             if("agent.rework".equals(source.operation())){
-                if(!evidence.meta(source).path("humanEditApplied").asBoolean())
+                if(!evidence.meta(source).path("humanEditApplied").asBoolean()&&
+                    (decisions.isEmpty()||!(HumanDecisionLedger.HEADER+decisions.getLast().get("answer")).equals(source.inputs().get("feedback"))))
                     messages.add(Map.of("kind","HUMAN_FEEDBACK","taskId",source.taskId(),"feedback",value(source.inputs(),"feedback")));
                 break;
             }
@@ -336,6 +361,7 @@ public final class BpmnProductService {
         var contextRows=new ArrayList<Map<String,Object>>();
         if(!rawPolicy.isBlank()){
             var p=BpmnCollectiveReview.policy(rawPolicy);
+            contextRows.addAll(HumanDecisionLedger.messages(x.history(),type,null));
             // Consultation can follow a failed validation at the owner; never manufacture a final review.
             var reviews=BpmnCollectiveReview.currentReviews(mapper,evidence,x.history(),type,material,p);
             for(Work w:reviews)contextRows.add(Map.of("kind","EXACT_REVISION_OPINION","role",evidence.meta(w).path("role").asText(),
@@ -343,7 +369,7 @@ public final class BpmnProductService {
             contextRows.addAll(conversation);
             contextRows.add(Map.of("kind","CONSULTATION_ROLE","recipient",recipient,"owner",p.owner(),"teamDiscussion",teamDiscussion));
             return agents.collectiveOpinion(recipient,type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),
-                dependencyContent(x.history(),type),factualEvidence(x.history()),contextRows,question,SharedStoryContext.snapshot(mapper,evidence,x.history(),ctx.contextId(),type),List.of());
+                dependencyContent(x.history(),type),factualEvidence(x.history()),contextRows,question,SharedStoryContext.snapshot(mapper,evidence,x.history(),ctx.contextId(),type,activation),List.of());
         }
         var opinions=BpmnPeerReview.latest(mapper,evidence,x.history(),material);
         for(var e:opinions.entrySet())if(teamDiscussion||"analyst".equals(recipient)||recipient.equals(e.getKey()))
@@ -424,7 +450,7 @@ public final class BpmnProductService {
                 var actualFacts=factualEvidence(history);
                 String factsHash=Workflow.hash(encode(new TreeMap<>(actualFacts)));
                 meta.put("collectiveFactsSha256",factsHash);
-                var shared=SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type);
+                var shared=SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation);
                 var assignment=CollaborationEngine.assign(mapper,shared,n.role(),collectiveMessages(history,type,material,reviews));
                 var messages=assignment.messages();
                 if(shared!=null) meta.put("storyContextRevision",shared.revision());
@@ -484,7 +510,7 @@ public final class BpmnProductService {
                 ownerFacts.put("priorOwnerContext",collectiveMessages(history,type,material,List.of()));
                 var candidate=agents.execute(adapter,x.story(),config.service(),ctx.contextId(),Map.of("task",ctx.taskId(),"previousRevision",material,
                     "feedback",feedback,"context",ctx.contextId().toString()),dependencyContent(history,type),locks(history,type),
-                    pin.revision(),pin.sha256(),withCorrection(x,ownerFacts),ctx.story(),round.issues(),SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type));
+                    pin.revision(),pin.sha256(),withCorrection(x,ownerFacts),ctx.story(),round.issues(),SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation));
                 Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),policy.owner()));
                 meta.putAll(inferenceMeta(candidate,policy.owner()));meta.put("collectivePolicy",policy.canonical());
                 meta.put("collectiveBaseSha256",Workflow.hash(material));meta.put("producerTaskId",round.producer().taskId());
@@ -565,6 +591,8 @@ public final class BpmnProductService {
                     .map(w->w.result().get("story")).filter(String.class::isInstance).map(String.class::cast).findFirst().orElseThrow(BpmnProductService::blocked);
                 var facts=new LinkedHashMap<>(factualEvidence(history));
                 if("agent.rework".equals(key)){
+                    var answers=HumanDecisionLedger.messages(history,type,value(in,"feedback"));
+                    if(!answers.isEmpty())facts.put("previousHumanAnswers",answers);
                     // A human return creates a new producer. Bind the prior review to the actual return input.
                     for(int i=history.size()-1;i>=0;i--){
                         Work prior=history.get(i);
@@ -584,7 +612,7 @@ public final class BpmnProductService {
                         break;
                     }
                 }
-                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),pin.revision(),pin.sha256(),withCorrection(x,facts),originalStory,null,SharedStoryContext.snapshot(mapper,evidence,history,ctx,type));
+                var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),pin.revision(),pin.sha256(),withCorrection(x,facts),originalStory,null,SharedStoryContext.snapshot(mapper,evidence,history,ctx,type,activation));
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
                 return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
             }

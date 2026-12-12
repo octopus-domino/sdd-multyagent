@@ -1,0 +1,47 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import java.util.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.sdd.orchestrator.bpmn.RunPassport.*;
+
+/** All calls execute inside the runtime's team-scoped transaction. */
+final class RunMemoryStore {
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+    RunMemoryStore(JdbcTemplate db,ObjectMapper json){this.db=db;this.json=json;}
+    Activation read(String scope,String team,UUID run){
+        return db.query("""
+            SELECT context_id,policy,actor,created_at,checkpoint FROM orchestration.bpmn_run_memory
+            WHERE scope=? AND team_id=? AND instance_id=?
+            """,(rs,n)->{
+                try{
+                    Map<String,String> policy=json.readValue(rs.getString(2),new TypeReference<>(){});
+                    return new Activation(rs.getObject(1,UUID.class),RunPassport.validate(policy),rs.getString(3),
+                        rs.getTimestamp(4).toInstant().toString(),rs.getString(5));
+                }catch(java.io.IOException e){throw new IllegalStateException("Invalid stored memory policy",e);}
+            },scope,team,run).stream().findFirst().orElse(null);
+    }
+    void enable(String scope,String team,UUID run,UUID publication,String actor,View current,Map<String,String> policy){
+        db.update("""
+            INSERT INTO orchestration.bpmn_run_memory(scope,team_id,instance_id,context_id,publication_id,actor,policy,checkpoint)
+            VALUES(?,?,?,?,?,?,CAST(? AS jsonb),?)
+            """,scope,team,run,current.contextId(),publication,actor,json.valueToTree(policy).toString(),current.checkpoint());
+    }
+    void record(String scope,String team,UUID run,Meter meter){
+        db.update("""
+            INSERT INTO orchestration.bpmn_model_usage(scope,team_id,instance_id,request_id,role_key,stage,operation,
+              model_name,input_tokens,output_tokens,cached_tokens) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
+            """,scope,team,run,meter.request(),meter.role(),meter.stage(),meter.operation(),meter.model(),meter.input(),meter.output(),meter.cached());
+    }
+    List<Usage> usage(String scope,String team,UUID run){
+        return db.query("""
+            SELECT role_key,stage,operation,model_name,sum(input_tokens)::bigint,sum(output_tokens)::bigint,sum(cached_tokens)::bigint,count(*)
+            FROM orchestration.bpmn_model_usage WHERE scope=? AND team_id=? AND instance_id=?
+            GROUP BY role_key,stage,operation,model_name,(input_tokens IS NULL),(cached_tokens IS NULL)
+            ORDER BY stage,role_key,operation
+            """,(rs,n)->new Usage(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),
+                rs.getObject(5,Long.class),rs.getObject(6,Long.class),rs.getObject(7,Long.class),rs.getLong(8)),scope,team,run);
+    }
+}

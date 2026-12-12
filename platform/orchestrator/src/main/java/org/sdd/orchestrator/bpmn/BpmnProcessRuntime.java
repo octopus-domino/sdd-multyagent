@@ -47,7 +47,7 @@ public class BpmnProcessRuntime {
     public record MigrationPreview(UUID sourcePublicationId,UUID targetPublicationId,String oldActivityId,String targetActivityId,
                                    String oldTaskId,String reviewTaskId,String validationTaskId,String artifactSha256,String kaneoTaskId,
                                    int completedCount,String nextRole,String initiator,String token){}
-    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus){}
+    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport){}
     private record MigrationCheck(Instance row,Bound source,Bound target,BpmnMigrationCheckpoint.Proof proof,Node destination,
                                   List<Work> history,MigrationPreview preview){}
 
@@ -66,6 +66,7 @@ public class BpmnProcessRuntime {
     private final KaneoStoryProvider kaneo;
     private final BpmnProductService product;
     private final ProjectRegistry projects;
+    private final RunMemoryStore memory;
     @org.springframework.beans.factory.annotation.Value("${sdd.bpmn.product.source-commit:unknown}")
     private String platformCommit;
     private final BpmnArtifactJournal artifactJournal;
@@ -80,15 +81,16 @@ public class BpmnProcessRuntime {
         this.jdbc=jdbc;this.mapper=mapper;this.drafts=drafts;this.repository=repository;this.runtime=runtime;this.tasks=tasks;this.kaneo=kaneo;
         this.product=products.getIfAvailable();this.migrations=engine.getProcessMigrationService();this.templates=templates;
         projects=new ProjectRegistry(jdbc,mapper,product);
+        memory=new RunMemoryStore(jdbc,mapper);
         this.artifactJournal=new BpmnArtifactJournal(jdbc,mapper);
         tx=new TransactionTemplate(manager);tx.setTimeout(30);
         Boolean safe=jdbc.queryForObject("SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname=current_user",Boolean.class);
         Integer count=jdbc.queryForObject("""
             SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-            WHERE n.nspname='orchestration' AND c.relname IN ('bpmn_publication','bpmn_instance','bpmn_work_order','bpmn_artifact_revision','bpmn_artifact_event','bpmn_instance_migration','bpmn_consultation','bpmn_project_revision','bpmn_project_snapshot')
+            WHERE n.nspname='orchestration' AND c.relname IN ('bpmn_publication','bpmn_instance','bpmn_work_order','bpmn_artifact_revision','bpmn_artifact_event','bpmn_instance_migration','bpmn_consultation','bpmn_project_revision','bpmn_project_snapshot','bpmn_run_memory','bpmn_model_usage')
             AND c.relrowsecurity AND c.relforcerowsecurity AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)
             """,Integer.class);
-        if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(9).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
+        if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(11).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
         Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no')",Integer.class);
         if(!Integer.valueOf(6).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
     }
@@ -215,8 +217,38 @@ public class BpmnProcessRuntime {
             var node=b.nodes().get(w.activityId());
             statuses.put(w.taskId(),BpmnAgentRetry.view(w,BpmnAgentRetry.Policy.read(node==null?Map.of():node.settings())));
         }
+        var project=projects.receipt(actor.scope(),team,id);
+        var passport=productTeam(actor,team)&&!RuntimeAdmission.PROFILE.equals(publication.profile())
+            ?RunPassport.view(platformCommit,row,items,product.matches(team,publication.profile())&&
+                (project==null||product.matches(team,project.snapshot().profile())),
+                b.nodes().values().stream().anyMatch(n->"collective.review".equals(n.operationKey())),
+                memory.read(actor.scope(),team,id),product.contracts(project==null?projects.defaults(null):project.snapshot().settings()),
+                memory.usage(actor.scope(),team,id)):null;
         return new Detail(row,publication,items,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
-            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()),migrationHistory(actor,team,id),projects.receipt(actor.scope(),team,id),Map.copyOf(statuses));
+            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport);
+    }
+    /** Only the existing pin may be read. Never resolve a new package or accept an arbitrary context UUID. */
+    public List<RunPassport.Knowledge> knowledge(Access.Identity actor,String team,UUID id){
+        var run=detail(actor,team,id);
+        if(run.passport()==null||run.passport().contextId()==null)throw missing();
+        return product.knowledge(run.passport().contextId(),run.instance().storyId());
+    }
+    public Detail enableMemory(Access.Identity actor,String team,UUID id,String checkpoint,Map<String,String> requested){
+        actor.require("process:edit");
+        var policy=RunPassport.validate(requested);
+        return scoped(actor,team,()->{
+            lockTeam(actor,team);
+            var current=detailIn(actor,team,id);
+            var view=current.passport();
+            if(view==null)throw conflict();
+            if(view.activation()!=null&&checkpoint.equals(view.activation().checkpoint())&&policy.equals(view.activation().policy()))
+                return current;
+            if(!"READY".equals(view.availability())||!checkpoint.equals(view.checkpoint()))
+                throw new ApiError(HttpStatus.CONFLICT,"bpmn-memory-checkpoint-changed");
+            noClaim(actor,team,id);
+            memory.enable(actor.scope(),team,id,current.publication().id(),actor.id(),view,policy);
+            return detailIn(actor,team,id);
+        });
     }
     private List<Work> history(Access.Identity actor,String team,UUID id){
         return jdbc.query("SELECT "+WORK+" FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? ORDER BY CASE WHEN state='COMPLETE' THEN 0 ELSE 1 END,completion_no NULLS FIRST,updated_at,task_id",
@@ -228,7 +260,7 @@ public class BpmnProcessRuntime {
     }
     Map<String,Object> catalog(Access.Identity actor,String team){
         requireProjects(actor,team);
-        return scoped(actor,team,()->Map.of("defaults",projects.defaults(null),"profile",product.profile(),
+        return scoped(actor,team,()->Map.of("defaults",projects.newDefaults(null),"skills",PracticeCatalog.SKILLS,"profile",product.profile(),
             "projects",projects.list(null),"maxOutputTokens",product.maxTokens()));
     }
     List<ProjectRegistry.Revision> revisions(Access.Identity actor,String team,UUID id){
@@ -248,9 +280,13 @@ public class BpmnProcessRuntime {
     }
     private BpmnProductService execution(Access.Identity actor,String team,UUID id){
         var receipt=scoped(actor,team,()->projects.receipt(actor.scope(),team,id));
-        if(receipt==null)return product; // Existing instances predate the project registry.
-        if(!product.matches(team,receipt.snapshot().profile()))throw conflict();
-        return product.forProject(receipt.snapshot().settings());
+        if(receipt!=null&&!product.matches(team,receipt.snapshot().profile()))throw conflict();
+        var activation=scoped(actor,team,()->memory.read(actor.scope(),team,id));
+        var settings=receipt==null?projects.defaults(null):receipt.snapshot().settings();
+        return product.forRun(settings,activation,usage->scoped(actor,team,()->{
+            memory.record(actor.scope(),team,id,usage);
+            return null;
+        }));
     }
     public Detail start(Access.Identity actor,String team,UUID publicationId,UUID id,String storyId){
         return start(actor,team,publicationId,id,storyId,null,0);
@@ -265,7 +301,7 @@ public class BpmnProcessRuntime {
             if(!productMode)throw conflict();
         }
         var revision=projectId!=null?scoped(actor,team,()->projects.current(projectId,version)):
-            productMode?new ProjectRegistry.Revision(null,0,actor.id(),"",projects.defaults(publicationId)):null;
+            productMode?new ProjectRegistry.Revision(null,0,actor.id(),"",projects.newDefaults(publicationId)):null;
         if(productMode&&!publicationId.equals(revision.settings().publicationId()))throw conflict();
         var source=kaneo.read(team,storyId);
         if(productMode&&!source.projectId().equals(revision.settings().kaneo().projectId()))

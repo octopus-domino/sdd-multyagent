@@ -310,6 +310,8 @@ function Editor({
                 ))}
               </select>
             </label>
+            <label>Продукт и границы проекта<textarea required rows={4} maxLength={1200} value={f.purpose} onChange={e=>set({...f,purpose:e.target.value})}/></label>
+            <label>Технологии и ограничения<textarea required rows={3} maxLength={600} value={f.technology} onChange={e=>set({...f,technology:e.target.value})}/></label>
             {field("query", "Запрос к базе знаний", 500)}
           </div>
           <p className="muted">
@@ -329,6 +331,16 @@ function Editor({
           </p>
         </section>
         <section className="panel">
+          <h2>Навыки команды · Skills</h2>
+          <p>Основной навык выбирается по заданию BPMN. Дополнительные проверки применяются ко всей команде. Технологии проекта не меняют допуск стенда.</p>
+          {Object.entries(data.skills).filter(([,s])=>s.optional).map(([id,s])=><label key={id}>
+            <input type="checkbox" checked={f.extras.includes(id)} onChange={e=>set({...f,extras:e.target.checked?[...f.extras,id]:f.extras.filter(k=>k!==id)})}/>
+            {s.instruction} <small>{id} · v{s.version}</small></label>)}
+          <details><summary>Основные навыки по операциям</summary>
+            {Object.entries(data.skills).filter(([,s])=>!s.optional).map(([id,s])=><p key={id}><b>{id} · v{s.version}</b> {s.instruction}</p>)}
+          </details>
+        </section>
+        <section className="panel">
           <h2>Команда и цифровые двойники</h2>
           <p>
             Выберите профиль из допущенных на стенде. Лимит ответа — {data.maxOutputTokens} токенов.
@@ -341,6 +353,7 @@ function Editor({
                 <summary>
                   {roleNames[key] ?? key} · {f.profiles[key]} {f.focus[key] ? "· настроено" : ""}
                 </summary>
+                <p>{data.defaults.practice?.roles[key]?.mission}</p>
                 <div className="project-fields">
                   <label>
                     Профиль модели
