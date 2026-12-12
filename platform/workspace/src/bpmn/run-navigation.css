@@ -1,0 +1,68 @@
+.run-space{max-width:1160px;margin:0 auto;width:100%;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;scroll-margin-top:16px}
+.run-space [hidden],.run-space .artifact-technical{display:none!important}
+.run-view{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.run-space h1{margin:0;font-size:clamp(23px,3vw,30px)}
+.run-top,.run-crumb,.run-nav,.task-top,.task-meta,.run-footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.run-top,.task-top,.run-footer{justify-content:space-between}
+.run-crumb,.run-footer{font-size:13px;color:var(--muted)}
+.run-crumb button,.run-nav button,.run-footer button,.task-card .back-history{background:none;color:var(--accent);border:0;padding:5px 0}
+.run-crumb button:hover,.run-footer button:hover{text-decoration:underline}
+.run-crumb span{color:#8699a8}
+.run-nav{gap:4px 18px;border-bottom:1px solid #cedbe3}
+.run-nav button{color:#506477;padding:10px 2px;border-radius:0;border-bottom:3px solid transparent}
+.run-nav button[aria-current],.run-nav button[aria-pressed=true]{border-color:#106476;color:#07576a}
+.run-nav span{background:#e2ebef;padding:1px 6px;border-radius:7px;margin-left:6px;font-size:12px}
+.run-nav .run-tech{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-weight:500}
+.run-space summary{cursor:pointer;color:#285368;font-weight:600;font-size:14px}
+.run-space .task-card{padding:0 24px 20px;scroll-margin-top:18px;border-bottom:1px solid var(--line);margin:0;min-width:0}
+.task-focus{padding:20px 24px;margin:0 -24px 16px;border-radius:12px 12px 0 0;background:#f4fafb;border-bottom:1px solid #dfebed}
+.task-focus h2{margin:6px 0 8px;font-size:21px}
+.task-focus .eyebrow{color:#226478}
+.task-meta{color:#40576a;font-size:14px;gap:6px 24px}
+.task-meta span+span{color:#566d7c}
+.task-status{padding:4px 10px;background:#d7eee7;color:#125546;font-size:13px;border-radius:20px}
+.task-status:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:8px;vertical-align:1px}
+.mine .task-status{color:#815205;background:#ffedc4}
+.blocked .task-status{color:#922f27;background:#fbe3df}
+.waiting .task-status{color:#3f5674;background:#e1e9f4}
+.run-space .task-card>details{margin:12px 0}
+.run-space .task-card>details:last-child{margin-bottom:0}
+.run-footer p,.run-debug pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.run-footer details[open]{width:100%}
+.run-space .new-run>summary{font-size:16px}
+.new-run[open]>summary,.run-debug details,.history-list h2{margin-bottom:14px}
+.run-space .runtime-run,.history-list button{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:16px;align-items:center;text-align:left;width:100%;padding:16px;font-size:14px}
+.run-list span{color:#126575}
+.history-list button{grid-template-columns:1fr 2fr 1fr;border:0;border-radius:0;border-top:1px solid var(--line);font-size:13px}
+.history-list button span{font-weight:400;color:#536879}
+.history-list button[aria-pressed=true]{background:#eaf5f7}
+.run-docs .runtime-work{display:grid;gap:10px;grid-template-columns:minmax(0,1fr) minmax(0,320px);align-items:center}
+.run-docs .runtime-work>details{grid-column:1/-1}
+.run-docs .runtime-work>button{justify-self:start;margin:0}
+.run-docs>details{margin-top:14px}
+.run-view>.run-passport{overflow:hidden}
+.run-view>.run-passport>details+details{margin-top:20px}
+@media(max-width:760px){
+ .run-nav{gap:2px 14px}
+ .run-nav .run-tech{margin-left:0}
+ .run-nav button{padding:7px 0}
+ .run-space .runtime-run,.history-list button,.run-docs .runtime-work{grid-template-columns:minmax(0,1fr);gap:6px}
+ .run-space .task-card{padding:0 14px 14px}
+ .task-focus{margin:0 -14px 14px;padding:14px}
+ .task-top{gap:6px}
+ .run-top{gap:6px}
+ .run-crumb{gap:8px}
+}
+.run-outcome:empty,.run-footer:empty{display:none}
+.run-space .task-card>.review-workspace{border:0;padding:0;box-shadow:none}
+.run-space .run-nav button{transition:none}
+@media(max-width:600px){
+ .run-space .run-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding-bottom:8px}
+ .run-space .run-nav button{font-size:12px;line-height:1.35;align-self:stretch;border-radius:6px;border:0;padding:7px 1px}
+ .run-space .run-nav button[aria-current],.run-space .run-nav button[aria-pressed=true]{background:#dcebef}
+ .run-nav .run-tech svg{display:none}
+ .run-nav .run-tech{margin:0}
+ .run-crumb{font-size:12px}
+ .task-card .review-toolbar{position:static}
+}
+.run-docs [role=alert]{grid-column:1/-1}

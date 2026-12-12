@@ -3,7 +3,7 @@ import type {AuthoringConnection} from "./authoring-api";
 export type Identity={id:string;scope:string;permissions:string[]};
 export type Admission={ready:boolean;issues:{draftId?:string;activity:string;message:string}[];requiredInputs:string[];versions:Record<string,number>};
 export type Publication={id:string;draftId:string;draftVersion:number;sourceSha256:string;definitionId:string;compiledSha256:string;profile:string;author:string;createdAt:string;sourceMembers:{draftId:string;version:number;sha256:string;key:string}[]};
-export type Instance={id:string;publicationId:string;engineId:string;storyId:string;creator:string;state:"ACTIVE"|"ENDED"|"CANCELLED";updatedAt:string};
+export type Instance={id:string;storyTitle?:string|null;publicationId:string;engineId:string;storyId:string;creator:string;state:"ACTIVE"|"ENDED"|"CANCELLED";updatedAt:string};
 export type Work={taskId:string;activityId:string;operation:string;kind:string;assignee:string;state:string;inputs:Record<string,unknown>;inputSha256:string;result:Record<string,unknown>;actor:string|null;attempts?:number;failureCode?:string|null};
 export type ArtifactRevisionView={revision:{id:string;type:string;version:number;sha256:string;author:string;sourceTaskId:string;createdAt:string};status:string;controls:{kind:string;actor:string;sequence:number;evidence:Record<string,unknown>;dependencies:Record<string,{revisionId:string;sha256:string}>}[]};
 export type RouteStep={id:string;name:string;kind:string;role:string;operation:string;artifactType:string;assignee:string;collectivePolicy?:string};

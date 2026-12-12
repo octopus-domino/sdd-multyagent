@@ -31,7 +31,7 @@ function OpinionCard({opinion,own=false}:{opinion:Opinion;own?:boolean}){
     <div><strong>{severities[f.severity]}</strong><small>{f.target==="DOCUMENT"?"Документ целиком":f.target}</small></div>
     <SafeMarkdown content={f.observation}/><p className="muted tiny">Рекомендация</p><SafeMarkdown content={f.recommendation}/>
   </div>)}
-  <details><summary>Привязка к редакции</summary><code className="wrap">{opinion.artifactSha256}</code></details>
+  <details className="artifact-technical"><summary>Привязка к редакции</summary><code className="wrap">{opinion.artifactSha256}</code></details>
  </article>;
 }
 export function TeamOpinions({work,raw,role}:{work:R.Work[];raw:string;role:string}){

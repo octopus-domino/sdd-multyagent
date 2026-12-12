@@ -27,3 +27,17 @@ export function activeConsultation(rows:Work[],route:Route|undefined,actor:strin
   .filter(x=>!!x.step&&(x.step.collectivePolicy?discussionRoles(x.step.collectivePolicy).length>0:x.step.artifactType==="requirements"&&["analyst","architect","qa"].includes(x.step.role)));
  return matches.length===1?{work:matches[0].work,role:matches[0].step!.role,teamRoles:discussionRoles(matches[0].step!.collectivePolicy)}:null;
 }
+
+export function workStatus(w:Work,actor:string|undefined,automatic:boolean,editable:boolean){
+ if(w.state==="UNKNOWN")return {tone:"blocked",text:"Нужна проверка оператора"};
+ if(w.state==="CLAIMED")return {tone:"live",text:"Выполняется"};
+ if(w.kind==="HUMAN")return actor&&actor===w.assignee
+  ?{tone:"mine",text:["human.review","human.decide"].includes(w.operation)?"Нужно ваше решение":"Ваше задание"}
+  :{tone:"waiting",text:"Ожидает исполнителя"};
+ if(!automatic)return {tone:editable?"mine":"waiting",text:editable?"Запустите шаг":"Ожидает запуска"};
+ return {tone:"live",text:w.operation==="git.pr.await"?"Ожидает решения в GitHub":"В очереди"};
+}
+export function storyText(rows:Work[]){
+ const story=rows.find(w=>w.operation==="kaneo.story.read"&&w.state==="COMPLETE")?.result.story;
+ return typeof story==="string"?story.trim():"";
+}

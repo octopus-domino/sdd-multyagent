@@ -47,6 +47,17 @@ public final class BpmnGitHubExecutor {
     static boolean sha(String value){return value!=null&&value.matches("[a-f0-9]{40}");}
     private static String hash(JsonNode row){String s=row.path("sha").asText();if(!sha(s))throw ApiError.unavailable("bpmn-git-sha");return s;}
     private String enc(String value){return URLEncoder.encode(value,StandardCharsets.UTF_8);}
+    // Expose only an allowlisted operation and status, never a GitHub body, URL or credential.
+    static String gitFailure(String method,String path,String reason){
+        String step=switch(path){
+            case "" -> "repo";
+            case "/git/trees" -> "tree";
+            case "/git/commits" -> "commit";
+            case "/git/refs" -> "create";
+            default -> "PATCH".equals(method)?"update":"GET".equals(method)?"read":"write";
+        };
+        return "bpmn-git-api-"+step+"-"+reason;
+    }
     JsonNode request(String method,String path,JsonNode body,boolean optional404){
         if(!path.isEmpty()&&!path.startsWith("/")||(path.contains("..")&&!path.matches("/compare/[a-f0-9]{40}[.]{3}[a-f0-9]{40}"))||path.contains("#")||path.contains("\\"))throw ApiError.invalid("bpmn-git-path");
         try{
@@ -58,11 +69,19 @@ public final class BpmnGitHubExecutor {
             try(InputStream in=response.body()){
                 byte[] raw=in.readNBytes(2097153);
                 if(response.statusCode()==404&&optional404)return null;
-                if(response.statusCode()<200||response.statusCode()>=300||raw.length>2097152)throw ApiError.unavailable("bpmn-git-request-unconfirmed");
+                int status=response.statusCode();
+                if(status<200||status>=300){
+                    boolean limited=status==429||status==403&&("0".equals(response.headers().firstValue("X-RateLimit-Remaining").orElse(""))
+                        ||response.headers().firstValue("Retry-After").isPresent());
+                    throw ApiError.unavailable(gitFailure(method,path,limited?"limit":Integer.toString(status)));
+                }
+                if(raw.length>2097152)throw ApiError.unavailable(gitFailure(method,path,"large"));
                 JsonNode result=mapper.readTree(raw);if(result==null)throw ApiError.unavailable("bpmn-git-response");return result;
             }
         }catch(InterruptedException e){Thread.currentThread().interrupt();throw ApiError.unavailable("bpmn-git-interrupted");}
-        catch(java.io.IOException e){throw ApiError.unavailable("bpmn-git-request-unconfirmed");}
+        catch(HttpTimeoutException e){throw ApiError.unavailable(gitFailure(method,path,"timeout"));}
+        catch(javax.net.ssl.SSLException e){throw ApiError.unavailable(gitFailure(method,path,"tls"));}
+        catch(java.io.IOException e){throw ApiError.unavailable(gitFailure(method,path,"network"));}
     }
     private JsonNode get(String path){return request("GET",path,null,false);}
     private JsonNode post(String path,JsonNode data){return request("POST",path,data,false);}

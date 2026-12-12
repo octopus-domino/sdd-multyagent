@@ -31,7 +31,7 @@ function GitDocument({view,connection,id,editable}:{view:ArtifactRevisionView;co
   catch(e){setError(errorText(e));}finally{setBusy(false);}
  }
  return <><button disabled={busy} onClick={publish}>{busy?"Проверяем GitHub…":"Найти или опубликовать в GitHub"}</button>
- {error&&<p role="alert">{error}</p>}</>;
+ {error&&<p className="notice error" role="alert">{error} Согласование сохранено. После устранения причины повторите публикацию.</p>}</>;
 }
 export function RunDocuments({detail,connection,editable}:{detail:Detail;connection:AuthoringConnection;editable:boolean}){
  const [selected,select]=useState<Record<string,string>>({});
@@ -42,7 +42,7 @@ export function RunDocuments({detail,connection,editable}:{detail:Detail;connect
  }
  if(!groups.size)return null;
  return <section className="panel"><h3>Документы процесса</h3>
- <p className="muted">После согласования и закрытия задачи в Kaneo документ сохраняется в ветке <code>sdd-docs/{detail.instance.id}</code>.</p>
+ <p className="muted">После согласования и закрытия задачи в Kaneo результат публикуется в GitHub.</p>
  {[...groups].map(([type,views])=>{
   views.sort((a,b)=>b.revision.version-a.revision.version);
   const view=views.find(v=>v.revision.id===selected[type])??views[0],r=view.revision;
