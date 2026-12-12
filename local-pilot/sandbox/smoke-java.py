@@ -2,13 +2,14 @@
 from pathlib import Path
 import subprocess
 import sys
+import time
 import uuid
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "platform" / "execution"))
 from protocol import canonical
-from sandbox import check_host, command, bounded_process, environment
+from sandbox import HOST_SECONDS, check_host, command, bounded_process, environment
 
 JAVA_PROBE = r"""
 import java.nio.file.*;
@@ -34,31 +35,68 @@ public class PilotTest {
 """
 
 
+class ProbeTimeout(RuntimeError):
+    """Only the fixed first probe can be repeated after confirmed cleanup."""
+
+
+def report_timeout(name):
+    """Best-effort state only. The container may already have been auto-removed."""
+    try:
+        result = subprocess.run(
+            ["/usr/bin/podman", "--remote=false", "container", "inspect",
+             "--format", "status={{.State.Status}} oom={{.State.OOMKilled}} started={{.State.StartedAt}}", name],
+            env=environment(), capture_output=True, timeout=5)
+        state = result.stdout.decode("utf-8", errors="replace").strip() if not result.returncode else ""
+    except (OSError, subprocess.TimeoutExpired):
+        state = ""
+    print("Sandbox timeout:", name, state or "state unavailable (possibly auto-removed)", flush=True)
+
+
 def run(image, profile, files, expected, label, markers=()):
     """Run one unique synthetic job and verify that cleanup has completed."""
     job = dict(requestId=str(uuid.uuid4()), runId=str(uuid.uuid4()),
                snapshotSha256="a" * 64, profile=profile, files=files)
     name = "sdd-" + job["requestId"].replace("-", "")
+    started = time.monotonic()
+    print(f"START: {label} {name} host limit={HOST_SECONDS}s", flush=True)
     try:
         code, reason, output = bounded_process(command(image, name), canonical(job))
+        elapsed = time.monotonic() - started
         log = output.decode('utf-8', errors='replace')
         if code != expected or reason is not None or any(marker not in log for marker in markers):
             # Only fixed synthetic inputs: no credentials or user-generated source are sent.
-            print(log[-6000:])
+            print(log[-6000:], flush=True)
+            if reason == "timeout":
+                report_timeout(name)
+                raise ProbeTimeout(f"{label}: host timeout after {elapsed:.1f}s, output={len(output)} bytes")
             raise RuntimeError(f"{label}: expected exit {expected}, got {code}, reason={reason}")
     finally:
         cleanup = subprocess.run(["/usr/bin/podman", "--remote=false", "rm", "-f", "--ignore", name],
                                  env=environment(), capture_output=True, timeout=15)
         if cleanup.returncode:
             raise RuntimeError("Cleanup not confirmed; stop and inspect")
-    print("PASS:", label)
+    print("PASS:", label, f"({elapsed:.1f}s)", flush=True)
+
+
+def verify_java(image):
+    """Retry a cold start once, always with a fresh job and the same limits."""
+    for attempt in range(2):
+        try:
+            run(image, "java-verify", {"PilotTest.java": JAVA_PROBE}, 0,
+                "Java execution and isolation probe", ("JAVA_ISOLATION_PROBE_OK",))
+            return
+        except ProbeTimeout:
+            if attempt:
+                raise
+            print("First probe timed out. Cleanup confirmed. Retrying once in 5s.", flush=True)
+            time.sleep(5)
 
 
 def main():
     image = sys.argv[1]
     check_host(image)
     print("PASS: rootless + seccomp + delegated cgroups + immutable image")
-    run(image, "java-verify", {"PilotTest.java": JAVA_PROBE}, 0, "Java execution and isolation probe", ("JAVA_ISOLATION_PROBE_OK",))
+    verify_java(image)
     run(image, "java-verify", {"PilotTest.java": "public class PilotTest { public static void main(String[] a) { throw new AssertionError(); } }"}, 1, "negative Java execution", ("java.lang.AssertionError",))
     seed = HERE / "maven-seed"
     files = {path.relative_to(seed).as_posix(): path.read_text(encoding="utf-8")
