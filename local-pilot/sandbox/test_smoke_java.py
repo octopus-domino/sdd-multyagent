@@ -28,6 +28,40 @@ class SmokeTests(unittest.TestCase):
         self.addCleanup(stream.__exit__, None, None, None)
         self.log = stream.__enter__()
 
+    def test_probe_only_never_retries_or_admits(self):
+        with patch.object(smoke.sys, "argv", ["smoke-java.py", IMAGE, "--probe-only"]), \
+                patch.object(smoke, "check_host") as check:
+            self.process.return_value = TIMEOUT
+            with self.assertRaises(smoke.ProbeTimeout):
+                smoke.main()
+            check.assert_called_once_with(IMAGE)
+            self.process.assert_called_once()
+            self.process.return_value = OK
+            smoke.main()
+            self.assertEqual(self.process.call_count, 2)
+            self.assertNotIn("SDD_SANDBOX_IMAGE_ID=", self.log.getvalue())
+
+    def test_graph_storage_space(self):
+        self.podman.return_value.stdout = b'{"store":{"graphRoot":"/graph","graphDriverName":"vfs"}}'
+        with patch.object(smoke.os, "statvfs", return_value=Mock(
+                f_bavail=262144, f_frsize=4096, f_favail=510)) as stat:
+            smoke.storage_report()
+            stat.assert_called_once_with("/graph")
+        self.assertIn("driver=vfs free=1.00 GiB free_inodes=510", self.log.getvalue())
+
+    def test_live_process_names_only(self):
+        self.podman.side_effect = [Mock(returncode=0, stdout=b"running"),
+                                    Mock(returncode=0, stdout=b"2 00:01 javac")]
+        smoke.snapshot("probe", 5)
+        self.assertEqual(self.podman.call_args.args[0][-5:], ["top", "probe", "pid", "etime", "comm"])
+        self.assertIn("javac", self.log.getvalue())
+
+    def test_observer_timeout_does_not_override_result(self):
+        self.podman.side_effect = smoke.subprocess.TimeoutExpired("inspect", 3)
+        smoke.snapshot("probe", 5)
+        self.assertIn("TimeoutExpired", self.log.getvalue())
+        self.podman.assert_called_once()
+
     def test_cold_start(self):
         self.process.side_effect = [TIMEOUT, OK]
         smoke.verify_java(IMAGE)
