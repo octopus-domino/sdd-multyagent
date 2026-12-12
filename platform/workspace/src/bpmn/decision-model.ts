@@ -1,3 +1,4 @@
+import {gitError} from "../git-errors.ts";
 import {subject} from "./decision-consolidation.ts";
 import type {Work,Consultation} from "./runtime-api.ts";
 
@@ -92,6 +93,7 @@ export function patchRejected(code?:string|null){
  return !!code&&code!=="bpmn-agent-patch-source"&&(code.startsWith("bpmn-collective-reply-")||code==="bpmn-collective-resolution-unproven"||code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");
 }
 export function failureMessage(code:string){
+ const git=gitError(code);if(git)return git;
  if(Object.hasOwn(collectiveErrors,code))return collectiveErrors[code];
  if(code.startsWith("bpmn-agent-patch-"))return patchErrors[code.slice("bpmn-agent-patch-".length)]??"Правки не прошли проверку.";
  if(code==="bpmn-agent-protected-human-content")return "Двойник попытался изменить защищённую правку человека.";

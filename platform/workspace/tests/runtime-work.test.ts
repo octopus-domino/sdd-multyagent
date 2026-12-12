@@ -26,3 +26,30 @@ test("test-plan and code use the configured collective owner, not the requiremen
  const w={...base,assignee:"qa-reviewer"};
  assert.deepEqual(activeConsultation([w],v4,"qa-reviewer")?.teamRoles,["analyst","developer","qa"]);
 });
+
+import {storyText,workStatus} from "../src/bpmn/runtime-work.ts";
+test("status distinguishes my decision, other reviewers, manual dispatch and an uncertain result",()=>{
+ assert.equal(workStatus(base,base.assignee,true,false).tone,"mine");
+ assert.equal(workStatus(base,"operator",true,true).tone,"waiting");
+ const agent={...base,kind:"AGENT"};
+ assert.equal(workStatus(agent,"operator",false,true).tone,"mine");
+ assert.equal(workStatus(agent,"operator",false,false).tone,"waiting");
+ assert.equal(workStatus(agent,"operator",true,true).text,"В очереди");
+ assert.equal(workStatus({...agent,state:"CLAIMED"},"operator",false,true).text,"Выполняется");
+ assert.equal(workStatus({...base,state:"UNKNOWN"},base.assignee,true,true).tone,"blocked");
+});
+test("use the completed Kaneo story for the heading, never a draft or arbitrary task output",()=>{
+ const read={...base,operation:"kaneo.story.read",result:{story:"Калькулятор\n\nОписание"}};
+ assert.equal(storyText([read,{...base,state:"COMPLETE",result:read.result}]),"");
+ assert.equal(storyText([{...read,state:"COMPLETE"}]),read.result.story);
+});
+
+import {gitError} from "../src/git-errors.ts";
+test("GitHub messages distinguish authentication, access, limits and transport",()=>{
+ assert.match(gitError("bpmn-git-api-tree-403")!,/Contents/);
+ assert.match(gitError("bpmn-git-api-create-422")!,/Создание ветки/);
+ assert.match(gitError("bpmn-git-api-repo-401")!,/токен/);
+ assert.match(gitError("bpmn-git-api-read-limit")!,/лимит/);
+ assert.match(gitError("bpmn-git-api-read-tls")!,/сертификаты/);
+ assert.equal(gitError("bpmn-git-api-other-body"),undefined);
+});

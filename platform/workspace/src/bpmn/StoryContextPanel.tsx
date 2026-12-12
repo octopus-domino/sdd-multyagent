@@ -51,12 +51,12 @@ export function StoryContextPanel({detail}:{detail:Detail}){
  const n=(v:number)=>v.toLocaleString("ru-RU");
  return <details className="story-board">
   <summary>Общая память · {s.policy.contextMode==="COMPACT"?"по ролям":"полная"} · {s.calls.length} вызовов · {n(s.bytes)} Б</summary>
-  <p>История {detail.instance.storyId} · {detail.artifacts.length} редакций · повторно использовано заключений {s.reused}</p>
+  <p>{detail.artifacts.length} редакций · повторно использовано заключений {s.reused}</p>
   <details><summary>Редакции и зависимости</summary>
    {detail.artifacts.length===0&&<p>Пока нет редакций.</p>}
    {detail.artifacts.slice().reverse().map(({revision:r,controls,status})=>{
     const deps=new Set(controls.flatMap(c=>Object.keys(c.dependencies??{})));
-    return <p key={r.id}><strong>{artifactNames[r.type]??r.type} · v{r.version}</strong> · {artifactStates[status]??status} · {r.sha256.slice(0,10)}
+    return <p key={r.id}><strong>{artifactNames[r.type]??r.type} · v{r.version}</strong> · {artifactStates[status]??status}
       {deps.size>0&&<><br/>Зависит от {[...deps].map(t=>artifactNames[t]??t).join(", ")}</>}
     </p>;
    })}

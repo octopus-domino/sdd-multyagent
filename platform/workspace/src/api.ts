@@ -1,3 +1,4 @@
+import {gitError} from "./git-errors.ts";
 /** Один same-origin транспорт; токен находится только в памяти, не в URL или хранилищах браузера. */
 export class ApiFailure extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
@@ -61,7 +62,7 @@ const labels: Record<string,string> = {
   "draft-changed":"Черновик изменился. Откройте актуальную редакцию.",
 };
 export function errorText(error: unknown): string {
-  if(error instanceof ApiFailure) return labels[error.code] ?? "Запрос отклонён ("+error.status+": "+error.code+").";
+  if(error instanceof ApiFailure) return gitError(error.code) ?? labels[error.code] ?? "Запрос отклонён ("+error.status+": "+error.code+").";
   return error instanceof Error && error.name==="AbortError" ? "Запрос отменён." : "Не удалось получить ответ локального сервиса.";
 }
 /** Запрещены произвольные адреса и переадресации; браузер никогда не обращается к модели напрямую. */

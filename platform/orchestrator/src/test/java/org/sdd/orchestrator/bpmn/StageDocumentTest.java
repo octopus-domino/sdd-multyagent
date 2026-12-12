@@ -81,6 +81,11 @@ class StageDocumentTest {
         assertThrows(ApiError.class,()->git.publishDocument(run,"code",raw));
         assertEquals(6,writes);
     }
+    @Test void failuresIdentifyTheOperationWithoutLeakingThePath(){
+        assertEquals("bpmn-git-api-tree-403",BpmnGitHubExecutor.gitFailure("POST","/git/trees","403"));
+        assertEquals("bpmn-git-api-update-422",BpmnGitHubExecutor.gitFailure("PATCH","/git/refs/heads/private","422"));
+        assertEquals("bpmn-git-api-read-timeout",BpmnGitHubExecutor.gitFailure("GET","/git/ref/heads/private","timeout"));
+    }
     @Test void gitBlobUsesByteLength(){
         assertEquals("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",StageDocument.blob(""));
         assertEquals("34829c904938351a78e4287066df9b7a49465114",StageDocument.blob("ТЗ"));

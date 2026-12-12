@@ -34,7 +34,11 @@ public class BpmnProcessRuntime {
     public record Publication(UUID id,UUID draftId,int draftVersion,String sourceSha256,String definitionId,
                               String compiledSha256,String profile,String author,String createdAt,List<SourceMember> sourceMembers){}
     public record SourceMember(UUID draftId,int version,String sha256,String key){}
-    public record Instance(UUID id,UUID publicationId,String engineId,String storyId,String creator,String state,String updatedAt){}
+    public record Instance(UUID id,UUID publicationId,String engineId,String storyId,String creator,String state,String updatedAt,String storyTitle){
+        public Instance(UUID id,UUID publicationId,String engineId,String storyId,String creator,String state,String updatedAt){
+            this(id,publicationId,engineId,storyId,creator,state,updatedAt,null);
+        }
+    }
     public record Work(String taskId,String activityId,String operation,String kind,String assignee,String state,
                        Map<String,Object> inputs,String inputSha256,Map<String,Object> result,String actor,int attempts,String failureCode){
         public Work(String taskId,String activityId,String operation,String kind,String assignee,String state,
@@ -73,7 +77,14 @@ public class BpmnProcessRuntime {
     private final ProcessMigrationService migrations;
     private final TemplateCatalog templates;
     private static final String PUB="id,draft_id,draft_version,source_sha256,definition_id,compiled_sha256,profile,author,created_at,source_members::text AS members_text";
-    private static final String RUN="id,publication_id,engine_id,story_id,creator,state,updated_at";
+    private static final String RUN="""
+        id,publication_id,engine_id,story_id,creator,state,updated_at,
+        (SELECT left(split_part(w.result_data->>'story',chr(10),1),300)
+           FROM orchestration.bpmn_work_order w
+          WHERE w.scope=bpmn_instance.scope AND w.team_id=bpmn_instance.team_id
+            AND w.instance_id=bpmn_instance.id AND w.operation='kaneo.story.read' AND w.state='COMPLETE'
+          ORDER BY w.completion_no LIMIT 1) AS story_title
+        """;
     private static final String WORK="task_id,activity_id,operation,executor_kind,assignee,state,input_data::text,input_sha256,result_data::text,actor,attempt_count,failure_code";
     public BpmnProcessRuntime(JdbcTemplate jdbc,PlatformTransactionManager manager,ObjectMapper mapper,ProcessDraftStore drafts,
                               RepositoryService repository,RuntimeService runtime,TaskService tasks,KaneoStoryProvider kaneo,ObjectProvider<BpmnProductService> products,
@@ -126,7 +137,7 @@ public class BpmnProcessRuntime {
     }
     private Instance inst(java.sql.ResultSet rs)throws java.sql.SQLException{
         return new Instance(rs.getObject("id",UUID.class),rs.getObject("publication_id",UUID.class),rs.getString("engine_id"),
-            rs.getString("story_id"),rs.getString("creator"),rs.getString("state"),rs.getTimestamp("updated_at").toInstant().toString());
+            rs.getString("story_id"),rs.getString("creator"),rs.getString("state"),rs.getTimestamp("updated_at").toInstant().toString(),rs.getString("story_title"));
     }
     private Work work(java.sql.ResultSet rs)throws java.sql.SQLException{
         return new Work(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getString(5),rs.getString(6),

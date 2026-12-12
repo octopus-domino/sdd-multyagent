@@ -1,6 +1,9 @@
+import {ProjectSummary} from "./ProjectSummary";
 import {RunDocuments} from "./RunDocuments";
 import {StoryContextPanel,artifactStates} from "./StoryContextPanel";
-import {RunPassport} from "./RunPassport";
+import {RunNavigation,RunHistory,WorkHeading,type Section} from "./RunNavigation";
+import {storyText} from "./runtime-work";
+import {RunPassport,Tokens} from "./RunPassport";
 import type {Revision} from "./project-api";
 import {useEffect,useRef,useState} from "react";
 import {errorText} from "../api";
@@ -24,10 +27,20 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  const [active,setActive]=useState<R.Detail|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[notes,setNotes]=useState<Record<string,{artifact:string;decision:string;feedback:string}>>({});
  const started=useRef<{publication:string;story:string;id:string}|null>(null);
  const [editing,setEditing]=useState<Record<string,boolean>>({});
- const [historyOpen,setHistoryOpen]=useState(false),[consultBusy,setConsultBusy]=useState(false);
+ const [consultBusy,setConsultBusy]=useState(false);
+ const [section,setSection]=useState<Section>("work");
+ const [listing,setListing]=useState(true);
+ const [selected,selectHistory]=useState<string>();
+ const lastSection=useRef<Section>("work");
+ const top=useRef<HTMLElement>(null);
+ function go(next:Section){
+  if(next==="tech"&&section!=="tech")lastSection.current=section;
+  setSection(next==="tech"&&section==="tech"?lastSection.current:next);
+  requestAnimationFrame(()=>top.current?.scrollIntoView({block:"start"}));
+ }
  const workGroups=splitWork(active?.work??[]);
  const [topic,setTopic]=useState<{task:string;text:string}>();
- const waitingForUser=workGroups.current.length>0&&workGroups.current.every(w=>w.kind==="HUMAN"&&w.state==="PENDING");
+ const waitingForUser=workGroups.current.length>0&&workGroups.current.some(w=>w.kind==="HUMAN"&&w.state==="PENDING"&&w.assignee===identity?.id);
  const consultation=activeConsultation(active?.work??[],active?.route,identity?.id);
  const edit=identity?.permissions.includes("process:edit")??false;
  async function refresh(){setBusy(true);setError("");try{
@@ -39,46 +52,117 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  useEffect(()=>{void refresh();},[]);
  const activeId=active?.instance.id,activeState=active?.instance.state;
  useEffect(()=>{
-  if(!activeId||activeState!=="ACTIVE"||busy||consultBusy||waitingForUser)return;
+  if(listing||!activeId||activeState!=="ACTIVE"||busy||consultBusy||waitingForUser)return;
   let live=true,inFlight=false;
   const timer=window.setInterval(()=>{
    if(inFlight||document.hidden)return;inFlight=true;
    void R.detail(connection,activeId).then(row=>{if(live){setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);}}).catch(()=>{/* Manual refresh shows API diagnostics. */}).finally(()=>{inFlight=false;});
   },5000);
   return()=>{live=false;window.clearInterval(timer);};
- },[connection.token,connection.team.id,activeId,activeState,busy,consultBusy,waitingForUser]);
+ },[listing,connection.token,connection.team.id,activeId,activeState,busy,consultBusy,waitingForUser]);
  useEffect(()=>{if(!project){setStories(null);setStory("");return;}let live=true;setStories(null);setStory("");void R.stories(connection,project,page).then(x=>{if(live)setStories(x);}).catch(e=>{if(live)setError(errorText(e));});return()=>{live=false;};},[project,page]);
  const draftName=(id:string)=>drafts.find(x=>x.id===id)?.name??"Сохранённая редакция";
- async function action(fn:()=>Promise<R.Detail>){setBusy(true);setError("");try{const row=await fn();setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}catch(e){setError(errorText(e));}finally{setBusy(false);}}
+ async function action(fn:()=>Promise<R.Detail>){setBusy(true);setError("");try{const row=await fn();
+ if(row.instance.id!==activeId){selectHistory(undefined);go("work");}
+ setListing(false);setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}catch(e){setError(errorText(e));}finally{setBusy(false);}}
  function focusWork(id:string){
-  if(workGroups.history.some(w=>w.taskId===id))setHistoryOpen(true);
-  requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById("work-"+id)?.scrollIntoView({behavior:"smooth",block:"start"})));
+  const past=workGroups.history.some(w=>w.taskId===id);
+  if(past)selectHistory(id);
+  go(past?"history":"work");
+  requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById("work-"+id)?.scrollIntoView({block:"start"})));
  }
  function startRun(){if(!publication||!story||busy)return;const old=started.current,id=old?.publication===publication&&old.story===story?old.id:crypto.randomUUID();started.current={publication,story,id};void action(()=>R.start(connection,id,publication,story,passport));}
- return <section className="runtime-panel">
- <header className="page-heading"><div><span className="eyebrow">BPMN · исполнение</span><h1>{connection.team.name}</h1><p>Настоящие экземпляры Flowable и сохраняемые задания. Доступные операции определяются опубликованной моделью и допуском сервера.</p></div><div className="actions"><button disabled={busy} onClick={()=>void refresh()}>Обновить</button><button disabled={busy} onClick={onClose}>← {passport?"Проекты":"Назад"}</button></div></header>
- <p className="notice">Диагностическая публикация только читает Kaneo. Продуктовая публикация при явном допуске выполняет реальные операции в выделенной тестовой области; завершение не означает промышленный выпуск.</p>
+ const storyBody=storyText(active?.work??[]);
+ const projectName=active?.project?.snapshot.settings.name??connection.team.name;
+ const title=active?.instance.storyTitle||storyBody.split("\n")[0]||projectName;
+ const historical=section==="history"?workGroups.history.filter(w=>w.taskId===selected):[];
+ const latest=workGroups.history.at(-1);
+ return <section ref={top} className="runtime-panel run-space" data-section={section}>
+ <header className="run-top">
+  <nav aria-label="Навигация по задачам" className="run-crumb">
+   <button onClick={onClose} disabled={busy||consultBusy}>{passport?"Проекты":"Команды"}</button>
+   <span aria-hidden="true">/</span>
+   {listing?<strong>{connection.team.name}</strong>:<>
+    <button disabled={busy||consultBusy} onClick={()=>setListing(true)}>Запуски команды</button>
+    <span aria-hidden="true">/</span><strong>{projectName}</strong>
+   </>}
+  </nav>
+  <div className="actions"><button disabled={busy||consultBusy} onClick={()=>void refresh()}>Обновить</button></div>
+ </header>
  {error&&<p role="alert" className="notice error">{error}</p>}
- {edit&&<section className="panel"><h2>{passport?passport.settings.name+" · версия "+passport.version:"Запустить опубликованную схему"}</h2>
+ {listing&&<>
+ <h1>Запуски команды</h1>
+ {edit&&<details className="panel new-run" open={!!passport||runs.length===0}>
+  <summary>{passport?"Запустить историю · "+passport.settings.name:"Новый запуск"}</summary>
+  <p className="muted">Диагностика только читает Kaneo. Продуктовый пилот изменяет задачи и публикует результаты в тестовом репозитории.</p>
   {!passport&&identity?.permissions.includes("projects:manage")&&<p className="notice">Здесь используется базовая конфигурация стенда. Для запуска по сохранённому паспорту выберите «Проекты» → «Запустить историю».</p>}<div className="runtime-fields">
   <label>Процесс<select value={publication} disabled={busy||!!passport} onChange={e=>setPublication(e.target.value)}><option value="">Выберите редакцию</option>{pubs.map(p=><option key={p.id} value={p.id}>{draftName(p.draftId)} · ред. {p.draftVersion} · {p.profile.startsWith("PRODUCT_")?"продуктовый пилот":"диагностика"}</option>)}</select></label>
   <label>Проект Kaneo<select value={project} disabled={busy||!!passport} onChange={e=>{setPage(1);setProject(e.target.value);}}><option value="">Выберите проект</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
   <label>История / задача<select value={story} disabled={busy||!stories} onChange={e=>setStory(e.target.value)}><option value="">Выберите историю</option>{stories?.rows.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
   {stories&&<div className="actions"><button disabled={page<=1||busy} onClick={()=>setPage(x=>x-1)}>←</button><small>{page} / {Math.max(1,stories.totalPages)}</small><button disabled={page>=stories.totalPages||busy} onClick={()=>setPage(x=>x+1)}>→</button></div>}
   <button className="primary" disabled={busy||!publication||!story||!project||!stories?.rows.some(s=>s.id===story)} onClick={startRun}>Запустить выбранный процесс</button>
- </div>{pubs.length===0&&<p className="muted">Сначала проверьте допуск и опубликуйте сохранённую схему.</p>}</section>}
- <div className="runtime-grid"><section className="panel"><h2>Запуски команды</h2>{runs.length===0?<p className="muted">Нет экземпляров.</p>:runs.map(row=><button key={row.id} className={"runtime-run "+(active?.instance.id===row.id?"active":"")} disabled={busy} onClick={()=>void action(()=>R.detail(connection,row.id))}><strong>{draftName(pubs.find(p=>p.id===row.publicationId)?.draftId??"")}</strong><small>История · {row.storyId}</small><span>{states[row.state]??row.state}</span><small>{row.updatedAt.slice(0,16).replace("T"," ")}</small></button>)}</section>
- <section className="panel">{active?<><RunDocuments key={active.instance.id+"-docs"} detail={active} connection={connection} editable={edit}/><RunPassport key={active.instance.id} detail={active} connection={connection} editable={edit} busy={busy||consultBusy} onUpdated={row=>setActive(old=>old?.instance.id===row.instance.id?row:old)}/><MigrationPanel key={active.instance.id+"|"+active.publication.id} connection={connection} detail={active} editable={edit} onMigrated={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setPubs(old=>[row.publication,...old.filter(x=>x.id!==row.publication.id)]);setNotes({});setEditing({});setError("");}}/><StoryContextPanel detail={active}/><RuntimeRoute detail={{...active,work:uniqueWork(active.work)}} onFocus={focusWork}/><div className="panel-heading"><div><h2>Задания процесса</h2><p>Редакция {active.publication.draftVersion} · {states[active.instance.state]}</p></div>{edit&&active.instance.state==="ACTIVE"&&<button disabled={busy||consultBusy||active.work.some(w=>w.state==="CLAIMED"||w.state==="UNKNOWN")} onClick={()=>{if(window.confirm("Отменить экземпляр? Уже совершённые внешние операции не откатываются автоматически."))void action(()=>R.cancel(connection,active.instance.id));}}>Отменить</button>}</div>
-  {!!active.artifacts?.length&&<details><summary>Редакции артефактов ({active.artifacts.length})</summary>{active.artifacts.map(a=><div key={a.revision.id} className="runtime-work"><strong>{a.revision.type} · ред. {a.revision.version}</strong><p>{({DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Завершено в Kaneo",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"} as Record<string,string>)[a.status]??a.status}</p><small>{a.revision.author} · {a.revision.sha256.slice(0,12)}</small><details><summary>Решения и закреплённые зависимости</summary><pre>{JSON.stringify(a.controls,null,2)}</pre></details></div>)}</details>}
-  {active.publication.profile.startsWith("PRODUCT_")&&<section className="panel openspec-panel"><div className="panel-heading"><div><span className="eyebrow">OpenSpec · спецификация изменения</span><h3>Согласованная спецификация продукта</h3></div></div>{(()=>{const checkout=active.work.find(w=>w.operation==="git.checkout"&&w.state==="COMPLETE");const meta=checkout?.result._sdd as Record<string,unknown>|undefined;return typeof meta?.openSpecPath==="string"&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/tree\/[a-f0-9]{40}\/openspec\/changes\/calc-[a-f0-9-]+\/$/.test(meta.openSpecPath)?<><p>Проектирование принято; OpenSpec сохранён в точном коммите до разработки.</p><a href={meta.openSpecPath} target="_blank" rel="noreferrer">Открыть proposal, spec, design и tasks в GitHub ↗</a>{typeof meta.openSpecValidation==="object"&&meta.openSpecValidation!==null&&<p className="tiny">Структурная проверка: {String((meta.openSpecValidation as Record<string,unknown>).status)} · официальный OpenSpec {String((meta.openSpecValidation as Record<string,unknown>).version)}</p>}<p className="tiny muted">Активное изменение. Архивирование не выполняется до отдельного подтверждения выпуска.</p></>:<p className="muted">Сводная OpenSpec будет сохранена в Git после согласования требований, декомпозиции и проектирования, перед началом разработки. Отдельные результаты доступны в разделе «Документы процесса».</p>;})()}</section>}
-  {waitingForUser&&<p className="muted tiny">Автообновление приостановлено на время принятия решения. Чтобы увидеть действия коллег, нажмите «Обновить».</p>}
-  {active.automaticDispatch&&<p className="notice">Технические и агентские задания запускаются автоматически. Человеческие решения принимаются отдельно.</p>}
-  {active.instance.state==="ENDED"&&active.publication.profile.startsWith("PRODUCT_")&&<p className="notice">{active.work.some(w=>w.operation==="product.ready"&&w.state==="COMPLETE"&&w.result.verdict==="READY")?"Комплект готов к подготовке выпуска. Это не промышленный выпуск.":"Процесс остановлен без подтверждения готовности."}</p>}
-  {active.route?.steps.some(s=>s.operation==="agent.review"||s.operation==="collective.review")&&<AgentExchange work={uniqueWork(active.work)} onFocus={focusWork}/>}
-  <div className="panel-heading"><h3>Текущие задания ({workGroups.current.length})</h3></div>
-  {workGroups.current.length===0&&<p className="muted">Нет активных заданий.</p>}
-  {workGroups.history.length>0&&<button type="button" className="history-toggle" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(x=>!x)}>{historyOpen?"Скрыть историю":"Показать историю"} ({workGroups.history.length})</button>}
-  {[...workGroups.current,...(historyOpen?workGroups.history:[])].map(w=>{const form=notes[w.taskId]??{artifact:typeof w.inputs.artifact==="string"?w.inputs.artifact:"",decision:"",feedback:""};const update=(field:"artifact"|"decision"|"feedback",value:string)=>setNotes(old=>({...old,[w.taskId]:{...form,[field]:value}}));const review=w.operation==="human.review",decide=w.operation==="human.decide",diagnostic=w.operation==="human.work";const step=active.route?.steps.find(s=>s.id===w.activityId);
+ </div>{pubs.length===0&&<p className="muted">Сначала проверьте допуск и опубликуйте сохранённую схему.</p>}</details>}
+ <div className="run-list">{!runs.length?<p className="muted">{busy?"Загружаем запуски…":"У команды пока нет запусков."}</p>:runs.map(row=>{
+  const name=row.storyTitle??stories?.rows.find(s=>s.id===row.storyId)?.title??draftName(pubs.find(p=>p.id===row.publicationId)?.draftId??"");
+  return <button key={row.id} className="runtime-run" disabled={busy||consultBusy} onClick={()=>{
+   if(activeId===row.id){setListing(false);go("work");void refresh();}
+   else void action(()=>R.detail(connection,row.id));
+  }}>
+   <strong>{row.id===activeId?title:name}</strong>
+   <small>{new Date(row.updatedAt).toLocaleString("ru-RU")}</small>
+   <span>{row.state==="ENDED"?"Завершён":states[row.state]} →</span>
+  </button>;
+ })}</div>
+ </>}
+ {active&&<div className="run-view" hidden={listing} key={active.instance.id}>
+ <h1>{title}</h1>
+ <RunNavigation detail={active} section={section} go={go}/>
+ <div hidden={section!=="documents"} className="run-docs">
+  {!active.artifacts?.length&&<p className="panel">Документы появятся после подготовки первой редакции.</p>}
+ <RunDocuments key={active.instance.id+"-docs"} detail={active} connection={connection} editable={edit}/>
+  <details><summary>Сводная спецификация OpenSpec</summary>
+   {active.publication.profile.startsWith("PRODUCT_")&&<section className="panel openspec-panel"><div className="panel-heading"><div><span className="eyebrow">OpenSpec · спецификация изменения</span><h3>Согласованная спецификация продукта</h3></div></div>{(()=>{const checkout=active.work.find(w=>w.operation==="git.checkout"&&w.state==="COMPLETE");const meta=checkout?.result._sdd as Record<string,unknown>|undefined;return typeof meta?.openSpecPath==="string"&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/tree\/[a-f0-9]{40}\/openspec\/changes\/calc-[a-f0-9-]+\/$/.test(meta.openSpecPath)?<><p>Проектирование принято; OpenSpec сохранён в точном коммите до разработки.</p><a href={meta.openSpecPath} target="_blank" rel="noreferrer">Открыть proposal, spec, design и tasks в GitHub ↗</a>{typeof meta.openSpecValidation==="object"&&meta.openSpecValidation!==null&&<p className="tiny">Структурная проверка: {String((meta.openSpecValidation as Record<string,unknown>).status)} · официальный OpenSpec {String((meta.openSpecValidation as Record<string,unknown>).version)}</p>}<p className="tiny muted">Активное изменение. Архивирование не выполняется до отдельного подтверждения выпуска.</p></>:<p className="muted">Сводная OpenSpec будет сохранена в Git после согласования требований, декомпозиции и проектирования, перед началом разработки. Отдельные результаты доступны в разделе «Документы процесса».</p>;})()}</section>}
+  </details>
+ </div>
+ <div hidden={section!=="passport"}>
+ <RunPassport key={active.instance.id} detail={active} connection={connection} editable={edit} busy={busy||consultBusy} onUpdated={row=>setActive(old=>old?.instance.id===row.instance.id?row:old)}/>
+ </div>
+ {section==="usage"&&active.passport&&<section className="panel run-passport">
+  <Tokens rows={active.passport.usage}/>
+  <StoryContextPanel detail={active}/>
+ </section>}
+ {section==="tech"&&<section className="panel run-debug">
+  <h2>Технические данные</h2>
+  <p>Задача Kaneo · <code>{active.instance.storyId}</code></p>
+  <p>Ветка документов · <code>sdd-docs/{active.instance.id}</code></p>
+  {active.project&&<details><summary>Версии проекта и подключения</summary>
+   <ProjectSummary settings={active.project.snapshot.settings}/>
+   <p>SHA-256 · {active.project.sha256}</p>
+   <p>Платформа при старте · {active.project.snapshot.platformCommit}</p>
+  </details>}
+  {active.passport&&<details><summary>Данные паспорта запуска</summary><pre>{JSON.stringify(active.passport,null,2)}</pre></details>}
+  <MigrationPanel key={active.instance.id+"|"+active.publication.id} connection={connection} detail={active} editable={edit} onMigrated={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setPubs(old=>[row.publication,...old.filter(x=>x.id!==row.publication.id)]);setNotes({});setEditing({});setError("");}}/>
+  <RuntimeRoute detail={{...active,work:uniqueWork(active.work)}} onFocus={focusWork}/>
+   {!!active.artifacts?.length&&<details><summary>Редакции артефактов ({active.artifacts.length})</summary>{active.artifacts.map(a=><div key={a.revision.id} className="runtime-work"><strong>{a.revision.type} · ред. {a.revision.version}</strong><p>{({DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Завершено в Kaneo",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"} as Record<string,string>)[a.status]??a.status}</p><small>{a.revision.author} · {a.revision.sha256.slice(0,12)}</small><details><summary>Решения и закреплённые зависимости</summary><pre>{JSON.stringify(a.controls,null,2)}</pre></details></div>)}</details>}
+   <details><summary>Технические доказательства</summary><p>Экземпляр Flowable: <code>{active.instance.engineId}</code></p><p>Редакция: <code>{active.publication.sourceSha256}</code></p>{active.work.map(w=><p key={w.taskId}>{opName(w.operation)} · <code>{w.inputSha256}</code></p>)}</details>
+  <h3>Данные заданий</h3>
+  {[...workGroups.current,...workGroups.history.slice().reverse()].map(w=><details key={w.taskId}>
+   <summary>{opName(w.operation)} · {w.taskId}</summary>
+   <pre>{JSON.stringify(w,null,2)}</pre>
+  </details>)}
+  {edit&&active.instance.state==="ACTIVE"&&<button disabled={busy||consultBusy||active.work.some(w=>w.state==="CLAIMED"||w.state==="UNKNOWN")} onClick={()=>{if(window.confirm("Отменить экземпляр? Уже совершённые внешние операции не откатываются автоматически."))void action(()=>R.cancel(connection,active.instance.id));}}>Отменить запуск</button>}
+ </section>}
+ {section==="history"&&<section className="panel">
+   {active.route?.steps.some(s=>s.operation==="agent.review"||s.operation==="collective.review")&&<AgentExchange work={uniqueWork(active.work)} onFocus={focusWork}/>}
+  <RunHistory detail={active} rows={workGroups.history} selected={selected} onSelect={focusWork}/>
+ </section>}
+ <div className="run-outcome" hidden={section!=="work"}>
+  {active.instance.state==="CANCELLED"&&<p className="panel">Запуск отменён.</p>}
+   {active.instance.state==="ENDED"&&active.publication.profile.startsWith("PRODUCT_")&&<p className="notice">{active.work.some(w=>w.operation==="product.ready"&&w.state==="COMPLETE"&&w.result.verdict==="READY")?"Комплект готов к подготовке выпуска. Это не промышленный выпуск.":"Процесс остановлен без подтверждения готовности."}</p>}
+  {active.instance.state==="ENDED"&&!active.publication.profile.startsWith("PRODUCT_")&&<p>Процесс завершён.</p>}
+  {!workGroups.current.length&&active.instance.state==="ACTIVE"&&<p role="status">Ожидаем следующего задания…</p>}
+ </div>
+ {[...workGroups.current,...historical].map(w=>{const form=notes[w.taskId]??{artifact:typeof w.inputs.artifact==="string"?w.inputs.artifact:"",decision:"",feedback:""};const update=(field:"artifact"|"decision"|"feedback",value:string)=>setNotes(old=>({...old,[w.taskId]:{...form,[field]:value}}));const review=w.operation==="human.review",decide=w.operation==="human.decide",diagnostic=w.operation==="human.work";const step=active.route?.steps.find(s=>s.id===w.activityId);
     const currentRaw=typeof w.inputs.artifact==="string"?form.artifact:typeof w.result.artifact==="string"?w.result.artifact:"";
     const originalRaw=typeof w.inputs.artifact==="string"?w.inputs.artifact:"";
     const inlineReview=w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&(review||decide)&&
@@ -110,9 +194,13 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const labels:Record<string,string>={CORRECTION_PENDING:"Ожидает повтора",RETRY_EXHAUSTED:"Лимит исчерпан",HUMAN_REQUIRED:"Нужно решение человека",RESPONSE_REJECTED:"Ответ отклонён"};
     const legacyContract=w.kind==="AGENT"&&w.failureCode==="bpmn-collective-contract";
 
-    return <article className="runtime-work" key={w.taskId} id={"work-"+w.taskId}><div className="panel-heading"><strong>{workLabel(step,w)}</strong><small>{labels[status?.status??""]??(legacyContract?"Проверка остановлена":states[w.state]??w.state)}</small></div>
-  <small>{actorLabel(step,w)}</small>
-  {inlineReview&&receipt&&receipt.status!=="PASS"&&<section className="artifact-document"><h3>Замечания автоматической проверки</h3><p className="notice error">Редакция не прошла проверку: {receipt.status??"не подтверждено"}</p>{Array.isArray(receipt.checks)&&receipt.checks.filter(r=>["FAIL","ERROR","NOT_RUN"].includes(r.status??"")).map((r,i)=><div className="review-remark" key={i}><strong>{r.ruleId??"Проверка"}</strong><p>{r.ruleId==="SCHEMA-maxLength"&&r.location?.endsWith("/statement")?"Превышен лимит формулировки в 1500 символов.":r.message}</p><small>{r.location}</small></div>)}</section>}
+    const past=historical.includes(w);
+    return <article hidden={section!==(past?"history":"work")} className="panel runtime-work task-card" key={w.taskId} id={"work-"+w.taskId}>
+     {past?<><button className="back-history" onClick={()=>go("history")}>↑ К истории</button>
+      <h2>{workLabel(step,w)}</h2><small>{actorLabel(step,w)}</small></>:
+      <WorkHeading detail={active} w={w} step={step} actor={identity?.id} editable={edit} revision={revision}/>}
+     {status&&labels[status.status]&&<p>{labels[status.status]}</p>}
+  {inlineReview&&receipt&&receipt.status!=="PASS"&&<section className="artifact-document"><h3>Замечания автоматической проверки</h3><p className="notice error">Редакция не прошла проверку: {receipt.status??"не подтверждено"}</p>{Array.isArray(receipt.checks)&&receipt.checks.filter(r=>["FAIL","ERROR","NOT_RUN"].includes(r.status??"")).map((r,i)=><div className="review-remark" key={i}><p>{r.ruleId==="SCHEMA-maxLength"&&r.location?.endsWith("/statement")?"Превышен лимит формулировки в 1500 символов.":r.message}</p></div>)}</section>}
   {teamReview&&w.state==="PENDING"&&(review||decide)&&<details><summary>Посмотреть обсуждение агентов</summary><TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/></details>}
   {["agent.review","collective.review"].includes(w.operation)&&w.state==="COMPLETE"&&<details><summary>Заключение цифрового специалиста</summary><StoredOpinion work={w}/></details>}
   {!!policy&&!inlineReview&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} disabled/>}
@@ -121,16 +209,15 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     onReturn={feedback=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,review?originalRaw:"","REWORK",feedback))}/>}
     dialog={<>{consultation&&consultation.work.taskId===w.taskId&&<TwinConsultation topic={topic} key={"consultation:"+active.instance.id+":"+consultation.work.taskId+":"+consultation.work.inputSha256} connection={connection} runId={active.instance.id} work={consultation.work} role={consultation.role} teamRoles={consultation.teamRoles} busy={busy} onBusy={setConsultBusy} onApplied={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}}/>}</>} key={"review:"+w.taskId+"|"+w.inputSha256} raw={originalRaw} previousApproved={previousApproved} owner={review} canEdit={canEditReview} busy={busy||consultBusy}
      onSubmit={(artifact,decision,feedback)=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,artifact,decision,feedback))}/>}
-  {planMeta?.approvalPlan!==undefined&&(w.operation==="approval.plan"||(w.state==="PENDING"&&(review||decide)))&&<ApprovalPlanView plan={planMeta.approvalPlan}/>}
-  {typeof w.inputs.inputs==="string"&&<div className="runtime-story"><strong>Полученная история</strong><pre>{w.inputs.inputs}</pre></div>}
+  {planMeta?.approvalPlan!==undefined&&(w.operation==="approval.plan"||(w.state==="PENDING"&&(review||decide)))&&<details><summary>Кто согласует документ</summary><ApprovalPlanView plan={planMeta.approvalPlan}/></details>}
+  {w.kind==="HUMAN"&&typeof w.inputs.inputs==="string"&&<div className="runtime-story"><strong>Полученная история</strong><pre>{w.inputs.inputs}</pre></div>}
   {typeof w.result.story==="string"&&<div className="runtime-story"><strong>Фактический результат чтения</strong><pre>{w.result.story}</pre></div>}
   {typeof w.inputs.feedback==="string"&&w.inputs.feedback.trim()&&(w.operation==="agent.rework"||w.operation==="human.rework")&&<FeedbackView feedback={w.inputs.feedback}/>}
   {typeof w.result.feedback==="string"&&w.result.feedback.trim()&&w.state==="COMPLETE"&&<details><summary>Замечания согласующего</summary><FeedbackView feedback={w.result.feedback}/></details>}
   {oldRaw&&currentRaw&&(["agent.rework","agent.integrate","collective.integrate"].includes(w.operation)||((review||decide)&&w.state==="PENDING"))&&<details><summary>Посмотреть изменения в документе</summary><ArtifactDiff before={oldRaw} after={currentRaw}/></details>}
   {typeof w.result.artifact==="string"&&<details className="artifact-result"><summary>Открыть результат как документ</summary><ArtifactDocument raw={w.result.artifact} heading="Результат задания" status={artifactStates[active.artifacts?.find(a=>a.revision.sourceTaskId===w.taskId)?.status??""]??"Редакция процесса"}/></details>}
-  {!inlineReview&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&!(editing[w.taskId]&&identity?.id===w.assignee&&review)&&<ArtifactDocument raw={form.artifact} heading={review?"Проект для ручного ревью":"Редакция на рассмотрении"} status={review?"Не утверждён":"Решение ещё не принято"}/>}
-  {step?.artifactType==="requirements"&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&<OpenSpecPreview key={active.instance.id+"|"+w.taskId+"|"+w.inputSha256} connection={connection} runId={active.instance.id} taskId={w.taskId}/>}
-  <details><summary>Технические данные (JSON)</summary><pre className="runtime-story">{JSON.stringify(w.inputs,null,2)}</pre>{Object.keys(w.result).length>0&&<pre className="runtime-story">{JSON.stringify(w.result,null,2)}</pre>}</details>
+  {!inlineReview&&w.kind==="HUMAN"&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&!(editing[w.taskId]&&identity?.id===w.assignee&&review)&&<ArtifactDocument raw={form.artifact} heading={review?"Проект для ручного ревью":"Редакция на рассмотрении"} status={review?"Не утверждён":"Решение ещё не принято"}/>}
+  {step?.artifactType==="requirements"&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&w.kind==="HUMAN"&&<OpenSpecPreview key={active.instance.id+"|"+w.taskId+"|"+w.inputSha256} connection={connection} runId={active.instance.id} taskId={w.taskId}/>}
   {w.state==="PENDING"&&(w.kind==="SERVICE"||w.kind==="AGENT")&&edit&&!active.automaticDispatch&&<button className="primary" disabled={busy} onClick={()=>void action(()=>R.dispatch(connection,active.instance.id,w.taskId,w.inputSha256))}>{w.operation==="git.pr.await"?"Проверить решение GitHub":w.kind==="AGENT"?"Выдать задание цифровому двойнику":"Выполнить операцию"}</button>}
   {!inlineReview&&w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&<>
     {!decide&&(diagnostic?<label>Комментарий к проверке<textarea value={form.artifact} maxLength={6000} onChange={e=>update("artifact",e.target.value)} rows={4}/></label>:review?<><div className="actions"><button disabled={busy} onClick={()=>setEditing(old=>({...old,[w.taskId]:!old[w.taskId]}))}>{editing[w.taskId]?"Предпросмотр документа":"Редактировать документ по пунктам"}</button>{editing[w.taskId]&&<button disabled={busy} onClick={()=>{if(window.confirm("Отменить несохранённые изменения?")){update("artifact",String(w.inputs.artifact??""));setEditing(old=>({...old,[w.taskId]:false}));}}}>Отменить правки</button>}</div>{editing[w.taskId]&&<ArtifactDocumentEditor raw={form.artifact} expectedType={step?.artifactType??""} disabled={busy} onChange={value=>update("artifact",value)}/>}</>:<ArtifactDocumentEditor raw={form.artifact} expectedType={step?.artifactType??""} disabled={busy} onChange={value=>update("artifact",value)}/>)}
@@ -138,8 +225,8 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     <button className="primary" disabled={busy||(!decide&&(!form.artifact.trim()||(!diagnostic&&(form.artifact.length>24000||!parseArtifact(form.artifact)||!!artifactIssue(parseArtifact(form.artifact)!)))))||((review||decide)&&(!form.decision||(form.decision!=="APPROVE"&&!validFeedback(form.feedback,parseArtifact(form.artifact)))))} onClick={()=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,decide?"":form.artifact,form.decision,form.decision==="APPROVE"?"":form.feedback))}>{review||decide?"Зафиксировать решение":"Завершить задание"}</button>
   </>}
   {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id!==w.assignee&&<p className="muted">Войдите под назначенным исполнителем. Оператор не может подменить его решение.</p>}
-  {w.state==="CLAIMED"&&edit&&<button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button>}
-  {w.failureCode&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}. <code>{w.failureCode}</code></p>}
+  {w.state==="CLAIMED"&&edit&&<details><summary>Задание выполняется слишком долго?</summary><button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button></details>}
+  {w.failureCode&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
   {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"?<>
    <p className="notice error">
     {legacyContract?"Проверьте завершение прошлого вызова. Можно продолжить эту историю.":rejected?"Ответ отклонён. Документ сохранён без изменений.":"Перед повтором проверьте, что предыдущий вызов завершился."}
@@ -154,7 +241,10 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
    }}>{legacyContract||rejected?"Повторить с подсказкой":"Повторить только вызов цифрового двойника"}</button>}
   </>:<><p className="notice error">Продолжение заблокировано. Автоматического повтора записи нет; требуется сверка внешнего результата.</p>{edit&&active.instance.state==="ACTIVE"&&active.publication.profile.startsWith("PRODUCT_")&&<button disabled={busy} onClick={()=>void action(()=>R.reconcile(connection,active.instance.id,w.taskId,w.inputSha256,["kaneo.task.publish","kaneo.task.completePr"].includes(w.operation)))}>{["kaneo.task.publish","kaneo.task.completePr"].includes(w.operation)?"Сверить Kaneo и завершить публикацию в GitHub":"Сверить фактический результат (без записи)"}</button>}</>}</>}
   </article>;})}
-  <details><summary>Технические доказательства</summary><p>Экземпляр Flowable: <code>{active.instance.engineId}</code></p><p>Редакция: <code>{active.publication.sourceSha256}</code></p>{active.work.map(w=><p key={w.taskId}>{opName(w.operation)} · <code>{w.inputSha256}</code></p>)}</details>
- </>:<p className="muted">Выберите запуск для просмотра фактических заданий.</p>}</section></div>
+ <footer hidden={section!=="work"} className="run-footer">
+  {latest&&<button onClick={()=>focusWork(latest.taskId)}>✓ Последний шаг · {workLabel(active.route?.steps.find(s=>s.id===latest.activityId),latest)} →</button>}
+  {storyBody&&<details><summary>Исходная задача</summary><p>{storyBody}</p></details>}
+ </footer>
+ </div>}
  </section>;
 }
