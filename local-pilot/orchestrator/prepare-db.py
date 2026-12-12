@@ -11,6 +11,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 DB = HERE.parent / "database"
 CREDENTIALS = DB / ".env.orchestrator"
+FRESH = DB / ".env.fresh"
+if FRESH.exists() and os.name == "nt":
+    CREDENTIALS = Path(os.environ["LOCALAPPDATA"]) / "SDD-LocalPilot/install/orchestrator.env"
 DATABASE = "sdd_orchestrator_test"
 KEYS = ("SDD_ORCHESTRATOR_DB_PASSWORD", "SDD_FLOWABLE_BOOTSTRAP_DB_PASSWORD")
 PODMAN = ["wsl.exe", "-d", "Ubuntu-24.04", "-u", "sddinfra",
@@ -24,12 +27,22 @@ def check_podman_target():
     result = subprocess.run(PODMAN + ["inspect", PILOT_CONTAINER],
                             capture_output=True, timeout=30, check=True)
     state = json.loads(result.stdout)[0]
+    image, volume = PILOT_IMAGE, PILOT_VOLUME
+    if FRESH.exists():
+        record = json.loads(FRESH.read_text(encoding="ascii"))
+        installation = record["installation"]
+        image = record["images"][PILOT_CONTAINER]
+        if (not re.fullmatch("[0-9a-f]{32}", installation) or not re.fullmatch("[0-9a-f]{64}", image)
+                or state["Id"] != record["containers"][PILOT_CONTAINER]
+                or state["Config"]["Labels"].get("sdd.install") != installation):
+            raise RuntimeError("Unexpected fresh database target")
+        volume = "sdd-platform-" + installation
     mounts = state["Mounts"]
     if (not state["State"]["Running"]
-            or state["Image"].removeprefix("sha256:") != PILOT_IMAGE
+            or state["Image"].removeprefix("sha256:") != image
             or len(mounts) != 1
             or mounts[0]["Type"] != "volume"
-            or mounts[0]["Name"] != PILOT_VOLUME
+            or mounts[0]["Name"] != volume
             or mounts[0]["Destination"] != "/var/lib/postgresql/data"):
         raise RuntimeError("Unexpected restored PostgreSQL target; stop")
 
@@ -80,14 +93,18 @@ def credentials(create):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--fresh", action="store_true")
     parser.add_argument("--grant-flowable", action="store_true")
     args = parser.parse_args()
-    if not (DB / ".env").is_file():
+    fresh = FRESH.exists() and os.environ.get("SDD_LOCAL_INFRA") == "podman"
+    if args.fresh and not fresh:
+        raise RuntimeError("New provisioning requires the verified fresh Podman target")
+    if not fresh and not (DB / ".env").is_file():
         raise RuntimeError("Start the existing dedicated knowledge database first")
     if sql("sdd_knowledge_test", "SELECT to_regclass('knowledge.document') IS NOT NULL;") != "t":
         raise RuntimeError("Not the expected SDD knowledge container")
     exists = sql("postgres", "SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname='sdd_orchestrator_test');") == "t"
-    if os.environ.get("SDD_LOCAL_INFRA") == "podman" and not exists:
+    if os.environ.get("SDD_LOCAL_INFRA") == "podman" and not exists and not args.fresh:
         raise RuntimeError("Restored orchestrator database missing; no automatic initialization")
     values = credentials(not exists and not args.grant_flowable)
     if not exists:
