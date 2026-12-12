@@ -64,10 +64,10 @@ def role_hashes():
             raw = jar.read("BOOT-INF/classes/roles/" + role + ".md")
             require(source.replace(b"\r\n", b"\n") == raw.replace(b"\r\n", b"\n"),
                     "JAR role differs from committed source: " + role)
-            require(b"Version: 0.2" in raw or "Версия: 0.2" in raw.decode("utf-8"),
+            require("Версия 3.0" in raw.decode("utf-8"),
                     "Missing pilot passport revision: " + role)
             require(0 < len(raw) <= 16000, "Role resource exceeds runtime read limit")
-            result[role] = sha(raw)
+            result[role] = sha(raw.replace(b"\r\n", b"\n"))
         source = committed("platform/orchestrator/src/main/resources/roles/team.md")
         raw = jar.read("BOOT-INF/classes/roles/team.md")
         require(source.replace(b"\r\n", b"\n") == raw.replace(b"\r\n", b"\n"),

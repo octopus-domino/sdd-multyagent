@@ -131,7 +131,8 @@ class SharedStoryContextTest {
         var settings=mock(OrchestratorSettings.class);
         when(settings.maxOutputTokens()).thenReturn(8192);
         var roles=mock(RoleRegistry.class);
-        when(roles.role("qa")).thenReturn(new RoleRegistry.Role("qa","Check coverage","hash","qa-model"));
+        var current=RoleRegistry.passports().get("qa");
+        when(roles.role("qa")).thenReturn(new RoleRegistry.Role("qa",current.contract(),current.sha256(),"qa-model"));
         when(roles.teamContract()).thenReturn("Team");
         var client=mock(LocalJsonClient.class);
         HttpResponse<JsonNode> knowledge=mock(HttpResponse.class), response=mock(HttpResponse.class);
@@ -143,13 +144,20 @@ class SharedStoryContextTest {
         when(client.post(isNull(),eq("/v1/chat/completions"),any(),isNull(),eq(0))).thenAnswer(call->{
             JsonNode request=call.getArgument(2);
             assertEquals(2048,request.path("max_tokens").asInt());
+            var system=request.at("/messages/0/content").asText();
+            assertTrue(system.contains(current.contract()));
+            assertFalse(system.contains("CANDIDATE CALC"));
+            assertFalse(system.contains("Project quality rule"));
+            assertFalse(system.contains(RoleRegistry.passports().get("analyst").contract()));
             var data=mapper.readTree(request.at("/messages/1/content").asText());
+            assertEquals("Project quality rule",data.at("/project/focus").asText());
             assertEquals(data.path("artifactType"),data.at("/sharedStory/stage"));
             assertEquals("qa-1",data.at("/verifyIds/0").asText());
             assertFalse(data.path("opinionTemplate").has("artifactSha256"));
             return response;
         });
-        var executor=new BpmnAgentExecutor(settings,roles,client,mapper);
+        var project=new ProjectRegistry.Settings("Orders","orders","order",UUID.randomUUID(),null,null,Map.of(),Map.of("qa","Project quality rule"));
+        var executor=new BpmnAgentExecutor(settings,roles,client,mapper,null,project);
         var check=new Issue("qa-1","first","qa","analyst","DOCUMENT","MAJOR","Missing","Fix");
         for(String type:BpmnProductOperations.artifactTypes()){
             String material=mapper.valueToTree(Map.of("stepId",type,"nodes",List.of(),"files",Map.of())).toString();

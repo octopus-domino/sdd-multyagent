@@ -39,7 +39,8 @@ public final class BpmnProductService {
     private final Config config;private final ObjectMapper mapper;private final BpmnAgentExecutor agents;
     private final BpmnArtifactVerifier verifier;private final KaneoTaskExecutor tracker;
     private final BpmnGitHubExecutor git;private final BpmnSandboxExecutor sandbox;private final KaneoStoryProvider story;
-    private final BpmnProductEvidence evidence;private final String admissionDigest,previousProfile;
+    private final BpmnProductEvidence evidence;private final String admissionDigest;
+    private final Set<String> admittedProfiles;
     private final Map<String,ModelPin> modelPins;
     private final RoleRegistry roleRegistry;
     private final RunPassport.Activation activation;
@@ -103,8 +104,9 @@ public final class BpmnProductService {
                 .put("maxOutputTokens",settings.maxOutputTokens()).put("timeoutSeconds",settings.timeoutSeconds());
             var contracts=manifest.putObject("artifactInstructions");
             BpmnProductOperations.artifactTypes().stream().sorted().forEach(t->contracts.put(t,Workflow.hash(ArtifactValidation.instructionForType(t))));
+            manifest.put("frontendContractSha256",RoleRegistry.passports().get("frontend").sha256());
             admissionDigest=Workflow.hash(canonical.writeValueAsString(manifest));
-            previousProfile=priorImage==null?profile():legacyBrowserProfile(canonical,manifest,priorImage.asText());
+            admittedProfiles=admittedProfiles(canonical,manifest,priorImage==null?null:priorImage.asText());
             agents=new BpmnAgentExecutor(settings,roles,client,mapper);
             verifier=new BpmnArtifactVerifier(settings,client,mapper);
             tracker=new KaneoTaskExecutor(client,mapper,config.kaneo(),kaneoToken);
@@ -138,16 +140,12 @@ public final class BpmnProductService {
         return RunPassport.documents(agents.read(context,storyId).items());
     }
     Map<String,RunPassport.Contract> contracts(ProjectRegistry.Settings project){
-        Map<String,String> profiles=new TreeMap<>();
-        modelPins.forEach((role,pin)->profiles.put(role,pin.profile()));
-        var registry=roleRegistry.specialize(profiles,project.practice()==null?project.focus():Map.of(),project.practice()==null?Map.of():project.practice().contracts());
         var result=new TreeMap<String,RunPassport.Contract>();
-        var pattern=java.util.regex.Pattern.compile("Версия: ([0-9]+(?:[.][0-9]+)*)");
-        for(String key:profiles.keySet()){
-            var role=registry.role(key);
-            var match=pattern.matcher(role.contract());
-            result.put(key,new RunPassport.Contract(match.find()?match.group(1):"—",role.contractSha256()));
-        }
+        var practice=project.effective().practice();
+        practice.roles().forEach((key,role)->{
+            var passport=RoleRegistry.passports().get(key);
+            result.put(key,new RunPassport.Contract(passport.version(),passport.sha256(),role.mission(),role.outputs()));
+        });
         return result;
     }
     private BpmnProductService(BpmnProductService base,ProjectRegistry.Settings p,RunPassport.Activation memory,
@@ -158,7 +156,7 @@ public final class BpmnProductService {
         gitToken=integrations.github(p.github().repository());
         kaneoToken=integrations.kaneo(p.kaneo().projectId());
         buildPom=base.buildPom;
-        admissionDigest=base.admissionDigest;previousProfile=base.previousProfile;verifier=base.verifier;sandbox=base.sandbox;evidence=base.evidence;
+        admissionDigest=base.admissionDigest;admittedProfiles=base.admittedProfiles;verifier=base.verifier;sandbox=base.sandbox;evidence=base.evidence;
         var root=base.config;
         if(!base.team().equals(p.kaneo().teamId()))throw ApiError.invalid("bpmn-team-forbidden");
         modelPins=p.models();
@@ -166,7 +164,7 @@ public final class BpmnProductService {
             throw ApiError.invalid("project-model-changed");
         Map<String,String> profiles=new TreeMap<>();
         modelPins.forEach((role,pin)->profiles.put(role,pin.profile()));
-        roleRegistry=base.roleRegistry.specialize(profiles,p.practice()==null?p.focus():Map.of(),p.practice()==null?Map.of():p.practice().contracts());
+        roleRegistry=base.roleRegistry.specialize(profiles);
         config=new Config(root.scope(),root.teamId(),p.kaneo().projectId(),p.service(),p.query(),null,null,
             root.sandboxImageId(),p.kaneo(),p.github(),root.humans(),root.admissionPolicySha256(),root.automaticDispatch(),modelPins);
         agents=new BpmnAgentExecutor(settings,roleRegistry,client,mapper,meter,p);
@@ -176,15 +174,17 @@ public final class BpmnProductService {
     /** Readback of the exact immutable role instructions used by the current product executor. */
     public Map<String,Object> rolePassports(){
         List<Map<String,Object>> rows=new ArrayList<>();
-        for(var item:roleRegistry.list()){
-            var role=roleRegistry.role(item.get("role"));
-            var pin=modelPins.get(role.role());
-            rows.add(Map.of("role",role.role(),"contract",role.contract(),"contractSha256",role.contractSha256(),
+        for(String key:new TreeSet<>(RoleRegistry.passports().keySet())){
+            var passport=RoleRegistry.passports().get(key);
+            String executor="frontend".equals(key)?"developer":key;
+            var pin=modelPins.get(executor);
+            rows.add(Map.of("role",key,"version",passport.version(),"mission",passport.mission(),
+                "contract",passport.contract(),"contractSha256",passport.sha256(),
                 "profile",pin.profile(),"modelRevision",pin.revision(),"modelSha256",pin.sha256(),
-                "reviewer",config.humans().get(role.role())));
+                "reviewer",config.humans().get(executor),"outputs",PracticeCatalog.ROLES.get(key).outputs()));
         }
         return Map.of("teamId",config.teamId(),"executionProfile",profile(),"roles",List.copyOf(rows),
-            "projectRoles",PracticeCatalog.ROLES,"teamContract",roleRegistry.teamContract(),"teamContractSha256",Workflow.hash(roleRegistry.teamContract()));
+            "teamContract",roleRegistry.teamContract(),"teamContractSha256",Workflow.hash(roleRegistry.teamContract()));
     }
     public String team(){return config.teamId();}
     public String scope(){return config.scope();}
@@ -201,9 +201,31 @@ public final class BpmnProductService {
             .put("admissionPolicySha256","81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77");
         return PROFILE+":"+Workflow.hash(canonical.writeValueAsString(old));
     }
-    String previousProfile(){return previousProfile;}
+    /** Historical fingerprints only. No archived instruction is loaded into the model. */
+    static Set<String> admittedProfiles(ObjectMapper canonical,com.fasterxml.jackson.databind.node.ObjectNode current,String image)
+            throws java.io.IOException{
+        var profiles=new TreeSet<String>();
+        profiles.add(PROFILE+":"+Workflow.hash(canonical.writeValueAsString(current)));
+        if(image!=null)profiles.add(legacyBrowserProfile(canonical,current,image));
+        try(var stream=BpmnProductService.class.getResourceAsStream("/practice/legacy-role-hashes.json")){
+            var archive=canonical.readTree(Objects.requireNonNull(stream));
+            for(String platform:List.of("lf","crlf")){
+                var hashes=archive.required(platform);
+                var old=current.deepCopy();
+                old.remove("frontendContractSha256");
+                old.put("teamContractSha256",hashes.required("team").asText());
+                for(var row:old.required("roleContracts")){
+                    ((com.fasterxml.jackson.databind.node.ObjectNode)row).put("contractSha256",hashes.required(row.required("role").asText()).asText());
+                }
+                profiles.add(PROFILE+":"+Workflow.hash(canonical.writeValueAsString(old)));
+                if(image!=null)profiles.add(legacyBrowserProfile(canonical,old,image));
+            }
+        }
+        return Set.copyOf(profiles);
+    }
+    String dispatchProfiles(){return String.join(",",admittedProfiles);}
     public boolean matches(String team,String profile){
-        return config.teamId().equals(team)&&(profile().equals(profile)||previousProfile.equals(profile));
+        return config.teamId().equals(team)&&profile!=null&&admittedProfiles.contains(profile);
     }
     public Map<String,Object> startVariables(String team,String storyId){
         if(!config.teamId().equals(team))throw new ApiError(HttpStatus.FORBIDDEN,"bpmn-team-forbidden");

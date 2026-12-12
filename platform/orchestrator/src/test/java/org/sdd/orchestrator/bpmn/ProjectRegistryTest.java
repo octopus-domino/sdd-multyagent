@@ -40,7 +40,9 @@ class ProjectRegistryTest {
         assertFalse(serialized.contains("G".repeat(32)));
         var local=root.forProject(json.readValue(serialized,ProjectRegistry.Settings.class));
         assertEquals("orders",local.defaults().service());
-        assertTrue(local.rolePassports().toString().contains("Verify cancellation conditions"));
+        assertEquals(root.rolePassports(),local.rolePassports());
+        assertEquals("Verify cancellation conditions",next.effective().focus().get("analyst"));
+        assertFalse(next.effective().practice().purpose().contains("Калькулятор"));
         assertFalse(root.rolePassports().toString().contains("Verify cancellation conditions"));
         assertEquals("calculator",root.defaults().service());
         assertEquals(root.assignments(),local.assignments());
@@ -75,5 +77,38 @@ class ProjectRegistryTest {
         assertFalse(upgraded.matches("other",old.profile()));
         assertFalse(upgraded.matches("team",product().profile()));
         assertFalse(product("b".repeat(64),null).matches("team",old.profile()));
+    }
+    @Test void catalogMatchesExecutionAndContainsOnlyProfessionalResponsibilities()throws Exception{
+        var service=product();
+        var rows=json.valueToTree(service.rolePassports());
+        assertFalse(rows.has("projectRoles"));
+        assertEquals(9,rows.path("roles").size());
+        var contracts=service.contracts(new ProjectRegistry(null,json,service).newDefaults(publication));
+        for(var row:rows.path("roles")){
+            String id=row.path("role").asText(),text=row.path("contract").asText();
+            assertEquals("3.0",row.path("version").asText());
+            assertEquals(RoleRegistry.passports().get(id).contract(),text);
+            assertEquals(Workflow.hash(text),contracts.get(id).sha256());
+            assertEquals(row.path("mission").asText(),contracts.get(id).mission());
+            for(String section:List.of("Компетенции","Ответственность","Критерии готовности","Взаимодействие","Границы решений"))
+                assertTrue(text.contains("## "+section),id);
+            for(String word:List.of("calc","калькулятор","деление на ноль","округлен","codex","kaneo","github","java","spring","reviewer","reasoning"))
+                assertFalse((text+rows.path("teamContract").asText()).toLowerCase(Locale.ROOT).contains(word),id+" "+word);
+        }
+    }
+    @Test void archivedProjectKeepsOriginalDescriptionButCannotSupplyInstructions()throws Exception{
+        var old=new ProjectRegistry(null,json,product()).newDefaults(publication);
+        var parsed=json.valueToTree(old);
+        for(String id:List.of("frontend","analyst"))
+            ((com.fasterxml.jackson.databind.node.ObjectNode)parsed.at("/practice/roles/"+id))
+                .put("version","2.0").put("mission","CANDIDATE CALC");
+        var snapshot=json.treeToValue(parsed,ProjectRegistry.Settings.class);
+        var effective=snapshot.effective();
+        assertEquals("2.0",snapshot.practice().roles().get("frontend").version());
+        assertEquals("3.0",effective.practice().roles().get("frontend").version());
+        assertEquals(old.practice().skills(),effective.practice().skills());
+        assertEquals(old.practice().extras(),effective.practice().extras());
+        assertFalse(snapshot.practice().contracts().get("analyst").contains("CANDIDATE"));
+        assertEquals("\n"+RoleRegistry.passports().get("frontend").contract(),snapshot.practice().instructions(List.of("frontend")));
     }
 }
