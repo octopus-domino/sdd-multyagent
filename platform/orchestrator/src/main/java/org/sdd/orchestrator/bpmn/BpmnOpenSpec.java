@@ -61,8 +61,10 @@ public final class BpmnOpenSpec {
             String rid=id(n);
             out.append("### Requirement: ").append(rid).append("\n\n")
                 .append("Система SHALL выполнять следующее требование: ").append(text(n.path("statement").asText())).append("\n\n");
+            if(!n.path("links").isEmpty())out.append("Связи: ").append(references(n,ids)).append("\n\n");
             int count=0;
             for(JsonNode criterion:doc.path("nodes"))if("CRITERION".equals(criterion.path("kind").asText())&&linked(criterion,rid)){
+                if(criterion.path("links").size()>1)out.append("Связи: ").append(references(criterion,ids)).append("\n\n");
                 count++;covered.add(id(criterion));
                 // Keep the entire approved criterion verbatim in meaning: never infer a new outcome.
                 out.append("#### Scenario: ").append(id(criterion)).append("\n\n")
@@ -73,9 +75,17 @@ public final class BpmnOpenSpec {
         }
         for(JsonNode n:doc.path("nodes"))if("CRITERION".equals(n.path("kind").asText())){
             if(!covered.contains(id(n)))throw invalid();
-            for(JsonNode link:n.path("links"))if(!requirements.contains(link.asText()))throw invalid();
+            for(JsonNode link:n.path("links"))if(!ids.contains(link.asText()))throw invalid();
         }
         return out.toString();
+    }
+    private static String references(JsonNode node,Set<String> ids){
+        List<String> links=new ArrayList<>();
+        for(var link:node.path("links")){
+            if(!ids.contains(link.asText())||id(node).equals(link.asText()))throw invalid();
+            links.add("`"+link.asText()+"`");
+        }
+        return String.join(", ",links);
     }
     private static String document(JsonNode n){
         StringBuilder out=new StringBuilder("## ").append(text(n.path("title").asText())).append("\n\n")
@@ -106,35 +116,57 @@ public final class BpmnOpenSpec {
             paths.put(root+relative,a.content());
             pins.putObject(type).put("sha256",a.sha256()).put("sourceTaskId",a.sourceTaskId()).put("file",relative);
         }
+        project(paths,root,docs,accepted.get("requirements").content(),false);
+        try{paths.put(root+"evidence/snapshot.json",mapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest)+"\n");}
+        catch(java.io.IOException e){throw invalid();}
+        if(paths.size()>24||paths.values().stream().mapToInt(Input::utf8Bytes).sum()>524288)throw invalid();
+        for(String value:paths.values()){Input.rejectKeyMaterial(value);if(Input.utf8Bytes(value)>98304)throw invalid();}
+        return Collections.unmodifiableMap(paths);
+    }
+
+    /** Progressive view uses the same Markdown as checkout, without pretending unfinished steps passed. */
+    Map<String,String> stages(UUID run,Map<String,String> completed){
+        var paths=new TreeMap<String,String>();
+        var docs=new TreeMap<String,JsonNode>();
+        String root=root(run);
+        if(!completed.containsKey("requirements"))throw invalid();
+        completed.forEach((type,raw)->{
+            if(!BpmnProductOperations.artifactType(type))throw invalid();
+            JsonNode value=parse(raw,type);
+            docs.put(type,value);
+            paths.put(root+"evidence/"+type+".json",raw);
+            if(!DESIGN.contains(type))paths.put(root+"evidence/"+type+".md",document(value));
+        });
+        project(paths,root,docs,completed.get("requirements"),true);
+        return Collections.unmodifiableMap(paths);
+    }
+    private void project(Map<String,String> paths,String root,Map<String,JsonNode> docs,String raw,boolean live){
         var req=docs.get("requirements");
         paths.put("openspec/config.yaml","schema: spec-driven\ncontext: |\n  Synthetic "+(service.equals("calculator")?"CALC":service)+" pilot. Flowable and human approvals are authoritative.\n  OpenSpec change is a readback projection, not an independent approval engine.\n");
         String capability=service.equals("calculator")?"операции, ошибки и интерфейс учебного калькулятора":"согласованные возможности сервиса";
         String subject=service.equals("calculator")?"калькулятора":"сервиса";
         paths.put(root+"proposal.md","# "+text(req.path("title").asText())+"\n\n## Why\n\n"+text(req.path("summary").asText())
             +"\n\n## What Changes\n\n- Реализовать согласованное поведение из specs/"+service+"/spec.md.\n- Сохранить критерии и трассировку исходных артефактов.\n\n## Capabilities\n\n### New Capabilities\n\n- `"+service+"`: "+capability+".\n\n### Modified Capabilities\n\nНет.\n\n## Impact\n\nКод "+subject+", API, автоматизированные проверки и подготовка поставки.\n");
-        paths.put(root+"specs/"+service+"/spec.md",specification(accepted.get("requirements").content()));
+        paths.put(root+"specs/"+service+"/spec.md",specification(raw));
         StringBuilder design=new StringBuilder("# Design\n\nСнимок согласованных архитектурных и тестовых решений. Точные исходные документы: evidence/.\n\n");
         for(String type:List.of("architecture","architecture-model","api","test-plan","contract-tests")){
+            if(!docs.containsKey(type))continue;
             design.append(document(docs.get(type)));
             if(!docs.get(type).path("files").isEmpty())design.append("Файлы и точные редакции: [").append(type).append(".json](evidence/").append(type).append(".json).\n\n");
         }
-        paths.put(root+"design.md",design.toString());
-        StringBuilder tasks=new StringBuilder("# Tasks\n\nСнимок на начало разработки. Галочки обозначают только уже принятые артефакты на этом рубеже; текущий прогресс ведётся BPMN/Kaneo.\n\n## 1. Работы по декомпозиции\n\n");
+        if(docs.keySet().stream().anyMatch(t->DESIGN.contains(t)&&!Set.of("requirements","implementation-plan").contains(t)))paths.put(root+"design.md",design.toString());
+        if(!docs.containsKey("implementation-plan"))return;
+        StringBuilder tasks=new StringBuilder(live?"# Tasks\n\nОтмечены согласованные и завершённые этапы.\n\n## 1. Работы по декомпозиции\n\n":"# Tasks\n\nСнимок на начало разработки. Галочки обозначают только уже принятые артефакты на этом рубеже; текущий прогресс ведётся BPMN/Kaneo.\n\n## 1. Работы по декомпозиции\n\n");
         Set<String> taskTypes=new HashSet<>();int i=0;
         for(JsonNode task:docs.get("implementation-plan").path("nodes")){
             if(!"TASK".equals(task.path("kind").asText()))continue;
             String type=task.path("artifactType").asText("");
             if(!TASK_TYPES.contains(type)||!taskTypes.add(type))throw invalid();
-            tasks.append("- [").append(DESIGN.contains(type)?"x":" ").append("] 1.").append(++i).append(" ")
+            tasks.append("- [").append(docs.containsKey(type)?"x":" ").append("] 1.").append(++i).append(" ")
                 .append(id(task)).append(" — ").append(text(task.path("title").asText())).append(" (").append(type).append(")\n");
         }
         if(!taskTypes.equals(TASK_TYPES))throw invalid();
-        tasks.append("\n## 2. Независимые доказательства\n\n- [ ] 2.1 Тестирование точного коммита в Sandbox\n- [ ] 2.2 Решение по PR\n- [ ] 2.3 Подготовка выпуска подтверждена процессом\n");
+        if(!live)tasks.append("\n## 2. Независимые доказательства\n\n- [ ] 2.1 Тестирование точного коммита в Sandbox\n- [ ] 2.2 Решение по PR\n- [ ] 2.3 Подготовка выпуска подтверждена процессом\n");
         paths.put(root+"tasks.md",tasks.toString());
-        try{paths.put(root+"evidence/snapshot.json",mapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest)+"\n");}
-        catch(java.io.IOException e){throw invalid();}
-        if(paths.size()>24||paths.values().stream().mapToInt(Input::utf8Bytes).sum()>524288)throw invalid();
-        for(String value:paths.values()){Input.rejectKeyMaterial(value);if(Input.utf8Bytes(value)>98304)throw invalid();}
-        return Collections.unmodifiableMap(paths);
     }
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import ProcessWorkspace from "./ProcessWorkspace";
 import RoleWorkspace from "./RoleWorkspace";
 import { KnowledgeWorkspace } from "../KnowledgeWorkspace";
-type Section = "projects" | "runtime" | "processes" | "approvals" | "roles" | "knowledge";
+type Section = "integrations" | "projects" | "runtime" | "processes" | "approvals" | "roles" | "knowledge";
 const menu: Record<Section, string> = {
   runtime: "Задачи и исполнение",
   projects: "Проекты",
@@ -10,6 +10,7 @@ const menu: Record<Section, string> = {
   approvals: "Настройки согласований",
   roles: "Цифровые двойники",
   knowledge: "База знаний",
+  integrations: "Подключения и интеграции",
 };
 /** Shared Team Workspace surface for the BPMN cutover profile and the isolated integration pilot. */
 export default function TeamProcessShell({
@@ -47,7 +48,7 @@ export default function TeamProcessShell({
         <nav>
           {(Object.keys(menu) as Section[])
             .filter((key) =>
-              key === "projects"
+              key === "projects" || key === "integrations"
                 ? identity.permissions.includes("projects:manage")
                 : key === "roles"
                   ? identity.permissions.includes("roles:read")
@@ -58,7 +59,7 @@ export default function TeamProcessShell({
             .map((key) => (
               <button key={key} className={section === key ? "nav-active" : ""} onClick={() => navigate(key)}>
                 <span className="nav-icon">
-                  {key === "projects"
+                  {key === "integrations" ? "⇄" : key === "projects"
                     ? "▣"
                     : key === "runtime"
                       ? "▤"

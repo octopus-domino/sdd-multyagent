@@ -10,9 +10,11 @@ import "./projects.css";
 
 export default function ProjectWorkspace({
   connection: c,
+  initialEdit,
   onClose,
 }: {
   connection: AuthoringConnection;
+  initialEdit?: P.Revision;
   onClose: () => void;
 }) {
   const [data, setData] = useState<P.Catalog>(),
@@ -21,7 +23,7 @@ export default function ProjectWorkspace({
   const [names, setNames] = useState<Record<string, string>>({}),
     [err, setErr] = useState(""),
     [loading, setLoading] = useState(true);
-  const [edit, setEdit] = useState<P.Revision>(),
+  const [edit, setEdit] = useState<P.Revision|undefined>(initialEdit),
     [run, setRun] = useState<P.Revision>(),
     [history, setHistory] = useState<P.Revision[]>([]);
   const [reload, setReload] = useState(0),
@@ -72,8 +74,9 @@ export default function ProjectWorkspace({
         boards={boards}
         pubs={pubs}
         label={label}
-        cancel={() => setEdit(undefined)}
+        cancel={() => initialEdit?onClose():setEdit(undefined)}
         saved={(row) => {
+          if(initialEdit){onClose();return;}
           setData({ ...data, projects: [row, ...data.projects.filter((p) => p.id !== row.id)] });
           setHistory([]);
           setEdit(undefined);

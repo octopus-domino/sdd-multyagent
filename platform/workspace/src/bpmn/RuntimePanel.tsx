@@ -1,3 +1,4 @@
+import {IntegrationChecks} from "./IntegrationChecks";
 import {ProjectSummary} from "./ProjectSummary";
 import {RunDocuments} from "./RunDocuments";
 import {StoryContextPanel,artifactStates} from "./StoryContextPanel";
@@ -9,7 +10,7 @@ import {useEffect,useRef,useState} from "react";
 import {errorText} from "../api";
 import {listDrafts,type AuthoringConnection,type ServerDraft} from "./authoring-api";
 import * as R from "./runtime-api";
-import {RuntimeRoute,workLabel,actorLabel,opLabel} from "./RuntimeRoute";
+import {RunProgress,RuntimeRoute,workLabel,actorLabel,opLabel} from "./RuntimeRoute";
 import {decisionModel,failureMessage,patchRejected} from "./decision-model";
 import {ReviewWorkspace} from "./ReviewWorkspace";
 import {ArtifactDocument,ArtifactDocumentEditor} from "./ArtifactDocument";
@@ -120,12 +121,13 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  <div hidden={section!=="documents"} className="run-docs">
   {!active.artifacts?.length&&<p className="panel">Документы появятся после подготовки первой редакции.</p>}
  <RunDocuments key={active.instance.id+"-docs"} detail={active} connection={connection} editable={edit}/>
-  <details><summary>Сводная спецификация OpenSpec</summary>
-   {active.publication.profile.startsWith("PRODUCT_")&&<section className="panel openspec-panel"><div className="panel-heading"><div><span className="eyebrow">OpenSpec · спецификация изменения</span><h3>Согласованная спецификация продукта</h3></div></div>{(()=>{const checkout=active.work.find(w=>w.operation==="git.checkout"&&w.state==="COMPLETE");const meta=checkout?.result._sdd as Record<string,unknown>|undefined;return typeof meta?.openSpecPath==="string"&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/tree\/[a-f0-9]{40}\/openspec\/changes\/calc-[a-f0-9-]+\/$/.test(meta.openSpecPath)?<><p>Проектирование принято; OpenSpec сохранён в точном коммите до разработки.</p><a href={meta.openSpecPath} target="_blank" rel="noreferrer">Открыть proposal, spec, design и tasks в GitHub ↗</a>{typeof meta.openSpecValidation==="object"&&meta.openSpecValidation!==null&&<p className="tiny">Структурная проверка: {String((meta.openSpecValidation as Record<string,unknown>).status)} · официальный OpenSpec {String((meta.openSpecValidation as Record<string,unknown>).version)}</p>}<p className="tiny muted">Активное изменение. Архивирование не выполняется до отдельного подтверждения выпуска.</p></>:<p className="muted">Сводная OpenSpec будет сохранена в Git после согласования требований, декомпозиции и проектирования, перед началом разработки. Отдельные результаты доступны в разделе «Документы процесса».</p>;})()}</section>}
+  <details><summary>Снимок OpenSpec для разработки</summary>
+   {active.publication.profile.startsWith("PRODUCT_")&&<section className="panel openspec-panel"><div className="panel-heading"><div><span className="eyebrow">OpenSpec · спецификация изменения</span><h3>Согласованная спецификация продукта</h3></div></div>{(()=>{const checkout=active.work.find(w=>w.operation==="git.checkout"&&w.state==="COMPLETE");const meta=checkout?.result._sdd as Record<string,unknown>|undefined;return typeof meta?.openSpecPath==="string"&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/tree\/[a-f0-9]{40}\/openspec\/changes\/calc-[a-f0-9-]+\/$/.test(meta.openSpecPath)?<><p>Проектирование принято; OpenSpec сохранён в точном коммите до разработки.</p><a href={meta.openSpecPath} target="_blank" rel="noreferrer">Открыть proposal, spec, design и tasks в GitHub ↗</a>{typeof meta.openSpecValidation==="object"&&meta.openSpecValidation!==null&&<p className="tiny">Структурная проверка: {String((meta.openSpecValidation as Record<string,unknown>).status)} · официальный OpenSpec {String((meta.openSpecValidation as Record<string,unknown>).version)}</p>}<p className="tiny muted">Активное изменение. Архивирование не выполняется до отдельного подтверждения выпуска.</p></>:<p className="muted">OpenSpec обновляется после каждого завершённого этапа. Перед разработкой проверенный комплект будет закреплён в ветке кода.</p>;})()}</section>}
   </details>
  </div>
  <div hidden={section!=="passport"}>
  <RunPassport key={active.instance.id} detail={active} connection={connection} editable={edit} busy={busy||consultBusy} onUpdated={row=>setActive(old=>old?.instance.id===row.instance.id?row:old)}/>
+ {active.project&&identity?.permissions.includes("projects:manage")&&<details className="panel"><summary>Подключения и интеграции · версия этого запуска</summary><IntegrationChecks c={connection} target={{runId:active.instance.id}} settings={active.project.snapshot.settings}/></details>}
  </div>
  {section==="usage"&&active.passport&&<section className="panel run-passport">
   <Tokens rows={active.passport.usage}/>
@@ -156,6 +158,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
    {active.route?.steps.some(s=>s.operation==="agent.review"||s.operation==="collective.review")&&<AgentExchange work={uniqueWork(active.work)} onFocus={focusWork}/>}
   <RunHistory detail={active} rows={workGroups.history} selected={selected} onSelect={focusWork}/>
  </section>}
+ <div hidden={section!=="work"}><RunProgress detail={active}/></div>
  <div className="run-outcome" hidden={section!=="work"}>
   {active.instance.state==="CANCELLED"&&<p className="panel">Запуск отменён.</p>}
    {active.instance.state==="ENDED"&&active.publication.profile.startsWith("PRODUCT_")&&<p className="notice">{active.work.some(w=>w.operation==="product.ready"&&w.state==="COMPLETE"&&w.result.verdict==="READY")?"Комплект готов к подготовке выпуска. Это не промышленный выпуск.":"Процесс остановлен без подтверждения готовности."}</p>}

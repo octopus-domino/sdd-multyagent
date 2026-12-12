@@ -19,18 +19,23 @@ function GitDocument({view,connection,id,editable}:{view:ArtifactRevisionView;co
  const [busy,setBusy]=useState(false),[error,setError]=useState("");
  const r=view.revision;
  const receipt=saved??view.controls.find(c=>c.evidence.gitDocument)?.evidence.gitDocument;
- if(receipt&&typeof receipt==="object"&&"url" in receipt&&typeof receipt.url==="string"&&
-    "sha256" in receipt&&receipt.sha256===r.sha256&&/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/[a-f0-9]{40}\/docs\/[a-z-]+\/[a-f0-9]{64}\/README\.md$/.test(receipt.url)
-    &&receipt.url.endsWith("/docs/"+r.type+"/"+r.sha256+"/README.md"))
-  return <a target="_blank" rel="noreferrer" href={receipt.url}>Открыть в GitHub ↗</a>;
- if(view.status!=="PUBLISHED")return null;
- if(!editable)return <small>Публикацию в GitHub может проверить оператор.</small>;
+ const url=receipt&&typeof receipt==="object"&&"url" in receipt&&typeof receipt.url==="string"&&
+    "sha256" in receipt&&receipt.sha256===r.sha256?receipt.url:"";
+ const prefix=/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/[a-f0-9]{40}\//.exec(url)?.[0];
+ const path=prefix?url.slice(prefix.length):"";
+ const relative=path.slice(("openspec/changes/calc-"+id+"/").length);
+ if(path.startsWith("openspec/changes/calc-"+id+"/")&&
+   (/^specs\/[a-z][a-z0-9-]*\/spec\.md$/.test(relative)||["tasks.md","design.md","evidence/"+r.type+".md"].includes(relative)))
+  return <a target="_blank" rel="noreferrer" href={url}>Открыть в OpenSpec ↗</a>;
+ const legacy=path==="docs/"+r.type+"/"+r.sha256+"/README.md"?<a target="_blank" rel="noreferrer" href={url}>Исходная публикация ↗</a>:null;
+ if(view.status!=="PUBLISHED")return legacy;
+ if(!editable)return legacy??<small>Публикацию в GitHub может проверить оператор.</small>;
  async function publish(){
   setError("");setBusy(true);
   try{setSaved(await publishDocument(connection,id,r.id));}
   catch(e){setError(errorText(e));}finally{setBusy(false);}
  }
- return <><button disabled={busy} onClick={publish}>{busy?"Проверяем GitHub…":"Найти или опубликовать в GitHub"}</button>
+ return <>{legacy}<button disabled={busy} onClick={publish}>{busy?"Проверяем GitHub…":"Найти или опубликовать в OpenSpec"}</button>
  {error&&<p className="notice error" role="alert">{error} Согласование сохранено. После устранения причины повторите публикацию.</p>}</>;
 }
 export function RunDocuments({detail,connection,editable}:{detail:Detail;connection:AuthoringConnection;editable:boolean}){
@@ -41,8 +46,12 @@ export function RunDocuments({detail,connection,editable}:{detail:Detail;connect
   groups.set(type,[...(groups.get(type)??[]),view]);
  }
  if(!groups.size)return null;
+ const repo=detail.project?.snapshot.settings.github.repository;
+ const branch="sdd-docs/"+detail.instance.id;
  return <section className="panel"><h3>Документы процесса</h3>
- <p className="muted">После согласования и закрытия задачи в Kaneo результат публикуется в GitHub.</p>
+ {repo&&/^[\w.-]+\/[\w.-]+$/.test(repo)&&detail.artifacts.some(a=>a.status==="PUBLISHED")&&
+  <a target="_blank" rel="noreferrer" href={"https://github.com/"+repo+"/tree/"+branch+"/openspec/changes/calc-"+detail.instance.id}>Открыть изменение OpenSpec в GitHub ↗</a>}
+ <p className="muted">После согласования и закрытия задачи в Kaneo результат добавляется в OpenSpec в репозитории проекта.</p>
  {[...groups].map(([type,views])=>{
   views.sort((a,b)=>b.revision.version-a.revision.version);
   const view=views.find(v=>v.revision.id===selected[type])??views[0],r=view.revision;
