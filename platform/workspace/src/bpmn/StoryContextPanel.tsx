@@ -3,7 +3,7 @@ import {artifactNames,roles} from "./RuntimeRoute";
 import type {Detail} from "./runtime-api";
 import "./story-context.css";
 
-export const artifactStates:Record<string,string>={DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Опубликовано",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"};
+export const artifactStates:Record<string,string>={DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Завершено в Kaneo",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"};
 
 export function StorySettings({settings,onChange,live=false}:{live?:boolean;settings:Record<string,unknown>;onChange:(next:Record<string,unknown>)=>void}){
  const mode=String(settings.contextMode??"LEGACY");
@@ -61,6 +61,7 @@ export function StoryContextPanel({detail}:{detail:Detail}){
     </p>;
    })}
   </details>
+  {s.original>0&&<p><strong>{s.bytes===s.original?"Объём запросов не изменился":(s.bytes>s.original?"Запросы выросли на ":"Запросы сократились на ")+n(Math.abs(s.bytes-s.original))+" Б ("+(100*Math.abs(s.bytes-s.original)/s.original).toFixed(1)+"%)"}</strong> · Сравнение размеров перед отправкой, без учёта кеша модели.</p>}
   <p>Запросы до обработки {n(s.original)} Б, после {n(s.bytes)} Б. Узлов в виде индекса {s.indexed}. Учтены успешные задания агентов без консультаций.</p>
   <small>Лимит запроса {s.policy.inputBytes??defaults.inputBytes} Б · ответ рецензента до {s.policy.reviewTokens??defaults.reviewTokens} токенов. Размеры запросов измерены в байтах.</small>
   {s.calls.slice().reverse().map(c=><details key={c.task}>

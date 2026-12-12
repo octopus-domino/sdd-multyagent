@@ -52,6 +52,15 @@ public class BpmnRuntimeController {
     public List<RunPassport.Knowledge> knowledge(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         return runtime.knowledge(actor(request,teamId,false),teamId,id);
     }
+    @PostMapping("/instances/{id}/documents/{revision}/publish")
+    public Map<String,String> publishDocument(@PathVariable String teamId,@PathVariable UUID id,
+            @PathVariable UUID revision,HttpServletRequest request){
+        var identity=actor(request,teamId,true);
+        var body=Input.read(request,mapper);
+        Input.only(body,"confirm");
+        if(!body.path("confirm").isBoolean()||!body.path("confirm").booleanValue())throw ApiError.invalid("bpmn-document-confirm");
+        return runtime.publishDocument(identity,teamId,id,revision);
+    }
     @PostMapping("/instances/{id}/memory")
     public BpmnProcessRuntime.Detail memory(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var identity=actor(request,teamId,true);var body=Input.read(request,mapper);
@@ -79,8 +88,9 @@ public class BpmnRuntimeController {
     }
     @PostMapping("/instances/{id}/work/{taskId}/reconcile")
     public BpmnProcessRuntime.Detail reconcile(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
-        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256");
-        return runtime.reconcile(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)));
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256","publishDocument");
+        return runtime.reconcile(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),
+            b.path("publishDocument").isBoolean()&&b.path("publishDocument").booleanValue());
     }
     @GetMapping("/drafts/{id}/check")
     public BpmnPackageAdmission.Check check(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){

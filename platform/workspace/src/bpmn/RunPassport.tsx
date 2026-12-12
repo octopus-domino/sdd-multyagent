@@ -19,6 +19,7 @@ function Tokens({rows}:{rows:R.Usage[]}){
   <tbody>{rows.map((r,i)=><tr key={i}><td>{artifactNames[r.stage]??r.stage} · {roles[r.role]??r.role}<small>{r.operation==="consultation"?"Консультация":opLabel(r.operation)}{r.model?" · "+r.model:""}</small></td>
    <td>{num(r.calls)}</td><td>{num(r.input)}</td><td>{num(r.cached)}</td><td>{num(r.output)}</td></tr>)}</tbody>
   <tfoot><tr><th>Измерено</th><td>{t.known}</td><td>{num(t.known?t.input:null)}</td><td>{num(t.cached)}</td><td>{num(t.known?t.output:null)}</td></tr></tfoot></table></div>}
+  {t.cached!==null&&<p>Вход без кеша — {num(t.input-t.cached)} · из кеша — {num(t.cached)} · выход — {num(t.output)}. Это объём обработки, не расход лимита подписки.</p>}
   <small>Кеш входит во входные токены. Повторно использованные заключения не вызывают модель.</small>
  </details>;
 }

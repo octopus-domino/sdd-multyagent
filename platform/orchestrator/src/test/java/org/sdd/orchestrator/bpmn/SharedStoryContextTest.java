@@ -18,6 +18,33 @@ import org.sdd.orchestrator.RoleRegistry;
 import org.sdd.orchestrator.Workflow;
 
 class SharedStoryContextTest {
+    @Test void newProducerAloneDoesNotInvalidateCompactOpinionButDecisionsDo(){
+        var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT"));
+        var first=new SharedStoryContext(policy,"a",Map.of("stage","requirements","currentProducer","1"));
+        var next=new SharedStoryContext(policy,"b",Map.of("stage","requirements","currentProducer","2"));
+        var changed=new SharedStoryContext(policy,"c",Map.of("stage","requirements","currentProducer","2","humanDecisions",Map.of("qa","REWORK")));
+        assertNotEquals(first.revision(),next.revision());
+        assertEquals(first.opinionKey(mapper),next.opinionKey(mapper));
+        assertNotEquals(next.opinionKey(mapper),changed.opinionKey(mapper));
+    }
+    @Test void firstStageCompactRetainsContentWithoutTransportHashes() throws Exception {
+        var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT"));
+        var story=new SharedStoryContext(policy,"a".repeat(64),Map.of("stage","requirements","progress",Map.of("requirements","DRAFT")));
+        var data=mapper.createObjectNode().put("artifactSha256","a".repeat(64)).put("contextPackageId",context.toString());
+        var pin=data.putArray("knowledgeCandidates").addObject().put("content","Регламент").put("sha256","b".repeat(64));
+        data.putObject("artifact").put("summary","Смысл ТЗ");
+        data.putArray("acceptedDependencies");
+        var body=mapper.createObjectNode().put("max_tokens",4096);
+        var messages=body.putArray("messages");
+        messages.addObject().put("content","role");
+        messages.addObject().put("content",data.toString());
+        var metrics=ContextManager.prepare(story,body,data,"qa",true);
+        assertTrue((int)metrics.get("requestBytes")<(int)metrics.get("originalBytes"));
+        assertTrue(pin.has("sha256"));
+        assertEquals("Регламент",data.at("/knowledgeCandidates/0/content").asText());
+        assertEquals("Смысл ТЗ",data.at("/artifact/summary").asText());
+        assertFalse(data.has("artifactSha256"));
+    }
     private final ObjectMapper mapper=new ObjectMapper();
     private final BpmnProductEvidence evidence=new BpmnProductEvidence(mapper);
     private final UUID context=UUID.randomUUID();

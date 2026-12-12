@@ -47,8 +47,8 @@ public final class BpmnGitHubExecutor {
     static boolean sha(String value){return value!=null&&value.matches("[a-f0-9]{40}");}
     private static String hash(JsonNode row){String s=row.path("sha").asText();if(!sha(s))throw ApiError.unavailable("bpmn-git-sha");return s;}
     private String enc(String value){return URLEncoder.encode(value,StandardCharsets.UTF_8);}
-    private JsonNode request(String method,String path,JsonNode body,boolean optional404){
-        if(!path.isEmpty()&&!path.startsWith("/")||path.contains("..")||path.contains("#")||path.contains("\\"))throw ApiError.invalid("bpmn-git-path");
+    JsonNode request(String method,String path,JsonNode body,boolean optional404){
+        if(!path.isEmpty()&&!path.startsWith("/")||(path.contains("..")&&!path.matches("/compare/[a-f0-9]{40}[.]{3}[a-f0-9]{40}"))||path.contains("#")||path.contains("\\"))throw ApiError.invalid("bpmn-git-path");
         try{
             var b=HttpRequest.newBuilder(URI.create(base+path)).timeout(Duration.ofSeconds(25))
                 .header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28")
@@ -93,6 +93,37 @@ public final class BpmnGitHubExecutor {
         if(value==null)return null;
         if(!("refs/heads/"+branch).equals(value.path("ref").asText()))throw ApiError.unavailable("bpmn-git-ref");
         return hash(value.path("object"));
+    }
+    /** Separate from the implementation ref, which must stay pinned for sandbox and PR checks. */
+    Map<String,String> publishDocument(UUID run,String type,String material){
+        var doc=StageDocument.create(mapper,type,material);
+        verifyRepository();
+        verifyDedicatedBase();
+        String branch="sdd-docs/"+run,head=ref(branch,true);
+        String parent=head==null?config.baseSha():head;
+        var current=tree(parent);
+        if(head!=null){
+            var comparison=get("/compare/"+config.baseSha()+"..."+head);
+            if(!config.baseSha().equals(comparison.path("merge_base_commit").path("sha").asText()))
+                throw ApiError.invalid("bpmn-document-base");
+        }
+        if(head==null||!doc.present(current)){
+            if(current.path("tree").size()>495)throw ApiError.invalid("bpmn-git-tree-incomplete");
+            var change=mapper.createObjectNode().put("base_tree",hash(current));
+            var entries=change.putArray("tree");
+            doc.files().forEach((path,content)->entries.addObject().put("path",path)
+                .put("mode","100644").put("type","blob").put("content",content));
+            var commit=mapper.createObjectNode().put("message","Approved "+type+" · "+run+" · "+doc.digest())
+                .put("tree",hash(post("/git/trees",change)));
+            commit.putArray("parents").add(parent);
+            String next=hash(post("/git/commits",commit));
+            if(head==null)post("/git/refs",mapper.createObjectNode().put("ref","refs/heads/"+branch).put("sha",next));
+            else request("PATCH","/git/refs/heads/"+branch,mapper.createObjectNode().put("sha",next).put("force",false),false);
+            if(!next.equals(ref(branch,false))||!doc.present(tree(next)))throw ApiError.unavailable("bpmn-git-ref-readback");
+            head=next;
+        }
+        return Map.of("branch",branch,"commitSha",head,"sha256",doc.digest(),
+            "url","https://github.com/"+config.repository()+"/blob/"+head+"/"+doc.path()+"/README.md");
     }
     public Checkout checkout(UUID run,String requestedBase){
         verifyRepository();

@@ -233,6 +233,15 @@ public class BpmnProcessRuntime {
         if(run.passport()==null||run.passport().contextId()==null)throw missing();
         return product.knowledge(run.passport().contextId(),run.instance().storyId());
     }
+    public Map<String,String> publishDocument(Access.Identity actor,String team,UUID id,UUID revision){
+        actor.require("process:edit");
+        var run=detail(actor,team,id);
+        if(run.passport()==null||!product.matches(team,run.publication().profile())||
+            !Set.of("ACTIVE","ENDED").contains(run.instance().state()))throw conflict();
+        var view=run.artifacts().stream().filter(a->a.revision().id().equals(revision)&&"PUBLISHED".equals(a.status()))
+            .findFirst().orElseThrow(BpmnProcessRuntime::conflict);
+        return execution(actor,team,id).publishCompleted(id,run.work(),view.revision());
+    }
     public Detail enableMemory(Access.Identity actor,String team,UUID id,String checkpoint,Map<String,String> requested){
         actor.require("process:edit");
         var policy=RunPassport.validate(requested);
@@ -551,11 +560,13 @@ public class BpmnProcessRuntime {
             catch(ApiError expected){/* Stable state and safe error code are persisted by dispatchInternal. */}
         }
     }
-    public Detail reconcile(Access.Identity actor,String team,UUID id,String taskId,String expectedHash){
+    public Detail reconcile(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,boolean publishDocument){
         actor.require("process:edit");
         var claim=scoped(actor,team,()->{
             lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
             if(!productProfile(actor,team,b.publication())||!"UNKNOWN".equals(w.state())||!w.inputSha256().equals(expectedHash)||"HUMAN".equals(w.kind()))throw conflict();
+            if(Set.of("kaneo.task.publish","kaneo.task.completePr").contains(w.operation())!=publishDocument)
+                throw ApiError.invalid("bpmn-document-confirm");
             activeTask(row,w,b);
             UUID token=UUID.randomUUID();
             int changed=jdbc.update("""
