@@ -1,17 +1,24 @@
 # UI/Flowable preparation only. Agent worker remains disabled until Sandbox is admitted.
+param([switch]$FreshBootstrapOnly)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $jar = Join-Path $root 'platform\orchestrator\target\orchestrator-0.1.0-SNAPSHOT.jar'
 if (-not (Test-Path -LiteralPath $jar)) { throw 'Run orchestrator\build.ps1 first.' }
 if (Get-NetTCPConnection -LocalPort 8086 -State Listen -ErrorAction SilentlyContinue) { throw 'Port 8086 already occupied.' }
 foreach ($name in @('SDD_KNOWLEDGE_READ_TOKEN','SDD_GATEWAY_CHAT_TOKEN')) {
-    if (-not [Environment]::GetEnvironmentVariable($name,'Process')) { throw ('Use the existing session; missing ' + $name) }
+    if (!$FreshBootstrapOnly -and ![Environment]::GetEnvironmentVariable($name,'Process')) { throw ('Use the existing session; missing ' + $name) }
 }
-$state = & python.exe (Join-Path $PSScriptRoot 'prepare-db.py')
+$file = Join-Path $root 'local-pilot\database\.env.orchestrator'
+$flags=@()
+if(Test-Path (Join-Path $root 'local-pilot\database\.env.fresh')){
+    $file=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\install\orchestrator.env'
+}
+if($FreshBootstrapOnly){$flags+='--fresh'}
+$state = & python.exe -B (Join-Path $PSScriptRoot 'prepare-db.py') @flags
 if ($LASTEXITCODE -ne 0) { throw 'Database preparation failed.' }
 $state | Write-Host
 $values = @{}
-foreach ($line in (Get-Content -LiteralPath (Join-Path $root 'local-pilot\database\.env.orchestrator'))) {
+foreach ($line in (Get-Content -LiteralPath $file)) {
     if ($line -notmatch '^(SDD_ORCHESTRATOR_DB_PASSWORD|SDD_FLOWABLE_BOOTSTRAP_DB_PASSWORD)=([a-f0-9]{64})$') { throw 'Invalid local DB credential file.' }
     $values[$Matches[1]] = $Matches[2]
 }
@@ -35,6 +42,7 @@ if ($state -contains 'FLOWABLE_EMPTY') {
 }
 & python.exe (Join-Path $PSScriptRoot 'prepare-db.py') --grant-flowable
 if ($LASTEXITCODE -ne 0) { throw 'Flowable grants failed.' }
+if($FreshBootstrapOnly){return}
 $identityFile = Join-Path $root 'infrastructure\workspace\identities.example.yml'
 $names = [regex]::Matches([IO.File]::ReadAllText($identityFile), '\$\{(SDD_[A-Z0-9_]+)\}') | ForEach-Object { $_.Groups[1].Value }
 foreach ($name in (@($names) + @('SDD_TOOL_EVIDENCE_TOKEN','SDD_ARTIFACT_VALIDATE_TOKEN','SDD_TOOL_EXEC_TOKEN','SDD_SANDBOX_TOKEN'))) {
