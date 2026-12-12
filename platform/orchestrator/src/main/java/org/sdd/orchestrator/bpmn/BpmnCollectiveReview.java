@@ -87,7 +87,7 @@ public final class BpmnCollectiveReview {
             case "bpmn-collective-reply-status" -> "В каждой строке оставь только id, status и rationale. Выбери один статус APPLIED, REJECTED или OPEN.";
             case "bpmn-collective-reply-question" -> "У каждого QUESTION обязательно OPEN. Не вноси правок по вопросам, требующим решения человека.";
             case "bpmn-collective-resolution-unproven" -> "APPLIED требует реальной правки указанного объекта или связанного пункта. Иначе обоснуй REJECTED или OPEN.";
-            case "bpmn-collective-reply-binding" -> "Скопируй из opinionTemplate точные schemaVersion, artifactType, artifactSha256 и role.";
+            case "bpmn-collective-reply-binding" -> "Верни только поля opinionTemplate. Служебные поля добавит сервер.";
             case "bpmn-collective-reply-findings" -> "Не более четырёх findings. Проверь target по текущему документу, значения severity и формат topic.";
             case "bpmn-collective-reply-length" -> "Непустое summary до 500 символов, observation и recommendation до 240 символов каждое.";
             case "bpmn-collective-reply-format" -> "Верни ровно один JSON по opinionTemplate без пояснений и дополнительных полей.";
@@ -167,13 +167,16 @@ public final class BpmnCollectiveReview {
             QUESTION только для выбора за пределами полномочий команды (бизнес-объём, исключение из политики, принятие риска, защищённый текст).
             BLOCKER только для препятствия приёмке. Для QUESTION и BLOCKER сформулируй конкретный вариант решения, не поручение «уточнить».
             Укажи topic (латиница A-Z, цифры и _, до 48 знаков). Повтори topic коллеги для того же вопроса, разделяй разные решения одного пункта.
+            Если после независимой проверки согласен с предложением по тому же target и topic, повтори recommendation коллеги дословно. Обоснование дай в observation.
+            Если отличаются сроки, объём, условия или риск, сохрани отдельный вариант. Укажи действие и последствие для пользователя. Не выдумывай альтернатив.
+            Не предлагай сократить согласованный объём продукта ради обхода ограничений инструментов. Опиши препятствие отдельно.
             Проверь правки владельца по существу. Не повторяй устранённые проблемы. При несогласии объясни остаточный риск.
             Не повторяй одно и то же замечание без причины. Не меняй артефакт и не выдавай рекомендации за факты.
             Не требуй неподтверждённых бизнес-решений. Не выдумывай результаты тестов, коммиты и внешние согласования.
-            Верни только JSON: {"schemaVersion":"sdd-collective-opinion-1","artifactType":"%s","artifactSha256":"<artifactSha256 из входа>","role":"%s","summary":"вывод и позиция относительно коллег","findings":[{"target":"существующий ID, FILE:путь или DOCUMENT","severity":"BLOCKER|MAJOR|MINOR|QUESTION","topic":"DECISION_KEY","observation":"проблема","recommendation":"предлагаемое решение"}]}.
+            Верни только JSON: {"summary":"вывод и позиция относительно коллег","findings":[{"target":"существующий ID, FILE:путь или DOCUMENT","severity":"BLOCKER|MAJOR|MINOR|QUESTION","topic":"DECISION_KEY","observation":"проблема","recommendation":"предлагаемое решение"}]}.
             До 4 наиболее существенных замечаний, каждое observation/recommendation до 240 символов, summary до 500. Если нет замечаний — [].
             %s
-            """.formatted(type,role,focus);
+            """.formatted(focus);
     }
     public static List<Work> currentReviews(ObjectMapper mapper,BpmnProductEvidence evidence,List<Work> history,String type,String material,Policy p){
         int current=evidence.currentIndex(history,type,material);Work producer=history.get(current);
@@ -234,8 +237,8 @@ public final class BpmnCollectiveReview {
     /** Carry unresolved authority decisions across owner passes, even if a reviewer goes silent.
      * Stop at the initiating producer so previous human cycles never leak into this one. */
     public static List<Issue> decisions(ObjectMapper mapper,BpmnProductEvidence evidence,List<Work> history,Round round){
-        Map<String,Issue> pending=new LinkedHashMap<>();
-        for(Issue f:round.issues())if(requiresDecision(f))pending.putIfAbsent(key(f),f);
+        Map<DecisionConsolidation.Source,Issue> pending=new LinkedHashMap<>();
+        for(Issue f:round.issues())if(requiresDecision(f))pending.putIfAbsent(DecisionConsolidation.source(f),f);
         Set<String> laterFixes=new HashSet<>();
         Work producer=round.producer();
         for(int pass=0;pass<round.integrations();pass++){
@@ -249,7 +252,7 @@ public final class BpmnCollectiveReview {
                 if("APPLIED".equals(status))applied.add(key(f));
                 if(("OPEN".equals(status)||requiresDecision(f)&&!"APPLIED".equals(status))&&
                     ("QUESTION".equals(f.severity())||!laterFixes.contains(key(f))))
-                    pending.putIfAbsent(key(f),f);
+                    pending.putIfAbsent(DecisionConsolidation.source(f),f);
             }
             laterFixes.addAll(applied);
             if(pass+1<round.integrations()){
@@ -301,6 +304,7 @@ public final class BpmnCollectiveReview {
             Ровно одна запись для КАЖДОГО входного замечания. APPLIED только если соответствующий объект действительно изменён; REJECTED — аргументированное несогласие, не автоматическое разрешение блокера; OPEN — требуется решение человека, защищённый текст, недостаток информации.
             Объедини дубли по смыслу, сохрани ответ каждому ID. Сам выбери совместимое техническое решение, внеси изменения и критерии проверки.
             Не перекладывай на человека выбор реализации. OPEN только при нехватке полномочий, конфликте обязательных ограничений или защищённой правке.
+            Для OPEN по одному вопросу с одинаковым решением используй одну дословную формулировку в rationale всех дублей. Если согласен, скопируй recommendation. Сохрани реальные расхождения.
             В rationale для OPEN предложи конкретное решение человека. Учитывай уже данные решения человека.
             Не придумывай изменения ради замечания. Пустой PATCH разрешён. Не меняй бизнес-смысл, защищённые поля, чужие артефакты и фактические квитанции.
             Для QUESTION оставь OPEN. Суммарный ответ <=16000 символов, цель <=12000. Не отбрасывай строки resolutions ради длины.

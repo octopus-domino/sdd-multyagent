@@ -9,6 +9,7 @@ test("local rejection differs from an uncertain gateway response",()=>{
  assert.match(failureMessage("bpmn-agent-patch-scope"),/пределы/);
  assert.equal(patchRejected("model-gateway-http-502"),false);
  assert.equal(patchRejected(null),false);
+ assert.equal(patchRejected("bpmn-agent-patch-source"),false);
 });
 
 test("collective failures distinguish fresh rejections from ambiguous old errors",()=>{

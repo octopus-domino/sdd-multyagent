@@ -47,7 +47,7 @@ public class BpmnProcessRuntime {
     public record MigrationPreview(UUID sourcePublicationId,UUID targetPublicationId,String oldActivityId,String targetActivityId,
                                    String oldTaskId,String reviewTaskId,String validationTaskId,String artifactSha256,String kaneoTaskId,
                                    int completedCount,String nextRole,String initiator,String token){}
-    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project){}
+    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus){}
     private record MigrationCheck(Instance row,Bound source,Bound target,BpmnMigrationCheckpoint.Proof proof,Node destination,
                                   List<Work> history,MigrationPreview preview){}
 
@@ -209,8 +209,14 @@ public class BpmnProcessRuntime {
     private Detail detailIn(Access.Identity actor,String team,UUID id){
         var row=instance(actor.scope(),team,id);
         var b=bound(actor.scope(),team,row.publicationId());var publication=b.publication();
-        return new Detail(row,publication,history(actor,team,id),product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
-            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()),migrationHistory(actor,team,id),projects.receipt(actor.scope(),team,id));
+        var items=history(actor,team,id);
+        var statuses=new LinkedHashMap<String,BpmnAgentRetry.View>();
+        for(var w:items)if("AGENT".equals(w.kind())){
+            var node=b.nodes().get(w.activityId());
+            statuses.put(w.taskId(),BpmnAgentRetry.view(w,BpmnAgentRetry.Policy.read(node==null?Map.of():node.settings())));
+        }
+        return new Detail(row,publication,items,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
+            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()),migrationHistory(actor,team,id),projects.receipt(actor.scope(),team,id),Map.copyOf(statuses));
     }
     private List<Work> history(Access.Identity actor,String team,UUID id){
         return jdbc.query("SELECT "+WORK+" FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? ORDER BY CASE WHEN state='COMPLETE' THEN 0 ELSE 1 END,completion_no NULLS FIRST,updated_at,task_id",
@@ -441,11 +447,19 @@ public class BpmnProcessRuntime {
                 return detailIn(actor,team,id);
             });
         }catch(RuntimeException failure){
-            // A retry is only allowed for explicitly read-only capabilities. A lost write is never replayed.
-            boolean retry=BpmnDispatchPolicy.retry(claim.operation(),claim.attempt(),failure);
-            String code=BpmnDispatchPolicy.failureCode(failure);
-            String audit=retry&&!BpmnDispatchPolicy.readOnly(claim.operation())
-                ?encode(BpmnAgentRetry.automatic(claim.attempt(),code,expectedHash)):null;
+            // Only completed local rejections or explicitly read-only operations may be replayed.
+            boolean retry;
+            String code,audit;
+            if(failure instanceof ModelResponseProcessor.Rejected rejected){
+                var current=claim.context().history().stream().filter(w->taskId.equals(w.taskId())).findFirst().orElseThrow();
+                retry=BpmnAgentRetry.correct(current,BpmnAgentRetry.Policy.read(claim.context().node().settings()),rejected);
+                code=BpmnDispatchPolicy.failureCode(rejected.error);
+                audit=encode(BpmnAgentRetry.rejection(current.result(),claim.attempt(),code,expectedHash,rejected.diagnostic,retry));
+            }else{
+                retry=BpmnDispatchPolicy.readOnly(claim.operation())&&BpmnDispatchPolicy.retry(claim.operation(),claim.attempt(),failure);
+                code=BpmnDispatchPolicy.failureCode(failure);
+                audit=null;
+            }
             scoped(actor,team,()->{
                 lockTeam(actor,team);
                 jdbc.update("""
@@ -536,11 +550,12 @@ public class BpmnProcessRuntime {
         actor.require("process:edit");
         return scoped(actor,team,()->{
             lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
-            if(!productProfile(actor,team,b.publication())||!product.automaticDispatch()||!expectedHash.equals(w.inputSha256())||!BpmnAgentRetry.allowed(w))throw conflict();
+            var policy=BpmnAgentRetry.Policy.read(b.nodes().get(w.activityId()).settings());
+            if(!productProfile(actor,team,b.publication())||!product.automaticDispatch()||!expectedHash.equals(w.inputSha256())||!BpmnAgentRetry.allowed(w,policy))throw conflict();
             activeTask(row,w,b);
             Integer others=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND task_id<>? AND state IN ('CLAIMED','UNKNOWN')",Integer.class,actor.scope(),team,id,taskId);
             if(!Integer.valueOf(0).equals(others))throw conflict();
-            String audit=encode(BpmnAgentRetry.record(w,actor.id(),reason));
+            String audit=encode(BpmnAgentRetry.record(w,actor.id(),reason,policy));
             int changed=jdbc.update("""
                 UPDATE orchestration.bpmn_work_order SET state='PENDING',actor=?,updated_at=now(),
                     result_data=CAST(? AS jsonb),next_attempt_at=now(),failure_code=NULL

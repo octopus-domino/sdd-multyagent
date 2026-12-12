@@ -360,9 +360,13 @@ public final class BpmnProductService {
         for(var work:x.history()){
             if(!x.operation().equals(BpmnProductRuntimeSupport.operationId(x.run(),work.taskId())))continue;
             String hint=BpmnAgentRetry.correction(work.result());
-            if(!hint.isBlank()){
+            if(work.attempts()>1){
                 var extended=new LinkedHashMap<>(facts);
-                extended.put("patchCorrection",hint);
+                if(!hint.isBlank())extended.put("patchCorrection",hint);
+                extended.put("retryOutputTokens",BpmnAgentRetry.Policy.read(x.node().settings()).tokens());
+                var diagnostic=new LinkedHashMap<>(BpmnAgentRetry.diagnostic(work.result()));
+                diagnostic.remove("responseSha256");
+                if(!diagnostic.isEmpty())extended.put("previousResponseShape",diagnostic);
                 return extended;
             }
         }
@@ -569,8 +573,13 @@ public final class BpmnProductService {
                         if(!"collective.plan".equals(prior.operation()))continue;
                         if("HUMAN".equals(prior.result().get("reviewAction"))&&value(in,"previousRevision").equals(prior.inputs().get("artifact"))){
                             var plan=evidence.meta(prior);
-                            facts.put("remainingTeamIssues",plan.path("issues"));
-                            if(plan.has("decisions"))facts.put("decisionContext",plan.path("decisions"));
+                            if(plan.path("decisions").isArray()&&plan.path("issues").isArray()){
+                                var packet=DecisionConsolidation.prepare(
+                                    List.of(mapper.convertValue(plan.path("decisions"),BpmnCollectiveReview.Issue[].class)),
+                                    List.of(mapper.convertValue(plan.path("issues"),BpmnCollectiveReview.Issue[].class)));
+                                facts.put("remainingTeamIssues",packet.technical());
+                                facts.put("decisionContext",packet.questions());
+                            }else facts.put("remainingTeamIssues",plan.path("issues"));
                         }
                         break;
                     }

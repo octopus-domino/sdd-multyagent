@@ -3,22 +3,26 @@ package org.sdd.orchestrator.bpmn;
 import java.util.Set;
 import org.sdd.common.ApiError;
 
-/** Only a locally rejected completed model response may be regenerated once. Never replay uncertain inference or writes. */
+/** Only a locally rejected completed model response may be regenerated within the step budget. Never replay uncertain inference or writes. */
 public final class BpmnDispatchPolicy {
     public static final int MAX_ATTEMPTS=3;
     private static final Set<String> READ_ONLY=Set.of("kaneo.story.read","git.pr.await");
     private BpmnDispatchPolicy(){}
     public static boolean readOnly(String operation){return READ_ONLY.contains(operation);}
     public static boolean retry(String operation,int attempt,RuntimeException failure){
-        if(attempt==1&&Set.of("agent.rework","agent.integrate","collective.integrate").contains(operation)
+        if(attempt==1&&correctable(operation,failure))return true;
+        return readOnly(operation)&&attempt<MAX_ATTEMPTS&&failure instanceof ApiError e
+            &&Set.of(429,502,503,504).contains(e.status().value());
+    }
+    static boolean correctable(String operation,RuntimeException failure){
+        if(Set.of("agent.rework","agent.integrate","collective.integrate").contains(operation)
             &&failure instanceof ApiError rejected&&rejected.status().value()==400
             &&!BpmnAgentPatch.correction(rejected.code()).isEmpty())return true;
-        if(attempt==1&&Set.of("collective.review","collective.integrate").contains(operation)
+        if(Set.of("collective.review","collective.integrate").contains(operation)
             &&failure instanceof ApiError e&&e.status().value()==400
             &&(e.code().startsWith("bpmn-collective-reply-")||"bpmn-collective-resolution-unproven".equals(e.code()))
             &&!BpmnCollectiveReview.correction(e.code()).isEmpty())return true;
-        return readOnly(operation)&&attempt<MAX_ATTEMPTS&&failure instanceof ApiError e
-            &&Set.of(429,502,503,504).contains(e.status().value());
+        return false;
     }
     public static int delaySeconds(int attempt){return Math.min(60,5*(1<<Math.min(3,Math.max(0,attempt-1))));}
     public static String failureCode(RuntimeException failure){

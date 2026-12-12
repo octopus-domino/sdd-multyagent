@@ -1,4 +1,5 @@
 import {decisionModel,decisionFeedback,failureMessage,readableAnswer,nextTurn,type Issue} from "./decision-model";
+import {consolidate,difference,type Resolution} from "./decision-consolidation";
 import {parseArtifact} from "./artifact-document";
 import "./decisions.css";
 import {useEffect,useState} from "react";
@@ -153,7 +154,7 @@ export function AgentExchange({work,onFocus}:{work:R.Work[];onFocus:(id:string)=
 }
 
 
-type Resolution={id:string;status:string;rationale:string};
+
 const resolutionLabels:Record<string,string>={APPLIED:"Правка внесена",REJECTED:"Возражение владельца",OPEN:"Открытый вопрос"};
 export function CollectiveResults({work,raw,type,policy,disabled,onReturn,onDiscuss,revision}:{
  work:R.Work[];raw:string;type:string;policy:string;disabled:boolean;onReturn?:(feedback:string)=>void;onDiscuss?:(q:string)=>void;revision?:number
@@ -178,21 +179,33 @@ export function CollectiveResults({work,raw,type,policy,disabled,onReturn,onDisc
   </div>
   {groups.map(({key,target,items},index)=>{
    const title=doc?.nodes.find(n=>n.id===target)?.title??(target==="DOCUMENT"?"Документ целиком":target);
-   const ownerOptions=items.flatMap(item=>{
-    const prior=meta?.issues?.find(i=>i.id===item.id&&i.sourceTaskId===item.sourceTaskId);
-    const answer=prior&&resolutions.find(a=>a.id===prior.id&&a.status==="OPEN");
-    return answer?[answer.rationale]:[];
-   });
-   const options=[...new Set([...ownerOptions,...items.map(i=>i.recommendation)])];
+   const proposals=consolidate(items,meta?.issues??[],resolutions,policy.split(";")[0]);
+   const options=proposals.map(p=>p.text);
    const answer=answers[key];
+   const sources=proposals.flatMap(p=>p.sources);
+   const observations=[...new Set(items.map(i=>i.observation))];
    return <article className="decision-card" key={key}>
     <small>Вопрос {index+1} из {groups.length} · {target}</small><h3>{title}</h3>
-    {[...new Set(items.map(i=>i.observation))].map(text=><p key={text}>{text}</p>)}
-    {options.map(option=><div className="choice" key={option}><span><strong>{ownerOptions.includes(option)?owner:[...new Set(items.filter(i=>i.recommendation===option).map(i=>roles[i.from]??i.from))].join(", ")}</strong><br/>{option}</span>
-     {onReturn&&<button type="button" disabled={disabled} aria-pressed={answer===option} onClick={()=>choose(key,option)}>{answer===option?"Предложение выбрано":"Принять предложение"}</button>}</div>)}
+    <p>{observations[0]}</p>
+    {items.some(item=>item.severity==="BLOCKER")&&<strong className="pending-count">Есть препятствие для приёмки</strong>}
+    {proposals.length>1&&<p className="muted">Различающихся предложений — {proposals.length}. Выберите одно или сформулируйте своё решение.</p>}
+    {proposals.map(({text,points,sources:authors},i)=>{const diff=difference(options,i);return <div className="choice" key={text}>
+     <div className="proposal">
+      <strong>{proposals.length===1?"Предложение команды":"Вариант "+(i+1)}</strong>
+      {points.length?<ol>{points.map(point=><li key={point}>{point}</li>)}</ol>:<p>{diff.start} {diff.change&&<mark>{diff.change}</mark>} {diff.end}</p>}
+      <small>Авторы формулировок — {[...new Set(authors.map(a=>roles[a.role]??a.role))].join(", ")}</small>
+     </div>
+     {onReturn&&<button type="button" disabled={disabled} aria-pressed={answer===text} onClick={()=>choose(key,text)}>{answer===text?"Выбрано":proposals.length===1?"Принять предложение":"Выбрать вариант "+(i+1)}</button>}
+    </div>})}
+    <details className="decision-sources"><summary>Исходные формулировки ({sources.length}) и замечания</summary>
+     {sources.map(({role,text,issue,owner},i)=><article key={i}>
+      <strong>{roles[role]??role} · {issue.id}</strong>
+      {!owner&&<p>{issue.observation}</p>}<p>{text}</p>
+     </article>)}
+    </details>
     {onReturn&&<><div className="actions">
      <button type="button" disabled={disabled} onClick={()=>choose(key,answer&&!options.includes(answer)?answer:"")}>Указать своё решение</button>
-     {onDiscuss&&<button type="button" disabled={disabled} onClick={()=>onDiscuss([target,items[0].observation,answer||options[0]].join("\n").slice(0,1500))}>Обсудить с командой</button>}
+     {onDiscuss&&<button type="button" disabled={disabled} onClick={()=>onDiscuss([target,items[0].observation,...(answer?[answer]:options)].join("\n").slice(0,1500))}>Обсудить с командой</button>}
     </div>
     {answer!==undefined&&!options.includes(answer)&&<label>Ваше решение<textarea rows={3} disabled={disabled} maxLength={6000} value={answer} onChange={e=>choose(key,e.target.value)}/></label>}</>}
    </article>;

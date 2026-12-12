@@ -103,10 +103,14 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const oldRaw=typeof lastPatch?.inputs.previousRevision==="string"?lastPatch.inputs.previousRevision:typeof lastPatch?.inputs.artifact==="string"?lastPatch.inputs.artifact:undefined;
     const planRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="approval.plan"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const planMeta=planRow?.result._sdd as Record<string,unknown>|undefined;
-    const rejected=w.kind==="AGENT"&&patchRejected(w.failureCode);
+    const status=active.agentStatus?.[w.taskId];
+    const limit=status?.maxAttempts??3;
+    const rejected=w.kind==="AGENT"&&(status?.status==="RESPONSE_REJECTED"||patchRejected(w.failureCode));
+    const retryAllowed=status?.canRetry??((w.attempts??0)<limit);
+    const labels:Record<string,string>={CORRECTION_PENDING:"Ожидает повтора",RETRY_EXHAUSTED:"Лимит исчерпан",HUMAN_REQUIRED:"Нужно решение человека",RESPONSE_REJECTED:"Ответ отклонён"};
     const legacyContract=w.kind==="AGENT"&&w.failureCode==="bpmn-collective-contract";
-    const collective=w.operation.startsWith("collective.");
-    return <article className="runtime-work" key={w.taskId} id={"work-"+w.taskId}><div className="panel-heading"><strong>{workLabel(step,w)}</strong><small>{legacyContract?"Проверка остановлена":rejected&&w.state==="UNKNOWN"?"Ответ отклонён":states[w.state]??w.state}</small></div>
+
+    return <article className="runtime-work" key={w.taskId} id={"work-"+w.taskId}><div className="panel-heading"><strong>{workLabel(step,w)}</strong><small>{labels[status?.status??""]??(legacyContract?"Проверка остановлена":states[w.state]??w.state)}</small></div>
   <small>{actorLabel(step,w)}</small>
   {inlineReview&&receipt&&receipt.status!=="PASS"&&<section className="artifact-document"><h3>Замечания автоматической проверки</h3><p className="notice error">Редакция не прошла проверку: {receipt.status??"не подтверждено"}</p>{Array.isArray(receipt.checks)&&receipt.checks.filter(r=>["FAIL","ERROR","NOT_RUN"].includes(r.status??"")).map((r,i)=><div className="review-remark" key={i}><strong>{r.ruleId??"Проверка"}</strong><p>{r.message}</p><small>{r.location}</small></div>)}</section>}
   {teamReview&&w.state==="PENDING"&&(review||decide)&&<details><summary>Посмотреть обсуждение агентов</summary><TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/></details>}
@@ -136,7 +140,19 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id!==w.assignee&&<p className="muted">Войдите под назначенным исполнителем. Оператор не может подменить его решение.</p>}
   {w.state==="CLAIMED"&&edit&&<button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button>}
   {w.failureCode&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}. <code>{w.failureCode}</code></p>}
-  {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"?<><p className="notice error">{legacyContract?"Обработка этой попытки завершена. Можно повторить текущее задание без запуска новой истории.":rejected?"Предыдущий вызов завершён. Документ сохранён без изменений.":"Ответ модели не подтверждён. Перед повтором проверьте, что предыдущий вызов завершился."} Задачи Kaneo и остальные шаги не повторяются. {(w.attempts??0)>=3?"Лимит попыток исчерпан.":!edit?"Повтор доступен оператору.":""}</p>{edit&&active.automaticDispatch&&(w.attempts??0)<3&&<button disabled={busy} onClick={()=>{const reason=(legacyContract||rejected)?(window.confirm("Повторить задание по той же редакции? Попытка "+((w.attempts??0)+1)+" из 3. Будут использованы токены модели.")?"Повтор после ошибки проверки ответа":""):window.prompt("Подтвердите, что предыдущий модельный вызов завершился. Укажите причину нового вызова. Неподтверждённый ответ будет отброшен; возможен дополнительный расход токенов.");if(reason?.trim())void action(()=>R.retryAgent(connection,active.instance.id,w.taskId,w.inputSha256,reason.trim()));}}>{(legacyContract||rejected)&&collective?"Повторить с подсказкой":rejected?"Повторить подготовку правок":"Повторить только вызов цифрового двойника"}</button>}</>:<><p className="notice error">Продолжение заблокировано. Автоматического повтора записи нет; требуется сверка внешнего результата.</p>{edit&&active.instance.state==="ACTIVE"&&active.publication.profile.startsWith("PRODUCT_")&&<button disabled={busy} onClick={()=>void action(()=>R.reconcile(connection,active.instance.id,w.taskId,w.inputSha256))}>Сверить фактический результат (без записи)</button>}</>}</>}
+  {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"?<>
+   <p className="notice error">
+    {legacyContract?"Проверьте завершение прошлого вызова. Можно продолжить эту историю.":rejected?"Ответ отклонён. Документ сохранён без изменений.":"Перед повтором проверьте, что предыдущий вызов завершился."}
+    {" "}Задачи Kaneo и остальные шаги не повторяются. Использовано попыток — {w.attempts??0} из {limit}.
+    {!retryAllowed?" Повтор недоступен.":!edit?" Повтор доступен оператору.":""}
+   </p>
+   {edit&&active.automaticDispatch&&retryAllowed&&<button disabled={busy} onClick={()=>{
+    const attempt="Попытка "+((w.attempts??0)+1)+" из "+limit+". Будут использованы токены модели.";
+    const reason=rejected?(window.confirm("Повторить задание по той же редакции? "+attempt)?"Повтор после ошибки проверки ответа":""):
+     window.prompt("Подтвердите завершение прошлого вызова и укажите причину повтора. "+attempt);
+    if(reason?.trim())void action(()=>R.retryAgent(connection,active.instance.id,w.taskId,w.inputSha256,reason.trim()));
+   }}>{legacyContract||rejected?"Повторить с подсказкой":"Повторить только вызов цифрового двойника"}</button>}
+  </>:<><p className="notice error">Продолжение заблокировано. Автоматического повтора записи нет; требуется сверка внешнего результата.</p>{edit&&active.instance.state==="ACTIVE"&&active.publication.profile.startsWith("PRODUCT_")&&<button disabled={busy} onClick={()=>void action(()=>R.reconcile(connection,active.instance.id,w.taskId,w.inputSha256))}>Сверить фактический результат (без записи)</button>}</>}</>}
   </article>;})}
   <details><summary>Технические доказательства</summary><p>Экземпляр Flowable: <code>{active.instance.engineId}</code></p><p>Редакция: <code>{active.publication.sourceSha256}</code></p>{active.work.map(w=><p key={w.taskId}>{opName(w.operation)} · <code>{w.inputSha256}</code></p>)}</details>
  </>:<p className="muted">Выберите запуск для просмотра фактических заданий.</p>}</section></div>

@@ -49,9 +49,10 @@ public final class BpmnProductOperations {
     public static void validateSettings(Node node){
         Set<String> allowed=switch(node.operationKey()){
             case "knowledge.pin" -> SharedStoryContext.Policy.KEYS;
-            case "agent.execute","agent.rework","agent.review","agent.integrate"->Set.of("artifactType","profile","maxOutputTokens");
+            case "agent.execute","agent.review"->Set.of("artifactType","profile","maxOutputTokens");
+            case "agent.rework","agent.integrate"->Set.of("artifactType","profile","maxOutputTokens","maxAttempts","autoCorrections","retryTokens");
             case "review.plan"->Set.of("artifactType");
-            case "collective.review","collective.integrate"->Set.of("artifactType","collectivePolicy","maxOutputTokens");
+            case "collective.review","collective.integrate"->Set.of("artifactType","collectivePolicy","maxOutputTokens","maxAttempts","autoCorrections","retryTokens");
             case "collective.plan"->Set.of("artifactType","collectivePolicy");
             case "human.review","human.decide"->Set.of("artifactType","profile","approvalScope","collectivePolicy");
             case "approval.plan"->Set.of("artifactType","roleScopes","teamReview","collectivePolicy");
@@ -64,6 +65,7 @@ public final class BpmnProductOperations {
             default->Set.of();
         };
         if ("knowledge.pin".equals(node.operationKey())) SharedStoryContext.Policy.read(node.settings());
+        if(allowed.contains("maxAttempts"))BpmnAgentRetry.Policy.read(node.settings());
         if(!allowed.containsAll(node.settings().keySet()))throw new IllegalArgumentException("operation settings not admitted");
         if(Set.of("agent.review","agent.integrate","review.plan").contains(node.operationKey())&&
             (!"requirements".equals(node.settings().get("artifactType"))||

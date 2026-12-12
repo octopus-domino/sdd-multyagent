@@ -119,14 +119,14 @@ class SharedStoryContextTest {
             var data=mapper.readTree(request.at("/messages/1/content").asText());
             assertEquals(data.path("artifactType"),data.at("/sharedStory/stage"));
             assertEquals("qa-1",data.at("/verifyIds/0").asText());
+            assertFalse(data.path("opinionTemplate").has("artifactSha256"));
             return response;
         });
         var executor=new BpmnAgentExecutor(settings,roles,client,mapper);
         var check=new Issue("qa-1","first","qa","analyst","DOCUMENT","MAJOR","Missing","Fix");
         for(String type:BpmnProductOperations.artifactTypes()){
             String material=mapper.valueToTree(Map.of("stepId",type,"nodes",List.of(),"files",Map.of())).toString();
-            var opinion=mapper.valueToTree(Map.of("schemaVersion",BpmnCollectiveReview.OPINION,"role","qa",
-                "artifactType",type,"artifactSha256",Workflow.hash(material),"summary","Checked","findings",List.of(),
+            var opinion=mapper.valueToTree(Map.of("summary","Checked","findings",List.of(),
                 "checks",List.of(Map.of("id","qa-1","status","VERIFIED","reason","Checked the boundary case"))));
             when(response.body()).thenReturn(mapper.valueToTree(Map.of("choices",List.of(Map.of("finish_reason","stop",
                 "message",Map.of("content",opinion.toString()))))));
