@@ -82,6 +82,7 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
      return <article key={k}><b>{roles[k]??k} · v{c.version}</b>
       <small>При старте · {initial?<>v{initial.version}</>:"версия не записана"}</small>
       {role&&<p>{role.mission}</p>}
+      {k==="developer"&&practice?.roles.frontend&&<details><summary>Фронтенд-разработчик · v{practice.roles.frontend.version}</summary><p>{practice.roles.frontend.mission}</p></details>}
       <p>Специализация · {s?.focus[k]||"базовая"}</p>
       {model&&<small>Профиль {model.profile} · {model.revision}</small>}
       <small>Имя модели в настройках шлюза · {names.join(", ")||"не передано"}</small>

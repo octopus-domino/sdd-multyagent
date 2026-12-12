@@ -1,6 +1,7 @@
 package org.sdd.orchestrator.bpmn;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 import org.sdd.common.ApiError;
 
@@ -17,7 +18,9 @@ public final class PracticeCatalog {
         public Project{extras=List.copyOf(extras);roles=Map.copyOf(roles);skills=Map.copyOf(skills);}
         public Map<String,String> contracts(){
             var out=new TreeMap<String,String>();
-            roles.forEach((key,role)->out.put(key,role.contract(key)));
+            roles.forEach((key,role)->{
+                if(!key.equals("frontend"))out.put(key,role.contract(key));
+            });
             return out;
         }
         public List<String> select(String role,String type,String operation){
@@ -28,17 +31,51 @@ public final class PracticeCatalog {
                 selected.add(type);
             }
             if(!"produce".equals(operation))selected.add(operation);
-            selected.addAll(extras);
+            for(String key:extras){
+                var extra=skills.get(key);
+                if(!extra.role().equals("*")&&!extra.role().equals(role))continue;
+                if(key.startsWith("project-")&&!key.equals("project-"+role+"-"+type))continue;
+                if((key.equals("frontend")||key.equals("accessibility"))&&!UI_STAGES.contains(type))continue;
+                selected.add(key);
+            }
             return List.copyOf(selected);
         }
         String instructions(List<String> selected){
             var out=new StringBuilder();
             for(String key:selected){
+                if(key.startsWith("project-"))continue;
+                if(key.equals("frontend")){
+                    out.append("\n").append(roles.get(key).contract(key));
+                    continue;
+                }
                 Skill skill=skills.get(key);
                 out.append("\n").append(key).append(" v").append(skill.version()).append(" — ").append(skill.instruction());
             }
             return out.toString();
         }
+    }
+    private static final Set<String> UI_STAGES=Set.of("requirements","implementation-plan","architecture",
+        "architecture-model","api","test-plan","automated-tests","code","quality-review","developer-review",
+        "architecture-review","pr-review","release-review");
+    static String uiContext(String type,boolean enabled,JsonNode data){
+        if(!UI_STAGES.contains(type))return "";
+        boolean explicit=false;
+        for(String key:List.of("artifact","previousArtifact","acceptedDependencies")){
+            var node=data.path(key);
+            if(node.findValuesAsText("id").stream().anyMatch(id->id.equals("REQ_UI")||id.equals("AC_UI"))){
+                explicit=true;break;
+            }
+        }
+        if(!enabled&&!explicit)return "";
+        String common="\nСохрани требования к UI и принятую этапность. Не выноси повторно решённый вопрос без нового противоречия и ссылки на него. "
+            +"Стенд принимает только Java. Ограничение форматов относится к поставке, не отменяет UI. Макет и API не доказывают готовность UI.";
+        return common+switch(type){
+            case "implementation-plan" -> " Выдели работу фронтенд-разработчика, зависимости от API и проверку в браузере на согласованном этапе.";
+            case "requirements" -> " Бери объём из истории и решений человека. Опиши ввод, результат и ошибки. Профиль сам по себе не задаёт объём.";
+            case "architecture","architecture-model","api" -> " Проверь границу клиента и сервера, состояния экрана и обработку ошибок API.";
+            case "test-plan","automated-tests","quality-review" -> " Свяжи критерии с проверками в браузере. Отмечай непроверенные сценарии отдельно от дефектов.";
+            default -> " Для приёмки UI нужны результаты проверки в браузере. Не заявляй о проверке без свидетельств.";
+        };
     }
     private static <T> Map<String,T> read(String resource,Class<T> type){
         var mapper=new ObjectMapper();
@@ -53,10 +90,30 @@ public final class PracticeCatalog {
             throw ApiError.invalid("bpmn-project-skills");
         var selected=new TreeMap<String,Skill>();
         SKILLS.forEach((key,s)->{if(!s.optional()||extras.contains(key))selected.put(key,s);});
-        return new Project(purpose,technology,extras,ROLES,selected);
+        var roles=new TreeMap<>(ROLES);
+        if(!extras.contains("frontend"))roles.remove("frontend");
+        return new Project(purpose,technology,extras,roles,selected);
+    }
+    // Project checks are scoped data, never inserted into trusted system instructions.
+    static Project extend(Project base,JsonNode checks){
+        if(checks.isMissingNode())return base;
+        if(!checks.isArray()||checks.size()>16)throw ApiError.invalid("bpmn-project-skills");
+        var skills=new TreeMap<>(base.skills());
+        var extras=new ArrayList<>(base.extras());
+        for(var item:checks){
+            String role=item.path("role").asText(),stage=item.path("stage").asText();
+            String text=item.path("instruction").asText().strip();
+            String id="project-"+role+"-"+stage;
+            if(item.size()!=3||!item.path("instruction").isTextual()||text.isBlank()||text.length()>500||
+                !base.contracts().containsKey(role)||!BpmnProductOperations.artifactTypes().contains(stage)||
+                skills.containsKey(id))throw ApiError.invalid("bpmn-project-skills");
+            skills.put(id,new Skill("1.0",role,text,true));
+            extras.add(id);
+        }
+        return new Project(base.purpose(),base.technology(),extras,base.roles(),skills);
     }
     static Project calculator(){
-        return bind("Калькулятор. Уточнить операции, отрицательные и дробные значения, точность, округление, деление на ноль и требования к UI. API — NEW.",
-            "Java 21, Maven, Spring Boot, REST, OpenAPI 3.0.3, JUnit 5. Для десятичной арифметики рассмотреть BigDecimal.",List.of("boundaries"));
+        return bind("Калькулятор. Уточнить операции, отрицательные и дробные значения, точность, округление, деление на ноль и реализовать веб-интерфейс по утверждённым критериям. API — NEW.",
+            "Java 21, Maven, Spring Boot, REST, OpenAPI 3.0.3, JUnit 5. Для десятичной арифметики рассмотреть BigDecimal.",List.of("boundaries","frontend","accessibility"));
     }
 }

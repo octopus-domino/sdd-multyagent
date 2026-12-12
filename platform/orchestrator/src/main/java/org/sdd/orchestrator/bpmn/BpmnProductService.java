@@ -46,12 +46,15 @@ public final class BpmnProductService {
     private final OrchestratorSettings settings;
     private final LocalJsonClient client;
     private final String gitToken,kaneoToken,buildPom;
+    private final IntegrationChecks integrations;
+    IntegrationChecks integrations(){return integrations;}
     @org.springframework.beans.factory.annotation.Autowired
     public BpmnProductService(OrchestratorSettings settings,Access.Settings access,LocalJsonClient client,ObjectMapper mapper,KaneoStoryProvider story,
         @Value("${sdd.bpmn.product.config:}") String raw,@Value("${sdd.bpmn.product.kaneo-write-token:}") String kaneoToken,
         @Value("${sdd.bpmn.product.github-token:}") String gitToken,@Value("${sdd.bpmn.product.sandbox-token:}") String sandboxToken){
         this.mapper=mapper;this.story=story;
         this.client=client;this.settings=settings;this.gitToken=gitToken;this.kaneoToken=kaneoToken;
+        integrations=new IntegrationChecks(settings,client,mapper,gitToken,kaneoToken);
         try{
             config=mapper.readValue(raw,Config.class);
             if(!"demo".equals(config.scope())||!settings.scope().equals(config.scope())||!"calculator".equals(config.service())||
@@ -115,7 +118,7 @@ public final class BpmnProductService {
         if(repository.equalsIgnoreCase(base.repository())&&branch.equals(base.baseBranch())&&reviewers.equals(base.reviewers()))
             return base;
         var probe=new BpmnGitHubExecutor.Config(repository,1,branch,"0".repeat(40),reviewers,BpmnGitHubExecutor.Acceptance.REVIEW);
-        return new BpmnGitHubExecutor(probe,gitToken,mapper,buildPom).resolveBase();
+        return new BpmnGitHubExecutor(probe,integrations.github(repository),mapper,buildPom).resolveBase();
     }
     void verifyTarget(){
         tracker.verifyBoard(team());
@@ -148,7 +151,10 @@ public final class BpmnProductService {
                                java.util.function.Consumer<RunPassport.Meter> meter){
         activation=memory;
         mapper=base.mapper;story=base.story;client=base.client;settings=base.settings;
-        gitToken=base.gitToken;kaneoToken=base.kaneoToken;buildPom=base.buildPom;
+        integrations=base.integrations;
+        gitToken=integrations.github(p.github().repository());
+        kaneoToken=integrations.kaneo(p.kaneo().projectId());
+        buildPom=base.buildPom;
         admissionDigest=base.admissionDigest;verifier=base.verifier;sandbox=base.sandbox;evidence=base.evidence;
         var root=base.config;
         if(!base.team().equals(p.kaneo().teamId()))throw ApiError.invalid("bpmn-team-forbidden");
@@ -175,7 +181,7 @@ public final class BpmnProductService {
                 "reviewer",config.humans().get(role.role())));
         }
         return Map.of("teamId",config.teamId(),"executionProfile",profile(),"roles",List.copyOf(rows),
-            "teamContract",roleRegistry.teamContract(),"teamContractSha256",Workflow.hash(roleRegistry.teamContract()));
+            "projectRoles",PracticeCatalog.ROLES,"teamContract",roleRegistry.teamContract(),"teamContractSha256",Workflow.hash(roleRegistry.teamContract()));
     }
     public String team(){return config.teamId();}
     public String scope(){return config.scope();}
@@ -380,12 +386,28 @@ public final class BpmnProductService {
     }
     public Result dispatch(Context x){return execute(x,false);}
     /** Only independent readback or side-effect-free computation; never issues a second mutation. */
+    private Map<String,String> stage(UUID id,List<Work> history,String type,String material){
+        var completed=new TreeMap<String,String>();
+        var acceptedByType=evidence.accepted(history);
+        for(var w:history){
+            if(!"COMPLETE".equals(w.state()))continue;
+            if("kaneo.task.publish".equals(w.operation())||"kaneo.task.completePr".equals(w.operation())){
+                var prior=evidence.meta(w);
+                String key=prior.path("artifactType").asText();
+                var accepted=acceptedByType.get(key);
+                if(accepted!=null&&accepted.sha256().equals(prior.path("artifactSha256").asText()))completed.put(key,accepted.content());
+            }
+        }
+        completed.put(type,material);
+        var doc=StageDocument.create(mapper,id,config.service(),type,completed);
+        return git.publishDocument(id,doc);
+    }
     Map<String,String> publishCompleted(UUID id,List<Work> history,BpmnArtifactJournal.Revision revision){
         var accepted=evidence.accepted(history).get(revision.type());
         if(accepted==null||!accepted.sourceTaskId().equals(revision.sourceTaskId())||
             !accepted.sha256().equals(revision.sha256()))throw blocked();
         evidence.requireAccepted(history,revision.type(),accepted.content());
-        return git.publishDocument(id,revision.type(),accepted.content());
+        return stage(id,history,revision.type(),accepted.content());
     }
     public Result reconcile(Context x){return execute(x,true);}
     /** Use only a fixed server hint from the same work order, never the rejected answer or the operator comment. */
@@ -669,7 +691,7 @@ public final class BpmnProductService {
                 String revision=reconcile?tracker.reconcilePublish(x.run(),x.operation(),value(in,"taskId"),material,Workflow.hash(material)):tracker.publish(x.run(),x.operation(),value(in,"taskId"),material,Workflow.hash(material));
                 // Reconciliation first confirms Kaneo, then checks the immutable Git paths before writing.
                 var receipt=new LinkedHashMap<String,Object>(artifactMeta(type,material,""));
-                receipt.put("gitDocument",git.publishDocument(x.run(),type,material));
+                receipt.put("gitDocument",stage(x.run(),history,type,material));
                 return result(Map.of("taskRevision",revision,"resultRef",material),receipt);
             }
             case "kaneo.task.rework":{
@@ -743,7 +765,7 @@ public final class BpmnProductService {
                 String rev=reconcile?tracker.reconcilePublish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted)):tracker.publish(x.run(),x.operation(),value(in,"taskId"),accepted,Workflow.hash(accepted));
                 var code=evidence.accepted(history).get("code");if(code==null)throw blocked();
                 return result(Map.of("taskRevision",rev,"resultRef",accepted),Map.of("commitSha",sha,"artifactType","code","artifactSha256",code.sha256(),
-                    "gitDocument",git.publishDocument(x.run(),"code",code.content())));
+                    "gitDocument",stage(x.run(),history,"code",code.content())));
             }
             case "product.ready":{
                 evidence.completeProduct(history);

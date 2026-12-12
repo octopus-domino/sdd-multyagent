@@ -40,3 +40,12 @@ test("editing role assignments and instructions cannot mutate a saved revision",
   assert.equal(settings.focus.analyst, "Cases");
   assert.equal(settings.kaneo.assignees.analyst, "user");
 });
+test("project checks survive editing separately from the optional skill catalog", () => {
+  const skill={role:"qa",version:"1.0",instruction:"Граница",optional:true};
+  const form=formOf({...settings,practice:{purpose:"Orders",technology:"Java",roles:{},
+    extras:["frontend","project-qa-test-plan"],skills:{"project-qa-test-plan":skill}}});
+  assert.deepEqual(form.extras,["frontend"]);
+  assert.deepEqual(form.checks,[{role:"qa",stage:"test-plan",instruction:"Граница"}]);
+  form.checks[0].instruction="Другое";
+  assert.equal(skill.instruction,"Граница");
+});

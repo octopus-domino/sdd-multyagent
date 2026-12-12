@@ -278,6 +278,28 @@ public class BpmnProcessRuntime {
         actor.require("projects:manage");
         if(!productTeam(actor,team))throw new ApiError(HttpStatus.FORBIDDEN,"bpmn-team-forbidden");
     }
+    Map<String,Object> integration(Access.Identity actor,String team,String kind,UUID project,int version,UUID run,
+                                   String credential,String expected){
+        requireProjects(actor,team);
+        if("postgres".equals(kind)){
+            String server=scoped(actor,team,()->jdbc.queryForObject("SELECT current_setting('server_version')",String.class));
+            return Map.of("ok",true,"version",server,"checkedAt",java.time.Instant.now().toString());
+        }
+        // Never hold a connection during remote checks. Targets are selected only from server-owned settings.
+        var target=scoped(actor,team,()->{
+            if(run!=null){
+                var row=instance(actor.scope(),team,run);
+                if(!productProfile(actor,team,bound(actor.scope(),team,row.publicationId()).publication()))throw conflict();
+                var receipt=projects.receipt(actor.scope(),team,run);
+                if(receipt!=null){
+                    if(!product.matches(team,receipt.snapshot().profile()))throw conflict();
+                    return receipt.snapshot().settings();
+                }
+            }
+            return project==null?projects.defaults(null):projects.current(project,version).settings();
+        });
+        return product.integrations().check(kind,target,credential,expected);
+    }
     Map<String,Object> catalog(Access.Identity actor,String team){
         requireProjects(actor,team);
         return scoped(actor,team,()->Map.of("defaults",projects.newDefaults(null),"skills",PracticeCatalog.SKILLS,"profile",product.profile(),

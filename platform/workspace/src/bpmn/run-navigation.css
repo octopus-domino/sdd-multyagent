@@ -66,3 +66,12 @@
  .task-card .review-toolbar{position:static}
 }
 .run-docs [role=alert]{grid-column:1/-1}
+.run-space .route-stage-list{padding:14px 18px}
+.route-stage-list summary progress{width:min(180px,30%);accent-color:#147065;margin:0 12px;vertical-align:middle}
+.route-stage-list summary span{display:inline-block;margin-right:10px;color:#245d9c}
+.route-stage-list .route-stage-grid{grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));margin-bottom:0}
+.route-stage-list .route-stage{font-size:13px;gap:3px;grid-template-rows:1fr auto auto}
+.route-stage-list .route-stage.accepted span{color:#176442}
+.route-stage-list .route-stage.active span{color:#194f92}
+.route-stage-list .route-stage.blocked span{color:#92362b}
+@media(max-width:600px){.route-stage-list .route-stage-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-height:240px;overflow:auto}}

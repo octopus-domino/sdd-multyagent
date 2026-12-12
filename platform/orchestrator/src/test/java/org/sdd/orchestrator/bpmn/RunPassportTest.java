@@ -45,13 +45,14 @@ class RunPassportTest {
     }
     @Test void rolesSkillsAndBusinessScopeAreIndependent()throws Exception{
         var p=PracticeCatalog.calculator();
-        assertEquals(8,p.roles().size());
+        assertEquals(9,p.roles().size());
+        assertEquals(8,p.contracts().size());
         var types=new HashSet<String>();
-        p.roles().forEach((key,role)->role.outputs().forEach(type->{
+        p.contracts().keySet().forEach(key->p.roles().get(key).outputs().forEach(type->{
             assertTrue(types.add(type));
             assertEquals(type,p.select(key,type,"produce").getFirst());
-            assertEquals(List.of("review","boundaries"),p.select(key,type,"review"));
-            assertFalse(role.mission().contains("CALC"));
+            assertTrue(p.select(key,type,"review").containsAll(List.of("review","boundaries")));
+            assertFalse(p.roles().get(key).mission().contains("CALC"));
         }));
         assertEquals(BpmnProductOperations.artifactTypes(),types);
         assertThrows(ApiError.class,()->p.select("qa","code","produce"));
@@ -60,6 +61,29 @@ class RunPassportTest {
         assertEquals(p.contracts(),orders.contracts());
         assertEquals(List.of("requirements","integration"),orders.select("analyst","requirements","integration"));
         assertEquals(orders,json.readValue(json.writeValueAsString(orders),PracticeCatalog.Project.class));
+    }
+    @Test void targetedPracticeIsFrozenAndScoped()throws Exception{
+        var base=PracticeCatalog.calculator();
+        assertTrue(base.instructions(base.select("developer","code","produce")).contains("фокус"));
+        assertEquals(List.of("review","boundaries"),base.select("architect","requirements","review"));
+        assertTrue(base.select("qa","requirements","review").contains("accessibility"));
+        var check=json.readTree("""
+            [{"role":"qa","stage":"requirements","instruction":"Только для проекта"}]
+            """);
+        var p=PracticeCatalog.extend(base,check);
+        var ids=p.select("qa","requirements","review");
+        assertTrue(ids.contains("project-qa-requirements"));
+        assertFalse(p.instructions(ids).contains("Только для проекта"));
+        assertFalse(p.select("qa","test-plan","produce").contains("project-qa-requirements"));
+        assertFalse(p.select("analyst","requirements","produce").contains("project-qa-requirements"));
+        assertThrows(ApiError.class,()->PracticeCatalog.extend(p,check));
+        assertEquals(p,json.readValue(json.writeValueAsString(p),PracticeCatalog.Project.class));
+        var data=json.readTree("""
+            {"acceptedDependencies":[{"nodes":[{"id":"REQ_UI"}]}]}
+            """);
+        assertTrue(PracticeCatalog.uiContext("implementation-plan",false,data).contains("фронтенд"));
+        assertEquals("",PracticeCatalog.uiContext("requirements",false,json.createObjectNode()));
+        assertEquals("",PracticeCatalog.uiContext("deployment",true,data));
     }
     @Test void countersAndKnowledgeNeverExposeDocumentBodies(){
         var body=json.createObjectNode().put("id",UUID.randomUUID().toString());

@@ -58,6 +58,15 @@ public final class BpmnGitHubExecutor {
         };
         return "bpmn-git-api-"+step+"-"+reason;
     }
+    static String forbiddenReason(ObjectMapper mapper,byte[] response){
+        if(response.length<8192)try{
+            String reason=mapper.readTree(response).path("message").asText("");
+            if(reason.startsWith("Resource not accessible by personal access token")||
+                reason.startsWith("Resource not accessible by integration"))return "permission";
+            if(reason.toLowerCase(Locale.ROOT).contains("rate limit"))return "limit";
+        }catch(java.io.IOException|RuntimeException ignored){ /* Never expose the upstream error. */ }
+        return "403";
+    }
     JsonNode request(String method,String path,JsonNode body,boolean optional404){
         if(!path.isEmpty()&&!path.startsWith("/")||(path.contains("..")&&!path.matches("/compare/[a-f0-9]{40}[.]{3}[a-f0-9]{40}"))||path.contains("#")||path.contains("\\"))throw ApiError.invalid("bpmn-git-path");
         try{
@@ -73,7 +82,7 @@ public final class BpmnGitHubExecutor {
                 if(status<200||status>=300){
                     boolean limited=status==429||status==403&&("0".equals(response.headers().firstValue("X-RateLimit-Remaining").orElse(""))
                         ||response.headers().firstValue("Retry-After").isPresent());
-                    throw ApiError.unavailable(gitFailure(method,path,limited?"limit":Integer.toString(status)));
+                    throw ApiError.unavailable(gitFailure(method,path,limited?"limit":status==403?forbiddenReason(mapper,raw):Integer.toString(status)));
                 }
                 if(raw.length>2097152)throw ApiError.unavailable(gitFailure(method,path,"large"));
                 JsonNode result=mapper.readTree(raw);if(result==null)throw ApiError.unavailable("bpmn-git-response");return result;
@@ -114,8 +123,7 @@ public final class BpmnGitHubExecutor {
         return hash(value.path("object"));
     }
     /** Separate from the implementation ref, which must stay pinned for sandbox and PR checks. */
-    Map<String,String> publishDocument(UUID run,String type,String material){
-        var doc=StageDocument.create(mapper,type,material);
+    Map<String,String> publishDocument(UUID run,StageDocument doc){
         verifyRepository();
         verifyDedicatedBase();
         String branch="sdd-docs/"+run,head=ref(branch,true);
@@ -126,23 +134,29 @@ public final class BpmnGitHubExecutor {
             if(!config.baseSha().equals(comparison.path("merge_base_commit").path("sha").asText()))
                 throw ApiError.invalid("bpmn-document-base");
         }
-        if(head==null||!doc.present(current)){
+        var old=StageDocument.existing(current);
+        String signature=doc.signature();
+        if(!signature.equals(StageDocument.signature(old))){
+            // Do not overwrite foreign changes or regress a newer completed stage during a stale retry.
+            if(!old.isEmpty()&&(!doc.files().keySet().containsAll(old.keySet())||
+                !get("/git/commits/"+parent).path("message").asText().strip().endsWith("OpenSpec "+run+" "+StageDocument.signature(old))))
+                throw ApiError.invalid("bpmn-document-conflict");
             if(current.path("tree").size()>495)throw ApiError.invalid("bpmn-git-tree-incomplete");
             var change=mapper.createObjectNode().put("base_tree",hash(current));
             var entries=change.putArray("tree");
-            doc.files().forEach((path,content)->entries.addObject().put("path",path)
-                .put("mode","100644").put("type","blob").put("content",content));
-            var commit=mapper.createObjectNode().put("message","Approved "+type+" · "+run+" · "+doc.digest())
+            doc.files().forEach((path,content)->{if(!StageDocument.blob(content).equals(old.get(path)))entries.addObject().put("path",path)
+                .put("mode","100644").put("type","blob").put("content",content);});
+            var commit=mapper.createObjectNode().put("message","Approved "+doc.type()+" · "+doc.digest()+"\n\nOpenSpec "+run+" "+signature)
                 .put("tree",hash(post("/git/trees",change)));
             commit.putArray("parents").add(parent);
             String next=hash(post("/git/commits",commit));
             if(head==null)post("/git/refs",mapper.createObjectNode().put("ref","refs/heads/"+branch).put("sha",next));
             else request("PATCH","/git/refs/heads/"+branch,mapper.createObjectNode().put("sha",next).put("force",false),false);
-            if(!next.equals(ref(branch,false))||!doc.present(tree(next)))throw ApiError.unavailable("bpmn-git-ref-readback");
+            if(!next.equals(ref(branch,false))||!signature.equals(StageDocument.signature(StageDocument.existing(tree(next)))))throw ApiError.unavailable("bpmn-git-ref-readback");
             head=next;
         }
         return Map.of("branch",branch,"commitSha",head,"sha256",doc.digest(),
-            "url","https://github.com/"+config.repository()+"/blob/"+head+"/"+doc.path()+"/README.md");
+            "url","https://github.com/"+config.repository()+"/blob/"+head+"/"+doc.path());
     }
     public Checkout checkout(UUID run,String requestedBase){
         verifyRepository();

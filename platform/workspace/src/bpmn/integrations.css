@@ -1,0 +1,15 @@
+.integrations{max-width:1000px;margin:auto}
+.integrations h1{margin-top:16px}
+.integration-board{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:12px 0}
+.integration-bar,.integration-board article>header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.integration-bar label{flex:1;min-width:min(100%,240px)}
+.integration-bar p,.integration-board h3{margin:0}
+.integration-board article.panel{padding:18px;margin:0;overflow-wrap:anywhere}
+.integration-board article>header span,.integration-board .actions strong,.integration-bar p{color:#516776;font-size:13px}
+.integration-board p{font-size:14px;margin:10px 0}
+.integration-board .actions .good{color:#12654f}
+.integration-board .bad,.integration-board .actions .bad{color:#a0392c}
+.integration-access{margin-top:10px;border-top:1px solid #dfe7ed;padding-top:12px}
+.integration-access b{color:#223f56}
+.integration-access form{margin-top:12px;background:#f4f8fa;border-radius:10px;padding:14px}
+.integration-access a{color:#125f78}
