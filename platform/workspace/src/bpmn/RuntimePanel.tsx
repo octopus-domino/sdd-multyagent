@@ -121,6 +121,17 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  <div hidden={section!=="documents"} className="run-docs">
   {!active.artifacts?.length&&<p className="panel">Документы появятся после подготовки первой редакции.</p>}
  <RunDocuments key={active.instance.id+"-docs"} detail={active} connection={connection} editable={edit}/>
+  {active.work.filter(w=>w.operation==="sandbox.test"&&w.state==="COMPLETE").slice(-1).map(w=>{
+    const report=w.result._sdd as Record<string,unknown>|undefined;
+    if(!report?.browserSuite)return null;
+    const passed=w.result.verdict==="PASS"&&Array.isArray(report.verifiedWidths)&&Array.isArray(report.verifiedCases);
+    return <article className="panel" key={w.taskId}>
+      <h3>Проверка интерфейса · Chromium</h3>
+      {passed?<><p>Все сценарии пройдены на ширине {(report.verifiedWidths as number[]).join(" и ")} пикселей.</p>
+        <p>{(report.verifiedCases as string[]).join(", ")}</p></>:<p>Проверка сборки и интерфейса не подтверждена. Проверьте результат Sandbox.</p>}
+      <small>Коммит {String(report.commitSha).slice(0,12)} · квитанция {String(w.result.receipt)}</small>
+    </article>;
+  })}
   <details><summary>Снимок OpenSpec для разработки</summary>
    {active.publication.profile.startsWith("PRODUCT_")&&<section className="panel openspec-panel"><div className="panel-heading"><div><span className="eyebrow">OpenSpec · спецификация изменения</span><h3>Согласованная спецификация продукта</h3></div></div>{(()=>{const checkout=active.work.find(w=>w.operation==="git.checkout"&&w.state==="COMPLETE");const meta=checkout?.result._sdd as Record<string,unknown>|undefined;return typeof meta?.openSpecPath==="string"&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/tree\/[a-f0-9]{40}\/openspec\/changes\/calc-[a-f0-9-]+\/$/.test(meta.openSpecPath)?<><p>Проектирование принято; OpenSpec сохранён в точном коммите до разработки.</p><a href={meta.openSpecPath} target="_blank" rel="noreferrer">Открыть proposal, spec, design и tasks в GitHub ↗</a>{typeof meta.openSpecValidation==="object"&&meta.openSpecValidation!==null&&<p className="tiny">Структурная проверка: {String((meta.openSpecValidation as Record<string,unknown>).status)} · официальный OpenSpec {String((meta.openSpecValidation as Record<string,unknown>).version)}</p>}<p className="tiny muted">Активное изменение. Архивирование не выполняется до отдельного подтверждения выпуска.</p></>:<p className="muted">OpenSpec обновляется после каждого завершённого этапа. Перед разработкой проверенный комплект будет закреплён в ветке кода.</p>;})()}</section>}
   </details>

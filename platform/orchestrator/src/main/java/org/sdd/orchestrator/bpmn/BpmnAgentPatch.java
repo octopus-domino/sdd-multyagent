@@ -81,6 +81,7 @@ public final class BpmnAgentPatch {
             !delta.path("fields").isObject()||!delta.path("nodes").isArray()||!delta.path("files").isObject())throw reject("format");
         if(!scope.baseSha256().equals(delta.path("baseSha256").asText()))throw reject("hash");
         var next=(ObjectNode)base.deepCopy();
+        ModelResponseProcessor.repairLength(delta,locks);
         var oldNodes=nodes(base);var nextNodes=nodes(next);
         var allowed=writable(base,scope,type);
         Set<String> changed=new TreeSet<>();

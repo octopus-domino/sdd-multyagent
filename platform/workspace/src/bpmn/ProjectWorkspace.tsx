@@ -343,7 +343,7 @@ function Editor({
           }}/> Фронтенд-разработчик · специализация разработчика</label>
           <details><summary>Паспорт фронтенд-разработчика</summary>
             <p>{data.defaults.practice?.roles.frontend?.mission}</p>
-            <p>Использует модель и согласующего разработчика. Включение профиля не разрешает публикацию HTML, CSS и JavaScript на Java-стенде.</p>
+            <p>Использует модель и согласующего разработчика. HTML, CSS и JavaScript поставляются со Spring Boot. Для UI обязательны браузерные сценарии Chromium на ширине 360 и 1280 пикселей.</p>
           </details>
           {Object.entries(data.skills).filter(([key,s])=>s.optional&&key!=="frontend").map(([id,s])=><label key={id}>
             <input type="checkbox" checked={f.extras.includes(id)} onChange={e=>set({...f,extras:e.target.checked?[...f.extras,id]:f.extras.filter(k=>k!==id)})}/>

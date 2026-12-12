@@ -137,4 +137,49 @@ class BpmnCollectiveReviewTest {
         assertTrue(hint.contains("шаблоном"));
         assertFalse(hint.contains("untrusted"));
     }
+    @Test void cleanOrDecisionOnlyRoundsDoNotScheduleAnotherModelCall(){
+        for(var findings:List.of(List.<BpmnCollectiveReview.Finding>of(),
+                List.of(new BpmnCollectiveReview.Finding("DOCUMENT","QUESTION","Scope","Decide")))){
+            var h=List.of(producer("draft","agent.execute",base,""),validation("valid",base),
+                review("ar","draft","architect",base,findings),review("qa","draft","qa",base,List.of()));
+            var round=BpmnCollectiveReview.round(mapper,evidence,h,"requirements",base,policy);
+            assertFalse(round.canIntegrate());
+            assertEquals(findings.size(),BpmnCollectiveReview.decisions(mapper,evidence,h,round).size());
+        }
+    }
+    @Test void minorEditsAreBoundedButHighRiskFollowsPublishedLimit(){
+        var two=BpmnCollectiveReview.policy("analyst;architect,qa;2");
+        var minor=new BpmnCollectiveReview.Issue("a","t","qa","analyst","REQ_SUM","MINOR","Units","Clarify");
+        var blocker=new BpmnCollectiveReview.Issue("b","t","qa","analyst","REQ_SUM","BLOCKER","Invalid","Fix");
+        assertEquals(1,BpmnCollectiveReview.depth("requirements",two,List.of(minor)));
+        assertEquals(2,BpmnCollectiveReview.depth("requirements",two,List.of(minor,blocker)));
+        assertEquals(2,BpmnCollectiveReview.depth("api",two,List.of(minor)));
+        assertEquals(1,BpmnCollectiveReview.depth("code",policy,List.of(blocker)));
+    }
+    @Test void lengthRepairNeverTruncatesMeaningOrLockedContent(){
+        var doc=mapper.createObjectNode();
+        var node=doc.putArray("nodes").addObject().put("id","REQ_SUM").put("statement"," ".repeat(1500)+"Sum");
+        ModelResponseProcessor.repairLength(doc,new BpmnArtifactProtection.Locks(Map.of(),Map.of("REQ_SUM",node.deepCopy())));
+        assertEquals(1503,node.get("statement").asText().length());
+        ModelResponseProcessor.repairLength(doc,BpmnArtifactProtection.Locks.empty());
+        assertEquals("Sum",node.get("statement").asText());
+        node.put("statement","S".repeat(1501));
+        ModelResponseProcessor.repairLength(doc,BpmnArtifactProtection.Locks.empty());
+        assertEquals(1501,node.get("statement").asText().length());
+    }
+    @Test void webBuildRequiresBothSuiteAndEntryAlongsideJava(){
+        String root=BpmnGitHubExecutor.WEB_ROOT;
+        for(var path:List.of(root+"index.html",root+"js/app.js",root+"main.css",BpmnGitHubExecutor.UI_TEST))
+            assertTrue(BpmnGitHubExecutor.sourcePath(path));
+        for(var path:List.of(root+"../code.js",root+".env",root+"a.sh","src/test/browser/run.js","src/main/java/ui.html"))
+            assertFalse(BpmnGitHubExecutor.sourcePath(path));
+        var files=new HashMap<>(Map.of("src/main/java/A.java","a","src/test/java/T.java","t"));
+        BpmnGitHubExecutor.validateBuild(files);
+        files.put(root+"index.html","a");
+        assertThrows(ApiError.class,()->BpmnGitHubExecutor.validateBuild(files));
+        files.put(BpmnGitHubExecutor.UI_TEST,"test");
+        BpmnGitHubExecutor.validateBuild(files);
+        files.remove(root+"index.html");
+        assertThrows(ApiError.class,()->BpmnGitHubExecutor.validateBuild(files));
+    }
 }
