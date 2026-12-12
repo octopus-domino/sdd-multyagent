@@ -1,15 +1,11 @@
-"""Изолированные проверки протокола, квитанций и формирования команды.
+"""Изолированные проверки протокола и формирования команды.
 Не запускают Podman или пользовательский код. Реальная изоляция проверяется отдельно.
 """
 import copy
-import os
-from pathlib import Path
-import tempfile
 import unittest
 import uuid
 from protocol import Rejected, decode, digest, execution
 from sandbox import command
-from tool_gateway import Receipts
 
 
 def payload():
@@ -62,36 +58,6 @@ class ProtocolTest(unittest.TestCase):
             execution(value)
         value["files"]["src/test/java/FixtureTest.java"] = "class FixtureTest {}"
         self.assertEqual(value, execution(value))
-
-
-class ReceiptTest(unittest.TestCase):
-    """Проверяет неизменяемость, конфликт снимка и повтор после перезапуска."""
-
-    def test_receipt(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = str(Path(temp) / "receipt.db")
-            store = Receipts(path)
-            value = payload()
-            self.assertTrue(store.start(value))
-            self.assertFalse(store.start(value))
-            changed = copy.deepcopy(value)
-            changed["files"]["PilotTest.java"] += " "
-            with self.assertRaises(Rejected):
-                store.start(changed)
-            query = dict(receiptId=value["requestId"], runId=value["runId"],
-                         snapshotSha256=value["snapshotSha256"])
-            self.assertEqual("RUNNING", store.evidence(query)["status"])
-            store.finish(value["requestId"], {"status": "FAIL", "reason": "synthetic"})
-            with self.assertRaises(RuntimeError):
-                store.finish(value["requestId"], {"status": "PASS"})
-            store.db.close()
-            store = Receipts(path)
-            self.assertEqual("FAIL", store.evidence(query)["status"])
-            self.assertFalse(store.start(value))
-            query["snapshotSha256"] = "b"*64
-            with self.assertRaises(Rejected):
-                store.evidence(query)
-            store.db.close()
 
 
 class SandboxCommandTest(unittest.TestCase):

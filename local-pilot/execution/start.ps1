@@ -30,7 +30,7 @@ try {
     if (Get-NetTCPConnection -LocalPort 8089,8093 -State Listen -ErrorAction SilentlyContinue) { throw 'Windows execution port already occupied.' }
     $sha = (git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify source revision.' }
-    git archive --format=tar "--output=$archive" $sha platform/execution local-pilot/execution/launch.py
+    git archive '--format=tar' "--output=$archive" $sha platform/execution local-pilot/execution/launch.py
     if ($LASTEXITCODE -ne 0) { throw 'Git archive failed.' }
     $suffix = $sha.Substring(0,12) + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
     $dirs = @{}
@@ -50,6 +50,8 @@ try {
     $testCmd = "wsl.exe -d Ubuntu-24.04 -u sddgateway --cd $gatewayDir --exec /usr/bin/python3 -B -m unittest -v test_execution 2>&1"
     cmd.exe /d /c $testCmd
     if ($LASTEXITCODE -ne 0) { throw 'Execution unit tests failed.' }
+    & wsl.exe -d Ubuntu-24.04 -u sddgateway --cd $gatewayDir --exec /usr/bin/python3 -B -c "from receipt_store import Receipts; Receipts()"
+    if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL receipts unavailable. Run upgrade-receipts.ps1 -Offline with both services stopped.' }
     foreach ($role in @('sandbox','gateway')) {
         $user = if ($role -eq 'sandbox') { 'sddpilot' } else { 'sddgateway' }
         $payload = if ($role -eq 'sandbox') { @{SDD_SANDBOX_TOKEN=$tokens['SDD_SANDBOX_TOKEN']} } else { $tokens }
