@@ -73,7 +73,7 @@ const patchErrors:Record<string,string>={
  "no-change":"Двойник вернул документ без требуемых изменений."
 };
 const collectiveErrors:Record<string,string>={
- "bpmn-collective-contract":"Проверка командного обсуждения остановлена. Старая версия не сохранила точную причину. При повторе двойник получит шаблон и подсказки по прошлым попыткам.",
+ "bpmn-collective-contract":"Проверка командного обсуждения остановлена. По этому коду нельзя установить точную причину. При повторе двойник получит шаблон и подсказки по прошлым попыткам.",
  "bpmn-collective-stored-opinion":"Сохранённое заключение не соответствует редакции или роли. Нужна проверка истории процесса.",
  "bpmn-collective-resolution-unproven":"Двойник отметил замечание как исправленное, но соответствующий пункт не изменился.",
  "bpmn-collective-reply-count":"Число решений не совпало с числом замечаний. Нужен отдельный ответ на каждое замечание.",
@@ -88,7 +88,7 @@ const collectiveErrors:Record<string,string>={
  "bpmn-collective-reply-checks":"Проверка ранее внесённых правок не соответствует списку замечаний."
 };
 export function patchRejected(code?:string|null){
- return !!code&&(code.startsWith("bpmn-collective-reply-")||code==="bpmn-collective-resolution-unproven"||code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");
+ return !!code&&code!=="bpmn-agent-patch-source"&&(code.startsWith("bpmn-collective-reply-")||code==="bpmn-collective-resolution-unproven"||code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");
 }
 export function failureMessage(code:string){
  if(Object.hasOwn(collectiveErrors,code))return collectiveErrors[code];

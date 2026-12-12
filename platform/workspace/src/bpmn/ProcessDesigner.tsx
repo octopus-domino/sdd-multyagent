@@ -459,6 +459,18 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
       <label>Исполнитель<select value={kind} onChange={e=>changeKind(e.target.value as Kind)}><option value="HUMAN">Человек</option><option value="AGENT">Цифровой двойник</option><option value="SERVICE">Автоматическая операция</option></select></label>
       <label>Роль<select value={text(bo,"sdd:roleKey")} onChange={e=>attr("roleKey",e.target.value)}><option value="">Выбрать роль</option>{supportedRoles(kind).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       {<label>{kind==="HUMAN"?"Вид работы":kind==="AGENT"?"Работа двойника":"Действие"}<select value={text(bo,"sdd:operationKey")} onChange={e=>setOperation(e.target.value)}><option value="">Выбрать действие</option>{Array.from(new Set(catalog.filter(o=>o.kinds.includes(kind)).map(o=>o.provider))).map(provider=><optgroup key={provider} label={provider}>{catalog.filter(o=>o.provider===provider&&o.kinds.includes(kind)).map(o=><option key={o.key} value={o.key}>{o.title}</option>)}</optgroup>)}</select></label>}
+      {operation&&["agent.rework","agent.integrate","collective.review","collective.integrate"].includes(operation.key)&&<details>
+       <summary>Обработка ответа модели</summary>
+       {([
+        ["maxAttempts","Всего попыток",3,[1,2,3,4,5]],
+        ["autoCorrections","Автоисправлений",1,[0,1,2]],
+        ["retryTokens","Токенов на повторный ответ",8192,[256,512,1024,2048,4096,8192]]
+       ] as const).map(([key,title,initial,choices])=><label key={key}>{title}
+        <select value={String(settings[key]??initial)} onChange={e=>attr("settings",JSON.stringify({...settings,[key]:e.target.value}))}>
+         {choices.map(n=><option key={n} value={n}>{n}</option>)}
+        </select></label>)}
+       <small>Первый вызов входит в общий лимит. При повторении ошибки автоматические вызовы прекращаются. Действует меньший из лимитов шага и модели.</small>
+      </details>}
       {operation?.key==="knowledge.pin"&&<StorySettings settings={settings} onChange={next=>attr("settings",JSON.stringify(next))}/>}
       <label>Что нужно сделать<textarea rows={3} maxLength={3000} value={text(bo,"sdd:instruction")} onChange={e=>attr("instruction",e.target.value)}/></label>
       <label>Результат<input value={text(bo,"sdd:outputName")} maxLength={200} onChange={e=>attr("outputName",e.target.value)}/></label>

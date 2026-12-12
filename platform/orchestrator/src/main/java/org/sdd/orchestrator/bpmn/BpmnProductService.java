@@ -360,9 +360,13 @@ public final class BpmnProductService {
         for(var work:x.history()){
             if(!x.operation().equals(BpmnProductRuntimeSupport.operationId(x.run(),work.taskId())))continue;
             String hint=BpmnAgentRetry.correction(work.result());
-            if(!hint.isBlank()){
+            if(work.attempts()>1){
                 var extended=new LinkedHashMap<>(facts);
-                extended.put("patchCorrection",hint);
+                if(!hint.isBlank())extended.put("patchCorrection",hint);
+                extended.put("retryOutputTokens",BpmnAgentRetry.Policy.read(x.node().settings()).tokens());
+                var diagnostic=new LinkedHashMap<>(BpmnAgentRetry.diagnostic(work.result()));
+                diagnostic.remove("responseSha256");
+                if(!diagnostic.isEmpty())extended.put("previousResponseShape",diagnostic);
                 return extended;
             }
         }

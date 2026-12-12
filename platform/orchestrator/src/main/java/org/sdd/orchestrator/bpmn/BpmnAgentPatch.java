@@ -19,7 +19,7 @@ public final class BpmnAgentPatch {
         Map.entry("invalid","Проверь формат PATCH, полные объекты и допустимые цели."),
         Map.entry("json","Верни один корректный JSON-объект без Markdown, дублирующихся ключей и пояснений."),
         Map.entry("format","Скопируй patchTemplate. Не добавляй других полей кроме resolutions в коллективном синтезе."),
-        Map.entry("hash","Скопируй baseSha256 из patchTemplate посимвольно. Не вычисляй его."),
+        Map.entry("hash","Не передавай baseSha256. Редакцию привяжет сервер."),
         Map.entry("field","Оставь fields пустым, если нет замечания DOCUMENT. Не переноси туда узлы."),
         Map.entry("node","Каждый узел должен содержать уникальный id, kind, title, statement и массив links."),
         Map.entry("kind","Сохрани исходный kind для каждого изменяемого id."),
@@ -58,7 +58,7 @@ public final class BpmnAgentPatch {
     public static String instruction(){
         return """
             ВАЖНО: это доработка существующей редакции. Последняя инструкция определяет транспортный формат ответа вместо полного JSON из паспорта.
-            Верни один JSON по образцу patchTemplate. Скопируй точный baseSha256 из него. Пустые fields, nodes и files обязательны.
+            Верни один JSON по образцу patchTemplate. Передай все три поля fields, nodes и files. Оставь пустыми только разделы без изменений. Версию и хеш добавляет сервер.
             Каждый пункт nodes содержит id, kind, title, statement и массив links. Максимум 30 пунктов и 12 файлов после сборки.
             При wholeDocument=false оставь fields пустым. writableTargets перечисляет цели до применения protectedHumanContent.
             fields: только изменённые title/summary/apiChange, если разрешено областью замечаний.

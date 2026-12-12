@@ -1,0 +1,84 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import org.sdd.common.ApiError;
+import org.sdd.orchestrator.Workflow;
+import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
+import org.sdd.orchestrator.bpmn.ModelResponseProcessor.Rejected;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ModelResponseProcessorTest {
+    private final ObjectMapper mapper=new ObjectMapper();
+    private final String base="""
+        {"schemaVersion":"1.0","stepId":"requirements","title":"Calculator","summary":"Scope",
+         "nodes":[{"id":"REQ_SUM","kind":"REQUIREMENT","title":"Sum","statement":"Add numbers","links":[]}],"files":{}}
+        """;
+    private final List<BpmnCollectiveReview.Issue> issues=List.of(
+        new BpmnCollectiveReview.Issue("qa-1","work-a","qa","analyst","REQ_SUM","MAJOR","Precision","Clarify"));
+    private final String patch="""
+        {"fields":{},"nodes":[{"id":"REQ_SUM","kind":"REQUIREMENT","title":"Sum","statement":"2+3=5","links":[]}],
+         "files":{},"resolutions":[{"id":"qa-1","status":"APPLIED","rationale":"Example added"}]}
+        """;
+    private BpmnCollectiveReview.Integrated integrate(String raw){
+        var scope=BpmnReviewFeedback.read(mapper,BpmnCollectiveReview.feedback(mapper,base,issues),base);
+        return ModelResponseProcessor.patch(mapper,raw,base,scope,BpmnArtifactProtection.Locks.empty(),"requirements",issues);
+    }
+    private Work work(int attempt,String code,Map<String,Object> result){
+        return new Work("task","owner","collective.integrate","AGENT","worker","UNKNOWN",
+            Map.of(),Workflow.hash(base),result,null,attempt,code);
+    }
+    @Test void ownerCanRecoverOnThirdAttemptAndReviewerVerifiesTheExactRevision(){
+        var first=BpmnAgentRetry.record(work(1,"bpmn-agent-patch-invalid",Map.of()),"operator","checked");
+        var second=work(2,"bpmn-collective-contract",first);
+        var retry=BpmnAgentRetry.record(second,"operator","manual reason");
+        assertTrue(BpmnAgentRetry.correction(retry).contains("PATCH"));
+        assertFalse(BpmnAgentRetry.correction(retry).contains("manual reason"));
+        var result=integrate(patch);
+        assertEquals(List.of("REQ_SUM"),result.patch().changedTargets());
+        var material=result.patch().content();
+        var reply=ModelResponseProcessor.opinion(mapper,"""
+            {"summary":"Confirmed","findings":[],"checks":[{"id":"qa-1","status":"VERIFIED","reason":"2+3=5"}]}
+            """,issues,material,"requirements","qa");
+        assertEquals("VERIFIED",reply.checks().getFirst().get("status"));
+        assertEquals(Workflow.hash(material),BpmnCollectiveReview.parse(mapper,reply.opinion(),material,"requirements","qa").artifactSha256());
+        assertThrows(ApiError.class,()->BpmnCollectiveReview.parse(mapper,reply.opinion(),base,"requirements","qa"));
+        assertEquals(2,((List<?>)BpmnAgentRetry.preserve(retry,Map.of()).get("agentRetryHistory")).size());
+    }
+    @Test void noInventedContentOrSilentBindingOverride(){
+        for(String invalid:List.of("{}","{","{\"summary\":\"ok\",\"findings\":[],\"role\":\"analyst\"}",
+            "{\"summary\":\"ok\",\"findings\":[],\"unknown\":1}","{\"summary\":\"x\",\"summary\":\"y\",\"findings\":[]}"))
+            assertThrows(Rejected.class,()->ModelResponseProcessor.opinion(mapper,invalid,List.of(),base,"requirements","qa"));
+        var conflict=assertThrows(Rejected.class,()->integrate(patch.replace("\"fields\"","\"baseSha256\":\"wrong\",\"fields\"")));
+        assertEquals("bpmn-agent-patch-hash",conflict.error.code());
+        assertThrows(Rejected.class,()->integrate(patch.replace("2+3=5","Add numbers")));
+    }
+    @Test void structuralDiagnosticAndBoundedCorrections(){
+        var rejected=assertThrows(Rejected.class,()->integrate(patch.replace("qa-1","untrusted")));
+        assertEquals(List.of("qa-1"),rejected.diagnostic.get("missingIds"));
+        assertFalse(rejected.diagnostic.toString().contains("untrusted"));
+        assertFalse(rejected.diagnostic.toString().contains("Example added"));
+        var policy=BpmnAgentRetry.Policy.read(Map.of("maxAttempts","4","autoCorrections","2"));
+        assertTrue(BpmnAgentRetry.correct(work(1,null,Map.of()),policy,rejected));
+        var first=BpmnAgentRetry.rejection(Map.of(),1,rejected.error.code(),Workflow.hash(base),rejected.diagnostic,true);
+        assertFalse(BpmnAgentRetry.correct(work(2,null,first),policy,rejected));
+        var next=assertThrows(Rejected.class,()->integrate("{}"));
+        assertTrue(BpmnAgentRetry.correct(work(2,null,first),policy,next));
+        var second=BpmnAgentRetry.rejection(first,2,next.error.code(),Workflow.hash(base),next.diagnostic,true);
+        assertEquals(2,((List<?>)BpmnAgentRetry.preserve(second,Map.of()).get("agentRetryHistory")).size());
+        assertFalse(BpmnAgentRetry.correct(work(3,null,second),policy,next));
+        assertEquals("RETRY_EXHAUSTED",BpmnAgentRetry.view(work(4,next.error.code(),second),policy).status());
+        assertEquals("UNKNOWN",BpmnAgentRetry.view(work(1,"bpmn-claim-expired",Map.of()),policy).status());
+        assertEquals("RESPONSE_REJECTED",BpmnAgentRetry.view(work(1,next.error.code(),Map.of()),policy).status());
+    }
+    @Test void policyIsBoundedAndCannotRaiseTheModelLimit(){
+        assertThrows(IllegalArgumentException.class,()->BpmnAgentRetry.Policy.read(Map.of("maxAttempts","6")));
+        assertThrows(IllegalArgumentException.class,()->BpmnAgentRetry.Policy.read(Map.of("retryTokens","9000")));
+        var facts=new HashMap<String,Object>();
+        facts.put("retryOutputTokens",4096);
+        assertEquals(2048,BpmnAgentRetry.budget(facts,2048));
+        assertTrue(facts.isEmpty());
+        assertEquals(0,BpmnAgentRetry.Policy.read(Map.of("maxAttempts","1")).automatic());
+    }
+}

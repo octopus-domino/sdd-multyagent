@@ -87,7 +87,7 @@ public final class BpmnCollectiveReview {
             case "bpmn-collective-reply-status" -> "В каждой строке оставь только id, status и rationale. Выбери один статус APPLIED, REJECTED или OPEN.";
             case "bpmn-collective-reply-question" -> "У каждого QUESTION обязательно OPEN. Не вноси правок по вопросам, требующим решения человека.";
             case "bpmn-collective-resolution-unproven" -> "APPLIED требует реальной правки указанного объекта или связанного пункта. Иначе обоснуй REJECTED или OPEN.";
-            case "bpmn-collective-reply-binding" -> "Скопируй из opinionTemplate точные schemaVersion, artifactType, artifactSha256 и role.";
+            case "bpmn-collective-reply-binding" -> "Верни только поля opinionTemplate. Служебные поля добавит сервер.";
             case "bpmn-collective-reply-findings" -> "Не более четырёх findings. Проверь target по текущему документу, значения severity и формат topic.";
             case "bpmn-collective-reply-length" -> "Непустое summary до 500 символов, observation и recommendation до 240 символов каждое.";
             case "bpmn-collective-reply-format" -> "Верни ровно один JSON по opinionTemplate без пояснений и дополнительных полей.";
@@ -170,10 +170,10 @@ public final class BpmnCollectiveReview {
             Проверь правки владельца по существу. Не повторяй устранённые проблемы. При несогласии объясни остаточный риск.
             Не повторяй одно и то же замечание без причины. Не меняй артефакт и не выдавай рекомендации за факты.
             Не требуй неподтверждённых бизнес-решений. Не выдумывай результаты тестов, коммиты и внешние согласования.
-            Верни только JSON: {"schemaVersion":"sdd-collective-opinion-1","artifactType":"%s","artifactSha256":"<artifactSha256 из входа>","role":"%s","summary":"вывод и позиция относительно коллег","findings":[{"target":"существующий ID, FILE:путь или DOCUMENT","severity":"BLOCKER|MAJOR|MINOR|QUESTION","topic":"DECISION_KEY","observation":"проблема","recommendation":"предлагаемое решение"}]}.
+            Верни только JSON: {"summary":"вывод и позиция относительно коллег","findings":[{"target":"существующий ID, FILE:путь или DOCUMENT","severity":"BLOCKER|MAJOR|MINOR|QUESTION","topic":"DECISION_KEY","observation":"проблема","recommendation":"предлагаемое решение"}]}.
             До 4 наиболее существенных замечаний, каждое observation/recommendation до 240 символов, summary до 500. Если нет замечаний — [].
             %s
-            """.formatted(type,role,focus);
+            """.formatted(focus);
     }
     public static List<Work> currentReviews(ObjectMapper mapper,BpmnProductEvidence evidence,List<Work> history,String type,String material,Policy p){
         int current=evidence.currentIndex(history,type,material);Work producer=history.get(current);
