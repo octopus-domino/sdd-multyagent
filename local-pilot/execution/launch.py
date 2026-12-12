@@ -51,7 +51,13 @@ def main():
         raise RuntimeError("Incorrect Linux service identity")
     payload = json.loads(sys.stdin.buffer.read(16385))
     java, validation, policy = JAVA, VALIDATION, POLICY
-    if isinstance(payload,dict) and set(payload)=={"credentials","admission"}:
+    if role == "gateway" and isinstance(payload, dict) and set(payload) == {"credentials", "gatewayPolicy"}:
+        # Gateway-only replacement uses the previously verified live policy, never a new sandbox image.
+        policy = payload["gatewayPolicy"]
+        if not re.fullmatch(r"[a-f0-9]{64}", policy) or (Path(identity.pw_dir) / "receipts" / "gateway.policy").read_text() != policy:
+            raise RuntimeError("Expected the previously admitted gateway policy")
+        values = payload["credentials"]
+    elif isinstance(payload,dict) and set(payload)=={"credentials","admission"}:
         admission=payload["admission"]
         if (not isinstance(admission,dict) or set(admission)!={"sourceCommit","javaImageId","validationImageId","policySha256"}
             or not all(isinstance(v,str) for v in admission.values())
@@ -95,8 +101,9 @@ def main():
         receipts = home / "receipts"
         if receipts.is_symlink() or not receipts.is_dir() or receipts.stat().st_uid != os.geteuid() or receipts.stat().st_mode & 0o077:
             raise RuntimeError("Private receipt directory required")
-        env.update(SDD_TOOL_RECEIPTS_DB=str(receipts / "receipts.db"),
-                   SDD_VALIDATION_POLICY_SHA256=policy)
+        from receipt_store import Receipts
+        Receipts()
+        env.update(SDD_VALIDATION_POLICY_SHA256=policy, SDD_RECEIPT_BACKEND="postgresql")
     os.umask(0o077)
     # Unique log per launch in the private source directory. No secret file.
     log = ROOT / (role + ".log")

@@ -26,7 +26,7 @@ def connections(port):
                 rows.append((cols[1],cols[3],cols[9]))
     return rows
 
-def identify(role):
+def identify(role, gateway_policy=None, postgres=False):
     user,port,filename=ROLES[role]
     identity=pwd.getpwuid(os.geteuid())
     if identity.pw_name!=user or os.geteuid()==0:
@@ -54,12 +54,22 @@ def identify(role):
             if not any(os.readlink(fd)==inode for fd in (proc/"fd").iterdir()): continue
             environ=dict(pair.split(b"=",1) for pair in (proc/"environ").read_bytes().split(b"\0") if b"=" in pair)
             key,expected=(b"SDD_VALIDATION_POLICY_SHA256",OLD_POLICY) if role=="gateway" else (b"SDD_ARTIFACT_VALIDATION_IMAGE_ID",OLD_IMAGE)
+            if gateway_policy:
+                expected=gateway_policy
+                if postgres:
+                    if environ.get(b"SDD_RECEIPT_BACKEND")!=b"postgresql":
+                        raise RuntimeError("Expected the PostgreSQL gateway")
+                elif environ.get(b"SDD_TOOL_RECEIPTS_DB")!=os.fsencode(home/"receipts"/"receipts.db"):
+                    raise RuntimeError("Expected the SQLite gateway")
             if environ.get(key)!=expected.encode(): raise RuntimeError("Old runtime fingerprint differs")
             matches.append(int(proc.name))
         except (FileNotFoundError,PermissionError,ProcessLookupError,ValueError):
             continue
     if len(matches)!=1: raise RuntimeError("Cannot identify a unique admitted listener")
-    if role=="gateway":
+    if gateway_policy:
+        # There may be abandoned RUNNING rows. Preserve them verbatim. Active clients are rejected above.
+        if role!="gateway":raise RuntimeError("Gateway only")
+    elif role=="gateway":
         db=home/"receipts"/"receipts.db"
         if db.is_symlink() or not db.is_file(): raise RuntimeError("Receipt DB missing")
         with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as con:
@@ -71,16 +81,35 @@ def identify(role):
     return matches[0],port
 
 def main():
-    role,action=sys.argv[1:]
+    role,action,*extra=sys.argv[1:]
+    policy=None
+    if extra:
+        if role!="gateway" or len(extra)!=1 or not re.fullmatch("[a-f0-9]{64}",extra[0]):
+            raise RuntimeError("Invalid gateway policy")
+        policy=extra[0]
+    if action=="verify-pg" and policy:
+        identify(role,policy,postgres=True)
+        print("PASS: verified PostgreSQL gateway")
+        return
     if role not in ROLES or action not in ("check","stop"): raise RuntimeError("Bad command")
-    pid,port=identify(role)
+    pid,port=identify(role,policy)
     if action=="check":
         print(f"PASS: verified old {role} PID={pid}, idle")
         return
     fd=os.pidfd_open(pid)
     try:
         # Keep a process handle and recheck identity before sending a signal.
-        if identify(role)!=(pid,port): raise RuntimeError("Listener changed")
+        if identify(role,policy)!=(pid,port): raise RuntimeError("Listener changed")
+        if policy:
+            os.umask(0o077)
+            target=Path.home()/"receipts"/"gateway.policy"
+            if target.is_symlink() or (target.exists() and target.read_text()!=policy):
+                raise RuntimeError("Unexpected saved gateway policy")
+            if not target.exists():
+                with target.open("x") as stream:
+                    stream.write(policy)
+                    stream.flush()
+                    os.fsync(stream.fileno())
         signal.pidfd_send_signal(fd,signal.SIGTERM)
         poll=select.poll();poll.register(fd,select.POLLIN)
         if not poll.poll(30000): raise RuntimeError("Exit unconfirmed")
