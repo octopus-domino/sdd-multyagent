@@ -4,7 +4,11 @@ import { api } from "../api";
 import type { AuthoringConnection } from "./authoring-api";
 
 type Pin = { profile: string; revision: string; sha256: string };
+export type Skill={version:string;role:string;instruction:string;optional:boolean};
+export type Contract={version:string;sha256:string};
+export type Practice={purpose:string;technology:string;extras:string[];skills:Record<string,Skill>;roles:Record<string,{mission:string;version:string;outputs:string[]}>};
 export type Settings = {
+  practice?:Practice|null;
   name: string;
   service: string;
   query: string;
@@ -37,9 +41,10 @@ export type Receipt = {
     settings: Settings;
     maxOutputTokens: number;
     compiledSha256: string;
+    contracts?:Record<string,Contract>|null;
   };
 };
-export type Catalog = { defaults: Settings; profile: string; projects: Revision[]; maxOutputTokens: number };
+export type Catalog = { skills:Record<string,Skill>; defaults: Settings; profile: string; projects: Revision[]; maxOutputTokens: number };
 const url = (c: AuthoringConnection) =>
   "/v1/bpmn/teams/" + encodeURIComponent(c.team.id) + "/runtime/passports";
 export const catalog = (c: AuthoringConnection) => api<Catalog>(c.token, url(c));

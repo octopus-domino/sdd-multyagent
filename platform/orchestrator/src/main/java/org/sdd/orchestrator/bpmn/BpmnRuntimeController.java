@@ -48,6 +48,24 @@ public class BpmnRuntimeController {
         actor(request,teamId,false);Input.identifier(projectId);if(page<1||page>10000)throw ApiError.invalid("bpmn-page");
         return kaneo.stories(teamId,projectId,page);
     }
+    @GetMapping("/instances/{id}/knowledge")
+    public List<RunPassport.Knowledge> knowledge(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        return runtime.knowledge(actor(request,teamId,false),teamId,id);
+    }
+    @PostMapping("/instances/{id}/memory")
+    public BpmnProcessRuntime.Detail memory(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var identity=actor(request,teamId,true);var body=Input.read(request,mapper);
+        Input.only(body,"checkpoint","settings","confirm");
+        var config=body.path("settings");
+        if(!body.path("confirm").isBoolean()||!body.path("confirm").booleanValue()||!config.isObject())
+            throw ApiError.invalid("bpmn-memory-policy");
+        var settings=new TreeMap<String,String>();
+        config.fields().forEachRemaining(e->{
+            if(!e.getValue().isTextual())throw ApiError.invalid("bpmn-memory-policy");
+            settings.put(e.getKey(),e.getValue().textValue());
+        });
+        return runtime.enableMemory(identity,teamId,id,hash(Input.text(body,"checkpoint",64)),settings);
+    }
     @PostMapping("/instances/{id}/work/{taskId}/retry-agent")
     public BpmnProcessRuntime.Detail retryAgent(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256","reason","confirm");

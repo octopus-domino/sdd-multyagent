@@ -1,0 +1,71 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.*;
+import org.sdd.orchestrator.Workflow;
+import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.*;
+import org.sdd.common.ApiError;
+
+/** Read model over the launch receipt, pinned package, operator decision and measured calls. */
+public final class RunPassport {
+    private RunPassport(){}
+    public record Activation(UUID contextId,Map<String,String> policy,String actor,String createdAt,String checkpoint){}
+    public record Contract(String version,String sha256){}
+    public record Knowledge(String documentId,String revision,String approvalRef,String sha256){}
+    public record Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls){}
+    public record View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,
+                       Activation activation,String checkpoint,String availability,boolean collective,List<Usage> usage,List<HumanDecisionLedger.Reply> replies){}
+    record Meter(UUID request,String role,String stage,String operation,String model,Long input,Long output,Long cached){
+        static Meter read(JsonNode body,String role,String stage,String operation){
+            JsonNode u=body.path("usage");
+            Long in=count(u.path("input_tokens")),out=count(u.path("output_tokens")),cache=count(u.path("cached_input_tokens"));
+            if(in==null||out==null){in=null;out=null;}
+            String model=body.path("configuredModel").asText("");
+            return new Meter(UUID.fromString(body.path("id").asText()),role,stage,operation,
+                model.matches("[A-Za-z0-9._-]{1,100}")?model:null,in,out,cache!=null&&in!=null&&cache<=in?cache:null);
+        }
+        private static Long count(JsonNode n){return n.isIntegralNumber()&&n.canConvertToInt()&&n.intValue()>=0?n.longValue():null;}
+    }
+    static List<Knowledge> documents(JsonNode items){
+        var result=new LinkedHashSet<Knowledge>();
+        for(JsonNode i:items)result.add(new Knowledge(i.path("documentId").asText(),i.path("revision").asText(),
+            i.path("approvalRef").asText(),i.path("sha256").asText()));
+        return List.copyOf(result);
+    }
+    static Map<String,String> validate(Map<String,String> settings){
+        try{
+            var policy=SharedStoryContext.Policy.read(settings);
+            if("LEGACY".equals(policy.mode()))throw new IllegalArgumentException();
+            return Map.copyOf(settings);
+        }catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-memory-policy");}
+    }
+    static UUID pinned(List<Work> work){
+        return work.stream().filter(w->"knowledge.pin".equals(w.operation())&&"COMPLETE".equals(w.state()))
+            .map(w->UUID.fromString(String.valueOf(w.result().get("contextPackage")))).reduce((a,b)->b).orElse(null);
+    }
+    static View view(String commit,Instance run,List<Work> work,boolean compatible,boolean collective,Activation activation,
+                     Map<String,Contract> contracts,List<Usage> usage){
+        UUID pin=pinned(work);
+        var settings=new TreeMap<String,String>();
+        for(var w:work)if("knowledge.pin".equals(w.operation())&&"COMPLETE".equals(w.state())){
+            settings.clear();
+            if(w.result().get("_sdd") instanceof Map<?,?> m&&m.get("storySettings") instanceof Map<?,?> config)
+                config.forEach((k,v)->settings.put(k.toString(),v.toString()));
+        }
+        if(activation!=null&&activation.contextId().equals(pin))settings.putAll(activation.policy());
+        settings.putIfAbsent("contextMode","LEGACY");
+        var pending=work.stream().filter(w->!"COMPLETE".equals(w.state())&&!"CANCELLED".equals(w.state())).toList();
+        String availability;
+        if(!"ACTIVE".equals(run.state()))availability="FINISHED";
+        else if(!compatible||!collective)availability="INCOMPATIBLE";
+        else if(pin==null)availability="NO_PIN";
+        else if(!"LEGACY".equals(settings.get("contextMode")))availability="ENABLED";
+        else if(activation!=null)availability="PIN_CHANGED";
+        else if(pending.isEmpty()||pending.stream().anyMatch(w->!"HUMAN".equals(w.kind())||!"PENDING".equals(w.state())))
+            availability="BUSY";
+        else availability="READY";
+        var keys=work.stream().map(w->List.of(w.taskId(),w.state(),w.inputSha256(),String.valueOf(w.attempts())).toString()).sorted().toList();
+        String checkpoint=Workflow.hash(run.id()+"|"+run.publicationId()+"|"+pin+"|"+keys);
+        return new View(commit,contracts,pin,Map.copyOf(settings),activation,checkpoint,availability,collective,usage,HumanDecisionLedger.read(work));
+    }
+}

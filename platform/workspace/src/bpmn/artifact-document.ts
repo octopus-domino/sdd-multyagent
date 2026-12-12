@@ -119,7 +119,7 @@ export function parseHumanEditRef(raw:unknown):HumanEditRef|null{
 export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
  const issue=artifactIssue(doc);
  if(issue)return issue;
- if(doc.title.length>200||doc.summary.length>3000||doc.nodes.length>30||doc.nodes.some(n=>n.title.length>200||n.statement.length>1500||
+ if(doc.title.length>200||doc.summary.length>3000||doc.nodes.length>30||doc.nodes.some(n=>n.title.length>200||Array.from(n.statement).length>1500||
    n.links.length>20||new Set(n.links).size!==n.links.length||n.links.some(id=>!/^[A-Z][A-Z0-9_]{2,63}$/.test(id))))
   return "Проверьте длину формулировок, число пунктов и формат ссылок (ID заглавными латинскими буквами).";
  if(doc.nodes.some(n=>n.kind==="INTERFACE"&&(!n.operationId||!/^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(n.operationId))))
@@ -131,4 +131,13 @@ export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
  if(raw.length>16000)
   return "Новая редакция превышает транспортный предел текущего пилота (16 000 символов). Ничего не обрезано.";
  return "";
+}
+
+/** JSON Schema length counts Unicode code points. Array position is not the display order. */
+export function oversizedStatements(doc:ArtifactDocument){
+ return doc.nodes.flatMap((node,index)=>{
+  const size=Array.from(node.statement).length;
+  return size<=1500?[]:[{index,size,id:node.id,title:node.title,
+   text:"Сократи только statement пункта "+node.id+" до 1300 символов (максимум 1500). Сохрани ID, условия, ограничения, ссылки и смысл. Не меняй остальные пункты."}];
+ });
 }

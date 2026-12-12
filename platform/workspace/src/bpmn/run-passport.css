@@ -1,0 +1,9 @@
+.run-passport .passport-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:12px 0}
+.run-passport .passport-grid>div{background:white;border:1px solid #d5e0e9;border-radius:8px;padding:10px}
+.run-passport article{border-top:1px solid #d5e0e9;padding:12px 0}
+.run-passport fieldset{min-width:0;margin:10px 0;border:1px solid #c8d8e5;border-radius:8px}
+.run-passport .passport-scroll{overflow:auto}
+.run-passport table{width:100%;border-collapse:collapse;font-size:13px}
+.run-passport :is(td,th){border-bottom:1px solid #d5e0e9;padding:8px;text-align:right;font-variant-numeric:tabular-nums}
+.run-passport :is(td,th):first-child{text-align:left;min-width:140px}
+.run-passport [role=alert]{color:#8e2c22}

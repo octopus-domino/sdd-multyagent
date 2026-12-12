@@ -3,6 +3,9 @@ export function formOf(s: Settings) {
   const { projectId, openStatus, reworkStatus, doneStatus, assignees } = s.kaneo;
   return {
     name: s.name,
+    purpose:s.practice?.purpose??s.name,
+    technology:s.practice?.technology??"Java 21, Maven, Spring Boot, REST, OpenAPI 3.0.3, JUnit 5",
+    extras:[...(s.practice?.extras??[])],
     service: s.service,
     query: s.query,
     projectId,

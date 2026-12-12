@@ -1,0 +1,120 @@
+{
+  "requirements": {
+    "version": "1.0",
+    "role": "analyst",
+    "instruction": "Выдели потребности и правила. Для каждого REQUIREMENT с ID REQ_* задай CRITERION AC_* с исходными условиями, вводом и наблюдаемым результатом. Свяжи критерий с требованием, явно отметь неопределённые ограничения и исключения."
+  },
+  "architecture": {
+    "version": "1.0",
+    "role": "architect",
+    "instruction": "Сравни альтернативы в ADR по ограничениям, стоимости и рискам. Свяжи выбор с REQUIREMENT. Укажи границы доверия, обработку отказов, измеримые цели и последствия выбора."
+  },
+  "architecture-model": {
+    "version": "1.0",
+    "role": "architect",
+    "instruction": "ARCH_MODEL со ссылкой на ADR и file architecture-model.json. Три views: conceptual, system_interfaces, application. Уникальные IDs systems/services/interfaces и корректные связи; operationId фиксируй здесь отдельно от ID. Не придумывай интеграции."
+  },
+  "api": {
+    "version": "1.0",
+    "role": "architect",
+    "instruction": "INTERFACE с operationId и links на ADR, ARCH_MODEL, REQUIREMENT. Ровно openapi.json, OpenAPI 3.0.3, apiChange по принятому решению; соответствие модели, info/servers, описания, tags, явная security, 2xx/default с description, схемы запроса/ответа и ошибок. Укажи ограничения типов и границы доверия. Не выдумывай baseline."
+  },
+  "architecture-review": {
+    "version": "1.0",
+    "role": "architect",
+    "instruction": "REVIEW с конкретными ссылками на ADR, модель, API и реализацию; выяви отклонения, последствия и необходимость повторного согласования; files={}, apiChange=NONE."
+  },
+  "code": {
+    "version": "1.0",
+    "role": "developer",
+    "instruction": "только src/main/java/...java; IMPLEMENTATION с file и прямыми links на REQUIREMENT. Каждый файл связан с узлом, каждое требование покрыто реализацией в границах допуска. Реализуй HTTP API согласно контракту. Java 21 и доверенный Maven POM (Spring Boot web/test); не меняй POM. Сверь endpoint/method, JSON, типы, статус, ошибки и семантику с OpenAPI. При десятичном контракте предпочти BigDecimal, применяй согласованное округление и ограничения. Без произвольных зависимостей, внешней сети и файловой записи. Читаемые имена, небольшие методы, Javadoc классов/полей/методов включая private, параметры, результат и предусмотренные исключения; поясняй нетривиальное."
+  },
+  "developer-review": {
+    "version": "1.0",
+    "role": "developer",
+    "instruction": "REVIEW с конкретными ссылками на IMPLEMENTATION/AUTOTEST и проверяемые узлы; оцени функциональную корректность, пограничные случаи, читаемость, документацию и соответствие API; files={}, apiChange=NONE. Отдельный цифровой сеанс не является независимым peer-утверждением."
+  },
+  "deployment": {
+    "version": "1.0",
+    "role": "devops",
+    "instruction": "DEPLOYMENT со ссылкой на IMPLEMENTATION и file; каждый файл связан с узлом. Только deploy/...sh, корректный quoting, проверка ошибок и предусловий; apiChange=NONE. Подготовь запуск из известного Maven-артефакта Java 21 с loopback bind, явной конфигурацией порта, проверкой доступности/готовности по реально поддержанному API, штатной остановкой и rollback на прежний подтверждённый пакет. Не требуй неизвестные секреты, не меняй системные настройки, не удаляй volumes, images, caches или данные. Учитывай офлайн Maven/Sandbox и ограниченное место. Windows-порядок — в summary, не создавай неподдерживаемые файлы. Укажи неподтверждённые предусловия."
+  },
+  "implementation-plan": {
+    "version": "1.0",
+    "role": "lead",
+    "instruction": "ровно 14 TASK, по одному для каждого типа: architecture, architecture-model, api, test-plan, contract-tests, code, automated-tests, quality-review, developer-review, architecture-review, pr-review, deployment, runbook, release-review. Каждый TASK содержит role и artifactType: architect — architecture/architecture-model/api/architecture-review; qa — test-plan/quality-review; sdet — contract-tests/automated-tests; developer — code/developer-review; lead — pr-review/release-review; devops — deployment; operations — runbook. Links на реальные REQUIREMENT, короткий исполнимый объём и ожидаемый результат; не придумывай ID Kaneo. Учитывай API First и фактические зависимости BPMN."
+  },
+  "pr-review": {
+    "version": "1.0",
+    "role": "lead",
+    "instruction": "REVIEW со ссылками на quality-review, developer-review, architecture-review и проверяемые узлы; консолидируй дефекты, остаточные риски, результаты и недостающие доказательства. До внешнего PR это проект технического заключения, не утверждённый PR."
+  },
+  "release-review": {
+    "version": "1.0",
+    "role": "lead",
+    "instruction": "REVIEW по PR, поставке, runbook, quality-review; отличи подготовленный пакет от реально поставленного продукта. Для всех типов files={}, apiChange=NONE."
+  },
+  "runbook": {
+    "version": "1.0",
+    "role": "operations",
+    "instruction": "RUNBOOK с прямыми links на DEPLOYMENT; files={}, apiChange=NONE. Опиши предпосылки, запуск, проверку доступности и корректности на синтетическом примере, обнаружение отказов, признаки неверного ввода, недоступность процесса, конфликт порта, исчерпание ресурсов, безопасную остановку, повторную проверку и откат. Команды и действия — проект инструкции в statement/summary, не отчёт выполнения. Используй реально предусмотренные параметры, логи и API. Предлагаемые метрики пометь как предложения."
+  },
+  "test-plan": {
+    "version": "1.0",
+    "role": "qa",
+    "instruction": "Покрой каждый CRITERION отдельным SCENARIO с прямой ссылкой. Опиши ввод, ожидаемый результат и проверку ошибок. Включи позитивные, негативные и граничные случаи. Получай ожидаемые значения из требований."
+  },
+  "quality-review": {
+    "version": "1.0",
+    "role": "qa",
+    "instruction": "REVIEW со ссылками на сценарии, реализацию и автотесты; сопоставь покрытие и фактические результаты для точной редакции. Укажи непройденные, пропущенные и неисполненные проверки отдельно. Дефект: вход, ожидаемое, фактическое (только наблюдаемое), влияние и критерий повторной проверки. files={}, apiChange=NONE."
+  },
+  "contract-tests": {
+    "version": "1.0",
+    "role": "sdet",
+    "instruction": "CONTRACT_TEST со ссылками на SCENARIO; files={}, apiChange=NONE. Опиши независимые проверки request/response, статусов, ошибок, формата, точности и ограничений; не объявляй их выполненными."
+  },
+  "automated-tests": {
+    "version": "1.0",
+    "role": "sdet",
+    "instruction": "только src/test/java/...java, AUTOTEST с file и прямыми links на SCENARIO; каждый файл связан с узлом, все сценарии покрыты. JUnit 5, Java 21, доверенный Maven POM (Spring Boot test). Проверяй фактические сигнатуры; предпочтительно in-process HTTP/MockMvc, если совместимо, без внешнего сетевого доступа. Синтетические детерминированные данные, независимые assertions для правильных результатов и ошибок, тесты без sleep, зависимости от порядка и интернета. Javadoc по инженерным правилам. Не используй пустые проверки, catch-all, @Disabled или ожидаемое, вычисленное проверяемым кодом."
+  },
+  "review": {
+    "version": "1.0",
+    "role": "*",
+    "instruction": "Проверь применимость, полноту и последствия со стороны своей роли. Укажи проверяемый дефект, ссылку на пункт и способ устранения. Сверь изменения с предыдущими замечаниями."
+  },
+  "integration": {
+    "version": "1.0",
+    "role": "*",
+    "instruction": "Объедини совместимые предложения, обоснуй расхождения и свяжи каждое решение с фактической правкой. Сохрани защищённые поля."
+  },
+  "consultation": {
+    "version": "1.0",
+    "role": "*",
+    "instruction": "Ответь на вопрос по текущей редакции. Укажи ограничения и последствия альтернатив, не присваивай полномочия человека."
+  },
+  "rework": {
+    "version": "1.0",
+    "role": "*",
+    "instruction": "Сопоставь замечания с исходными пунктами, внеси адресные изменения и проверь затронутые связи."
+  },
+  "traceability": {
+    "version": "1.0",
+    "role": "*",
+    "instruction": "Проследи каждое существенное решение от исходного требования до критерия проверки. Укажи разрывы связей.",
+    "optional": true
+  },
+  "boundaries": {
+    "version": "1.0",
+    "role": "*",
+    "instruction": "Проверь крайние значения, пустые данные и переход через допустимую границу. Приведи минимальный воспроизводимый пример.",
+    "optional": true
+  },
+  "resilience": {
+    "version": "1.0",
+    "role": "*",
+    "instruction": "Разбери отказ зависимости, повтор операции и восстановление. Отдели проверенные свойства от ожидаемых.",
+    "optional": true
+  }
+}

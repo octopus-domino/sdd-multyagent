@@ -1,0 +1,110 @@
+import {useState} from "react";
+import type {AuthoringConnection} from "./authoring-api";
+import * as R from "./runtime-api";
+import {availability,collaboration,counters,reviewCycle} from "./run-passport";
+import {ProjectSummary} from "./ProjectSummary";
+import {artifactNames,roles,opLabel} from "./RuntimeRoute";
+import {StorySettings} from "./StoryContextPanel";
+import {defaults} from "./story-context";
+import "./run-passport.css";
+
+const num=(n:number|null)=>n===null?"—":n.toLocaleString("ru-RU");
+const code=(s?:string)=><code title={s}>{s?.slice(0,12)??"нет данных"}</code>;
+const modes:Record<string,string>={LEGACY:"Выключена",COMPACT:"По ролям",FULL:"Полная"};
+function Tokens({rows}:{rows:R.Usage[]}){
+ const t=counters(rows);
+ return <details><summary>Токены · {t.known?num(t.total):"нет замеров"}</summary>
+  <p>Учтено ответов с измерениями — {t.known} из {t.calls} зарегистрированных. Вызовы до обновления и оборванные запросы без ответа шлюза в сумму не входят.</p>
+  {rows.length>0&&<div className="passport-scroll"><table><thead><tr><th>Этап и роль</th><th>Ответы</th><th>Вход</th><th>Из кеша</th><th>Выход</th></tr></thead>
+  <tbody>{rows.map((r,i)=><tr key={i}><td>{artifactNames[r.stage]??r.stage} · {roles[r.role]??r.role}<small>{r.operation==="consultation"?"Консультация":opLabel(r.operation)}{r.model?" · "+r.model:""}</small></td>
+   <td>{num(r.calls)}</td><td>{num(r.input)}</td><td>{num(r.cached)}</td><td>{num(r.output)}</td></tr>)}</tbody>
+  <tfoot><tr><th>Измерено</th><td>{t.known}</td><td>{num(t.known?t.input:null)}</td><td>{num(t.cached)}</td><td>{num(t.known?t.output:null)}</td></tr></tfoot></table></div>}
+  <small>Кеш входит во входные токены. Повторно использованные заключения не вызывают модель.</small>
+ </details>;
+}
+function Documents({connection,id,pin}:{connection:AuthoringConnection;id:string;pin:string}){
+ const [items,set]=useState<R.Knowledge[]>(),[loading,wait]=useState(false),[error,fail]=useState(false);
+ async function load(){
+  if(items||loading)return;
+  wait(true);fail(false);
+  try{set(await R.knowledge(connection,id));}catch{fail(true);}finally{wait(false);}
+ }
+ return <details onToggle={e=>{if(e.currentTarget.open)void load();}}><summary>Закреплённые знания{items?" · "+items.length:""}</summary>
+  <small>Пакет {pin}</small>{loading&&<p>Загружаем состав пакета…</p>}
+  {error&&<p>Сервис знаний недоступен или пакет не подтверждён. <button onClick={()=>void load()}>Повторить чтение</button></p>}
+  {items?.map((row,i)=><p key={i}><b>{row.documentId}</b> · редакция {row.revision} · {code(row.sha256)}<small>Согласование · {row.approvalRef}</small></p>)}
+ </details>;
+}
+export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:R.Detail;connection:AuthoringConnection;busy:boolean;editable:boolean;onUpdated:(d:R.Detail)=>void}){
+ const [config,set]=useState<Record<string,unknown>>({...defaults,contextMode:"COMPACT",fullStages:"requirements,architecture,api"});
+ const [pending,wait]=useState(false),[error,fail]=useState(""),[show,toggle]=useState(false);
+ const p=detail.passport,snapshot=detail.project?.snapshot,s=snapshot?.settings,practice=s?.practice;
+ if(!p&&!snapshot)return null;
+ const completed=detail.work.filter(w=>w.state==="COMPLETE").length;
+ const cycle=reviewCycle(detail.work,detail.route?.steps??[]);
+ const policies=collaboration(detail.route?.steps??[]);
+ async function activate(){
+  if(!p||pending||busy||!editable)return;
+  wait(true);fail("");
+  try{
+   const next=await R.enableMemory(connection,detail.instance.id,p.checkpoint,config);
+   onUpdated(next);toggle(false);
+  }catch{fail("Включение не подтверждено. Обновите запуск и проверьте, завершены ли вызовы команды и открыт ли шаг для человека.");}
+  finally{wait(false);}
+ }
+ return <details className="run-passport story-board" open>
+  <summary>Паспорт запуска · {s?.name??detail.instance.storyId} · {snapshot?.version?"версия "+snapshot.version:"базовый"}</summary>
+  {cycle&&<p><b>{artifactNames[cycle.stage]??cycle.stage} · правок по итогам обсуждения — {cycle.count} из {cycle.rounds}.</b>{" "}
+   {cycle.operation==="collective.review"?"Редакцию проверяют "+cycle.peers.map(r=>roles[r]??r).join(", ")+". ":cycle.operation.startsWith("human.")?"Ожидается ответ человека. ":""}
+   Возврат на доработку начинает новый цикл проверки этого документа.</p>}
+  {!!p?.replies?.length&&<details><summary>Переданные ответы по документам ({p.replies.length})</summary>
+   {p.replies.map(r=><p key={r.taskId} style={{whiteSpace:"pre-wrap"}}><b>{artifactNames[r.type]??r.type} · {r.actor}</b> · {r.taskId} · {code(r.artifactSha256)}<br/>{r.answer}</p>)}
+  </details>}
+  <div className="passport-grid">
+   <div><small>Платформа при старте</small>{code(snapshot?.platformCommit)}</div>
+   <div><small>Сейчас на стенде</small>{code(p?.currentCommit)}</div>
+   <div><small>Общая память</small><b>{p?modes[p.policy.contextMode]:"нет данных"}</b></div>
+  </div>
+  {p&&<>
+   <p role="status">{availability[p.availability]}</p>
+   {p.activation&&<small>Включил {p.activation.actor} · {new Date(p.activation.createdAt).toLocaleString("ru-RU")} · запись {code(p.activation.checkpoint)}</small>}
+   {p.availability==="READY"&&(editable?<button type="button" disabled={busy||pending} aria-expanded={show} onClick={()=>toggle(!show)}>{show?"Скрыть настройки":"Включить общую память"}</button>:<small>Настройку выполняет оператор процесса.</small>)}
+   {show&&p.availability==="READY"&&<fieldset disabled={busy||pending}>
+    <StorySettings settings={config} onChange={set} live/>
+    <p>Сохранится выполненных заданий — {completed}. Текущее задание и согласования останутся на месте. Повторных вызовов модели при включении нет. Выбор фиксируется для этого запуска.</p>
+    <button type="button" className="primary" onClick={()=>void activate()}>{pending?"Включаем…":"Подтвердить включение"}</button>
+   </fieldset>}
+   {error&&<p role="alert">{error}</p>}
+   <details><summary>Паспорта ролей и модели · {Object.keys(p.contracts).length}</summary>
+    {Object.entries(p.contracts).map(([k,c])=>{
+     const initial=snapshot?.contracts?.[k],role=practice?.roles[k],model=s?.models[k];
+     const names=[...new Set(p.usage.filter(r=>r.role===k&&r.model).map(r=>r.model))];
+     return <article key={k}><b>{roles[k]??k} · v{c.version}</b> {code(c.sha256)}
+      <small>При старте · {initial?<>v{initial.version} {code(initial.sha256)}</>:"версия не записана"}</small>
+      {role&&<p>{role.mission}</p>}
+      <p>Специализация · {s?.focus[k]||"базовая"}</p>
+      {model&&<small>Профиль {model.profile} · {model.revision} · {code(model.sha256)}</small>}
+      <small>Имя модели в настройках шлюза · {names.join(", ")||"не передано"}</small>
+      {role&&<small>Артефакты · {role.outputs.map(key=>artifactNames[key]??key).join(", ")}</small>}
+     </article>;
+    })}
+   </details>
+   <details><summary>Навыки · {practice?"отдельный каталог":"встроены в паспорта ролей"}</summary>
+    {!practice&&<p>В этом запуске действуют прежние инструкции. Раздельные навыки применяются в новых версиях проекта.</p>}
+    {practice&&Object.entries(practice.skills).map(([key,value])=><p key={key}><b>{artifactNames[key]??key} · v{value.version}</b> · {value.role==="*"?"Команда":roles[value.role]}<small>{value.instruction}</small></p>)}
+   </details>
+   {p.contextId&&<Documents key={p.contextId} connection={connection} id={detail.instance.id} pin={p.contextId}/>}
+   <details><summary>Взаимодействие и доступные механизмы</summary>
+    <p>Обработка ответов модели · подключена. Консолидация решений · {p.collective?"подключена":"нет коллективного этапа"}.</p>
+    {p.policy.contextMode!=="LEGACY"&&<p>Адресное ревью · {p.policy.targetedReview==="false"?"выключено":"включено"}. Проверка автором замечания · {p.policy.verifyChanges==="false"?"выключена":"включена"}.</p>}
+    {p.policy.fullStages&&<small>Полный контекст · {p.policy.fullStages.split(",").map(k=>artifactNames[k]??k).join(", ")}</small>}
+    {policies.map(r=><p key={r.stage}><b>{artifactNames[r.stage]??r.stage}</b> · {roles[r.owner]??r.owner}<small>Рецензенты · {r.peers.map(k=>roles[k]??k).join(", ")} · раундов до {r.rounds}</small></p>)}
+   </details>
+   <Tokens rows={p.usage}/>
+  </>}
+  {s&&<details><summary>Проект, исполнители и версии</summary>
+   {practice&&<><p>{practice.purpose}</p><p>{practice.technology}</p></>}
+   <ProjectSummary settings={s}/><small>SHA-256 · {detail.project?.sha256}</small>
+  </details>}
+ </details>;
+}

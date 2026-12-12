@@ -1,7 +1,7 @@
 import {useId,useState,type ReactNode} from "react";
 import {SafeMarkdown} from "../Artifacts";
 import {ArtifactDiff} from "./ArtifactReview";
-import {parseArtifact,requirementGroups,addCriterion,addTypedNode,editNodeFields,documentDiff,reviewEditIssue,
+import {oversizedStatements,parseArtifact,requirementGroups,addCriterion,addTypedNode,editNodeFields,documentDiff,reviewEditIssue,
  remarkFeedback,validFeedback,type ArtifactDocument as Doc,type ArtifactNode,type Remark} from "./artifact-document";
 
 const labels:Record<string,string>={REQUIREMENT:"Требование",CRITERION:"Критерий приёмки",ADR:"Архитектурное решение",ARCH_MODEL:"Архитектурная модель",INTERFACE:"Интерфейс",SCENARIO:"Тестовый сценарий",TASK:"Задача",IMPLEMENTATION:"Реализация",CONTRACT_TEST:"Контрактная проверка",AUTOTEST:"Автотест",REVIEW:"Ревью",DEPLOYMENT:"Поставка",RUNBOOK:"Инструкция"};
@@ -27,6 +27,7 @@ export function ReviewWorkspace({summary,dialog,pending,raw,previousApproved,own
  const [draft,setDraft]=useState(raw),[expanded,setExpanded]=useState<string[]>([]),[remarks,setRemarks]=useState<Record<string,string>>({}),[note,setNote]=useState("");
  const base=parseArtifact(raw),doc=parseArtifact(draft);
  if(!base||!doc)return <p className="notice error">Не удалось открыть документ для структурированного ревью.</p>;
+ const over=oversizedStatements(doc);
  const groups=requirementGroups(doc),changes=documentDiff(base,doc),changed=changes.length>0;
  const prior=previousApproved?parseArtifact(previousApproved):null;
  const priorChanges=prior&&prior.stepId===doc.stepId?documentDiff(prior,base):[];
@@ -81,12 +82,20 @@ export function ReviewWorkspace({summary,dialog,pending,raw,previousApproved,own
   </section>;
  };
  return <section className="artifact-document review-workspace" aria-label="Ревью документа по пунктам">
+  {over.map(row=><div key={row.id} className="notice error">
+   <strong>{row.id} · {row.title}</strong>
+   <p>Формулировка содержит {row.size} символов при лимите 1500. Сократите минимум на {row.size-1500}. Путь в документе — nodes[{row.index}].statement.</p>
+   <button type="button" disabled={busy||changed||Object.hasOwn(remarks,row.id)} onClick={()=>{
+    setShowAll(true);setRemarks(old=>({...old,[row.id]:row.text}));reveal(row.id);
+   }}>Подготовить замечание для сокращения</button>
+   {Object.hasOwn(remarks,row.id)&&<p>Проверьте замечание и нажмите «Вернуть на доработку».</p>}
+  </div>)}
   {summary?.(changed||hasRemarks)}
   {dialog}
   <div className="review-heading"><div><span className="eyebrow">{owner?"Ревью владельца документа":"Согласование документа"}</span><h2>{doc.title}</h2><p className="muted tiny">Редакция на рассмотрении · ID пунктов сохраняются. Несохранённые правки видны только вам.</p></div><div className="review-counts"><strong>{changes.length} правок</strong><strong>{comments.length} замечаний</strong></div></div>
   {pending&&<p className="muted">Перед согласованием передайте решения владельцу. Для ручной доработки или отклонения добавьте замечание к документу.</p>}
   <div className="review-toolbar">
-   <button className="primary" disabled={pending||busy||changed||hasRemarks} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать"}</button>
+   <button className="primary" disabled={pending||busy||changed||hasRemarks||over.length>0} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать"}</button>
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REWORK")}>Вернуть на доработку</button>
    <button className="primary" disabled={pending||busy||!canEdit||!changed||!!issue||hasRemarks} onClick={submitEdits}>Сохранить и согласовать после проверки</button>
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REJECT")}>Отклонить</button>

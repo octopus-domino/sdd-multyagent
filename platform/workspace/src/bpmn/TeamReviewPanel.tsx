@@ -156,8 +156,8 @@ export function AgentExchange({work,onFocus}:{work:R.Work[];onFocus:(id:string)=
 
 
 const resolutionLabels:Record<string,string>={APPLIED:"Правка внесена",REJECTED:"Возражение владельца",OPEN:"Открытый вопрос"};
-export function CollectiveResults({work,raw,type,policy,disabled,onReturn,onDiscuss,revision}:{
- work:R.Work[];raw:string;type:string;policy:string;disabled:boolean;onReturn?:(feedback:string)=>void;onDiscuss?:(q:string)=>void;revision?:number
+export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onReturn,onDiscuss,revision}:{
+ replies?:R.Reply[];work:R.Work[];raw:string;type:string;policy:string;disabled:boolean;onReturn?:(feedback:string)=>void;onDiscuss?:(q:string)=>void;revision?:number
 }){
  const {groups,technical,ready,producer}=decisionModel(work,raw,type,policy);
  const [answers,setAnswers]=useState<Record<string,string>>({});
@@ -182,10 +182,17 @@ export function CollectiveResults({work,raw,type,policy,disabled,onReturn,onDisc
    const proposals=consolidate(items,meta?.issues??[],resolutions,policy.split(";")[0]);
    const options=proposals.map(p=>p.text);
    const answer=answers[key];
+   const previous=replies.filter(r=>r.type===type&&r.answer.split("\n").some(line=>line.startsWith(target+" ["))).at(-1);
+   const reuse=previous?.answer.match(/^[^\s]+ \[[^\]\n]+\] — ([^\r\n]+)$/u)?.[1];
    const sources=proposals.flatMap(p=>p.sources);
    const observations=[...new Set(items.map(i=>i.observation))];
    return <article className="decision-card" key={key}>
     <small>Вопрос {index+1} из {groups.length} · {target}</small><h3>{title}</h3>
+    {previous&&<aside><strong>Последний ответ по разделу · {previous.actor}</strong>
+     <small>Задание {previous.taskId} · это не согласование документа</small>
+     <p style={{whiteSpace:"pre-wrap"}}>{previous.answer}</p>
+     {onReturn&&reuse&&reuse.length<=6000&&<button type="button" disabled={disabled||!!answer} onClick={()=>choose(key,reuse)}>Подставить ответ для проверки</button>}
+    </aside>}
     <p>{observations[0]}</p>
     {items.some(item=>item.severity==="BLOCKER")&&<strong className="pending-count">Есть препятствие для приёмки</strong>}
     {proposals.length>1&&<p className="muted">Различающихся предложений — {proposals.length}. Выберите одно или сформулируйте своё решение.</p>}

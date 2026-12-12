@@ -13,7 +13,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class ProjectRegistry {
     public record Settings(String name,String service,String query,UUID publicationId,
                            KaneoTaskExecutor.Config kaneo,BpmnGitHubExecutor.Config github,
-                           Map<String,ModelPin> models,Map<String,String> focus) {
+                           Map<String,ModelPin> models,Map<String,String> focus,PracticeCatalog.Project practice) {
+        public Settings(String name,String service,String query,UUID publicationId,KaneoTaskExecutor.Config kaneo,
+                        BpmnGitHubExecutor.Config github,Map<String,ModelPin> models,Map<String,String> focus){
+            this(name,service,query,publicationId,kaneo,github,models,focus,null);
+        }
         public Settings {
             models=Map.copyOf(models);
             focus=Map.copyOf(focus);
@@ -22,7 +26,7 @@ public final class ProjectRegistry {
     public record Revision(UUID id,int version,String author,String createdAt,Settings settings){}
     public record Snapshot(UUID projectId,int version,Settings settings,String platformCommit,String profile,
                            String compiledSha256,String sandboxImageId,String policySha256,int maxOutputTokens,
-                           Map<String,String> reviewers){}
+                           Map<String,String> reviewers,Map<String,RunPassport.Contract> contracts){}
     public record Receipt(String sha256,Snapshot snapshot){}
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -35,6 +39,10 @@ public final class ProjectRegistry {
     Settings defaults(UUID publication){
         var c=product.defaults();
         return new Settings("Calculator",c.service(),c.query(),publication,c.kaneo(),c.github(),product.pins(),Map.of());
+    }
+    Settings newDefaults(UUID publication){
+        var s=defaults(publication);
+        return new Settings(s.name(),s.service(),s.query(),publication,s.kaneo(),s.github(),s.models(),s.focus(),PracticeCatalog.calculator());
     }
     private static Map<String,String> strings(JsonNode node,int max){
         if(!node.isObject()||node.size()>20)throw invalid();
@@ -54,13 +62,20 @@ public final class ProjectRegistry {
     }
     Settings prepare(String team,UUID publication,JsonNode body){
         Input.only((com.fasterxml.jackson.databind.node.ObjectNode)body,"name","service","query","projectId","openStatus","reworkStatus","doneStatus",
-            "assignees","repository","branch","reviewers","profiles","focus");
+            "assignees","repository","branch","reviewers","profiles","focus","purpose","technology","extras");
         Input.rejectKeyMaterial(body.toString());
         String name=Input.text(body,"name",120).strip(),service=Input.text(body,"service",63);
         String query=Input.text(body,"query",500).strip(),project=Input.id(body,"projectId");
         String repo=Input.text(body,"repository",201),branch=Input.text(body,"branch",81);
         validateTarget(repo,service,project,product.defaults());
         if(!branch.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}")||branch.contains(".."))throw invalid();
+        var extras=new ArrayList<String>();
+        if(body.has("extras")){
+            if(!body.path("extras").isArray())throw invalid();
+            for(var key:body.path("extras")){if(!key.isTextual())throw invalid();extras.add(key.asText());}
+        }
+        var practice=PracticeCatalog.bind(body.has("purpose")?Input.text(body,"purpose",1200):name,
+            body.has("technology")?Input.text(body,"technology",600):"По допуску текущего стенда",extras);
         var people=strings(body.path("assignees"),128);
         var profiles=strings(body.path("profiles"),128);
         var focus=strings(body.path("focus"),600);
@@ -75,7 +90,7 @@ public final class ProjectRegistry {
                 Input.id(body,"doneStatus"),people);
             var reviewers=new TreeSet<>(Arrays.asList(Input.text(body,"reviewers",410).strip().split("[,\\s]+")));
             var git=product.resolveRepository(repo,branch,reviewers);
-            var settings=new Settings(name,service,query,publication,board,git,selected,focus);
+            var settings=new Settings(name,service,query,publication,board,git,selected,focus,practice);
             product.forProject(settings).verifyTarget();
             return settings;
         }catch(IllegalArgumentException ex){throw invalid();}
@@ -114,7 +129,7 @@ public final class ProjectRegistry {
     void capture(UUID run,Revision revision,BpmnProcessRuntime.Publication pub,String commit){
         var root=product.defaults();
         var snapshot=new Snapshot(revision.id(),revision.version(),revision.settings(),commit,pub.profile(),
-            pub.compiledSha256(),root.sandboxImageId(),root.admissionPolicySha256(),product.maxTokens(),root.humans());
+            pub.compiledSha256(),root.sandboxImageId(),root.admissionPolicySha256(),product.maxTokens(),root.humans(),product.contracts(revision.settings()));
         String text=encode(snapshot);
         db.update("""
             INSERT INTO orchestration.bpmn_project_snapshot(scope,team_id,instance_id,project_id,version,document,sha256)
