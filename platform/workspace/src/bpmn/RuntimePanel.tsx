@@ -1,3 +1,4 @@
+import {ValidationFailures} from "./ValidationFailures";
 import {reviewTargets} from "./project-graph";
 import {GraphProvider,Revision as GraphRevision} from "./GraphReader";
 import ProcessPreview from "./ProcessPreview";
@@ -225,7 +226,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
       <WorkHeading detail={active} w={w} step={step} actor={identity?.id} editable={edit} revision={revision}/>}
      {!past&&step?.artifactType&&<StageDecisions work={active.work} destination={step.artifactType}/> }
      {status&&labels[status.status]&&<p>{labels[status.status]}</p>}
-  {inlineReview&&receipt&&receipt.status!=="PASS"&&<section className="artifact-document"><h3>Замечания автоматической проверки</h3><p className="notice error">Редакция не прошла проверку: {receipt.status??"не подтверждено"}</p>{Array.isArray(receipt.checks)&&receipt.checks.filter(r=>["FAIL","ERROR","NOT_RUN"].includes(r.status??"")).map((r,i)=><div className="review-remark" key={i}><p>{r.ruleId==="SCHEMA-maxLength"&&r.location?.endsWith("/statement")?"Превышен лимит формулировки в 1500 символов.":r.message}</p></div>)}</section>}
+  {w.state==="PENDING"&&(review||decide)&&<ValidationFailures receipt={receipt}/>}
   {teamReview&&w.state==="PENDING"&&(review||decide)&&<details><summary>Посмотреть обсуждение агентов</summary><TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/></details>}
   {["agent.review","collective.review"].includes(w.operation)&&w.state==="COMPLETE"&&<details><summary>Заключение цифрового специалиста</summary><StoredOpinion work={w}/></details>}
   {!!policy&&!inlineReview&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} disabled/>}

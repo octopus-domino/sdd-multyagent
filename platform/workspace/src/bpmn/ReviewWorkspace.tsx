@@ -1,3 +1,5 @@
+import {FileSource} from "./FileSource";
+import {ApiOverview} from "./ApiOverview";
 import {ArchitectureModel} from "./ArchitectureModel";
 import {bindModel,modelFile,modelIssue,readModel,repairDescriptions} from "./architecture-model";
 import {useId,useLayoutEffect,useState,type ReactNode} from "react";
@@ -165,9 +167,10 @@ export function ReviewWorkspace({targets,summary,dialog,pending,raw,previousAppr
    {expanded.includes("DOCUMENT")?<div className="review-inline-editor"><label>Название<input maxLength={200} disabled={busy} value={doc.title} onChange={e=>change({...doc,title:e.target.value})}/></label><label>Описание и открытые вопросы<textarea rows={4} maxLength={3000} disabled={busy} value={doc.summary} onChange={e=>change({...doc,summary:e.target.value})}/></label></div>:<Readable content={doc.summary}/>}
    {actions("DOCUMENT",true)}{remarkForm("DOCUMENT")}
   </section>}
+  <ApiOverview doc={doc}/>
   {doc.stepId==="requirements"?<><h3>Требования и критерии приёмки</h3>{groups.groups.map((g,i)=>visibleGroup(g)?<article className="requirement-card" key={g.requirement.id}>{nodeView(g.requirement,String(i+1))}<div className="requirement-criteria"><h4>Критерии приёмки ({g.criteria.length})</h4>{g.criteria.map((n,j)=>nodeView(n,String(i+1)+"."+String(j+1)))}{!g.criteria.length&&<p className="notice error">Нет критерия приёмки.</p>}</div></article>:null)}{groups.remaining.filter(n=>visibleNode(n.id)).map(n=>nodeView(n))}</>:<><h3>Инженерные объекты</h3>{doc.nodes.map((n,i)=>visibleNode(n.id)?<article className="requirement-card" key={n.id}>{nodeView(n,String(i+1))}</article>:null)}</>}
   {canEdit&&addButton("review-add")}
-  {Object.entries(doc.files).filter(([file])=>visibleNode("FILE:"+file)).map(([file,content])=><details className="review-node" key={file}><summary>{file===modelFile?"Технические данные · ":""}{file}</summary>{expanded.includes("FILE:"+file)?<textarea disabled={busy} rows={12} value={content} maxLength={12000} onChange={e=>change({...doc,files:{...doc.files,[file]:e.target.value}})}/>:<details><summary>Содержимое файла</summary><pre>{content}</pre></details>}{actions("FILE:"+file,true)}{(file!==modelFile||modelRaw===undefined)&&remarkForm("FILE:"+file)}</details>)}
-  <details className="artifact-technical"><summary>Исходная проверенная редакция (JSON)</summary><pre>{JSON.stringify(base,null,2)}</pre></details>
+  {Object.entries(doc.files).filter(([file])=>visibleNode("FILE:"+file)).map(([file,content])=><details className="review-node" key={file}><summary>{file===modelFile?"Технические данные · ":""}{file}</summary><FileSource name={file} value={content} disabled={busy} onChange={expanded.includes("FILE:"+file)?text=>change({...doc,files:{...doc.files,[file]:text}}):undefined}/>{actions("FILE:"+file,true)}{(file!==modelFile||modelRaw===undefined)&&remarkForm("FILE:"+file)}</details>)}
+  <details className="artifact-technical"><summary>Исходная проверенная редакция (JSON)</summary><FileSource name="artifact.json" value={raw}/></details>
  </section>;
 }

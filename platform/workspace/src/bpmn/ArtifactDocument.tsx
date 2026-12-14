@@ -1,3 +1,5 @@
+import {FileSource} from "./FileSource";
+import {ApiOverview} from "./ApiOverview";
 import {ArchitectureModel} from "./ArchitectureModel";
 import {modelFile} from "./architecture-model";
 import {Names,Readable} from "./GraphReader";
@@ -11,10 +13,11 @@ export function ArtifactDocument({raw,heading="Артефакт",status}:{raw:st
  if(!doc)return <section className="artifact-document"><p className="notice error">Не удалось открыть структурированный документ. Это не подтверждённая спецификация.</p><details><summary>Исходный текст</summary><pre>{raw}</pre></details></section>;
  const {groups,remaining}=requirementGroups(doc);
  return <section className="artifact-document"><div className="artifact-doc-heading"><span className="eyebrow">{heading}{status?" · "+status:""}</span><h2>{doc.title}</h2><p className="muted tiny">{doc.nodes.length} инженерных объектов · схема {doc.schemaVersion}</p></div><Readable content={doc.summary}/>
+  <ApiOverview doc={doc}/>
  {doc.stepId==="requirements"?<><h3>Требования и критерии приёмки</h3>{groups.map(({requirement,criteria},i)=><article className="requirement-card" key={requirement.id}><NodeView node={requirement} number={String(i+1)}/><div className="requirement-criteria"><h4>Критерии приёмки ({criteria.length})</h4>{criteria.map((criterion,j)=><NodeView node={criterion} key={criterion.id} number={String(i+1)+"."+String(j+1)}/>)}{!criteria.length&&<p className="notice error">Критерий приёмки отсутствует.</p>}</div></article>)}{remaining.length>0&&<><h3>Несвязанные объекты</h3>{remaining.map(n=><NodeView key={n.id} node={n}/>)}</>}</>:<><h3>Инженерные объекты и связи</h3>{doc.nodes.map(n=><article className="requirement-card" key={n.id}><span className="eyebrow">{labels[n.kind]??n.kind}</span><NodeView node={n}/></article>)}</>}
  {doc.stepId==="architecture-model"&&doc.files[modelFile]!==undefined&&<ArchitectureModel raw={doc.files[modelFile]}/>}
- {Object.entries(doc.files).map(([name,value])=><details className="source-item" key={name}><summary>{name}</summary><pre>{value}</pre></details>)}
- <details className="artifact-technical"><summary>Исходный JSON и идентификаторы</summary><pre>{JSON.stringify(doc,null,2)}</pre></details></section>;
+ {Object.entries(doc.files).map(([name,value])=><details className="source-item" key={name}><summary>{name}</summary><FileSource name={name} value={value}/></details>)}
+ <details className="artifact-technical"><summary>Исходный JSON и идентификаторы</summary><FileSource name="artifact.json" value={raw}/></details></section>;
 }
 export function ArtifactDocumentEditor({raw,onChange,disabled=false,expectedType}:{raw:string;onChange:(raw:string)=>void;disabled?:boolean;expectedType:string}){
  const doc=parseArtifact(raw);
@@ -25,6 +28,6 @@ export function ArtifactDocumentEditor({raw,onChange,disabled=false,expectedType
  const {groups,remaining}=requirementGroups(doc);
  return <section className="artifact-document"><h2>Редактор документа</h2><p className="muted">Изменения попадут в процесс только после явного решения. ID существующих объектов сохраняются.</p><label>Название<input disabled={disabled} value={doc.title} onChange={e=>commit({...doc,title:e.target.value})}/></label><label>Описание и открытые вопросы<textarea disabled={disabled} rows={4} value={doc.summary} onChange={e=>commit({...doc,summary:e.target.value})}/></label>
  {doc.stepId==="requirements"?<>{groups.map(g=><article className="requirement-card" key={g.requirement.id}>{editNode(g.requirement)}<div className="requirement-criteria">{g.criteria.map(editNode)}<button type="button" disabled={disabled||doc.nodes.length>=30} onClick={()=>commit(addCriterion(doc,g.requirement.id))}>+ Добавить критерий</button></div></article>)}{remaining.map(editNode)}<button type="button" disabled={disabled||doc.nodes.length>28} onClick={()=>commit(addRequirement(doc))}>+ Требование и критерий</button></>:doc.nodes.map(editNode)}
- {Object.entries(doc.files).map(([name,value])=><details className="source-item" key={name}><summary>{name}</summary><textarea rows={10} disabled={disabled} value={value} onChange={e=>commit({...doc,files:{...doc.files,[name]:e.target.value}})}/></details>)}
+ {Object.entries(doc.files).map(([name,value])=><details className="source-item" key={name}><summary>{name}</summary><FileSource name={name} disabled={disabled} value={value} onChange={text=>commit({...doc,files:{...doc.files,[name]:text}})}/></details>)}
  {issue&&<p className="notice error">{issue}</p>}<p className="tiny muted">Размер JSON: {raw.length} / 24000 символов. Формальная проверка выполняется сервером отдельным шагом.</p></section>;
 }

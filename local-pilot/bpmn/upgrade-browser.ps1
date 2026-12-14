@@ -1,6 +1,6 @@
 # Synthetic pilot. Rebuild and verify before stopping any service. Keep the original passport intact.
 [CmdletBinding()]
-param([string]$ProductManifest='', [switch]$RebuildValidatorBase, [switch]$ReuseJavaBase)
+param([string]$ProductManifest='', [switch]$RebuildValidatorBase, [switch]$ReuseJavaBase, [switch]$ValidatorOnly)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
@@ -32,7 +32,9 @@ try {
     $branch=(git branch --show-current).Trim()
     $changes=@(git status --porcelain --untracked-files=no -- platform local-pilot schemas standards)
     if($LASTEXITCODE -ne 0 -or $changes.Count -or $branch -cnotin @('main','candidate/bpmn-product-runtime-p0')){throw 'Use a clean admitted branch.'}
-    if($oldPolicy -cne '81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77'){
+    if($ValidatorOnly){
+        if($oldPolicy -cne '2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e'){throw 'Validator-only upgrade requires the admitted browser installation.'}
+    }elseif($oldPolicy -cne '81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77'){
         throw 'Expected the pre-browser policy. For an already upgraded installation use restart-bpmn-pilot.ps1.'
     }
     Read-Session $names
@@ -42,21 +44,27 @@ try {
     $exportPolicy = & python.exe -B .\local-pilot\orchestrator\policy-hash.py --check-export
     if($LASTEXITCODE -ne 0 -or $exportPolicy -cnotmatch '^[a-f0-9]{64}$'){throw 'Validator Git export check failed before build.'}
     Write-Host "PASS: validator Git export matches committed policy $exportPolicy"
-    $state=Join-Path $dir ("browser-"+$head.Substring(0,12))
+    if($ValidatorOnly -and $exportPolicy -cne 'd10fe5dcd03c42da2691de723f34b16b9ecd438d7e625e1205388c2c0321c5a1'){throw 'Unexpected target validator policy.'}
+    $prefix=if($ValidatorOnly){'validator-'}else{'browser-'}
+    $state=Join-Path $dir ($prefix+$head.Substring(0,12))
     New-Item -ItemType Directory -Force -Path $state|Out-Null
     $admission=Join-Path $state 'admission.json'
     if(!(Test-Path -LiteralPath $admission)){
-        & .\local-pilot\sandbox\build-java.ps1 -ReuseBase:$ReuseJavaBase | Tee-Object -Variable build
-        $ids=@($build|Where-Object {$_ -cmatch '^SDD_SANDBOX_IMAGE_ID=sha256:[a-f0-9]{64}$'})
-        if($ids.Count -ne 1){throw 'Browser acceptance missing.'}
-        & .\local-pilot\sandbox\build-validation.ps1 -ReuseBase:(!$RebuildValidatorBase) -AdmissionManifest $admission -JavaImageId ($ids[0].Split('=')[1])
+        $javaId=$oldJava
+        if(!$ValidatorOnly){
+            & .\local-pilot\sandbox\build-java.ps1 -ReuseBase:$ReuseJavaBase | Tee-Object -Variable build
+            $ids=@($build|Where-Object {$_ -cmatch '^SDD_SANDBOX_IMAGE_ID=sha256:[a-f0-9]{64}$'})
+            if($ids.Count -ne 1){throw 'Browser acceptance missing.'}
+            $javaId=$ids[0].Split('=')[1]
+        }
+        & .\local-pilot\sandbox\build-validation.ps1 -ReuseBase:(!$RebuildValidatorBase) -AdmissionManifest $admission -JavaImageId $javaId
     }
     $new=Get-Content -Raw -LiteralPath $admission|ConvertFrom-Json
     $policy=(& python.exe -B .\local-pilot\orchestrator\policy-hash.py).Trim()
     if($LASTEXITCODE -ne 0 -or $head -cne (git rev-parse HEAD).Trim() -or $new.sourceCommit -cne $head -or $policy -cne $new.policySha256 -or
        $new.javaImageId -cnotmatch '^sha256:[a-f0-9]{64}$' -or $new.validationImageId -cnotmatch '^sha256:[a-f0-9]{64}$' -or
-       $new.javaImageId -ceq $oldJava -or $new.javaImageId -ceq $new.validationImageId){throw 'Build admission mismatch.'}
-    $data|Add-Member -NotePropertyName browserUpgradeFrom -NotePropertyValue $oldJava
+       (($new.javaImageId -ceq $oldJava) -ne [bool]$ValidatorOnly) -or $new.javaImageId -ceq $new.validationImageId){throw 'Build admission mismatch.'}
+    if(!$ValidatorOnly){$data|Add-Member -NotePropertyName browserUpgradeFrom -NotePropertyValue $oldJava}
     $data.sandboxImageId=$new.javaImageId
     $data.admissionPolicySha256=$policy
     $next=Join-Path $state ('product-'+[guid]::NewGuid().ToString('N')+'.json')

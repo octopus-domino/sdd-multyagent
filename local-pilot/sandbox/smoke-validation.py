@@ -93,6 +93,13 @@ def main():
         run(image, full, "PASS", "full engineering bundle", ("TRC-SPHINX","ARCH-MODEL","CODE-CHECKSTYLE","CODE-PMD","DEPLOY-SHELLCHECK")),
         run(image, fixture("invalid-dangling.json"), "FAIL", "dangling trace", failing_validator="sdd"),
     ]
+    # A clean report used to append a human-readable success line to [] on stdout.
+    clean = copy.deepcopy(api)
+    spec = json.loads(clean["artifacts"][1]["files"]["openapi.json"])
+    spec["tags"] = [{"name": "Status"}]
+    spec["paths"]["/status"]["get"]["tags"] = ["Status"]
+    clean["artifacts"][1]["files"]["openapi.json"] = json.dumps(spec)
+    hashes.append(run(image, clean, "PASS", "Spectral clean JSON output", ("API-SPECTRAL",)))
     broken = copy.deepcopy(api)
     spec = json.loads(broken["artifacts"][1]["files"]["openapi.json"])
     del spec["paths"]["/status"]["get"]["responses"]["default"]

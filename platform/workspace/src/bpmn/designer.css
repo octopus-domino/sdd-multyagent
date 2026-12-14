@@ -68,3 +68,10 @@
 .agent-exchange-row{border-top:1px solid #dce5ed;padding:12px 0}.agent-exchange-row>small{display:block;color:#607489;margin:5px 0}.history-toggle{margin:8px 0}.twin-consultation button[aria-pressed=true]{background:#e8f2f8;border-color:#417ca0;color:#245775}
 
 .collective-results{border-left:4px solid #785d9c}.collective-results .team-finding{margin:8px 0}.collective-results details{margin-top:8px}
+
+.json-code {min-width:0;max-width:100%;margin:10px 0;border:1px solid #d6e0e9;border-radius:8px;overflow:hidden;background:#fbfdff}
+.json-code .cm-editor {font-size:13px;text-align:left}
+.json-code .cm-scroller {max-height:60vh;font-family:Consolas,monospace;line-height:1.55}
+.json-code .cm-gutters {background:#f0f5f9;color:#52677b}
+.json-code .cm-content {padding:8px 0}
+.json-code .cm-editor.cm-focused {outline:2px solid #137284;outline-offset:-2px}

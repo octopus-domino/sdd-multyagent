@@ -1,3 +1,6 @@
+import {jsonLayout} from "./json-layout";
+import {ValidationFailures,revisionReceipt} from "./ValidationFailures";
+import {parseArtifact} from "./artifact-document";
 import {Revision} from "./GraphReader";
 import {useState} from "react";
 import {errorText} from "../api";
@@ -57,14 +60,17 @@ export function RunDocuments({detail,connection,editable}:{detail:Detail;connect
   views.sort((a,b)=>b.revision.version-a.revision.version);
   const view=views.find(v=>v.revision.id===selected[type])??views[0],r=view.revision;
   const raw=detail.work.find(w=>w.taskId===r.sourceTaskId&&w.state==="COMPLETE")?.result.artifact;
+  const api=type==="api"&&typeof raw==="string"?parseArtifact(raw)?.files["openapi.json"]:undefined;
   const title=artifactNames[type]??type;
   return <article className="runtime-work" key={type}>
    <strong>{title}</strong>
    <select aria-label={"Редакция · "+title} value={r.id} onChange={e=>select({...selected,[type]:e.target.value})}>
     {views.map(v=><option key={v.revision.id} value={v.revision.id}>Редакция {v.revision.version} · {artifactStates[v.status]??v.status}</option>)}
    </select>
+   <ValidationFailures receipt={revisionReceipt(view)}/>
    {typeof raw==="string"?<><details key={r.id}><summary>Открыть документ</summary><Revision.Provider value={r.id}><ArtifactDocument raw={raw} heading={title} status={artifactStates[view.status]}/></Revision.Provider></details>
-    <button onClick={()=>download(raw,type+"-v"+r.version+".json")}>Скачать JSON</button></>:<p>Нет текста этой редакции.</p>}
+    {api&&<button onClick={()=>download(jsonLayout(api),"openapi.json")}>Скачать openapi.json</button>}
+    <button onClick={()=>download(raw,type+"-v"+r.version+".json")}>{api?"Скачать всю редакцию JSON":"Скачать JSON"}</button></>:<p>Нет текста этой редакции.</p>}
    <GitDocument key={r.id} view={view} id={detail.instance.id} connection={connection} editable={editable&&!!detail.passport&&detail.instance.state!=="CANCELLED"}/>
   </article>;
  })}
