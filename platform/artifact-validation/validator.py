@@ -249,7 +249,7 @@ def openapi_check(bundle, directory, report):
         return
     spec = directory / "openapi.json"
     spec.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
-    run_tool(["/usr/local/bin/spectral", "lint", "--ruleset", str(ROOT / "spectral.yaml"),
+    run_tool(["/usr/local/bin/spectral", "lint", "--quiet", "--ruleset", str(ROOT / "spectral.yaml"),
               "--fail-severity", "error", "--format", "json", str(spec)], directory, report, "API-SPECTRAL", "spectral", structured=True)
     registry = strict_load((ROOT / "api-baselines.json").read_text(encoding="utf-8"))
     entry = registry["baselines"].get(bundle["service"])

@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ProjectRegistryTest {
+    private static final String BROWSER="2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e";
+    private static final String SPECTRAL="d10fe5dcd03c42da2691de723f34b16b9ecd438d7e625e1205388c2c0321c5a1";
     private final ObjectMapper json=new ObjectMapper();
     private final UUID publication=UUID.randomUUID();
     BpmnProductService product()throws Exception{return product("a".repeat(64),null);}
@@ -33,7 +35,7 @@ class ProjectRegistryTest {
         if(gatewaySha!=null)RoleRegistry.passports().keySet().stream().filter(k->!k.equals("frontend"))
             .forEach(k->pins.put(k,new BpmnProductService.ModelPin("reasoning","codex-cli-0.170.0-pilot1",gatewaySha)));
         var cfg=new BpmnProductService.Config("demo","team","calc","calculator","calculatorpilot",
-            gatewaySha==null?"r1":null,gatewaySha==null?"a".repeat(64):null,"sha256:"+policy,
+            gatewaySha==null?"r1":null,gatewaySha==null?"a".repeat(64):null,"sha256:"+(policy.equals(SPECTRAL)?BROWSER:policy),
             board,git,humans,policy,true,gatewaySha==null?null:pins);
         return new BpmnProductService(settings,new Access.Settings(clients),mock(LocalJsonClient.class),json,mock(KaneoStoryProvider.class),
             previous==null?json.writeValueAsString(cfg):((com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(cfg)).put("browserUpgradeFrom",previous).toString(),"K".repeat(32),"G".repeat(32),"S".repeat(32));
@@ -77,9 +79,20 @@ class ProjectRegistryTest {
         var changed=new ProjectRegistry.Settings("Calc","calculator","calc",publication,root.defaults().kaneo(),root.defaults().github(),pins,Map.of());
         assertThrows(ApiError.class,()->root.forProject(changed));
     }
+    @Test void spectralUpgradeAcceptsOnlyMatchingPriorConfiguration()throws Exception{
+        String pin="1cd8aaf304382c296ce24d4cfc9c8072b64d9da14e99dbc3c305d73cdab36ceb";
+        var prior=product(BROWSER,null,pin);
+        var upgraded=product(SPECTRAL,null,pin);
+        assertTrue(upgraded.matches("team",prior.profile()));
+        assertFalse(prior.matches("team",upgraded.profile()));
+        assertFalse(upgraded.matches("team",product(BROWSER,null,"f".repeat(64)).profile()));
+        assertFalse(upgraded.matches("team",product("a".repeat(64),null,pin).profile()));
+    }
     @Test void browserProtocolTransitionPreservesReceiptAndUsesCurrentGateway()throws Exception{
+        for(String policy:List.of(BROWSER,SPECTRAL))verifyBrowserTransition(policy);
+    }
+    private void verifyBrowserTransition(String policy)throws Exception{
         String oldPolicy="81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77";
-        String policy="2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e";
         String previous="e845ad268246607b97024dfa89acab40104589a8e46a8d65eaadd6071d58f4cf";
         var old=product(oldPolicy,null,previous);
         var original=new ProjectRegistry(null,json,old).defaults(publication);

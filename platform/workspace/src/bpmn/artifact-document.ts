@@ -128,6 +128,9 @@ export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
   return "Для инженерного объекта укажите существующий файл артефакта.";
  if(doc.nodes.some(n=>n.kind==="TASK"&&(!n.role||!n.artifactType)))return "Укажите роль и тип результата для каждой задачи.";
  if(Object.values(doc.files).some(s=>!s.trim()||s.length>12000))return "Заполните содержимое файлов в пределах допустимого размера.";
+ for(const [name,text] of Object.entries(doc.files)){
+  if(name.toLowerCase().endsWith(".json"))try{JSON.parse(text);}catch{return "Проверьте синтаксис JSON в файле "+name;}
+ }
  if(raw.length>24000)
   return "Новая редакция превышает транспортный предел текущего пилота (24 000 символов). Ничего не обрезано.";
  return "";

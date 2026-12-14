@@ -64,7 +64,7 @@ try {
     if($LASTEXITCODE -ne 0){throw 'Template checks failed.'}
     Push-Location (Join-Path $root 'platform\workspace')
     try{
-        if($RefreshStack -and (!(Test-Path 'node_modules\bpmn-js\package.json') -or !(Test-Path 'node_modules\.bin\vite.cmd') -or !(Test-Path 'node_modules\.bin\tsc.cmd'))){
+        if($RefreshStack -and (!(Test-Path 'node_modules\@codemirror\lang-json\package.json') -or !(Test-Path 'node_modules\bpmn-js\package.json') -or !(Test-Path 'node_modules\.bin\vite.cmd') -or !(Test-Path 'node_modules\.bin\tsc.cmd'))){
             cmd.exe /d /c 'npm.cmd install --ignore-scripts --package-lock=false --no-audit --no-fund --prefer-offline 2>&1'
             if($LASTEXITCODE -ne 0){throw 'Workspace dependency preparation failed.'}
         }
