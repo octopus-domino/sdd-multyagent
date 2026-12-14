@@ -1,9 +1,9 @@
 # Windows PowerShell 5.1+; Windows Python 3.12+, Git and Ubuntu-24.04.
 # No admin rights needed. Run from the pilot repository while builds are idle.
 [CmdletBinding()]
-param([string]$Repo='C:\sandpr\sdd-multyagent', [switch]$Apply, [switch]$Images, [switch]$WindowsOnly)
+param([string]$Repo='C:\sandpr\sdd-multyagent', [switch]$Apply, [switch]$Images, [switch]$WindowsOnly, [switch]$DiskReport)
 $ErrorActionPreference='Stop'
-if ($WindowsOnly -and ($Apply -or $Images)) { throw '-WindowsOnly is a standalone read-only report.' }
+if (($WindowsOnly -or $DiskReport) -and ($Apply -or $Images)) { throw 'Disk reports are read-only. Omit -Apply and -Images.' }
 $program = @'
 import hashlib, json, os, re, shutil, stat, subprocess, sys, time, zipfile
 sys.stdout.reconfigure(errors="backslashreplace")
@@ -70,6 +70,7 @@ def pod(*args):
     return subprocess.check_output(['/usr/bin/podman','--remote=false',*args],timeout=25,stdin=subprocess.DEVNULL,text=True).strip()
 
 def busy():
+    unknown=[]
     for proc in Path('/proc').iterdir():
         if not proc.name.isdecimal() or int(proc.name)==os.getpid(): continue
         try:
@@ -78,6 +79,9 @@ def busy():
             if b'sdd-src-' in (proc/'cmdline').read_bytes(): return True
             if (proc/'comm').read_text().strip() in ('podman','buildah','conmon'): return True
         except (FileNotFoundError,ProcessLookupError): continue
+        except PermissionError:
+            unknown.append(proc.name)
+    if unknown: return 'Access denied checking PID ' + ', '.join(unknown[:8])
     return False
 
 def source(d, blobs, cutoff):
@@ -130,7 +134,11 @@ def main(cfg):
     if pwd.getpwuid(os.getuid()).pw_name!='sddpilot' or Path.home()!=home: raise RuntimeError('Unexpected WSL user')
     dirs=folders()
     if cfg['op']=='list': return [d.name for d in dirs]
-    if busy(): raise RuntimeError('WSL build or job active; retry when idle')
+    status=busy()
+    if status:
+        reason=status if isinstance(status,str) else 'Active WSL build or job'
+        if cfg['op']=='plan': return {'blocked':reason}
+        raise RuntimeError(reason + ' - WSL cleanup blocked')
     out={}
     for d in dirs[2:]:
         data=source(d,cfg['trees'].get(d.name.split('-')[2]),cfg['cutoff'])
@@ -189,6 +197,47 @@ def blobs(root,rev):
     return tree
 
 
+def disk_report(drive, home, local, projects):
+    # Sum files once, roll up only named groups. Never open file contents.
+    groups={drive, drive/'Users', home, home/'AppData', local, local/'npm-cache',
+            local/'Packages', home/'AppData/Roaming', projects, projects/'.cache'}
+    totals={g:{} for g in groups}
+    skipped=0
+    stack=[(drive,())]
+    print('Read only. Logical sizes. Nested groups overlap. Skipping links and offline placeholders.',flush=True)
+    while stack:
+        folder,parents=stack.pop()
+        if folder.parent==drive: print('Scanning',folder,flush=True)
+        try:
+            with os.scandir(folder) as items:
+                direct=0
+                for item in items:
+                    try:
+                        info=item.stat(follow_symlinks=False)
+                    except OSError:
+                        skipped+=1
+                        continue
+                    if getattr(info,'st_file_attributes',0) & (1024|4096) or stat.S_ISLNK(info.st_mode):
+                        skipped+=1
+                        continue
+                    if stat.S_ISDIR(info.st_mode):
+                        child=parents+((folder,item.name),) if folder in groups else parents
+                        stack.append((Path(item.path),child))
+                    elif stat.S_ISREG(info.st_mode):
+                        direct+=info.st_size
+                if folder in groups: totals[folder]['[direct files]']=direct
+                for parent,key in parents:
+                    totals[parent][key]=totals[parent].get(key,0)+direct
+        except OSError:
+            skipped+=1
+    for folder in sorted(groups,key=lambda g:(len(g.parts),str(g))):
+        if not totals[folder]: continue
+        print('Largest in',folder)
+        for name,n in sorted(totals[folder].items(),key=lambda row:-row[1])[:10]:
+            if n: print('  %8.2f GiB  %s' % (n/(1<<30),name))
+    print('Skipped entries:',skipped,'- no cleanup performed.')
+
+
 def show_sizes(root,home,local):
     print('READ ONLY inventory (logical sizes, not cleanup targets):',flush=True)
     paths=[root/'platform/orchestrator/target',root/'platform/orchestrator/target-bpmn',root/'platform/model-gateway/target',
@@ -210,6 +259,9 @@ def main():
     local=Path(os.environ['LOCALAPPDATA'])
     home=Path.home()
     print('Free on C before:',size(shutil.disk_usage('C:/').free))
+    if approval=='disk':
+        disk_report(Path('C:/'),home,local,root.parent)
+        return
     if approval in ('preview','report'): show_sizes(root,home,local)
     if approval=='report':
         print('Windows report only. No WSL, Podman or cleanup.')
@@ -220,6 +272,11 @@ def main():
     trees={rev:blobs(root,rev) for rev in {name.split('-')[2] for name in names if re.fullmatch('sdd-src-[a-f0-9]{12}-[a-f0-9]{8}',name)}}
     cfg=dict(op='plan',cutoff=cutoff,trees=trees,images=images)
     plan=wsl(cfg)
+    if isinstance(plan,dict) and 'blocked' in plan:
+        print('WSL SKIPPED:',plan['blocked'])
+        print('No WSL copies or images checked for deletion. Cleanup disabled.')
+        if approval!='preview': sys.exit('Activity check failed. Stopped.')
+        return
     print('CANDIDATES only (24h minimum, two latest WSL copies retained):')
     for path,v in win.items(): print('Windows duplicate JAR',size(v[0]),path)
     for name,v in plan[0].items(): print('WSL verified Git copy',size(v[0]),name)
@@ -247,7 +304,7 @@ if __name__=='__main__':
         sys.exit(1)
 '@
 $imageFlag=$Images.IsPresent.ToString()
-$mode=if ($WindowsOnly) {'report'} else {'preview'}
+$mode=if ($DiskReport) {'disk'} elseif ($WindowsOnly) {'report'} else {'preview'}
 Write-Host 'Checking sizes (read only)...'
 $plans=@()
 $program | & python.exe -I -B -u - $Repo $mode $imageFlag | ForEach-Object {
