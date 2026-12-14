@@ -282,9 +282,18 @@ public class BpmnProcessRuntime {
                 return current;
             var pending=current.work().stream().filter(w->!Set.of("COMPLETE","CANCELLED").contains(w.state())).toList();
             if(!Set.of("READY","ENABLED").contains(view.availability())||!checkpoint.equals(view.checkpoint())||
-                pending.isEmpty()||pending.stream().anyMatch(w->!"PENDING".equals(w.state())||!"HUMAN".equals(w.kind())))
+                pending.isEmpty()||pending.stream().anyMatch(w->!"PENDING".equals(w.state())||(!"HUMAN".equals(w.kind())&&!RunPassport.paused(w))))
                 throw new ApiError(HttpStatus.CONFLICT,"bpmn-memory-checkpoint-changed");
             noClaim(actor,team,id);
+            for(var w:pending)if(RunPassport.paused(w)){
+                String stage=bound(actor.scope(),team,current.publication().id()).nodes().get(w.activityId()).settings().get("artifactType");
+                try{RunPassport.checkBudget(SharedStoryContext.Policy.read(policy),Objects.toString(stage,""),view.usage());}
+                catch(RunPassport.BudgetPause ex){throw ApiError.invalid(ex.code);}
+                jdbc.update("""
+                    UPDATE orchestration.bpmn_work_order SET next_attempt_at=now(),failure_code=NULL,updated_at=now()
+                    WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='PENDING' AND failure_code=?
+                    """,actor.scope(),team,id,w.taskId(),w.failureCode());
+            }
             memory.enable(actor.scope(),team,id,current.publication().id(),actor.id(),view,policy);
             return detailIn(actor,team,id);
         });
@@ -371,10 +380,14 @@ public class BpmnProcessRuntime {
         if(receipt!=null&&!product.matches(team,receipt.snapshot().profile()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-project-profile-mismatch");
         var activation=scoped(actor,team,()->memory.read(actor.scope(),team,id));
         var settings=receipt==null?projects.defaults(null):product.runSettings(receipt.snapshot());
-        return product.forRun(settings,activation,usage->scoped(actor,team,()->{
-            memory.record(actor.scope(),team,id,usage);
-            return null;
-        }));
+        return product.forRun(settings,activation,new RunPassport.Account(){
+            public List<RunPassport.Usage> totals(){
+                return scoped(actor,team,()->memory.usage(actor.scope(),team,id));
+            }
+            public void accept(RunPassport.Meter usage){
+                scoped(actor,team,()->{memory.record(actor.scope(),team,id,usage);return null;});
+            }
+        });
     }
     public Detail start(Access.Identity actor,String team,UUID publicationId,UUID id,String storyId){
         return start(actor,team,publicationId,id,storyId,null,0);
@@ -577,6 +590,17 @@ public class BpmnProcessRuntime {
                         """,encode(BpmnProductRuntimeSupport.storedResult(Map.of(),result.evidence())),actor.scope(),team,id,taskId,claim.token());
                     if(changed!=1)throw conflict();
                 }else finish(actor,team,row,bound,w,result.outputs(),result.evidence(),"CLAIMED");
+                return detailIn(actor,team,id);
+            });
+        }catch(RunPassport.BudgetPause pause){
+            return scoped(actor,team,()->{
+                lockTeam(actor,team);
+                int changed=jdbc.update("""
+                    UPDATE orchestration.bpmn_work_order SET state='PENDING',updated_at=now(),claim_token=NULL,lease_until=NULL,
+                    attempt_count=attempt_count-1,failure_code=?,next_attempt_at='infinity'
+                    WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED' AND claim_token=?
+                    """,pause.code,actor.scope(),team,id,taskId,claim.token());
+                if(changed!=1)throw conflict();
                 return detailIn(actor,team,id);
             });
         }catch(RuntimeException failure){

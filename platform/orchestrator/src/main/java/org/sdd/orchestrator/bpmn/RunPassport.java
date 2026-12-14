@@ -15,6 +15,32 @@ public final class RunPassport {
     public record Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls){}
     public record View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,
                        Activation activation,String checkpoint,String availability,boolean collective,List<Usage> usage,List<HumanDecisionLedger.Reply> replies){}
+    static final class BudgetPause extends RuntimeException {
+        final String code;
+        BudgetPause(String code){super(code);this.code=code;}
+    }
+    interface Account extends java.util.function.Consumer<Meter> {
+        List<Usage> totals();
+    }
+    static boolean paused(Work w){
+        return "AGENT".equals(w.kind())&&"PENDING".equals(w.state())&&
+            Set.of("story-token-limit","stage-token-limit","missing-token-usage").contains(Objects.toString(w.failureCode(),""));
+    }
+    static void checkBudget(SharedStoryContext.Policy policy,String stage,List<Usage> usage){
+        long total=0,local=0;
+        for(var row:usage){
+            boolean here=stage.equals(row.stage());
+            if(row.input()==null||row.output()==null){
+                if(policy.storyBudget()>0||here&&policy.stageBudget()>0)throw new BudgetPause("missing-token-usage");
+                continue;
+            }
+            long tokens=row.input()+row.output(); // cached tokens already included
+            total+=tokens;
+            if(here)local+=tokens;
+        }
+        if(policy.storyBudget()>0&&total>=policy.storyBudget())throw new BudgetPause("story-token-limit");
+        if(policy.stageBudget()>0&&local>=policy.stageBudget())throw new BudgetPause("stage-token-limit");
+    }
     record Meter(UUID request,String role,String stage,String operation,String model,Long input,Long output,Long cached){
         static Meter read(JsonNode body,String role,String stage,String operation){
             JsonNode u=body.path("usage");

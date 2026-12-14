@@ -30,6 +30,15 @@ public final class BpmnAgentExecutor {
         this.meter=meter;
         this.settings=settings;this.roles=roles;this.client=client;this.mapper=mapper;
     }
+    private void budget(SharedStoryContext shared,String stage,boolean consult){
+        if(shared==null||shared.policy().stageBudget()==0&&shared.policy().storyBudget()==0)return;
+        if(!(meter instanceof RunPassport.Account account))throw ApiError.unavailable("missing-token-usage");
+        try{RunPassport.checkBudget(shared.policy(),stage,account.totals());}
+        catch(RunPassport.BudgetPause pause){
+            if(consult)throw ApiError.invalid(pause.code);
+            throw pause;
+        }
+    }
     private boolean modular(){return project!=null&&project.practice()!=null;}
     private static void recordSkills(Map<String,Object> receipt,ObjectNode data){
         if(!data.has("skillIds"))return;
@@ -181,17 +190,42 @@ public final class BpmnAgentExecutor {
         var messages=body.putArray("messages");
         messages.addObject().put("role","system").put("content",transportContract()+"\n"+role.contract()+skill(data,roleKey,type,consult?"consultation":"review")+"\n"+instruction);
         messages.addObject().put("role","user").put("content",data.toString());
+        var original=shared!=null&&shared.policy().expand()&&!consult&&"GRAPH".equals(shared.policy().strategy())?data.deepCopy():null;
+        budget(shared,type,consult);
         var metrics=ContextManager.prepare(shared,body,data,roleKey,true);
-        String request=body.toString();
-        if(Input.utf8Bytes(request)>240000)throw ApiError.unavailable("context-budget-exceeded");
-        var response=BpmnCapacity.inference(()->client.post(settings.gatewayEndpoint(),"/v1/chat/completions",body,settings.gatewayToken(),settings.timeoutSeconds()));
-        if(meter!=null)meter.accept(RunPassport.Meter.read(response.body(),roleKey,type,consult?"consultation":"collective.review"));
-        JsonNode choice=response.body().path("choices").path(0),text=choice.path("message").path("content");
-        if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>16000)
-            throw ApiError.unavailable("incomplete-or-oversized-draft");
-        String revision=response.headers().firstValue("X-Model-Revision").orElse(""),sha=response.headers().firstValue("X-Model-Sha256").orElse("");
-        if(!pinnedRevision.equals(revision)||!pinnedHash.equals(sha))throw ApiError.unavailable("model-version-changed");
-        String content=text.asText();Input.rejectKeyMaterial(content);
+        String request,revision,sha,content;
+        JsonNode text;
+        for(int pass=0;;pass++){
+            request=body.toString();
+            if(Input.utf8Bytes(request)>240000)throw ApiError.unavailable("context-budget-exceeded");
+            var response=BpmnCapacity.inference(()->client.post(settings.gatewayEndpoint(),"/v1/chat/completions",body,settings.gatewayToken(),settings.timeoutSeconds()));
+            if(meter!=null)meter.accept(RunPassport.Meter.read(response.body(),roleKey,type,consult?"consultation":pass==0?"collective.review":"context.expand"));
+            JsonNode choice=response.body().path("choices").path(0);
+            text=choice.path("message").path("content");
+            if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>16000)
+                throw ApiError.unavailable("incomplete-or-oversized-draft");
+            revision=response.headers().firstValue("X-Model-Revision").orElse("");
+            sha=response.headers().firstValue("X-Model-Sha256").orElse("");
+            if(!pinnedRevision.equals(revision)||!pinnedHash.equals(sha))throw ApiError.unavailable("model-version-changed");
+            content=text.asText();Input.rejectKeyMaterial(content);
+            if(pass!=0||original==null||!Boolean.TRUE.equals(metrics.get("graphApplied"))||
+                (int)metrics.get("indexedNodes")==0||!content.contains("contextRequest"))break;
+            JsonNode requested=BpmnReviewFeedback.parse(mapper,content);
+            if(!requested.has("contextRequest"))break;
+            var extra=ContextManager.expand(data,original,requested);
+            if(!context.items().equals(read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
+            budget(shared,type,false);
+            data.set("requestedObjects",extra);
+            // prepare() can select a cloned message tree. Always update the selected request.
+            var prompt=(ObjectNode)body.at("/messages/0");
+            prompt.put("content",prompt.path("content").asText()+"\nЗапрошенные пункты в requestedObjects. Теперь верни только итоговое заключение. Новые запросы запрещены.");
+            ((ObjectNode)body.at("/messages/1")).put("content",data.toString());
+            int bytes=Input.utf8Bytes(body.toString());
+            if(bytes>shared.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");
+            metrics.put("initialRequestSha256",Workflow.hash(request));
+            metrics.put("expandedIds",requested.path("contextRequest"));
+            metrics.put("expansionBytes",bytes);
+        }
         var reviewed=consult?new CollaborationEngine.Review(content,List.of()):
             ModelResponseProcessor.opinion(mapper,content,checks,material,type,roleKey);
         content=reviewed.opinion();
@@ -275,6 +309,7 @@ public final class BpmnAgentExecutor {
             "\nВыполни доработку документа сейчас. Выполни решения человека из reviewRemarks. В decisionContext собраны обсуждавшиеся варианты, выбор делает только человек. Учти remainingTeamIssues в разрешённой области. Верни только PATCH, не заключение или обсуждение.");
         if(collectiveIssues!=null)systemMessage.put("content",systemMessage.path("content").asText()+"\n"+BpmnCollectiveReview.integrationInstruction());
         messages.addObject().put("role","user").put("content",data.toString());
+        budget(shared,type,false);
         var metrics=ContextManager.prepare(shared,body,data,node.role(),false);
         String exactRequest=body.toString();
         int requestBytes=Input.utf8Bytes(exactRequest);

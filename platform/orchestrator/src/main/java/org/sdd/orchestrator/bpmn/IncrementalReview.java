@@ -51,10 +51,36 @@ final class IncrementalReview {
         return now.equals(earlier);
     }
 
-    /** Only task statements may differ. Routing, identifiers, links, metadata and files must match. */
+    /** Compare persisted producer input with the validated result. A new topology needs a full review. */
+    static List<String> delta(JsonNode before,JsonNode after){
+        var full=List.of("DOCUMENT");
+        if(!before.path("nodes").isArray()||!after.path("nodes").isArray()||
+            before.path("nodes").size()!=after.path("nodes").size())return full;
+        var copy=after.deepCopy();
+        var changed=new ArrayList<String>();
+        var ids=new HashSet<String>();
+        for(int i=0;i<after.path("nodes").size();i++){
+            var old=before.path("nodes").get(i);
+            var n=copy.path("nodes").get(i);
+            String id=n.path("id").asText();
+            if(!(n instanceof ObjectNode item)||id.isBlank()||!ids.add(id)||!n.path("links").isArray())return full;
+            if(old.equals(n))continue;
+            for(String field:List.of("statement","title")){
+                if(old.path(field).equals(n.path(field)))continue;
+                if(!old.path(field).isTextual()||!n.path(field).isTextual())return full;
+                item.set(field,old.path(field));
+            }
+            changed.add(id);
+        }
+        if(!copy.equals(before))return full;
+        return List.copyOf(changed);
+    }
+
+    /** Carry only across disjoint, explicitly owned objects. Unknown ownership forces review. */
     static Set<String> localChanges(JsonNode before,JsonNode after,String role){
-        if(!"implementation-plan".equals(after.path("stepId").asText())||!after.path("files").isObject()||
-            !after.path("files").isEmpty()||!after.path("nodes").isArray()||!before.path("nodes").isArray()||
+        boolean plan="implementation-plan".equals(after.path("stepId").asText());
+        if(!BpmnProductOperations.artifactType(after.path("stepId").asText())||!after.path("files").isObject()||
+            (plan&&!after.path("files").isEmpty())||!after.path("nodes").isArray()||!before.path("nodes").isArray()||
             before.path("nodes").size()!=after.path("nodes").size())return Set.of();
         var copy=after.deepCopy();
         var changed=new TreeSet<String>();
@@ -64,16 +90,19 @@ final class IncrementalReview {
             var old=before.path("nodes").get(i);
             var n=copy.path("nodes").get(i);
             String id=n.path("id").asText();
-            if(!(n instanceof ObjectNode item)||id.isBlank()||!ids.add(id)||!"TASK".equals(n.path("kind").asText())||
+            if(!(n instanceof ObjectNode item)||id.isBlank()||!ids.add(id)||
+                (plan&&!"TASK".equals(n.path("kind").asText()))||n.path("kind").asText().isBlank()||
+                Set.of("ADR","DECISION","CONSTRAINT","SECURITY","RISK","REQUIREMENT","CRITERION").contains(n.path("kind").asText())||
                 n.path("role").asText().isBlank()||!n.path("links").isArray()||!old.path("statement").isTextual()||
                 !n.path("statement").isTextual())return Set.of();
             if(!old.path("statement").equals(n.path("statement"))){
+                if(n.has("file"))return Set.of();
                 changed.add(id);
                 item.set("statement",old.path("statement"));
             }
             if(role.equals(n.path("role").asText()))affected.add(id);
         }
-        if(changed.isEmpty()||!copy.equals(before))return Set.of();
+        if(changed.isEmpty()||!copy.equals(before)||(!plan&&affected.isEmpty()))return Set.of();
         // Connected tasks may be affected even when their own text is unchanged.
         boolean grew;
         do{
@@ -81,7 +110,7 @@ final class IncrementalReview {
             for(JsonNode n:after.path("nodes")){
                 String id=n.path("id").asText();
                 for(JsonNode l:n.path("links")){
-                    if(!ids.contains(l.asText()))continue;
+                    if(!l.isTextual()||l.asText().isBlank())return Set.of();
                     if(affected.contains(id))grew|=affected.add(l.asText());
                     if(affected.contains(l.asText()))grew|=affected.add(id);
                 }
@@ -114,7 +143,7 @@ final class IncrementalReview {
 
     static Set<String> carry(ObjectMapper mapper,BpmnProductEvidence evidence,Work producer,Work prior,
             List<Work> peers,String material,String role){
-        if(!"collective.integrate".equals(producer.operation())||!"implementation-plan".equals(evidence.type(producer))
+        if(!"collective.integrate".equals(producer.operation())||!evidence.type(producer).equals(evidence.type(prior))
             ||!(producer.inputs().get("artifact") instanceof String base)||!base.equals(prior.inputs().get("artifact")))return Set.of();
         JsonNode owner=evidence.meta(producer),m=evidence.meta(prior);
         if(!Workflow.hash(base).equals(owner.path("collectiveBaseSha256").asText())||
@@ -124,7 +153,7 @@ final class IncrementalReview {
             !owner.path("issues").isArray()||owner.path("issues").isEmpty())return Set.of();
         String raw=Objects.toString(prior.result().get("opinion"),"");
         if(!Workflow.hash(raw).equals(m.path("opinionSha256").asText())||
-            !BpmnCollectiveReview.parse(mapper,raw,base,"implementation-plan",role).findings().isEmpty())return Set.of();
+            !BpmnCollectiveReview.parse(mapper,raw,base,evidence.type(producer),role).findings().isEmpty())return Set.of();
         var changed=localChanges(BpmnReviewFeedback.parse(mapper,base),BpmnReviewFeedback.parse(mapper,material),role);
         if(changed.isEmpty())return Set.of();
         var targets=new HashSet<String>();
@@ -138,7 +167,7 @@ final class IncrementalReview {
         if(!targets.equals(changed))return Set.of();
         for(Work peer:peers){
             var meta=evidence.meta(peer);
-            if(!BpmnCollectiveReview.parse(mapper,(String)peer.result().get("opinion"),material,"implementation-plan",meta.path("role").asText()).findings().isEmpty())return Set.of();
+            if(!BpmnCollectiveReview.parse(mapper,(String)peer.result().get("opinion"),material,evidence.type(producer),meta.path("role").asText()).findings().isEmpty())return Set.of();
             for(var c:meta.path("inference").path("checks"))if(!"VERIFIED".equals(c.path("status").asText()))return Set.of();
         }
         return changed;

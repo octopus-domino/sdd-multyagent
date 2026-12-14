@@ -6,6 +6,7 @@ import ProcessPreview from "./ProcessPreview";
 import {IntegrationChecks} from "./IntegrationChecks";
 import {ProjectSummary} from "./ProjectSummary";
 import {RunDocuments} from "./RunDocuments";
+import {budgetPause} from "./story-context";
 import {StoryContextPanel,artifactStates} from "./StoryContextPanel";
 import {RunNavigation,RunHistory,WorkHeading,type Section} from "./RunNavigation";
 import {storyText} from "./runtime-work";
@@ -234,6 +235,10 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
       <h2>{workLabel(step,w)}</h2><small>{actorLabel(step,w)}</small></>:
       <WorkHeading detail={active} w={w} step={step} actor={identity?.id} editable={edit} revision={revision}/>}
      {!past&&step?.artifactType&&<StageDecisions work={active.work} destination={step.artifactType}/> }
+     {budgetPause(w)&&<div className="notice" role="status">
+      <strong>{w.failureCode==="missing-token-usage"?"Нет полных показаний шлюза":w.failureCode==="stage-token-limit"?"Достигнут лимит токенов этапа":"Достигнут лимит токенов запуска"}</strong>
+      <p>Автоматический вызов приостановлен. Оператор может увеличить или отключить лимит. При неполных показаниях снимите соответствующий лимит.</p>
+      <button onClick={()=>go("passport")}>Открыть настройки в паспорте</button></div>}
      {status&&labels[status.status]&&<p>{labels[status.status]}</p>}
   {w.state==="PENDING"&&(review||decide)&&<>
    <ValidationFailures receipt={report}/>
@@ -259,7 +264,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {typeof w.result.artifact==="string"&&<details className="artifact-result"><summary>Открыть результат как документ</summary><ArtifactDocument raw={w.result.artifact} heading="Результат задания" status={artifactStates[active.artifacts?.find(a=>a.revision.sourceTaskId===w.taskId)?.status??""]??"Редакция процесса"}/></details>}
   {!inlineReview&&w.kind==="HUMAN"&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&!(editing[w.taskId]&&identity?.id===w.assignee&&review)&&<ArtifactDocument raw={form.artifact} heading={review?"Проект для ручного ревью":"Редакция на рассмотрении"} status={review?"Не утверждён":"Решение ещё не принято"}/>}
   {step?.artifactType==="requirements"&&w.state==="PENDING"&&typeof w.inputs.artifact==="string"&&w.kind==="HUMAN"&&<OpenSpecPreview key={active.instance.id+"|"+w.taskId+"|"+w.inputSha256} connection={connection} runId={active.instance.id} taskId={w.taskId}/>}
-  {w.state==="PENDING"&&(w.kind==="SERVICE"||w.kind==="AGENT")&&edit&&!active.automaticDispatch&&<button className="primary" disabled={busy} onClick={()=>void action(()=>R.dispatch(connection,active.instance.id,w.taskId,w.inputSha256))}>{w.operation==="git.pr.await"?"Проверить решение GitHub":w.kind==="AGENT"?"Выдать задание цифровому двойнику":"Выполнить операцию"}</button>}
+  {w.state==="PENDING"&&(w.kind==="SERVICE"||w.kind==="AGENT")&&edit&&!active.automaticDispatch&&!budgetPause(w)&&<button className="primary" disabled={busy} onClick={()=>void action(()=>R.dispatch(connection,active.instance.id,w.taskId,w.inputSha256))}>{w.operation==="git.pr.await"?"Проверить решение GitHub":w.kind==="AGENT"?"Выдать задание цифровому двойнику":"Выполнить операцию"}</button>}
   {!inlineReview&&w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&<>
     {!decide&&(diagnostic?<label>Комментарий к проверке<textarea value={form.artifact} maxLength={6000} onChange={e=>update("artifact",e.target.value)} rows={4}/></label>:review?<><div className="actions"><button disabled={busy} onClick={()=>setEditing(old=>({...old,[w.taskId]:!old[w.taskId]}))}>{editing[w.taskId]?"Предпросмотр документа":"Редактировать документ по пунктам"}</button>{editing[w.taskId]&&<button disabled={busy} onClick={()=>{if(window.confirm("Отменить несохранённые изменения?")){update("artifact",String(w.inputs.artifact??""));setEditing(old=>({...old,[w.taskId]:false}));}}}>Отменить правки</button>}</div>{editing[w.taskId]&&<ArtifactDocumentEditor raw={form.artifact} expectedType={step?.artifactType??""} disabled={busy} onChange={value=>update("artifact",value)}/>}</>:<ArtifactDocumentEditor raw={form.artifact} expectedType={step?.artifactType??""} disabled={busy} onChange={value=>update("artifact",value)}/>)}
     {(review||decide)&&<><label>Решение<select value={form.decision} onChange={e=>update("decision",e.target.value)}><option value="">Выберите решение</option><option value="APPROVE">Согласовать</option><option value="REWORK">На доработку</option><option value="REJECT">Отклонить</option></select></label>{form.decision==="REWORK"||form.decision==="REJECT"?<FeedbackEditor raw={form.artifact} feedback={form.feedback} onChange={value=>update("feedback",value)} disabled={busy}/>:<p className="muted tiny">При согласовании комментарий не обязателен. Для возврата выберите пункт и опишите замечание.</p>}</>}

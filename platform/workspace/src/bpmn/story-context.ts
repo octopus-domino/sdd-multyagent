@@ -1,4 +1,4 @@
-import type {Work} from "./runtime-api.ts";
+import type {Usage,Work} from "./runtime-api.ts";
 import {uniqueWork} from "./runtime-work.ts";
 
 export const defaults={inputBytes:"240000",reviewTokens:"2048",verifyChanges:"true",targetedReview:"true"};
@@ -6,12 +6,27 @@ export function changePolicy(settings:Record<string,unknown>,key:string,value:st
  if(key==="contextMode"&&value==="LEGACY")return {};
  const next:Record<string,unknown>={...defaults,...settings,[key]:value};
  if(next.contextMode!=="COMPACT")delete next.strategy;
+ if(next.strategy!=="GRAPH")delete next.expand;
  if(next.contextMode!=="COMPACT"||!next.fullStages)delete next.fullStages;
  return next;
 }
 type Check={target:string;status:string;reason:string;id:string};
-type Receipt={strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
-type Meta={reviewReason?:string;unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
+export function budgetPause(w:Work){
+ return w.state==="PENDING"&&w.kind==="AGENT"&&["story-token-limit","stage-token-limit","missing-token-usage"].includes(w.failureCode??"");
+}
+export function budgetTotals(rows:Usage[]){
+ const stages=new Map<string,number>();
+ let total=0,unknown=0;
+ for(const r of rows){
+  if(r.input==null||r.output==null){unknown+=r.calls;continue;}
+  const tokens=r.input+r.output;
+  total+=tokens;
+  stages.set(r.stage,(stages.get(r.stage)??0)+tokens);
+ }
+ return {total,unknown,stages:[...stages]};
+}
+type Receipt={indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
+type Meta={objectDelta?:string[];reviewReason?:string;unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
  inference?:{context?:Receipt;checks?:Check[]}};
 export function contextSummary(work:Work[]){
  const rows=uniqueWork(work).filter(w=>w.state==="COMPLETE");
@@ -29,10 +44,10 @@ export function contextSummary(work:Work[]){
   }
   const receipt=m?.inference?.context;
   if(!receipt)return [];
-  bytes+=receipt.requestBytes;
+  bytes+=receipt.requestBytes+(receipt.expansionBytes??0);
   original+=receipt.originalBytes;
   indexed+=receipt.indexedNodes;
-  return [{...receipt,reason:m?.reviewReason,task:w.taskId,type:m?.artifactType??"",checks:m?.inference?.checks??[]}];
+  return [{...receipt,delta:m?.objectDelta,reason:m?.reviewReason,task:w.taskId,type:m?.artifactType??"",checks:m?.inference?.checks??[]}];
  });
  return {policy,calls,carried,reused,bytes,original,indexed};
 }
@@ -56,4 +71,23 @@ export function reviewRounds(work:Work[]){
   return [{id:w.taskId,type:String(plan.artifactType??""),fresh,reused,round:Number(plan.integrationRounds??0)+1,
    integrate:w.result.reviewAction==="INTEGRATE",reason:String(plan.routingReason??""),issues:Array.isArray(plan.issues)?plan.issues.length:0}];
  }).reverse();
+}
+
+/** Only paired packets belong in the byte comparison. Gateway usage includes all metered calls. */
+export function stageCosts(work:Work[],usage:Usage[],stages:string[]){
+ const {calls}=contextSummary(work);
+ const rows=uniqueWork(work).filter(w=>w.state==="COMPLETE");
+ return stages.map(stage=>{
+  const selected=calls.filter(c=>c.type===stage&&c.baselineBytes!==undefined&&c.candidateBytes!==undefined);
+  const sum=(f:(c:typeof selected[number])=>number)=>selected.reduce((a,c)=>a+f(c),0);
+  const measured=usage.filter(r=>r.stage===stage);
+  const totals=budgetTotals(measured);
+  const reused=rows.filter(w=>{
+   const meta=w.result._sdd as Meta|undefined;
+   return meta?.artifactType===stage&&meta.reusedOpinionTaskId;
+  }).length;
+  return {stage,paired:selected.length,roleBytes:sum(c=>c.baselineBytes!),graphBytes:sum(c=>c.candidateBytes!),
+   sentBytes:sum(c=>c.requestBytes+(c.expansionBytes??0)),reused,calls:measured.reduce((a,r)=>a+r.calls,0),
+   unknown:totals.unknown,tokens:totals.total,expanded:measured.filter(r=>r.operation==="context.expand").reduce((n,r)=>n+r.calls,0)};
+ });
 }

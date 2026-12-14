@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {changePolicy,contextSummary} from "../src/bpmn/story-context.ts";
+import {stageCosts,budgetPause,budgetTotals,changePolicy,contextSummary} from "../src/bpmn/story-context.ts";
 import type {Work} from "../src/bpmn/runtime-api.ts";
 
 test("the BPMN policy clears stale overrides when changing modes",()=>{
@@ -45,4 +45,30 @@ test("shadow size does not count as a second call and full mode clears graph sel
  assert.equal(result.bytes,3100);
  assert.equal(result.calls.length,1);
  assert.equal(result.calls[0].candidateBytes,2100);
+});
+test("expansion is opt-in and its cost stays visible",()=>{
+ const settings=changePolicy({contextMode:"COMPACT",strategy:"GRAPH"},"expand","true");
+ assert.equal(changePolicy(settings,"strategy","SHADOW").expand,undefined);
+ const context={originalBytes:5000,requestBytes:3500,indexedNodes:2,expansionBytes:4300};
+ const row={taskId:"a",state:"COMPLETE",operation:"collective.review",result:{_sdd:{inference:{context}}}} as Work;
+ assert.equal(contextSummary([row,row]).bytes,7800);
+});
+test("budget counts measured input once, and only paused agents can be released",()=>{
+ const data={role:"qa",model:null,operation:"collective.review",stage:"api",input:800,output:200,cached:500,calls:1};
+ assert.deepEqual(budgetTotals([data,{...data,input:null,output:null}]),{total:1000,unknown:1,stages:[["api",1000]]});
+ const pending={state:"PENDING",kind:"AGENT",failureCode:"story-token-limit"} as Work;
+ assert.equal(budgetPause(pending),true);
+ assert.equal(budgetPause({...pending,state:"CLAIMED"}),false);
+ assert.equal(budgetPause({...pending,failureCode:"bpmn-agent-patch-invalid"}),false);
+});
+test("stage comparisons separate projected bytes, billed volume and unknown coverage",()=>{
+ const context={originalBytes:5000,requestBytes:3500,indexedNodes:2,expansionBytes:4300,baselineBytes:5000,candidateBytes:3500};
+ const row={taskId:"a",state:"COMPLETE",operation:"collective.review",result:{_sdd:{artifactType:"api",inference:{context}}}} as Work;
+ const usage={role:"qa",model:null,operation:"collective.review",stage:"api",input:800,output:200,cached:500,calls:1};
+ const [api,code]=stageCosts([row,row],[usage,{...usage,operation:"context.expand"}],["api","code"]);
+ assert.equal(api.sentBytes,7800);
+ assert.equal(api.tokens,2000);
+ assert.equal(api.expanded,1);
+ assert.equal(api.paired,1);
+ assert.equal(code.paired,0);
 });
