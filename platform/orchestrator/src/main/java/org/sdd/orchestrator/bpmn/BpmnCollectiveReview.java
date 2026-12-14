@@ -233,7 +233,7 @@ public final class BpmnCollectiveReview {
         // The owner has already incorporated the answers. Escalate unresolved decisions immediately.
         // Allow one technical correction for a major defect, always followed by the full review.
         if(decisionReturn)limit=findings.stream().anyMatch(f->"MAJOR".equals(f.severity()))?1:0;
-        boolean stalled=count>0&&IncrementalReview.stalled(mapper,evidence.meta(producer).path("issues"),findings);
+        boolean stalled=count>0&&IncrementalReview.recurring(mapper,evidence,history,current,type,material,findings);
         if(stalled)limit=0;
         boolean can=modelCycle&&findings.size()<=16&&count<limit;
         // Repeating the same patch on unchanged input cannot demonstrate resolution.
@@ -275,7 +275,7 @@ public final class BpmnCollectiveReview {
     static String reason(Round round){
         if(round.issues().isEmpty())return "Замечаний нет. Повторная сборка не нужна.";
         if(round.stalled()&&!round.canIntegrate())
-            return "После правки остались те же темы замечаний по тем же пунктам. Повтор остановлен. Проверьте нерешённые замечания.";
+            return "Повторилась редакция или набор замечаний. Повтор остановлен. Проверьте нерешённые замечания.";
         if(round.decisionReturn()&&!round.canIntegrate())
             return "После вашего решения команда проверила правки. Автоматические правки завершены. Оставшиеся замечания переданы вам.";
         if(round.issues().stream().allMatch(i->"QUESTION".equals(i.severity())))

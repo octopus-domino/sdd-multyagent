@@ -51,7 +51,7 @@ public class BpmnProcessRuntime {
     public record MigrationPreview(UUID sourcePublicationId,UUID targetPublicationId,String oldActivityId,String targetActivityId,
                                    String oldTaskId,String reviewTaskId,String validationTaskId,String artifactSha256,String kaneoTaskId,
                                    int completedCount,String nextRole,String initiator,String token){}
-    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport){}
+    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport,Map<String,List<BpmnArtifactVerifier.Evidence>> validationRetries){}
     private record MigrationCheck(Instance row,Bound source,Bound target,BpmnMigrationCheckpoint.Proof proof,Node destination,
                                   List<Work> history,MigrationPreview preview){}
 
@@ -98,10 +98,10 @@ public class BpmnProcessRuntime {
         Boolean safe=jdbc.queryForObject("SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname=current_user",Boolean.class);
         Integer count=jdbc.queryForObject("""
             SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-            WHERE n.nspname='orchestration' AND c.relname IN ('bpmn_publication','bpmn_instance','bpmn_work_order','bpmn_artifact_revision','bpmn_artifact_event','bpmn_instance_migration','bpmn_consultation','bpmn_project_revision','bpmn_project_snapshot','bpmn_run_memory','bpmn_model_usage')
+            WHERE n.nspname='orchestration' AND c.relname IN ('bpmn_publication','bpmn_instance','bpmn_work_order','bpmn_artifact_revision','bpmn_artifact_event','bpmn_instance_migration','bpmn_consultation','bpmn_project_revision','bpmn_project_snapshot','bpmn_run_memory','bpmn_model_usage','bpmn_context_policy','bpmn_validation_retry')
             AND c.relrowsecurity AND c.relforcerowsecurity AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)
             """,Integer.class);
-        if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(11).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
+        if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(13).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
         Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no')",Integer.class);
         if(!Integer.valueOf(6).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
     }
@@ -253,7 +253,7 @@ public class BpmnProcessRuntime {
                 memory.read(actor.scope(),team,id),product.contracts(project==null?projects.defaults(null):project.snapshot().settings()),
                 memory.usage(actor.scope(),team,id)):null;
         return new Detail(row,publication,items,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
-            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items,b.nodes()),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport);
+            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items,b.nodes()),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport,passport==null?Map.of():memory.checks(actor.scope(),team,id));
     }
     /** Only the existing pin may be read. Never resolve a new package or accept an arbitrary context UUID. */
     public List<RunPassport.Knowledge> knowledge(Access.Identity actor,String team,UUID id){
@@ -280,10 +280,39 @@ public class BpmnProcessRuntime {
             if(view==null)throw conflict();
             if(view.activation()!=null&&checkpoint.equals(view.activation().checkpoint())&&policy.equals(view.activation().policy()))
                 return current;
-            if(!"READY".equals(view.availability())||!checkpoint.equals(view.checkpoint()))
+            var pending=current.work().stream().filter(w->!Set.of("COMPLETE","CANCELLED").contains(w.state())).toList();
+            if(!Set.of("READY","ENABLED").contains(view.availability())||!checkpoint.equals(view.checkpoint())||
+                pending.isEmpty()||pending.stream().anyMatch(w->!"PENDING".equals(w.state())||!"HUMAN".equals(w.kind())))
                 throw new ApiError(HttpStatus.CONFLICT,"bpmn-memory-checkpoint-changed");
             noClaim(actor,team,id);
             memory.enable(actor.scope(),team,id,current.publication().id(),actor.id(),view,policy);
+            return detailIn(actor,team,id);
+        });
+    }
+    /** Diagnostic only. Do not write a workflow verdict, advance Flowable or mint an approval. */
+    public Detail retryValidation(Access.Identity actor,String team,UUID id,String task,String hash,String previous){
+        var x=scoped(actor,team,()->{
+            lockTeam(actor,team);
+            var row=instance(actor.scope(),team,id);
+            var binding=bound(actor.scope(),team,row.publicationId());
+            var w=work(actor.scope(),team,id,task);
+            var node=binding.nodes().get(w.activityId());
+            if(!productProfile(actor,team,binding.publication())||node==null||!"human.review".equals(w.operation())||
+               !"PENDING".equals(w.state())||!hash.equals(w.inputSha256()))throw conflict();
+            if(actor.id().equals(w.assignee()))actor.require("approve:"+node.role());else actor.require("process:edit");
+            activeTask(row,w,binding);noClaim(actor,team,id);
+            return context(actor,team,row,binding,w);
+        });
+        var retries=scoped(actor,team,()->memory.checks(actor.scope(),team,id).getOrDefault(task,List.of()));
+        if(retries.size()>=3)throw conflict();
+        var report=execution(actor,team,id).retryValidation(x,previous,retries);
+        return scoped(actor,team,()->{
+            lockTeam(actor,team);
+            var row=instance(actor.scope(),team,id);
+            var w=work(actor.scope(),team,id,task);
+            if(!"PENDING".equals(w.state())||!hash.equals(w.inputSha256())||!x.node().equals(bound(actor.scope(),team,row.publicationId()).nodes().get(w.activityId())))throw conflict();
+            activeTask(row,w,bound(actor.scope(),team,row.publicationId()));
+            memory.checked(actor.scope(),team,id,task,hash,retries.size()+1,actor.id(),report);
             return detailIn(actor,team,id);
         });
     }

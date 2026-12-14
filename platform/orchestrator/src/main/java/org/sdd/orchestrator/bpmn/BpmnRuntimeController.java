@@ -94,6 +94,11 @@ public class BpmnRuntimeController {
         });
         return runtime.enableMemory(identity,teamId,id,hash(Input.text(body,"checkpoint",64)),settings);
     }
+    @PostMapping("/instances/{id}/work/{taskId}/retry-validation")
+    public BpmnProcessRuntime.Detail retryValidation(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","receiptId");
+        return runtime.retryValidation(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),Input.identifier(Input.text(b,"receiptId",64)));
+    }
     @PostMapping("/instances/{id}/work/{taskId}/retry-agent")
     public BpmnProcessRuntime.Detail retryAgent(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256","reason","confirm");

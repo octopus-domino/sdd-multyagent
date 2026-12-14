@@ -11,6 +11,33 @@ import org.sdd.orchestrator.bpmn.BpmnCollectiveReview.Issue;
 /** Deterministic routing. Never extrapolate an approval, verification or a finding to new text. */
 final class IncrementalReview {
     private IncrementalReview(){}
+    /** Ignore JSON whitespace outside strings only. Preserve number literals, key order and file bytes. */
+    static String layoutKey(String material){
+        StringBuilder out=new StringBuilder(material.length());
+        boolean quoted=false,escape=false;
+        for(int i=0;i<material.length();i++){
+            char c=material.charAt(i);
+            if(!quoted&&(c==' '||c=='\t'||c=='\n'||c=='\r'))continue;
+            out.append(c);
+            if(escape)escape=false;
+            else if(quoted&&c=='\\')escape=true;
+            else if(c=='"')quoted=!quoted;
+        }
+        return Workflow.hash(out.toString());
+    }
+    static boolean recurring(ObjectMapper mapper,BpmnProductEvidence evidence,List<Work> history,
+                             int current,String type,String material,List<Issue> findings){
+        String key=layoutKey(material);
+        for(int i=current;i>=0;i--){
+            Work w=history.get(i);
+            if(!"COMPLETE".equals(w.state())||!type.equals(evidence.type(w)))continue;
+            if(Set.of("human.review","human.decide","agent.execute","agent.rework").contains(w.operation()))break;
+            if(!"collective.integrate".equals(w.operation()))continue;
+            if(w.inputs().get("artifact") instanceof String prior&&key.equals(layoutKey(prior)))return true;
+            if(stalled(mapper,evidence.meta(w).path("issues"),findings))return true;
+        }
+        return false;
+    }
     record Subject(String target,String topic,String severity,String fallback){}
     private static Subject subject(Issue i){
         return new Subject(i.target(),i.topic(),i.severity(),i.topic().isBlank()?i.observation().strip()+"\n"+i.recommendation().strip():"");

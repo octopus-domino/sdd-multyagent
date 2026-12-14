@@ -115,7 +115,14 @@ def main():
         pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
         print("PASS: 013-bpmn-run-memory.sql")
     validate(memory)
-    for name in projects+memory:
+    context=("bpmn_context_policy","bpmn_validation_retry")
+    if count(context)==0:
+        if not (args.apply or args.projects):raise RuntimeError("Missing BPMN context migration.")
+        sql=(ROOT/"database"/"orchestrator"/"014-bpmn-context.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 014-bpmn-context.sql")
+    validate(context)
+    for name in projects+memory+context:
         if pg.sql(pg.DATABASE,f"SELECT has_any_column_privilege('orchestration_app','orchestration.{name}','UPDATE') OR has_table_privilege('orchestration_app','orchestration.{name}','DELETE,TRUNCATE');")!="f":
             raise RuntimeError("Project records must be append-only")
     if count(LEGACY,True)!=len(LEGACY):raise RuntimeError("Legacy schema verification failed")

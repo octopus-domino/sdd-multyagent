@@ -25,6 +25,14 @@ class IncrementalReviewTest{
         return new Work(id,id,op,op.startsWith("human.")?"HUMAN":"AGENT","actor","COMPLETE",Map.of("artifact",input),"sha",
             BpmnProductRuntimeSupport.storedResult(output,m),"actor");
     }
+    @Test void detectsOscillationOnlyWithinAnUninterruptedAutomaticRound(){
+        var other=doc.replace("Build","Changed");
+        var first=row("first","collective.integrate",doc,Map.of("artifact",other),Map.of());
+        var second=row("second","collective.integrate",other,Map.of("artifact",doc),Map.of());
+        var human=row("human","human.review",other,Map.of(),Map.of());
+        assertTrue(IncrementalReview.recurring(json,evidence,List.of(first,second),1,"implementation-plan",doc,List.of(item)));
+        assertFalse(IncrementalReview.recurring(json,evidence,List.of(first,human,second),2,"implementation-plan",doc,List.of(item)));
+    }
     Work plan(List<Issue> issues){
         return row("plan","collective.plan",doc,Map.of("reviewAction","HUMAN"),
             Map.of("decisions",issues,"issues",issues,"reviewTaskIds",List.of("review-a","review-qa")));

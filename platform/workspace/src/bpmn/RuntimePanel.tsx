@@ -1,3 +1,4 @@
+import {DecisionHistory} from "./DecisionHistory";
 import {ValidationFailures} from "./ValidationFailures";
 import {reviewTargets} from "./project-graph";
 import {GraphProvider,Revision as GraphRevision} from "./GraphReader";
@@ -145,12 +146,17 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   </details>
  </div>
  <div hidden={section!=="passport"}>
- <RunPassport key={active.instance.id} detail={active} connection={connection} editable={edit} busy={busy||consultBusy} onUpdated={row=>setActive(old=>old?.instance.id===row.instance.id?row:old)}/>
+ <RunPassport key={active.instance.id+(active.passport?.checkpoint??"")} detail={active} connection={connection} editable={edit} busy={busy||consultBusy} onUpdated={row=>setActive(old=>old?.instance.id===row.instance.id?row:old)}/>
  {active.project&&identity?.permissions.includes("projects:manage")&&<details className="panel"><summary>Подключения и интеграции · версия этого запуска</summary><IntegrationChecks c={connection} target={{runId:active.instance.id}} settings={active.project.snapshot.settings}/></details>}
  </div>
  {section==="usage"&&active.passport&&<section className="panel run-passport">
   <Tokens rows={active.passport.usage}/>
-  <StoryContextPanel detail={active}/>
+  <StoryContextPanel detail={active} usage/>
+ </section>}
+ {section==="decisions"&&<DecisionHistory detail={active}/>}
+ {section==="memory"&&active.passport&&<section className="panel run-passport">
+  <div className="panel-heading"><h3>Общая память запуска</h3><button onClick={()=>go("passport")}>Настроить в паспорте</button></div>
+  {active.passport.policy.contextMode==="LEGACY"?<p>Общая память выключена.</p>:<StoryContextPanel detail={active}/>}
  </section>}
  {section==="tech"&&<section className="panel run-debug">
   <h2>Технические данные</h2>
@@ -205,7 +211,10 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const validationRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="artifact.validate"&&row.state==="COMPLETE"&&
        row.inputs.artifact===originalRaw&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const revision=active.artifacts?.filter(a=>a.revision.type===step?.artifactType&&a.revision.sha256===(validationRow?.result._sdd as Record<string,unknown>|undefined)?.artifactSha256).at(-1)?.revision.version;
-    const receipt=(validationRow?.result._sdd as Record<string,unknown>|undefined)?.receipt as {status?:string;checks?:{ruleId?:string;status?:string;location?:string;message?:string}[]}|undefined;
+    const receipt=(validationRow?.result._sdd as Record<string,unknown>|undefined)?.receipt as {receiptId?:string;artifactSha256?:string;status?:string;checks?:{ruleId?:string;status?:string;location?:string;message?:string}[]}|undefined;
+    const retries=active.validationRetries?.[w.taskId]??[];
+    const latest=retries.at(-1);
+    const report=latest&&latest.artifactSha256===receipt?.artifactSha256?latest:receipt;
     const lastPatch=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>["agent.rework","agent.integrate","collective.integrate"].includes(row.operation)&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const oldRaw=typeof lastPatch?.inputs.previousRevision==="string"?lastPatch.inputs.previousRevision:typeof lastPatch?.inputs.artifact==="string"?lastPatch.inputs.artifact:undefined;
     const planRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="approval.plan"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
@@ -226,7 +235,12 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
       <WorkHeading detail={active} w={w} step={step} actor={identity?.id} editable={edit} revision={revision}/>}
      {!past&&step?.artifactType&&<StageDecisions work={active.work} destination={step.artifactType}/> }
      {status&&labels[status.status]&&<p>{labels[status.status]}</p>}
-  {w.state==="PENDING"&&(review||decide)&&<ValidationFailures receipt={receipt}/>}
+  {w.state==="PENDING"&&(review||decide)&&<>
+   <ValidationFailures receipt={report}/>
+   {latest&&<p role="status" className="notice">Повторная проверка сохранённой редакции · {latest.status} · попытка {retries.length} из 3. Решение человека не зарегистрировано.</p>}
+   {review&&report?.status==="ERROR"&&report.receiptId&&(inlineReview||edit)&&retries.length<3&&
+     <button type="button" disabled={busy||consultBusy} onClick={()=>action(()=>R.retryValidation(connection,active.instance.id,w.taskId,w.inputSha256,report.receiptId!))}>Повторить проверку сохранённой редакции</button>}
+  </>}
   {teamReview&&w.state==="PENDING"&&(review||decide)&&<details><summary>Посмотреть обсуждение агентов</summary><TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/></details>}
   {["agent.review","collective.review"].includes(w.operation)&&w.state==="COMPLETE"&&<details><summary>Заключение цифрового специалиста</summary><StoredOpinion work={w}/></details>}
   {!!policy&&!inlineReview&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} disabled/>}

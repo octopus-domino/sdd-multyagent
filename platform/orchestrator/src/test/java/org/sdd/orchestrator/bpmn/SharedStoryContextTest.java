@@ -18,6 +18,47 @@ import org.sdd.orchestrator.RoleRegistry;
 import org.sdd.orchestrator.Workflow;
 
 class SharedStoryContextTest {
+    @Test void graphKeepsDirectAndRoleDependenciesAndFallsBackForMissingLinks() {
+        var mapper=new ObjectMapper();
+        var data=mapper.createObjectNode().put("artifactType","api");
+        data.putObject("artifact").putArray("nodes").addObject().put("id","IF").putArray("links").add("ADR");
+        var nodes=data.putArray("acceptedDependencies").addObject().put("projection","TRACEABILITY_ONLY").putArray("nodes");
+        for(String id:List.of("ADR","API","DEP","QA","OTHER")){
+            var n=nodes.addObject().put("id",id).put("kind",id.equals("ADR")?"ADR":"TASK")
+                .put("statement",id.repeat(120)).put("artifactType",id.toLowerCase(Locale.ROOT)).put("role",id.equals("QA")?"qa":"dev");
+            var links=n.putArray("links");
+            if(id.equals("ADR"))links.add("OTHER");
+            if(id.equals("API"))links.add("DEP");
+        }
+        var copy=data.deepCopy();
+        copy.withObject("/artifact/nodes/0").withArray("links").add("MISSING");
+        assertEquals(0,ContextManager.dependencySlice(copy,"qa"));
+        assertEquals(1,ContextManager.dependencySlice(data,"qa"));
+        for(int i=0;i<4;i++)assertTrue(nodes.get(i).has("statement"));
+        assertEquals("INDEX_ONLY",nodes.get(4).path("projection").asText());
+    }
+    @Test void shadowDoesNotModifyWireRequestAndLayoutDoesNotChangeStringValues(){
+        var m=new ObjectMapper();
+        var raw=m.createObjectNode().put("max_tokens",2048);
+        var messages=raw.putArray("messages");
+        messages.addObject().put("content","prompt");
+        messages.addObject().put("content","{}");
+        var role=raw.deepCopy();
+        for(String strategy:List.of("ROLE","SHADOW","GRAPH")){
+            var ctx=new SharedStoryContext(SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy",strategy)),
+                "v1",Map.of("progress","x".repeat(500),"priorDecisions","обязательное решение"));
+            var body=strategy.equals("ROLE")?role:raw.deepCopy();
+            var receipt=ContextManager.prepare(ctx,body,m.createObjectNode(),"architect",true);
+            if(strategy.equals("SHADOW"))assertEquals(role,body);
+            if(strategy.equals("GRAPH")){
+                assertEquals(true,receipt.get("graphApplied"));
+                assertTrue(body.at("/messages/1/content").asText().contains("обязательное решение"));
+            }
+        }
+        assertEquals(IncrementalReview.layoutKey("[ 1 ]"),IncrementalReview.layoutKey("[1]"));
+        assertNotEquals(IncrementalReview.layoutKey("[\"a b\"]"),IncrementalReview.layoutKey("[\"ab\"]"));
+        assertThrows(IllegalArgumentException.class,()->SharedStoryContext.Policy.read(Map.of("contextMode","FULL","strategy","GRAPH")));
+    }
     @Test void newProducerAloneDoesNotInvalidateCompactOpinionButDecisionsDo(){
         var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT"));
         var first=new SharedStoryContext(policy,"a",Map.of("stage","requirements","currentProducer","1"));
@@ -52,6 +93,16 @@ class SharedStoryContextTest {
     private final SharedStoryContext story=new SharedStoryContext(compact,"snapshot",Map.of("stage","requirements"));
     private Work row(String id,String op,Map<String,Object> result,Map<String,Object> meta) {
         return new Work(id,id,op,"SERVICE","","COMPLETE",Map.of(),"hash",BpmnProductRuntimeSupport.storedResult(result,meta),"");
+    }
+    @Test void changingLivePolicyReplacesFullStageExceptionsOnlyForBoundPin(){
+        var pin=row("pin","knowledge.pin",Map.of("contextPackage",context.toString()),Map.of("storySettings",Map.of("contextMode","COMPACT","fullStages","requirements")));
+        var settings=Map.of("contextMode","COMPACT","strategy","GRAPH","reuse","false");
+        var active=new RunPassport.Activation(context,settings,"operator","now","key");
+        var next=SharedStoryContext.snapshot(mapper,evidence,List.of(pin),context,"requirements",active);
+        assertEquals("GRAPH",next.policy().strategy());
+        assertFalse(next.policy().reuse());
+        var foreign=new RunPassport.Activation(UUID.randomUUID(),settings,"operator","now","key");
+        assertEquals("FULL",SharedStoryContext.snapshot(mapper,evidence,List.of(pin),context,"requirements",foreign).policy().mode());
     }
     @Test void onlyExactPinAndCurrentProducerDecisionsEnterBoard() {
         var pin=row("pin","knowledge.pin",Map.of("contextPackage",context.toString()),Map.of("storySettings",Map.of("contextMode","COMPACT","fullStages","requirements")));

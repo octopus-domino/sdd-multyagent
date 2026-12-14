@@ -52,20 +52,20 @@ public final class RunPassport {
             if(w.result().get("_sdd") instanceof Map<?,?> m&&m.get("storySettings") instanceof Map<?,?> config)
                 config.forEach((k,v)->settings.put(k.toString(),v.toString()));
         }
-        if(activation!=null&&activation.contextId().equals(pin))settings.putAll(activation.policy());
+        if(activation!=null&&activation.contextId().equals(pin)){settings.clear();settings.putAll(activation.policy());}
         settings.putIfAbsent("contextMode","LEGACY");
         var pending=work.stream().filter(w->!"COMPLETE".equals(w.state())&&!"CANCELLED".equals(w.state())).toList();
         String availability;
         if(!"ACTIVE".equals(run.state()))availability="FINISHED";
         else if(!compatible||!collective)availability="INCOMPATIBLE";
         else if(pin==null)availability="NO_PIN";
+        else if(activation!=null&&!pin.equals(activation.contextId()))availability="PIN_CHANGED";
         else if(!"LEGACY".equals(settings.get("contextMode")))availability="ENABLED";
-        else if(activation!=null)availability="PIN_CHANGED";
         else if(pending.isEmpty()||pending.stream().anyMatch(w->!"HUMAN".equals(w.kind())||!"PENDING".equals(w.state())))
             availability="BUSY";
         else availability="READY";
         var keys=work.stream().map(w->List.of(w.taskId(),w.state(),w.inputSha256(),String.valueOf(w.attempts())).toString()).sorted().toList();
-        String checkpoint=Workflow.hash(run.id()+"|"+run.publicationId()+"|"+pin+"|"+keys);
+        String checkpoint=Workflow.hash(run.id()+"|"+run.publicationId()+"|"+pin+"|"+keys+"|"+(activation==null?"":activation.checkpoint()));
         return new View(commit,contracts,pin,Map.copyOf(settings),activation,checkpoint,availability,collective,usage,HumanDecisionLedger.read(work));
     }
 }

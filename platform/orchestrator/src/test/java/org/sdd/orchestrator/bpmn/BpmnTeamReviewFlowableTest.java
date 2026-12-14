@@ -39,6 +39,15 @@ class BpmnTeamReviewFlowableTest {
         old.nodes().forEach((id,node)->assertEquals(node,next.nodes().get(id),id));
         for(String op:List.of("stage.register","stage.receive"))assertEquals(16,next.nodes().values().stream().filter(n->op.equals(n.operationKey())).count());
     }
+    @Test void graphTemplateOnlyChangesPinSettings()throws Exception{
+        var old=compile("SDD_Pilot_Decisions_Overview","Baseline");
+        var graph=compile("SDD_Pilot_Context_Overview","Graph");
+        assertEquals(old.nodes().keySet(),graph.nodes().keySet());
+        graph.nodes().forEach((id,node)->{
+            if("knowledge.pin".equals(node.operationKey()))assertEquals("GRAPH",node.settings().get("strategy"));
+            else assertEquals(old.nodes().get(id),node,id);
+        });
+    }
     @Test void finalEdgeCannotBeRewiredToReview(){
         assertDoesNotThrow(()->{
             var catalog=new TemplateCatalog(mapper);
