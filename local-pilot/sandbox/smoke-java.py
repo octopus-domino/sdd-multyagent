@@ -3,6 +3,10 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import threading
+import json
+import os
+from contextlib import contextmanager
 import uuid
 
 HERE = Path(__file__).resolve().parent
@@ -52,6 +56,45 @@ def report_timeout(name):
     print("Sandbox timeout:", name, state or "state unavailable (possibly auto-removed)", flush=True)
 
 
+def snapshot(name, elapsed):
+    """Observe only this synthetic container. Never print command lines or environment."""
+    for args in (["container", "inspect", "--format", "{{.State.Status}}", name],
+                 ["top", name, "pid", "etime", "comm"]):
+        try:
+            result = subprocess.run(["/usr/bin/podman", "--remote=false", *args],
+                                    env=environment(), stdin=subprocess.DEVNULL,
+                                    capture_output=True, timeout=3)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"LIVE +{elapsed}s {args[0]}: {type(exc).__name__}", flush=True)
+            return
+        data = result.stderr if result.returncode else result.stdout
+        print(f"LIVE +{elapsed}s {args[0]} rc={result.returncode}:",
+              data[:1000].decode("utf-8", errors="replace").strip(), flush=True)
+        if result.returncode or (args[0] == "container" and data.strip() != b"running"):
+            return
+
+
+@contextmanager
+def observe(name):
+    """Collect live status before Podman's 60s timeout without extending the job deadline."""
+    stop = threading.Event()
+    start = time.monotonic()
+
+    def watch():
+        for elapsed in (5, 20, 45, 65):
+            if stop.wait(max(0, start + elapsed - time.monotonic())):
+                return
+            snapshot(name, elapsed)
+
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+
+
 def run(image, profile, files, expected, label, markers=()):
     """Run one unique synthetic job and verify that cleanup has completed."""
     job = dict(requestId=str(uuid.uuid4()), runId=str(uuid.uuid4()),
@@ -60,7 +103,8 @@ def run(image, profile, files, expected, label, markers=()):
     started = time.monotonic()
     print(f"START: {label} {name} host limit={HOST_SECONDS}s", flush=True)
     try:
-        code, reason, output = bounded_process(command(image, name), canonical(job))
+        with observe(name):
+            code, reason, output = bounded_process(command(image, name), canonical(job))
         elapsed = time.monotonic() - started
         log = output.decode('utf-8', errors='replace')
         if code != expected or reason is not None or any(marker not in log for marker in markers):
@@ -78,12 +122,16 @@ def run(image, profile, files, expected, label, markers=()):
     print("PASS:", label, f"({elapsed:.1f}s)", flush=True)
 
 
+def java_probe(image):
+    run(image, "java-verify", {"PilotTest.java": JAVA_PROBE}, 0,
+        "Java execution and isolation probe", ("JAVA_ISOLATION_PROBE_OK",))
+
+
 def verify_java(image):
     """Retry a cold start once, always with a fresh job and the same limits."""
     for attempt in range(2):
         try:
-            run(image, "java-verify", {"PilotTest.java": JAVA_PROBE}, 0,
-                "Java execution and isolation probe", ("JAVA_ISOLATION_PROBE_OK",))
+            java_probe(image)
             return
         except ProbeTimeout:
             if attempt:
@@ -92,10 +140,31 @@ def verify_java(image):
             time.sleep(5)
 
 
+def storage_report():
+    """Report the actual rootless graph filesystem, without enumerating other containers."""
+    try:
+        info = subprocess.run(["/usr/bin/podman", "--remote=false", "info", "--format=json"],
+                              env=environment(), stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=15, check=True)
+        store = json.loads(info.stdout)["store"]
+        fs = os.statvfs(store["graphRoot"])
+        free = fs.f_bavail * fs.f_frsize / (1024 ** 3)
+        print(f"STORAGE driver={store['graphDriverName']} free={free:.2f} GiB "
+              f"free_inodes={fs.f_favail}", flush=True)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+        print("STORAGE unavailable:", type(exc).__name__, flush=True)
+
+
 def main():
     image = sys.argv[1]
     check_host(image)
     print("PASS: rootless + seccomp + delegated cgroups + immutable image")
+    if sys.argv[2:] == ["--probe-only"]:
+        storage_report()
+        java_probe(image)
+        return
+    if sys.argv[2:]:
+        raise SystemExit("Unexpected smoke arguments")
     verify_java(image)
     run(image, "java-verify", {"PilotTest.java": "public class PilotTest { public static void main(String[] a) { throw new AssertionError(); } }"}, 1, "negative Java execution", ("java.lang.AssertionError",))
     seed = HERE / "maven-seed"

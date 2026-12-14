@@ -30,3 +30,7 @@
 .decision-card .decision-sources article {padding:12px 0;border-bottom:1px solid #d5e0e6}
 .decision-card .decision-sources p {margin:4px 0}
 .decision-card .proposal mark {background:#ffe5a7;color:#372700;border-radius:3px;padding:1px 3px}
+.handoff-choice,.handoff-confirm { margin-block: 12px; padding: 12px; background: #f2f7fa; border-radius: 8px; }
+.handoff-choice label { display:grid; gap:6px; font-weight:600; }
+.handoff-choice select,.handoff-choice textarea { width:100%; min-width:0; max-width:100%; font-weight:400; }
+.handoff-confirm button { margin: 4px 8px 4px 0; }

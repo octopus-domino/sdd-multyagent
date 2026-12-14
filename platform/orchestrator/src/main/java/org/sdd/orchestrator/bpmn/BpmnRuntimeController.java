@@ -115,6 +115,15 @@ public class BpmnRuntimeController {
     public BpmnPackageAdmission.Check check(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         return runtime.check(actor(request,teamId,false),teamId,id);
     }
+    @GetMapping("/publications/{publicationId}/sources")
+    public List<ProcessDraftStore.Draft> sources(@PathVariable String teamId,@PathVariable UUID publicationId,HttpServletRequest request){
+        return runtime.sources(actor(request,teamId,false),teamId,publicationId);
+    }
+    @PostMapping("/publications/{publicationId}/fork")
+    public ProcessDraftStore.Draft fork(@PathVariable String teamId,@PathVariable UUID publicationId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var body=Input.read(request,mapper);Input.only(body,"id");
+        return runtime.fork(a,teamId,publicationId,uuid(Input.text(body,"id",36)));
+    }
     @GetMapping("/publications")
     public List<BpmnProcessRuntime.Publication> publications(@PathVariable String teamId,HttpServletRequest request){
         return runtime.publications(actor(request,teamId,false),teamId);

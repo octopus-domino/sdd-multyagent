@@ -12,6 +12,8 @@ try {
     $dest = '/home/sddpilot/sdd-src-' + $sha.Substring(0,12) + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
     git archive --format=tar "--output=$archive" $sha platform/execution platform/artifact-validation local-pilot/sandbox schemas standards/validation examples/US-DEMO-001/typed
     if ($LASTEXITCODE -ne 0) { throw 'Git archive failed.' }
+    $expected = & python.exe -B .\local-pilot\orchestrator\policy-hash.py --archive $archive
+    if ($LASTEXITCODE -ne 0 -or $expected -cnotmatch '^[a-f0-9]{64}$') { throw 'Validator archive verification failed.' }
     cmd.exe /d /c "wsl.exe -d Ubuntu-24.04 -u sddpilot --cd / --exec mkdir -p $dest 2>&1"
     if ($LASTEXITCODE -ne 0) { throw 'Cannot create Linux source directory.' }
     # cmd redirection preserves binary tar bytes (Windows PowerShell pipelines do not).
@@ -30,8 +32,10 @@ try {
     if($AdmissionManifest){
         $images=@($buildOutput|Where-Object {$_ -cmatch '^SDD_ARTIFACT_VALIDATION_IMAGE_ID=sha256:[a-f0-9]{64}$'})
         $policies=@($buildOutput|Where-Object {$_ -cmatch '^SDD_VALIDATION_POLICY_SHA256=[a-f0-9]{64}$'})
-        $expected=(& python.exe -B .\local-pilot\orchestrator\policy-hash.py).Trim()
-        if($LASTEXITCODE -ne 0 -or $images.Count -ne 1 -or $policies.Count -ne 1 -or $policies[0].Split('=')[1] -cne $expected){throw 'Validator admission evidence is incomplete.'}
+        if($images.Count -ne 1 -or $policies.Count -ne 1){throw "Validator evidence missing or duplicated. Images=$($images.Count), policies=$($policies.Count)."}
+        $actual=$policies[0].Split('=')[1]
+        if($actual -cne $expected){throw "Validator policy mismatch. Git=$expected, container=$actual. Admission blocked."}
+        if($sha -cne (git rev-parse HEAD).Trim()){throw 'Source revision changed during validator build.'}
         $admission=@{sourceCommit=$sha;javaImageId=$JavaImageId;validationImageId=$images[0].Split('=')[1];policySha256=$expected}
         $path=[IO.Path]::GetFullPath($AdmissionManifest)
         $stream=[IO.File]::Open($path,[IO.FileMode]::CreateNew)
