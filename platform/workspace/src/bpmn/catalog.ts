@@ -18,6 +18,8 @@ export const catalog:Operation[]=[
  op("review.plan","Определить необходимость доработки","Артефакты",["SERVICE"],["artifact"],["reviewAction"],[artifactField],"EXISTING_COMPONENT"),
  op("collective.review","Коллективное ревью","Агенты",["AGENT"],["artifact"],["opinion"],[artifactField,{...collectiveField,required:true}],"EXISTING_COMPONENT"),
  op("collective.plan","Оценить раунд обсуждения","Артефакты",["SERVICE"],["artifact"],["reviewAction"],[artifactField,{...collectiveField,required:true}],"EXISTING_COMPONENT"),
+ op("stage.register","Проверить решение и зарегистрировать поручения","Артефакты",["SERVICE"],["artifact"],["route"],[artifactField,{...collectiveField,required:true}],"EXISTING_COMPONENT"),
+ op("stage.receive","Получить замечания предыдущих этапов","Артефакты",["SERVICE"],["task"],["count"],[artifactField],"EXISTING_COMPONENT"),
  op("collective.integrate","Консолидировать редакцию","Агенты",["AGENT"],["artifact"],["artifact","outcome"],[artifactField,{...collectiveField,required:true},field("maxOutputTokens","Бюджет PATCH (токены)",false)],"EXISTING_COMPONENT"),
  op("agent.rework","Доработать с замечаниями","Агенты",["AGENT"],["task","previousRevision","feedback","context"],["artifact","outcome"],[artifactField,field("maxOutputTokens","Бюджет PATCH (токены)",false)],"EXISTING_COMPONENT"),
  op("kaneo.story.read","Прочитать историю","Kaneo",["SERVICE"],["storyId"],["story","revision"]),
