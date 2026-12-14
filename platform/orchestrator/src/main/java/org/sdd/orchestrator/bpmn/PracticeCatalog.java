@@ -4,14 +4,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 import org.sdd.common.ApiError;
+import org.sdd.orchestrator.RoleRegistry;
 
 /** Curated, independent role and skill registries. A project may select, never supply, executable instructions. */
 public final class PracticeCatalog {
     private PracticeCatalog(){}
     public record Role(String version,String mission,List<String> outputs){
         public Role{outputs=List.copyOf(outputs);}
-        String contract(String name){return "Роль "+name+". Версия: "+version+". "+mission+
-            " Ответственность за артефакты — "+String.join(", ",outputs)+". Работай в рамках задания BPMN и полномочий роли.";}
     }
     public record Skill(String version,String role,String instruction,boolean optional){}
     public record Project(String purpose,String technology,List<String> extras,Map<String,Role> roles,Map<String,Skill> skills){
@@ -19,7 +18,7 @@ public final class PracticeCatalog {
         public Map<String,String> contracts(){
             var out=new TreeMap<String,String>();
             roles.forEach((key,role)->{
-                if(!key.equals("frontend"))out.put(key,role.contract(key));
+                if(!key.equals("frontend"))out.put(key,RoleRegistry.passports().get(key).contract());
             });
             return out;
         }
@@ -45,7 +44,7 @@ public final class PracticeCatalog {
             for(String key:selected){
                 if(key.startsWith("project-"))continue;
                 if(key.equals("frontend")){
-                    out.append("\n").append(roles.get(key).contract(key));
+                    out.append("\n").append(RoleRegistry.passports().get(key).contract());
                     continue;
                 }
                 Skill skill=skills.get(key);
@@ -83,8 +82,24 @@ public final class PracticeCatalog {
             return Map.copyOf(mapper.readValue(in,mapper.getTypeFactory().constructMapType(TreeMap.class,String.class,type)));
         }catch(Exception e){throw new IllegalStateException("Invalid "+resource,e);}
     }
-    static final Map<String,Role> ROLES=read("roles",Role.class);
     static final Map<String,Skill> SKILLS=read("skills",Skill.class);
+    static final Map<String,Role> ROLES=describe();
+    private static Map<String,Role> describe(){
+        var result=new TreeMap<String,Role>();
+        RoleRegistry.passports().forEach((key,passport)->{
+            String executor=key.equals("frontend")?"developer":key;
+            var outputs=SKILLS.entrySet().stream().filter(e->!e.getValue().optional()&&executor.equals(e.getValue().role()))
+                .map(Map.Entry::getKey).sorted().toList();
+            if(outputs.isEmpty())throw new IllegalStateException("No outputs for "+key);
+            result.put(key,new Role(passport.version(),passport.mission(),outputs));
+        });
+        return Map.copyOf(result);
+    }
+    static Project current(Project saved){
+        var roles=new TreeMap<>(ROLES);
+        if(!saved.extras().contains("frontend"))roles.remove("frontend");
+        return new Project(saved.purpose(),saved.technology(),saved.extras(),roles,saved.skills());
+    }
     static Project bind(String purpose,String technology,List<String> extras){
         if(new HashSet<>(extras).size()!=extras.size()||extras.stream().anyMatch(k->!SKILLS.containsKey(k)||!SKILLS.get(k).optional()))
             throw ApiError.invalid("bpmn-project-skills");

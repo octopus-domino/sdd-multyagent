@@ -33,6 +33,23 @@ class BpmnTeamReviewFlowableTest {
         assertTrue(admission.ready(),()->admission.issues().toString());
         return new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(xml,key,humans);
     }
+    @Test void finalDecisionPackagePreservesAllExistingTaskContracts()throws Exception{
+        var old=compile("SDD_Pilot_Collective_Overview","OldDecision");
+        var next=compile("SDD_Pilot_Decisions_Overview","NewDecision");
+        old.nodes().forEach((id,node)->assertEquals(node,next.nodes().get(id),id));
+        for(String op:List.of("stage.register","stage.receive"))assertEquals(16,next.nodes().values().stream().filter(n->op.equals(n.operationKey())).count());
+    }
+    @Test void finalEdgeCannotBeRewiredToReview(){
+        assertDoesNotThrow(()->{
+            var catalog=new TemplateCatalog(mapper);
+            var sources=catalog.packageFor("SDD_Pilot_Decisions_Overview").stream().map(t->new BpmnPackageCompiler.Source(
+                UUID.randomUUID(),t.id(),t.revision(),Workflow.hash(catalog.xml(t.id())),catalog.xml(t.id()))).toList();
+            String xml=new BpmnPackageCompiler().expand(sources.getFirst(),sources).xml();
+            String broken=xml.replace("&quot;FINAL&quot;","&quot;REVIEW&quot;");
+            assertNotEquals(xml,broken);
+            assertFalse(BpmnProductRuntimeSupport.check(broken,humans).ready());
+        });
+    }
     @Test void sharedSettingsSurvivePackageCompilationForAllSixteenCycles()throws Exception{
         var process=compile("SDD_Pilot_Collective_Overview","StorySettings");
         var nodes=process.nodes().values();

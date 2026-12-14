@@ -55,6 +55,21 @@ class PolicyHashTest(unittest.TestCase):
         self.assertEqual(expected, digest.hexdigest())
         self.assertEqual(expected, policy.committed_policy_hash(self.root))
 
+    def test_windows_archive_requires_protocol_lf(self):
+        attributes = (policy.ROOT / ".gitattributes").read_bytes()
+        self.write(".gitattributes", attributes)
+        self.git("add", ".gitattributes")
+        self.git("commit", "-qm", "Exact policy archive attributes")
+        expected = policy.committed_policy_hash(self.root)
+        for setting in ("true", "false", "input"):
+            self.git("config", "core.autocrlf", setting)
+            self.assertEqual(expected, policy.committed_policy_hash(self.root, check_export=True))
+        self.write(".gitattributes", attributes + b"\n/platform/execution/protocol.py text eol=crlf\n")
+        self.git("add", ".gitattributes")
+        self.git("commit", "-qm", "Simulate incorrect Windows export")
+        with self.assertRaisesRegex(RuntimeError, "archive differs from Git: platform/execution/protocol.py"):
+            policy.committed_policy_hash(self.root, check_export=True)
+
     def test_local_change_rejected(self):
         path = policy.FILES["checkstyle.xml"]
         self.write(path, b"changed policy\n")
