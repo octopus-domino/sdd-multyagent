@@ -229,4 +229,23 @@ class SharedStoryContextTest {
         }
         System.out.println("Compact fixture: "+metrics.get("originalBytes")+" -> "+metrics.get("requestBytes"));
     }
+
+    @Test void fileFeedbackKeepsTheWholeChainAndBothFilesButIndexesUnlinkedNodes(){
+        var data=mapper.createObjectNode().put("wholeDocument",false);
+        data.putArray("writableTargets").add("FILE:one.java");
+        var doc=data.putObject("previousArtifact").put("stepId","code");
+        var files=doc.putObject("files").put("one.java","first").put("two.java","second");
+        var nodes=doc.putArray("nodes");
+        for(String id:List.of("AAA","BBB","CCC","DDD")){
+            var row=nodes.addObject().put("id",id).put("statement","x".repeat(150));
+            if(id.equals("AAA"))row.put("file","one.java");
+            if(id.equals("DDD"))row.put("file","two.java");
+            var links=row.putArray("links");
+            if(!id.equals("DDD"))links.add(id.equals("AAA")?"BBB":id.equals("BBB")?"CCC":"AAA");
+        }
+        assertEquals(1,ContextManager.focusedPlan(data,false));
+        assertEquals(2,files.size());
+        assertTrue(nodes.get(2).has("statement"));
+        assertFalse(nodes.get(3).has("statement"));
+    }
 }

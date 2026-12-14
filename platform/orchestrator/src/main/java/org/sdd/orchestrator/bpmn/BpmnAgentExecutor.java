@@ -72,8 +72,16 @@ public final class BpmnAgentExecutor {
         return contract.replace(" Для calculator обязательно NEW.","").replace("CALC_","SERVICE_")
             .replace("SYS_CALC","SYS_SERVICE").replace("IF_CALC","IF_SERVICE").replace("Калькулятор","Сервис").replace("calculate","performOperation");
     }
+    private static final String WRITING="""
+        Пиши для читателя документа. В заголовке называй предмет, в первом предложении — результат или решение.
+        В тексте используй названия объектов, а идентификаторы храни в id, links и других полях трассировки.
+        Сохраняй обязательные точные ссылки, условия, числа, ошибки и имена операций. Не меняй имена в коде и контрактах.
+        Отделяй потребность, реализацию и проверку. Для нескольких условий используй короткий список.
+        Раскрывай новое сокращение при первом упоминании в формате «Название (ABC)». Один термин для одного понятия.
+        Указывай последствия и действие в замечании. Не пересказывай протокол обсуждения или служебные метаданные.
+        """;
     private String transportContract(){
-        return roles.teamContract()+"\nФормат задаёт операция BPMN. Консультация — обычный текст, остальные операции — компактный JSON. Максимум 16000 символов.";
+        return roles.teamContract()+"\n"+WRITING+"\nФормат задаёт операция BPMN. Консультация — обычный текст, остальные операции — компактный JSON. Максимум 16000 символов.";
     }
     public Context pin(String storyId,String service,String query){
         Input.identifier(storyId);Input.identifier(service);

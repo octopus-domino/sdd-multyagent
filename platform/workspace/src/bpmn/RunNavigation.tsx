@@ -3,11 +3,11 @@ import {artifactNames,roles,actorLabel,workLabel,opLabel,successors} from "./Run
 import {workStatus} from "./runtime-work";
 import "./run-navigation.css";
 
-const sections={work:"Сейчас",documents:"Документы",history:"История",passport:"Паспорт проекта",usage:"Расход токенов",tech:"Технические данные"};
+const sections={work:"Сейчас",map:"Карта проекта",documents:"Документы",history:"История",passport:"Паспорт проекта",usage:"Расход токенов",tech:"Технические данные"};
 export type Section=keyof typeof sections;
 export function RunNavigation({detail,section,go}:{detail:Detail;section:Section;go:(v:Section)=>void}){
  const count=new Set(detail.artifacts?.map(a=>a.revision.type)).size;
- const available:Section[]=["work","documents","history"];
+ const available:Section[]=["work","map","documents","history"];
  if(detail.project||detail.passport)available.push("passport");
  if(detail.passport)available.push("usage");
  return <nav className="run-nav" aria-label="Разделы задачи">
