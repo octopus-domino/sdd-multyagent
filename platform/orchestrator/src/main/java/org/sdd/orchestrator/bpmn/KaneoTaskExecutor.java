@@ -155,7 +155,7 @@ public final class KaneoTaskExecutor {
     /** Short comments keep the original wire format. Long ones use deterministic numbered parts. */
     static List<String> comments(UUID run,UUID operation,String heading,String content){
         Input.rejectKeyMaterial(content);
-        if(content.length()>24000)throw ApiError.invalid("bpmn-kaneo-comment-limit");
+        if(content.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)throw ApiError.invalid("bpmn-kaneo-comment-limit");
         String prefix=marker(run)+"\nSDD-OP:"+operation+"\n"+heading+"\nEncoding: SDD-escaped-v1\n";
         String escaped=content.replace("\\","\\\\").replace("@","\\u0040");
         if(prefix.length()+1+escaped.length()<=10000)return List.of(prefix+"\n"+escaped);

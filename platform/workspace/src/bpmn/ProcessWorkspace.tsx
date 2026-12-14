@@ -1,3 +1,5 @@
+import { ReadOnlyLibrary } from "./TemplateLibrary";
+import Integrations from "./Integrations";
 import ProjectWorkspace from "./ProjectWorkspace";
 import { useEffect, useState } from "react";
 import { ApiFailure, errorText } from "../api";
@@ -11,7 +13,7 @@ export default function ProcessWorkspace({
   initialMode = "processes",
 }: {
   token: string;
-  initialMode?: "projects" | "processes" | "approvals" | "runtime";
+  initialMode?: "integrations" | "projects" | "processes" | "approvals" | "runtime";
 }) {
   const [mode, setMode] = useState(initialMode),
     [target, setTarget] = useState<EditTarget | null>(null);
@@ -46,6 +48,8 @@ export default function ProcessWorkspace({
       alive = false;
     };
   }, [token, reload]);
+  if (chosen && mode === "integrations")
+    return <Integrations connection={{token,team:chosen}} onClose={()=>setChosen(null)} />;
   if (chosen && mode === "projects")
     return <ProjectWorkspace connection={{ token, team: chosen }} onClose={() => setChosen(null)} />;
   if (chosen && mode === "approvals")
@@ -62,8 +66,10 @@ export default function ProcessWorkspace({
         }}
       />
     );
-  if (chosen && (!chosen.editable || mode === "runtime"))
+  if (chosen && mode === "runtime")
     return <RuntimePanel connection={{ token, team: chosen }} onClose={() => setChosen(null)} />;
+  if (chosen && !chosen.editable)
+    return <ReadOnlyLibrary connection={{token,team:chosen}} onClose={()=>setChosen(null)} />;
   if (chosen)
     return (
       <ProcessDesigner
@@ -106,13 +112,11 @@ export default function ProcessWorkspace({
           {teams.map((t) => (
             <article className="template-card" key={t.id}>
               <h2>{t.name}</h2>
-              <p>{t.editable ? "Настройка процесса команды" : "Нет полномочий редактирования"}</p>
+              <p>{t.editable ? "Настройка процесса команды" : "Просмотр процессов"}</p>
               <button className="primary" onClick={() => setChosen(t)}>
-                {mode === "projects"
+                {mode === "integrations" ? "Открыть подключения →" : mode === "projects"
                   ? "Открыть проекты →"
-                  : t.editable
-                    ? "Открыть процессы →"
-                    : "Открыть задания →"}
+                  : mode === "runtime" ? "Открыть задания →" : "Открыть процессы →"}
               </button>
             </article>
           ))}

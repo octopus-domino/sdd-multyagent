@@ -1,8 +1,18 @@
+import {gitError} from "../git-errors.ts";
 import {subject} from "./decision-consolidation.ts";
-import type {Work,Consultation} from "./runtime-api.ts";
+import type {Reply,Work,Consultation} from "./runtime-api.ts";
 
 export type Issue={id:string;sourceTaskId:string;from:string;to:string;target:string;severity:string;observation:string;recommendation:string;topic?:string};
 export type Group={key:string;target:string;items:Issue[]};
+export function priorAnswer(replies:Reply[],type:string,target:string,topic?:string){
+ if(!topic)return;
+ for(let i=replies.length-1;i>=0;i--){
+  const r=replies[i];
+  if(r.type!==type)continue;
+  const match=r.decisions?.find(d=>d.target===target&&d.topic===topic);
+  if(match)return {actor:r.actor,taskId:r.taskId,answer:match.answer};
+ }
+}
 export function decisionModel(work:Work[],raw:string,type:string,policy:string){
  const meta=(w:Work)=>w.result._sdd as Record<string,unknown>|undefined;
  const plan=work.filter(w=>w.operation==="collective.plan"&&w.state==="COMPLETE"&&w.inputs.artifact===raw&&
@@ -18,7 +28,7 @@ export function decisionModel(work:Work[],raw:string,type:string,policy:string){
   groups.get(key)!.items.push(i);
  }
  const technical=issues.filter(i=>!decisions.some(d=>d.id===i.id&&d.sourceTaskId===i.sourceTaskId));
- return {groups:[...groups.values()],technical,ready:!!data,producer:data?.producerTaskId};
+ return {planId:plan?.taskId,reason:typeof data?.routingReason==="string"?data.routingReason:"",groups:[...groups.values()],technical,ready:!!data,producer:data?.producerTaskId};
 }
 export function decisionFeedback(groups:Group[],answers:Record<string,string>){
  if(groups.some(g=>!answers[g.key]?.trim()))return "";
@@ -92,10 +102,12 @@ export function patchRejected(code?:string|null){
  return !!code&&code!=="bpmn-agent-patch-source"&&(code.startsWith("bpmn-collective-reply-")||code==="bpmn-collective-resolution-unproven"||code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");
 }
 export function failureMessage(code:string){
+ if(code==="bpmn-approved-review-mismatch")return "Не удалось подтвердить заключения по согласованной редакции. Повторное ревью остановлено. Требуется проверка оператора.";
+ const git=gitError(code);if(git)return git;
  if(Object.hasOwn(collectiveErrors,code))return collectiveErrors[code];
  if(code.startsWith("bpmn-agent-patch-"))return patchErrors[code.slice("bpmn-agent-patch-".length)]??"Правки не прошли проверку.";
  if(code==="bpmn-agent-protected-human-content")return "Двойник попытался изменить защищённую правку человека.";
- if(code==="bpmn-agent-assembled-artifact-limit")return "Собранный документ превышает лимит 16 000 символов.";
+ if(code==="bpmn-agent-assembled-artifact-limit")return "После применения правок документ превысил лимит сборки. Предыдущая редакция сохранена.";
  if(code.endsWith("invalid-codex-answer"))return "Адаптер отклонил ответ. В старой версии возможны превышение размера, пустой ответ, неверная кодировка или защита от секретов.";
  if(code.endsWith("codex-answer-too-long"))return "Ответ превышает 16 000 символов. Неполная редакция не сохранена.";
  if(code.endsWith("codex-answer-empty"))return "Адаптер не получил итоговый текст.";

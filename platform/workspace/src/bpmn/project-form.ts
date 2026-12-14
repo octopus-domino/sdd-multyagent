@@ -5,7 +5,9 @@ export function formOf(s: Settings) {
     name: s.name,
     purpose:s.practice?.purpose??s.name,
     technology:s.practice?.technology??"Java 21, Maven, Spring Boot, REST, OpenAPI 3.0.3, JUnit 5",
-    extras:[...(s.practice?.extras??[])],
+    extras:(s.practice?.extras??[]).filter(id=>!id.startsWith("project-")),
+    checks:Object.entries(s.practice?.skills??{}).filter(([id])=>id.startsWith("project-"))
+      .map(([id,skill])=>({role:skill.role,stage:id.slice(("project-"+skill.role+"-").length),instruction:skill.instruction})),
     service: s.service,
     query: s.query,
     projectId,

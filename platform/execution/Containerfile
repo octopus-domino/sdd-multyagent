@@ -4,7 +4,7 @@
 # Никаких RUN с загрузкой из интернета.
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
-COPY protocol.py runner.py /opt/sdd/
+COPY protocol.py runner.py browser.py /opt/sdd/
 WORKDIR /work
 USER 10001:10001
 ENTRYPOINT ["/usr/bin/python3", "/opt/sdd/runner.py"]

@@ -1,5 +1,8 @@
 """Независимые проверки графа: не подменяют запуск Sphinx-Needs."""
 import copy
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"execution"))
 import unittest
 from graph_rules import graph, no_external_refs, safe_path
 
@@ -53,6 +56,35 @@ class GraphTests(unittest.TestCase):
         report=Report()
         graph(value,policy(),report)
         return report
+
+    def test_web_files_and_browser_evidence(self):
+        rules = policy()
+        steps = {"code": ["IMPLEMENTATION"], "automated-tests": ["AUTOTEST"]}
+        for key in ("steps", "requiredKinds"):
+            rules[key].update(steps)
+        doc = bundle()
+        doc.update(schemaVersion="3.0", expectedStep="automated-tests")
+        files = {"src/main/java/App.java": "java", "src/main/resources/static/index.html": "html",
+                 "src/main/resources/static/app.js": "js", "src/main/resources/static/main.css": "css"}
+        test = {"src/test/java/T.java": "java", "src/test/browser/ui.json":
+                '{"cases":[{"id":"AC_UI","steps":[["click","#go"],["text","#out","7"]]}]}'}
+        for step, sources in (("code", files), ("automated-tests", test)):
+            kind = steps[step][0]
+            doc["artifacts"].append(artifact(step, [node(kind+str(i),kind,file=f)
+                                                     for i,f in enumerate(sources)],sources))
+        def check():
+            report=Report()
+            graph(doc,rules,report)
+            return report
+        self.assertFalse(check().failed())
+        test["src/test/browser/ui.json"] = '{"cases":[]}'
+        self.assertTrue(check().has("UI-SUITE"))
+        test.pop("src/test/browser/ui.json")
+        self.assertTrue(check().has("UI-TEST"))
+        files.pop("src/main/resources/static/index.html")
+        self.assertTrue(check().has("UI-ENTRY"))
+        files["src/main/resources/static/config.xml"]="xml"
+        self.assertTrue(check().has("FILE-POLICY"))
 
     def test_valid(self):
         self.assertFalse(self.check_bundle(bundle()).failed())
