@@ -18,6 +18,11 @@ public final class ProjectRegistry {
                         BpmnGitHubExecutor.Config github,Map<String,ModelPin> models,Map<String,String> focus){
             this(name,service,query,publicationId,kaneo,github,models,focus,null);
         }
+        Settings effective(){
+            var active=practice!=null?PracticeCatalog.current(practice):
+                "calculator".equals(service)?PracticeCatalog.calculator():PracticeCatalog.bind(name,"По паспорту проекта",List.of());
+            return new Settings(name,service,query,publicationId,kaneo,github,models,focus,active);
+        }
         public Settings {
             models=Map.copyOf(models);
             focus=Map.copyOf(focus);
@@ -62,7 +67,7 @@ public final class ProjectRegistry {
     }
     Settings prepare(String team,UUID publication,JsonNode body){
         Input.only((com.fasterxml.jackson.databind.node.ObjectNode)body,"name","service","query","projectId","openStatus","reworkStatus","doneStatus",
-            "assignees","repository","branch","reviewers","profiles","focus","purpose","technology","extras");
+            "assignees","repository","branch","reviewers","profiles","focus","purpose","technology","extras","checks");
         Input.rejectKeyMaterial(body.toString());
         String name=Input.text(body,"name",120).strip(),service=Input.text(body,"service",63);
         String query=Input.text(body,"query",500).strip(),project=Input.id(body,"projectId");
@@ -74,8 +79,8 @@ public final class ProjectRegistry {
             if(!body.path("extras").isArray())throw invalid();
             for(var key:body.path("extras")){if(!key.isTextual())throw invalid();extras.add(key.asText());}
         }
-        var practice=PracticeCatalog.bind(body.has("purpose")?Input.text(body,"purpose",1200):name,
-            body.has("technology")?Input.text(body,"technology",600):"По допуску текущего стенда",extras);
+        var practice=PracticeCatalog.extend(PracticeCatalog.bind(body.has("purpose")?Input.text(body,"purpose",1200):name,
+            body.has("technology")?Input.text(body,"technology",600):"По допуску текущего стенда",extras),body.path("checks"));
         var people=strings(body.path("assignees"),128);
         var profiles=strings(body.path("profiles"),128);
         var focus=strings(body.path("focus"),600);
@@ -128,7 +133,7 @@ public final class ProjectRegistry {
     }
     void capture(UUID run,Revision revision,BpmnProcessRuntime.Publication pub,String commit){
         var root=product.defaults();
-        var snapshot=new Snapshot(revision.id(),revision.version(),revision.settings(),commit,pub.profile(),
+        var snapshot=new Snapshot(revision.id(),revision.version(),revision.settings().effective(),commit,product.profile(),
             pub.compiledSha256(),root.sandboxImageId(),root.admissionPolicySha256(),product.maxTokens(),root.humans(),product.contracts(revision.settings()));
         String text=encode(snapshot);
         db.update("""

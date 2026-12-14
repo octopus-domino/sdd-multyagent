@@ -27,3 +27,34 @@ export function activeConsultation(rows:Work[],route:Route|undefined,actor:strin
   .filter(x=>!!x.step&&(x.step.collectivePolicy?discussionRoles(x.step.collectivePolicy).length>0:x.step.artifactType==="requirements"&&["analyst","architect","qa"].includes(x.step.role)));
  return matches.length===1?{work:matches[0].work,role:matches[0].step!.role,teamRoles:discussionRoles(matches[0].step!.collectivePolicy)}:null;
 }
+
+export function workStatus(w:Work,actor:string|undefined,automatic:boolean,editable:boolean){
+ if(w.state==="UNKNOWN")return {tone:"blocked",text:"Нужна проверка оператора"};
+ if(w.state==="CLAIMED")return {tone:"live",text:"Выполняется"};
+ if(w.kind==="HUMAN")return actor&&actor===w.assignee
+  ?{tone:"mine",text:["human.review","human.decide"].includes(w.operation)?"Нужно ваше решение":"Ваше задание"}
+  :{tone:"waiting",text:"Ожидает исполнителя"};
+ if(!automatic)return {tone:editable?"mine":"waiting",text:editable?"Запустите шаг":"Ожидает запуска"};
+ return {tone:"live",text:w.operation==="git.pr.await"?"Ожидает решения в GitHub":"В очереди"};
+}
+export function storyText(rows:Work[]){
+ const story=rows.find(w=>w.operation==="kaneo.story.read"&&w.state==="COMPLETE")?.result.story;
+ return typeof story==="string"?story.trim():"";
+}
+
+export function stageProgress(detail:import("./runtime-api.ts").Detail){
+ const steps=detail.route?.steps??[];
+ const byId=new Map(steps.map(s=>[s.id,s]));
+ const work=uniqueWork(detail.work);
+ return [...new Set(steps.map(s=>s.artifactType).filter(Boolean))].map(type=>{
+  const rows=work.filter(w=>byId.get(w.activityId)?.artifactType===type);
+  const owners=steps.filter(s=>s.artifactType===type);
+  const owner=owners.find(s=>["agent.execute","human.produce"].includes(s.operation))??owners.find(s=>s.kind==="AGENT");
+  const latest=detail.artifacts?.filter(a=>a.revision.type===type).sort((a,b)=>b.revision.version-a.revision.version)[0];
+  const state=rows.some(w=>w.state==="UNKNOWN")?"Заблокировано":
+   rows.some(w=>["PENDING","CLAIMED"].includes(w.state))&&detail.instance.state==="ACTIVE"?"В работе":
+   latest?.status==="PUBLISHED"||latest?.status==="ACCEPTED"?"Принято":
+   latest?.status==="STALE"?"Нужна повторная проверка":rows.length?"Начато":"Не достигнуто";
+  return {type,owner,state};
+ });
+}

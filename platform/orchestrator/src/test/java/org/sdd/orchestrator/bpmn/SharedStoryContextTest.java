@@ -18,6 +18,33 @@ import org.sdd.orchestrator.RoleRegistry;
 import org.sdd.orchestrator.Workflow;
 
 class SharedStoryContextTest {
+    @Test void newProducerAloneDoesNotInvalidateCompactOpinionButDecisionsDo(){
+        var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT"));
+        var first=new SharedStoryContext(policy,"a",Map.of("stage","requirements","currentProducer","1"));
+        var next=new SharedStoryContext(policy,"b",Map.of("stage","requirements","currentProducer","2"));
+        var changed=new SharedStoryContext(policy,"c",Map.of("stage","requirements","currentProducer","2","humanDecisions",Map.of("qa","REWORK")));
+        assertNotEquals(first.revision(),next.revision());
+        assertEquals(first.opinionKey(mapper),next.opinionKey(mapper));
+        assertNotEquals(next.opinionKey(mapper),changed.opinionKey(mapper));
+    }
+    @Test void firstStageCompactRetainsContentWithoutTransportHashes() throws Exception {
+        var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT"));
+        var story=new SharedStoryContext(policy,"a".repeat(64),Map.of("stage","requirements","progress",Map.of("requirements","DRAFT")));
+        var data=mapper.createObjectNode().put("artifactSha256","a".repeat(64)).put("contextPackageId",context.toString());
+        var pin=data.putArray("knowledgeCandidates").addObject().put("content","Регламент").put("sha256","b".repeat(64));
+        data.putObject("artifact").put("summary","Смысл ТЗ");
+        data.putArray("acceptedDependencies");
+        var body=mapper.createObjectNode().put("max_tokens",4096);
+        var messages=body.putArray("messages");
+        messages.addObject().put("content","role");
+        messages.addObject().put("content",data.toString());
+        var metrics=ContextManager.prepare(story,body,data,"qa",true);
+        assertTrue((int)metrics.get("requestBytes")<(int)metrics.get("originalBytes"));
+        assertTrue(pin.has("sha256"));
+        assertEquals("Регламент",data.at("/knowledgeCandidates/0/content").asText());
+        assertEquals("Смысл ТЗ",data.at("/artifact/summary").asText());
+        assertFalse(data.has("artifactSha256"));
+    }
     private final ObjectMapper mapper=new ObjectMapper();
     private final BpmnProductEvidence evidence=new BpmnProductEvidence(mapper);
     private final UUID context=UUID.randomUUID();
@@ -104,7 +131,8 @@ class SharedStoryContextTest {
         var settings=mock(OrchestratorSettings.class);
         when(settings.maxOutputTokens()).thenReturn(8192);
         var roles=mock(RoleRegistry.class);
-        when(roles.role("qa")).thenReturn(new RoleRegistry.Role("qa","Check coverage","hash","qa-model"));
+        var current=RoleRegistry.passports().get("qa");
+        when(roles.role("qa")).thenReturn(new RoleRegistry.Role("qa",current.contract(),current.sha256(),"qa-model"));
         when(roles.teamContract()).thenReturn("Team");
         var client=mock(LocalJsonClient.class);
         HttpResponse<JsonNode> knowledge=mock(HttpResponse.class), response=mock(HttpResponse.class);
@@ -116,13 +144,20 @@ class SharedStoryContextTest {
         when(client.post(isNull(),eq("/v1/chat/completions"),any(),isNull(),eq(0))).thenAnswer(call->{
             JsonNode request=call.getArgument(2);
             assertEquals(2048,request.path("max_tokens").asInt());
+            var system=request.at("/messages/0/content").asText();
+            assertTrue(system.contains(current.contract()));
+            assertFalse(system.contains("CANDIDATE CALC"));
+            assertFalse(system.contains("Project quality rule"));
+            assertFalse(system.contains(RoleRegistry.passports().get("analyst").contract()));
             var data=mapper.readTree(request.at("/messages/1/content").asText());
+            assertEquals("Project quality rule",data.at("/project/focus").asText());
             assertEquals(data.path("artifactType"),data.at("/sharedStory/stage"));
             assertEquals("qa-1",data.at("/verifyIds/0").asText());
             assertFalse(data.path("opinionTemplate").has("artifactSha256"));
             return response;
         });
-        var executor=new BpmnAgentExecutor(settings,roles,client,mapper);
+        var project=new ProjectRegistry.Settings("Orders","orders","order",UUID.randomUUID(),null,null,Map.of(),Map.of("qa","Project quality rule"));
+        var executor=new BpmnAgentExecutor(settings,roles,client,mapper,null,project);
         var check=new Issue("qa-1","first","qa","analyst","DOCUMENT","MAJOR","Missing","Fix");
         for(String type:BpmnProductOperations.artifactTypes()){
             String material=mapper.valueToTree(Map.of("stepId",type,"nodes",List.of(),"files",Map.of())).toString();
@@ -138,5 +173,27 @@ class SharedStoryContextTest {
             assertEquals("Checked",BpmnCollectiveReview.parse(mapper,candidate.content(),material,type,"qa").summary());
         }
         verify(client,times(16)).post(isNull(),any(),any(),isNull(),eq(0));
+    }
+
+    @Test void scopedPlanReviewKeepsChangesAndBothDirectionsOfLinks(){
+        var data=mapper.createObjectNode();
+        var plan=data.putObject("artifact").put("stepId","implementation-plan");
+        plan.putObject("files");
+        var nodes=plan.putArray("nodes");
+        for(String id:List.of("TASK_A","TASK_B","TASK_C","TASK_D")){
+            var links=nodes.addObject().put("id",id).put("statement","text".repeat(100)).put("role","developer").putArray("links");
+            if(id.equals("TASK_A"))links.add("TASK_B");
+            if(id.equals("TASK_C"))links.add("TASK_A");
+        }
+        assertEquals(0,ContextManager.focusedPlan(data,true));
+        var owner=data.putArray("conversation").addObject().put("kind","OWNER_INTEGRATION");
+        owner.putArray("changedTargets").add("TASK_A");
+        owner.putArray("issues").addObject().put("target","DOCUMENT");
+        assertEquals(0,ContextManager.focusedPlan(data,true));
+        owner.putArray("issues");
+        assertEquals(1,ContextManager.focusedPlan(data,true));
+        for(int i=0;i<3;i++)assertTrue(nodes.get(i).has("statement"));
+        assertFalse(nodes.get(3).has("statement"));
+        assertEquals("developer",nodes.get(3).path("role").asText());
     }
 }

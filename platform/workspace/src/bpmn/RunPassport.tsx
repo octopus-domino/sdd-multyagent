@@ -2,23 +2,23 @@ import {useState} from "react";
 import type {AuthoringConnection} from "./authoring-api";
 import * as R from "./runtime-api";
 import {availability,collaboration,counters,reviewCycle} from "./run-passport";
-import {ProjectSummary} from "./ProjectSummary";
+
 import {artifactNames,roles,opLabel} from "./RuntimeRoute";
 import {StorySettings} from "./StoryContextPanel";
 import {defaults} from "./story-context";
 import "./run-passport.css";
 
 const num=(n:number|null)=>n===null?"—":n.toLocaleString("ru-RU");
-const code=(s?:string)=><code title={s}>{s?.slice(0,12)??"нет данных"}</code>;
 const modes:Record<string,string>={LEGACY:"Выключена",COMPACT:"По ролям",FULL:"Полная"};
-function Tokens({rows}:{rows:R.Usage[]}){
+export function Tokens({rows}:{rows:R.Usage[]}){
  const t=counters(rows);
- return <details><summary>Токены · {t.known?num(t.total):"нет замеров"}</summary>
+ return <details open><summary>Токены · {t.known?num(t.total):"нет замеров"}</summary>
   <p>Учтено ответов с измерениями — {t.known} из {t.calls} зарегистрированных. Вызовы до обновления и оборванные запросы без ответа шлюза в сумму не входят.</p>
   {rows.length>0&&<div className="passport-scroll"><table><thead><tr><th>Этап и роль</th><th>Ответы</th><th>Вход</th><th>Из кеша</th><th>Выход</th></tr></thead>
   <tbody>{rows.map((r,i)=><tr key={i}><td>{artifactNames[r.stage]??r.stage} · {roles[r.role]??r.role}<small>{r.operation==="consultation"?"Консультация":opLabel(r.operation)}{r.model?" · "+r.model:""}</small></td>
    <td>{num(r.calls)}</td><td>{num(r.input)}</td><td>{num(r.cached)}</td><td>{num(r.output)}</td></tr>)}</tbody>
   <tfoot><tr><th>Измерено</th><td>{t.known}</td><td>{num(t.known?t.input:null)}</td><td>{num(t.cached)}</td><td>{num(t.known?t.output:null)}</td></tr></tfoot></table></div>}
+  {t.cached!==null&&<p>Вход без кеша — {num(t.input-t.cached)} · из кеша — {num(t.cached)} · выход — {num(t.output)}. Это объём обработки, не расход лимита подписки.</p>}
   <small>Кеш входит во входные токены. Повторно использованные заключения не вызывают модель.</small>
  </details>;
 }
@@ -30,9 +30,9 @@ function Documents({connection,id,pin}:{connection:AuthoringConnection;id:string
   try{set(await R.knowledge(connection,id));}catch{fail(true);}finally{wait(false);}
  }
  return <details onToggle={e=>{if(e.currentTarget.open)void load();}}><summary>Закреплённые знания{items?" · "+items.length:""}</summary>
-  <small>Пакет {pin}</small>{loading&&<p>Загружаем состав пакета…</p>}
+  {loading&&<p>Загружаем состав пакета…</p>}
   {error&&<p>Сервис знаний недоступен или пакет не подтверждён. <button onClick={()=>void load()}>Повторить чтение</button></p>}
-  {items?.map((row,i)=><p key={i}><b>{row.documentId}</b> · редакция {row.revision} · {code(row.sha256)}<small>Согласование · {row.approvalRef}</small></p>)}
+  {items?.map((row,i)=><p key={i}><b>{row.documentId}</b> · редакция {row.revision}<small>Согласование · {row.approvalRef}</small></p>)}
  </details>;
 }
 export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:R.Detail;connection:AuthoringConnection;busy:boolean;editable:boolean;onUpdated:(d:R.Detail)=>void}){
@@ -53,21 +53,21 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
   finally{wait(false);}
  }
  return <details className="run-passport story-board" open>
-  <summary>Паспорт запуска · {s?.name??detail.instance.storyId} · {snapshot?.version?"версия "+snapshot.version:"базовый"}</summary>
+  <summary>Паспорт запуска · {s?.name??"Базовая конфигурация"} · {snapshot?.version?"версия "+snapshot.version:"базовый"}</summary>
   {cycle&&<p><b>{artifactNames[cycle.stage]??cycle.stage} · правок по итогам обсуждения — {cycle.count} из {cycle.rounds}.</b>{" "}
    {cycle.operation==="collective.review"?"Редакцию проверяют "+cycle.peers.map(r=>roles[r]??r).join(", ")+". ":cycle.operation.startsWith("human.")?"Ожидается ответ человека. ":""}
    Возврат на доработку начинает новый цикл проверки этого документа.</p>}
   {!!p?.replies?.length&&<details><summary>Переданные ответы по документам ({p.replies.length})</summary>
-   {p.replies.map(r=><p key={r.taskId} style={{whiteSpace:"pre-wrap"}}><b>{artifactNames[r.type]??r.type} · {r.actor}</b> · {r.taskId} · {code(r.artifactSha256)}<br/>{r.answer}</p>)}
+   {p.replies.map(r=><p key={r.taskId} style={{whiteSpace:"pre-wrap"}}><b>{artifactNames[r.type]??r.type} · {r.actor}</b><br/>{r.answer}</p>)}
   </details>}
   <div className="passport-grid">
-   <div><small>Платформа при старте</small>{code(snapshot?.platformCommit)}</div>
-   <div><small>Сейчас на стенде</small>{code(p?.currentCommit)}</div>
+   {s&&<div><small>Репозиторий</small><b>{s.github.repository}</b></div>}
+   {p&&<div><small>Паспортов ролей</small><b>{Object.keys(p.contracts).length}</b></div>}
    <div><small>Общая память</small><b>{p?modes[p.policy.contextMode]:"нет данных"}</b></div>
   </div>
   {p&&<>
    <p role="status">{availability[p.availability]}</p>
-   {p.activation&&<small>Включил {p.activation.actor} · {new Date(p.activation.createdAt).toLocaleString("ru-RU")} · запись {code(p.activation.checkpoint)}</small>}
+   {p.activation&&<small>Включил {p.activation.actor} · {new Date(p.activation.createdAt).toLocaleString("ru-RU")}</small>}
    {p.availability==="READY"&&(editable?<button type="button" disabled={busy||pending} aria-expanded={show} onClick={()=>toggle(!show)}>{show?"Скрыть настройки":"Включить общую память"}</button>:<small>Настройку выполняет оператор процесса.</small>)}
    {show&&p.availability==="READY"&&<fieldset disabled={busy||pending}>
     <StorySettings settings={config} onChange={set} live/>
@@ -76,21 +76,27 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
    </fieldset>}
    {error&&<p role="alert">{error}</p>}
    <details><summary>Паспорта ролей и модели · {Object.keys(p.contracts).length}</summary>
+    <p>{detail.instance.state==="ACTIVE"?"Новые задания используют текущий каталог. Завершённые задания сохраняют свои версии.":"Версия в каталоге показана для сравнения. История запуска сохранена."}</p>
     {Object.entries(p.contracts).map(([k,c])=>{
-     const initial=snapshot?.contracts?.[k],role=practice?.roles[k],model=s?.models[k];
-     const names=[...new Set(p.usage.filter(r=>r.role===k&&r.model).map(r=>r.model))];
-     return <article key={k}><b>{roles[k]??k} · v{c.version}</b> {code(c.sha256)}
-      <small>При старте · {initial?<>v{initial.version} {code(initial.sha256)}</>:"версия не записана"}</small>
-      {role&&<p>{role.mission}</p>}
-      <p>Специализация · {s?.focus[k]||"базовая"}</p>
-      {model&&<small>Профиль {model.profile} · {model.revision} · {code(model.sha256)}</small>}
+     const initial=snapshot?.contracts?.[k],executor=k==="frontend"?"developer":k,model=s?.models[executor];
+     const original=practice?.roles[k];
+     const version=initial?.version??original?.version;
+     const names=[...new Set(p.usage.filter(r=>r.role===executor&&r.model).map(r=>r.model))];
+     return <article key={k}><b>{k==="frontend"?"Фронтенд-разработчик":roles[k]??k}</b>
+      <small>При старте · {version?"v"+version:"версия не записана"} · В каталоге сейчас · v{c.version}</small>
+      {c.mission&&<p>{c.mission}</p>}
+      {initial&&initial.sha256!==c.sha256&&<details><summary>История паспорта</summary>
+        {original&&<p>{original.mission}</p>}<small className="wrap">При старте · {initial.sha256}</small>
+        <small className="wrap">Сейчас · {c.sha256}</small></details>}
+      <p>Специализация · {s?.focus[executor]||"базовая"}</p>
+      {model&&<small>Профиль {model.profile} · {model.revision}</small>}
       <small>Имя модели в настройках шлюза · {names.join(", ")||"не передано"}</small>
-      {role&&<small>Артефакты · {role.outputs.map(key=>artifactNames[key]??key).join(", ")}</small>}
+      {c.outputs&&<small>Артефакты · {c.outputs.map(key=>artifactNames[key]??key).join(", ")}</small>}
      </article>;
     })}
    </details>
-   <details><summary>Навыки · {practice?"отдельный каталог":"встроены в паспорта ролей"}</summary>
-    {!practice&&<p>В этом запуске действуют прежние инструкции. Раздельные навыки применяются в новых версиях проекта.</p>}
+   <details><summary>Навыки · {practice?"отдельный каталог":"базовый набор"}</summary>
+    {!practice&&<p>На старте список навыков не фиксировался. Для новых заданий используется базовый набор.</p>}
     {practice&&Object.entries(practice.skills).map(([key,value])=><p key={key}><b>{artifactNames[key]??key} · v{value.version}</b> · {value.role==="*"?"Команда":roles[value.role]}<small>{value.instruction}</small></p>)}
    </details>
    {p.contextId&&<Documents key={p.contextId} connection={connection} id={detail.instance.id} pin={p.contextId}/>}
@@ -100,11 +106,7 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
     {p.policy.fullStages&&<small>Полный контекст · {p.policy.fullStages.split(",").map(k=>artifactNames[k]??k).join(", ")}</small>}
     {policies.map(r=><p key={r.stage}><b>{artifactNames[r.stage]??r.stage}</b> · {roles[r.owner]??r.owner}<small>Рецензенты · {r.peers.map(k=>roles[k]??k).join(", ")} · раундов до {r.rounds}</small></p>)}
    </details>
-   <Tokens rows={p.usage}/>
   </>}
-  {s&&<details><summary>Проект, исполнители и версии</summary>
-   {practice&&<><p>{practice.purpose}</p><p>{practice.technology}</p></>}
-   <ProjectSummary settings={s}/><small>SHA-256 · {detail.project?.sha256}</small>
-  </details>}
+  {practice&&<><h3>Назначение проекта</h3><p>{practice.purpose}</p><p>{practice.technology}</p></>}
  </details>;
 }

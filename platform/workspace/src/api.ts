@@ -1,9 +1,12 @@
+import {gitError} from "./git-errors.ts";
 /** Один same-origin транспорт; токен находится только в памяти, не в URL или хранилищах браузера. */
 export class ApiFailure extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
 }
 const labels: Record<string,string> = {
+  "bpmn-publication-source-mismatch":"Не удалось подтвердить исходную редакцию публикации. Просмотр и копирование остановлены.",
   "project-version-conflict":"Паспорт уже изменён. Обновите список проектов и проверьте последнюю версию.",
+  "bpmn-project-skills":"Проверьте навыки проекта. Укажите непустой текст и уникальную пару роли и этапа для каждой проверки.",
   "project-invalid":"Проверьте код сервиса, проект Kaneo, репозиторий и назначения ролей. Публичный репозиторий CALC закреплён за исходным проектом.",
   "project-model-changed":"Профиль модели изменился. Сохраните новую версию паспорта с действующей моделью.",
   "bpmn-git-request-unconfirmed":"GitHub не подтвердил запрос. Проверьте владельца, репозиторий, ветку и права подключения.",
@@ -13,6 +16,14 @@ const labels: Record<string,string> = {
   "bpmn-kaneo-task-outside-project":"История не относится к проекту из паспорта.",
   "legacy-route-disabled":"Старый маршрут отключён. Откройте задачи и согласования в BPMN.",
   "bpmn-admission-blocked":"Модель не допущена к исполнению. Проверьте незавершённые интеграции.",
+  "bpmn-task-assignee":"Войдите под ролью, которой назначено задание.",
+  "bpmn-task-not-pending":"Задание уже не ожидает решения. Проверьте историю перед повторной отправкой.",
+  "bpmn-task-input-changed":"Редакция изменилась. Сверьте ответы с актуальным документом.",
+  "bpmn-run-not-active":"Процесс уже не активен. Проверьте его состояние.",
+  "bpmn-engine-task-mismatch":"Текущее задание BPMN не совпадает с заданием в карточке. Нужна сверка процесса оператором.",
+  "bpmn-publication-profile-mismatch":"Профиль публикации BPMN не совпадает с разрешёнными профилями стенда. Оператору нужно проверить совместимость обновления.",
+  "bpmn-project-profile-mismatch":"Профиль сохранённого паспорта запуска не допущен на стенде. Оператору нужно сверить паспорт и версию стенда.",
+  "bpmn-unresolved-work":"В процессе есть выполняющееся задание или неподтверждённый результат. Проверьте текущие операции.",
   "bpmn-runtime-conflict":"Состояние задания или редакция изменились. Обновите данные.",
   "bpmn-story-outside-team":"История не относится к выбранной области Kaneo.",
   "bpmn-operation-unknown":"Внешний результат не подтверждён. Повторный запуск автоматически не выполняется.",
@@ -61,7 +72,7 @@ const labels: Record<string,string> = {
   "draft-changed":"Черновик изменился. Откройте актуальную редакцию.",
 };
 export function errorText(error: unknown): string {
-  if(error instanceof ApiFailure) return labels[error.code] ?? "Запрос отклонён ("+error.status+": "+error.code+").";
+  if(error instanceof ApiFailure) return gitError(error.code) ?? labels[error.code] ?? "Запрос отклонён ("+error.status+": "+error.code+").";
   return error instanceof Error && error.name==="AbortError" ? "Запрос отменён." : "Не удалось получить ответ локального сервиса.";
 }
 /** Запрещены произвольные адреса и переадресации; браузер никогда не обращается к модели напрямую. */

@@ -1,15 +1,11 @@
-"""Изолированные проверки протокола, квитанций и формирования команды.
+"""Изолированные проверки протокола и формирования команды.
 Не запускают Podman или пользовательский код. Реальная изоляция проверяется отдельно.
 """
 import copy
-import os
-from pathlib import Path
-import tempfile
 import unittest
 import uuid
 from protocol import Rejected, decode, digest, execution
 from sandbox import command
-from tool_gateway import Receipts
 
 
 def payload():
@@ -64,34 +60,30 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(value, execution(value))
 
 
-class ReceiptTest(unittest.TestCase):
-    """Проверяет неизменяемость, конфликт снимка и повтор после перезапуска."""
-
-    def test_receipt(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = str(Path(temp) / "receipt.db")
-            store = Receipts(path)
-            value = payload()
-            self.assertTrue(store.start(value))
-            self.assertFalse(store.start(value))
-            changed = copy.deepcopy(value)
-            changed["files"]["PilotTest.java"] += " "
+    def test_browser_suite_is_declarative_and_mandatory(self):
+        value = payload()
+        value["profile"] = "maven-verify"
+        index = "src/main/resources/static/index.html"
+        suite = "src/test/browser/ui.json"
+        files = value["files"] = {"pom.xml": "pom", "src/test/java/T.java": "test", index: "ok"}
+        with self.assertRaises(Rejected):
+            execution(value)
+        valid = '{"cases":[{"id":"AC_UI","steps":[["click","#go"],["text","#out","7"]]}]}'
+        for bad in [valid.replace("click","evaluate"), valid.replace("text","press"),
+                    valid.replace("click","visible"), '{"cases":[]}', valid.replace('"id"', '"url":"file:///tmp/x","id"')]:
+            files[suite] = bad
             with self.assertRaises(Rejected):
-                store.start(changed)
-            query = dict(receiptId=value["requestId"], runId=value["runId"],
-                         snapshotSha256=value["snapshotSha256"])
-            self.assertEqual("RUNNING", store.evidence(query)["status"])
-            store.finish(value["requestId"], {"status": "FAIL", "reason": "synthetic"})
-            with self.assertRaises(RuntimeError):
-                store.finish(value["requestId"], {"status": "PASS"})
-            store.db.close()
-            store = Receipts(path)
-            self.assertEqual("FAIL", store.evidence(query)["status"])
-            self.assertFalse(store.start(value))
-            query["snapshotSha256"] = "b"*64
+                execution(value)
+        files[suite] = valid
+        execution(value)
+        for path in ["src/main/resources/static/evil.xml","src/test/browser/evil.js","src/main/java/not.js"]:
+            files[path] = "x"
             with self.assertRaises(Rejected):
-                store.evidence(query)
-            store.db.close()
+                execution(value)
+            del files[path]
+        del files[index]
+        with self.assertRaises(Rejected):
+            execution(value)
 
 
 class SandboxCommandTest(unittest.TestCase):

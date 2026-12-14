@@ -18,3 +18,9 @@ test("branches, return loops, milestones and disconnected nodes remain visible",
  assert.equal(route.length,6);assert.deepEqual(route.find(x=>x.id==="gate")?.links.map(x=>x.target),["save","draft"]);
  assert.equal(route.find(x=>x.id==="orphan")?.reachable,false);
 });
+test("stage handoffs are visible even when technical operations are collapsed",()=>{
+ const steps=[n("start","StartEvent"),n("incoming","ServiceTask","SERVICE","stage.receive"),
+  n("register","ServiceTask","SERVICE","stage.register"),n("end","EndEvent")];
+ const edges=[e("1","start","incoming"),e("2","incoming","register"),e("3","register","end")];
+ assert.deepEqual(businessRoute(steps,edges).map(x=>x.id),steps.map(x=>x.id));
+});

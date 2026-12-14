@@ -1,9 +1,10 @@
+import {stageProgress} from "./runtime-work";
 import type {Detail,Route,RouteStep,Work} from "./runtime-api";
 import {parseHumanEditRef,parseArtifact,documentDiff} from "./artifact-document";
 
 export const roles:Record<string,string>={analyst:"Аналитик",lead:"ИТ-лид",architect:"Архитектор",developer:"Разработчик",peer:"Независимый разработчик",qa:"QA",sdet:"Автотестировщик",devops:"DevOps",operations:"Сопровождение",product:"Владелец продукта",security:"Безопасность"};
 export const artifactNames:Record<string,string>={requirements:"Требования / ТЗ","implementation-plan":"Декомпозиция",architecture:"Архитектурное решение","architecture-model":"Архитектурная модель",api:"API-контракт","test-plan":"Тест-план","contract-tests":"Контрактные проверки",code:"Разработка","automated-tests":"Автотесты","quality-review":"Проверка качества","developer-review":"Ревью кода","architecture-review":"Архитектурное ревью","pr-review":"Техническое ревью PR",deployment:"Подготовка поставки",runbook:"Сопровождение / Runbook","release-review":"Готовность к выпуску"};
-const ops:Record<string,string>={"kaneo.story.read":"Прочитать User Story","knowledge.pin":"Подобрать и закрепить знания","kaneo.task.create":"Создать задачу в Kaneo","kaneo.task.createMany":"Создать задачи по декомпозиции","kaneo.task.pick":"Выбрать связанную задачу","kaneo.task.assign":"Назначить исполнителя","kaneo.task.publish":"Опубликовать результат в Kaneo","kaneo.task.rework":"Вернуть задачу на доработку","agent.execute":"Подготовить артефакт","agent.review":"Независимое заключение","agent.integrate":"Учесть замечания коллег","collective.review":"Коллективное ревью","collective.integrate":"Сформировать итоговую редакцию","collective.plan":"Оценить раунд обсуждения","review.plan":"Определить необходимость доработки","agent.rework":"Исправить артефакт","human.produce":"Подготовить артефакт вручную","human.rework":"Исправить вручную","human.review":"Проверить и отредактировать","human.decide":"Принять решение","human.work":"Проверить прочитанный текст","artifact.validate":"Проверить артефакт","approval.plan":"Определить необходимые согласования","artifact.accept":"Принять редакцию","sandbox.test":"Выполнить тесты в Sandbox","git.checkout":"Подготовить ветку","git.commit":"Создать коммит","git.pr.upsert":"Создать или обновить PR","git.pr.await":"Ожидать решения по PR","kaneo.task.completePr":"Закрыть задачу разработки","product.ready":"Проверить готовность комплекта"};
+const ops:Record<string,string>={"stage.register":"Регистрация итогового решения","stage.receive":"Получение замечаний предыдущих этапов","kaneo.story.read":"Прочитать User Story","knowledge.pin":"Подобрать и закрепить знания","kaneo.task.create":"Создать задачу в Kaneo","kaneo.task.createMany":"Создать задачи по декомпозиции","kaneo.task.pick":"Выбрать связанную задачу","kaneo.task.assign":"Назначить исполнителя","kaneo.task.publish":"Опубликовать результат в Kaneo","kaneo.task.rework":"Вернуть задачу на доработку","agent.execute":"Подготовить артефакт","agent.review":"Независимое заключение","agent.integrate":"Учесть замечания коллег","collective.review":"Коллективное ревью","collective.integrate":"Сформировать итоговую редакцию","collective.plan":"Оценить раунд обсуждения","review.plan":"Определить необходимость доработки","agent.rework":"Исправить артефакт","human.produce":"Подготовить артефакт вручную","human.rework":"Исправить вручную","human.review":"Проверить и отредактировать","human.decide":"Принять решение","human.work":"Проверить прочитанный текст","artifact.validate":"Проверить артефакт","approval.plan":"Определить необходимые согласования","artifact.accept":"Принять редакцию","sandbox.test":"Выполнить тесты в Sandbox","git.checkout":"Подготовить ветку","git.commit":"Создать коммит","git.pr.upsert":"Создать или обновить PR","git.pr.await":"Ожидать решения по PR","kaneo.task.completePr":"Закрыть задачу разработки","product.ready":"Проверить готовность комплекта"};
 export const opLabel=(operation:string)=>ops[operation]??operation;
 export function stepLabel(step:RouteStep|undefined,operation:string){
  if(!step)return opLabel(operation);
@@ -68,21 +69,27 @@ export function RuntimeRoute({detail,onFocus}:{detail:Detail;onFocus:(id:string)
  const completed=detail.work.filter(w=>w.state==="COMPLETE");
  const current=detail.work.filter(w=>["PENDING","CLAIMED","UNKNOWN"].includes(w.state));
  const latest=completed.at(-1),blocked=current.some(w=>w.state==="UNKNOWN");
- const types=[...new Set((detail.route?.steps??[]).filter(s=>s.artifactType).map(s=>s.artifactType))];
- const stageState=(type:string)=>{
-  const work=detail.work.filter(w=>nodes.get(w.activityId)?.artifactType===type);
-  if(work.some(w=>w.state==="UNKNOWN"))return "Заблокировано";
-  if(work.some(w=>["PENDING","CLAIMED"].includes(w.state)))return "В работе";
-  const revision=detail.artifacts?.filter(a=>a.revision.type===type).at(-1);
-  if(revision?.status==="PUBLISHED"||revision?.status==="ACCEPTED")return "Принято";
-  if(revision?.status==="STALE")return "Нужна повторная проверка";
-  return work.length?"Начато":"Не достигнуто";
- };
  return <section className="runtime-route panel" aria-label="Маршрут и текущая ответственность">
   <div className="panel-heading"><div><span className="eyebrow">Маршрут User Story</span><h2>{blocked?"Процесс заблокирован":current.length?"Текущая работа":detail.instance.state==="ENDED"?"Процесс завершён":"Состояние процесса"}</h2><p className="muted tiny">Фактические шаги из опубликованной модели. Возможные следующие шаги не являются уже выданными заданиями.</p></div><strong>{completed.length} завершено</strong></div>
   {latest&&<div className="route-last"><span>✓ Последний завершённый шаг</span><strong>{workLabel(nodes.get(latest.activityId),latest)}</strong><small>{actorLabel(nodes.get(latest.activityId),latest)}</small><button onClick={()=>onFocus(latest.taskId)}>Результат</button></div>}
   {current.map(w=>{const step=nodes.get(w.activityId),next=successors(detail.route,w.activityId);return <div key={w.taskId} className={"route-current "+(w.state==="UNKNOWN"?"blocked":"")}><span className="eyebrow">{artifactNames[step?.artifactType??""]??"Операция процесса"}</span><h3>{workLabel(step,w)}</h3><p><strong>{actorLabel(step,w)}</strong> · {w.state==="UNKNOWN"?"Требуется вмешательство":w.state==="CLAIMED"?"Выполняется":"Ожидает"}</p>{w.failureCode&&<p className="notice error">{w.failureCode}</p>}{reviewReason(detail,w,step)&&<p className="route-review-reason"><strong>Почему назначено:</strong> {reviewReason(detail,w,step)}</p>}<button onClick={()=>onFocus(w.taskId)}>Перейти к заданию ↓</button><div className="route-next"><h4>Следующий шаг{next.length===1?"":" / варианты"}</h4>{next.length?next.map(n=><div key={n.step.id+"|"+n.condition}><span>→ {stepLabel(n.step,n.step.operation)}</span><small>{actorLabel(n.step)}{n.condition?" · "+n.condition:""}</small></div>):<p className="muted tiny">Нет подтверждённого следующего шага.</p>}</div></div>;})}
-  {!!types.length&&<details className="route-stage-list"><summary>Этапы и артефакты команды ({types.length})</summary><div className="route-stage-grid">{types.map(type=>{const state=stageState(type),agent=detail.route?.steps.find(s=>s.artifactType===type&&s.kind==="AGENT");return <div key={type} className={"route-stage "+(state==="Заблокировано"?"blocked":state==="В работе"?"active":state==="Принято"?"accepted":"")}><strong>{artifactNames[type]??type}</strong><small>{agent?actorLabel(agent):"По опубликованной модели"}</small><span>{state}</span></div>;})}</div></details>}
   {!!detail.route?.steps.length&&<details><summary>Все задания опубликованного маршрута ({detail.route.steps.filter(s=>s.operation).length})</summary><p className="muted tiny">Каталог задач модели, не линейный прогноз. Ветвления зависят от результатов.</p><div className="table-scroll"><table><thead><tr><th>Задание</th><th>Исполнитель</th><th>Фактическое состояние</th><th>Далее по модели</th></tr></thead><tbody>{detail.route.steps.filter(s=>s.operation).map(s=>{const rows=detail.work.filter(w=>w.activityId===s.id),last=rows.at(-1);return <tr key={s.id}><td>{stepLabel(s,s.operation)}<small>{artifactNames[s.artifactType]??""}</small></td><td>{actorLabel(s,last)}</td><td>{last?<button onClick={()=>onFocus(last.taskId)}>{last.state==="COMPLETE"?"Завершено":last.state==="UNKNOWN"?"Заблокировано":last.state==="CLAIMED"?"Выполняется":"Ожидает"}</button>:"Не достигнуто"}</td><td>{successors(detail.route,s.id).map(n=><div key={n.step.id+"|"+n.condition}>{stepLabel(n.step,n.step.operation)}{n.condition&&<small> · {n.condition}</small>}</div>)}</td></tr>;})}</tbody></table></div></details>}
  </section>;
+}
+export function RunProgress({detail}:{detail:Detail}){
+ const rows=stageProgress(detail);
+ if(!rows.length)return null;
+ const accepted=rows.filter(r=>r.state==="Принято").length;
+ const active=rows.filter(r=>r.state==="В работе"||r.state==="Заблокировано");
+ return <details className="panel route-stage-list" open>
+  <summary>Этапы и артефакты команды · принято {accepted} из {rows.length}
+   <progress aria-label="Принято этапов" max={rows.length} value={accepted}/>
+   {active.map(({type,state})=><span key={type}>{state} · {artifactNames[type]??type}</span>)}
+  </summary>
+  <div className="route-stage-grid">{rows.map(({type,state,owner})=>
+   <div key={type} className={"route-stage "+(state==="Заблокировано"?"blocked":state==="В работе"?"active":state==="Принято"?"accepted":"")}>
+    <strong>{artifactNames[type]??type}</strong><small>{owner?actorLabel(owner):"По маршруту"}</small><span>{state}</span>
+   </div>)}
+  </div>
+ </details>;
 }
