@@ -63,9 +63,9 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  },[listing,connection.token,connection.team.id,activeId,activeState,busy,consultBusy,waitingForUser]);
  useEffect(()=>{if(!project){setStories(null);setStory("");return;}let live=true;setStories(null);setStory("");void R.stories(connection,project,page).then(x=>{if(live)setStories(x);}).catch(e=>{if(live)setError(errorText(e));});return()=>{live=false;};},[project,page]);
  const draftName=(id:string)=>drafts.find(x=>x.id===id)?.name??"Сохранённая редакция";
- async function action(fn:()=>Promise<R.Detail>){setBusy(true);setError("");try{const row=await fn();
+ async function action(fn:()=>Promise<R.Detail>,inline=false){setBusy(true);setError("");try{const row=await fn();
  if(row.instance.id!==activeId){selectHistory(undefined);go("work");}
- setListing(false);setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}catch(e){setError(errorText(e));}finally{setBusy(false);}}
+ setListing(false);setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}catch(e){if(inline)throw e;setError(errorText(e));}finally{setBusy(false);}}
  function focusWork(id:string){
   const past=workGroups.history.some(w=>w.taskId===id);
   if(past)selectHistory(id);
@@ -220,7 +220,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {!!policy&&!inlineReview&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} disabled/>}
   {inlineReview&&<ReviewWorkspace pending={pending} summary={dirty=>policy&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} revision={revision}
     disabled={busy||consultBusy||dirty} onDiscuss={consultation?.work.taskId===w.taskId?text=>setTopic({task:w.taskId,text}):undefined}
-    onReturn={feedback=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,review?originalRaw:"","REWORK",feedback))}/>}
+    onReturn={feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,review?originalRaw:"","REWORK",feedback),true)}/>}
     dialog={<>{consultation&&consultation.work.taskId===w.taskId&&<TwinConsultation topic={topic} key={"consultation:"+active.instance.id+":"+consultation.work.taskId+":"+consultation.work.inputSha256} connection={connection} runId={active.instance.id} work={consultation.work} role={consultation.role} teamRoles={consultation.teamRoles} busy={busy} onBusy={setConsultBusy} onApplied={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}}/>}</>} key={"review:"+w.taskId+"|"+w.inputSha256} raw={originalRaw} previousApproved={previousApproved} owner={review} canEdit={canEditReview} busy={busy||consultBusy}
      onSubmit={(artifact,decision,feedback)=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,artifact,decision,feedback))}/>}
   {planMeta?.approvalPlan!==undefined&&(w.operation==="approval.plan"||(w.state==="PENDING"&&(review||decide)))&&<details><summary>Кто согласует документ</summary><ApprovalPlanView plan={planMeta.approvalPlan}/></details>}

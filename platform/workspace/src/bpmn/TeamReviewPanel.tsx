@@ -3,7 +3,7 @@ import {consolidate,difference,type Resolution} from "./decision-consolidation";
 import {parseArtifact} from "./artifact-document";
 import "./decisions.css";
 import {useEffect,useState} from "react";
-import {errorText} from "../api";
+import {ApiFailure,errorText} from "../api";
 import {SafeMarkdown} from "../Artifacts";
 import type {AuthoringConnection} from "./authoring-api";
 import * as R from "./runtime-api";
@@ -158,7 +158,7 @@ export function AgentExchange({work,onFocus}:{work:R.Work[];onFocus:(id:string)=
 
 const resolutionLabels:Record<string,string>={APPLIED:"Правка внесена",REJECTED:"Возражение владельца",OPEN:"Открытый вопрос"};
 export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onReturn,onDiscuss,revision}:{
- replies?:R.Reply[];work:R.Work[];raw:string;type:string;policy:string;disabled:boolean;onReturn?:(feedback:string)=>void;onDiscuss?:(q:string)=>void;revision?:number
+ replies?:R.Reply[];work:R.Work[];raw:string;type:string;policy:string;disabled:boolean;onReturn?:(feedback:string)=>Promise<void>;onDiscuss?:(q:string)=>void;revision?:number
 }){
  const {groups,technical,ready,producer}=decisionModel(work,raw,type,policy);
  const [answers,setAnswers]=useState<Record<string,string>>({});
@@ -168,6 +168,14 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
  const resolutions=meta?.inference?.resolutions??[];
  const applied=resolutions.filter(a=>a.status==="APPLIED").length;
  const feedback=decisionFeedback(groups,answers);
+ const [sending,setSending]=useState(false),[sendError,setSendError]=useState("");
+ async function send(){
+  if(!onReturn||disabled||sending||!feedback||feedback.length>23000)return;
+  setSending(true);setSendError("");
+  try{await onReturn(feedback);}
+  catch(e){setSendError(errorText(e)+(e instanceof ApiFailure?" ("+e.code+")":""));}
+  finally{setSending(false);}
+ }
  const remaining=groups.filter(g=>!answers[g.key]?.trim()).length;
  const choose=(key:string,value:string)=>setAnswers(old=>({...old,[key]:value}));
  if(!ready)return null;
@@ -227,8 +235,12 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
   </details>}
   {onReturn&&(groups.length>0||technical.length>0)&&<>
    <p aria-live="polite">{remaining?"Осталось ответить — "+remaining:feedback.length>23000?"Сократите ответы на "+(feedback.length-23000)+" символов.":"После доработки вы сможете проверить новую редакцию. Согласование выполняется отдельно."}</p>
-   <button type="button" className="primary" disabled={disabled||!feedback||feedback.length>23000} onClick={()=>onReturn(feedback)}>
-    {groups.length?"Передать решения для подготовки итоговой редакции":"Передать технические замечания на доработку"} · {owner}
+   {sendError&&<div role="alert" className="notice error"><strong>Передача решений не подтверждена</strong>
+    <p>{sendError}</p><p>Ответы остались в форме. Перед обновлением страницы скопируйте их.</p>
+    <details><summary>Текст для копирования</summary><textarea readOnly rows={8} onFocus={e=>e.target.select()}
+      value={groups.map(g=>answers[g.key]).join("\n\n")}/></details></div>}
+   <button type="button" className="primary" disabled={disabled||sending||!feedback||feedback.length>23000} onClick={()=>void send()}>
+    {sending?"Передаём решения…":groups.length?"Передать решения для подготовки итоговой редакции":"Передать технические замечания на доработку"} · {owner}
    </button>
   </>}
  </section>;

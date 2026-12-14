@@ -41,6 +41,7 @@ public final class BpmnProductService {
     private final BpmnGitHubExecutor git;private final BpmnSandboxExecutor sandbox;private final KaneoStoryProvider story;
     private final BpmnProductEvidence evidence;private final String admissionDigest;
     private final Set<String> admittedProfiles;
+    private final Map<String,ModelPin> priorBrowserPins;
     private final Map<String,ModelPin> modelPins;
     private final RoleRegistry roleRegistry;
     private final RunPassport.Activation activation;
@@ -106,7 +107,11 @@ public final class BpmnProductService {
             BpmnProductOperations.artifactTypes().stream().sorted().forEach(t->contracts.put(t,Workflow.hash(ArtifactValidation.instructionForType(t))));
             manifest.put("frontendContractSha256",RoleRegistry.passports().get("frontend").sha256());
             admissionDigest=Workflow.hash(canonical.writeValueAsString(manifest));
-            admittedProfiles=admittedProfiles(canonical,manifest,priorImage==null?null:priorImage.asText());
+            String oldImage=priorImage==null?null:priorImage.asText();
+            priorBrowserPins=browserPinTransitions(canonical,manifest,oldImage);
+            var allowed=new TreeSet<>(admittedProfiles(canonical,manifest,oldImage));
+            allowed.addAll(priorBrowserPins.keySet());
+            admittedProfiles=Set.copyOf(allowed);
             agents=new BpmnAgentExecutor(settings,roles,client,mapper);
             verifier=new BpmnArtifactVerifier(settings,client,mapper);
             tracker=new KaneoTaskExecutor(client,mapper,config.kaneo(),kaneoToken);
@@ -133,6 +138,16 @@ public final class BpmnProductService {
     BpmnProductService forProject(ProjectRegistry.Settings project){
         return new BpmnProductService(this,project,null,null);
     }
+    /** Rebind only the exact old transport for this admitted snapshot. Never edit its stored receipt. */
+    ProjectRegistry.Settings runSettings(ProjectRegistry.Snapshot snapshot){
+        var p=snapshot.settings();
+        var prior=priorBrowserPins.get(snapshot.profile());
+        if(prior==null)return p;
+        if(!p.models().keySet().equals(modelPins.keySet())||!p.models().values().stream().allMatch(prior::equals))
+            throw ApiError.invalid("project-model-changed");
+        return new ProjectRegistry.Settings(p.name(),p.service(),p.query(),p.publicationId(),p.kaneo(),
+            p.github(),modelPins,p.focus(),p.practice());
+    }
     BpmnProductService forRun(ProjectRegistry.Settings p,RunPassport.Activation memory,java.util.function.Consumer<RunPassport.Meter> meter){
         return new BpmnProductService(this,p,memory,meter);
     }
@@ -156,7 +171,7 @@ public final class BpmnProductService {
         gitToken=integrations.github(p.github().repository());
         kaneoToken=integrations.kaneo(p.kaneo().projectId());
         buildPom=base.buildPom;
-        admissionDigest=base.admissionDigest;admittedProfiles=base.admittedProfiles;verifier=base.verifier;sandbox=base.sandbox;evidence=base.evidence;
+        admissionDigest=base.admissionDigest;admittedProfiles=base.admittedProfiles;priorBrowserPins=base.priorBrowserPins;verifier=base.verifier;sandbox=base.sandbox;evidence=base.evidence;
         var root=base.config;
         if(!base.team().equals(p.kaneo().teamId()))throw ApiError.invalid("bpmn-team-forbidden");
         modelPins=p.models();
@@ -201,6 +216,16 @@ public final class BpmnProductService {
             .put("admissionPolicySha256","81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77");
         return PROFILE+":"+Workflow.hash(canonical.writeValueAsString(old));
     }
+    private static com.fasterxml.jackson.databind.node.ObjectNode withLegacyRoles(
+            com.fasterxml.jackson.databind.node.ObjectNode current,com.fasterxml.jackson.databind.JsonNode hashes){
+        var old=current.deepCopy();
+        old.remove("frontendContractSha256");
+        old.put("teamContractSha256",hashes.required("team").asText());
+        for(var row:old.required("roleContracts")){
+            ((com.fasterxml.jackson.databind.node.ObjectNode)row).put("contractSha256",hashes.required(row.required("role").asText()).asText());
+        }
+        return old;
+    }
     /** Historical fingerprints only. No archived instruction is loaded into the model. */
     static Set<String> admittedProfiles(ObjectMapper canonical,com.fasterxml.jackson.databind.node.ObjectNode current,String image)
             throws java.io.IOException{
@@ -211,17 +236,48 @@ public final class BpmnProductService {
             var archive=canonical.readTree(Objects.requireNonNull(stream));
             for(String platform:List.of("lf","crlf")){
                 var hashes=archive.required(platform);
-                var old=current.deepCopy();
-                old.remove("frontendContractSha256");
-                old.put("teamContractSha256",hashes.required("team").asText());
-                for(var row:old.required("roleContracts")){
-                    ((com.fasterxml.jackson.databind.node.ObjectNode)row).put("contractSha256",hashes.required(row.required("role").asText()).asText());
-                }
+                var old=withLegacyRoles(current,hashes);
                 profiles.add(PROFILE+":"+Workflow.hash(canonical.writeValueAsString(old)));
                 if(image!=null)profiles.add(legacyBrowserProfile(canonical,old,image));
             }
         }
         return Set.copyOf(profiles);
+    }
+    // start-gateway.ps1 fingerprints adapter.py, gateway.yml, protocol.py, CLI revision and model.
+    // The browser rollout changed protocol.py alone. Admit only the reviewed default Codex pairs.
+    static Map<String,ModelPin> browserPinTransitions(ObjectMapper canonical,
+            com.fasterxml.jackson.databind.node.ObjectNode current,String image) throws java.io.IOException{
+        if(image==null||!"2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e"
+                .equals(current.path("admissionPolicySha256").asText()))return Map.of();
+        var pins=current.path("modelPins");
+        if(!pins.isObject()||pins.isEmpty())return Map.of();
+        var pin=canonical.treeToValue(pins.elements().next(),ModelPin.class);
+        if(!"reasoning".equals(pin.profile())||!"codex-cli-0.170.0-pilot1".equals(pin.revision()))return Map.of();
+        for(var item:pins)if(!canonical.valueToTree(pin).equals(item))return Map.of();
+        String previous=switch(pin.sha256()){
+            // Windows checkout with CRLF protocol, or with LF pinned by .gitattributes.
+            case "2b98e07a90ab0ac94daca6489973a3f072dba9bccc1f26cf61a3f98130cfb68c",
+                 "1cd8aaf304382c296ce24d4cfc9c8072b64d9da14e99dbc3c305d73cdab36ceb" ->
+                 "e845ad268246607b97024dfa89acab40104589a8e46a8d65eaadd6071d58f4cf";
+            case "ec36c878b60d00f77d7d20d9b3649a35e4eb76265aa95d0295eb8dc65f314ec0" ->
+                 "4921dd07b648aa482da636f4587c4f644bfa1d00c12b654f8cdecedf21292412";
+            default -> null;
+        };
+        if(previous==null)return Map.of();
+        var old=current.deepCopy();
+        for(var row:old.required("modelPins")){
+            ((com.fasterxml.jackson.databind.node.ObjectNode)row).put("sha256",previous);
+        }
+        // Only a pre-browser policy + old sandbox + archived roles can carry the old pin.
+        var prior=new ModelPin(pin.profile(),pin.revision(),previous);
+        var result=new HashMap<String,ModelPin>();
+        try(var stream=BpmnProductService.class.getResourceAsStream("/practice/legacy-role-hashes.json")){
+            var archive=canonical.readTree(Objects.requireNonNull(stream));
+            for(String platform:List.of("lf","crlf")){
+                result.put(legacyBrowserProfile(canonical,withLegacyRoles(old,archive.required(platform)),image),prior);
+            }
+        }
+        return Map.copyOf(result);
     }
     String dispatchProfiles(){return String.join(",",admittedProfiles);}
     public boolean matches(String team,String profile){

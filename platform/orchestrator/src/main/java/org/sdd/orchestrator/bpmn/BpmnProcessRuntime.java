@@ -166,7 +166,8 @@ public class BpmnProcessRuntime {
     }
     private boolean productProfile(Access.Identity actor,String team,Publication pub){
         if(RuntimeAdmission.PROFILE.equals(pub.profile()))return false;
-        if(!productTeam(actor,team)||!product.matches(team,pub.profile()))throw conflict();
+        if(!productTeam(actor,team))throw conflict();
+        if(!product.matches(team,pub.profile()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-publication-profile-mismatch");
         return true;
     }
     private BpmnPackageAdmission.Candidate candidate(Access.Identity actor,String team,UUID draftId){
@@ -322,9 +323,9 @@ public class BpmnProcessRuntime {
     }
     private BpmnProductService execution(Access.Identity actor,String team,UUID id){
         var receipt=scoped(actor,team,()->projects.receipt(actor.scope(),team,id));
-        if(receipt!=null&&!product.matches(team,receipt.snapshot().profile()))throw conflict();
+        if(receipt!=null&&!product.matches(team,receipt.snapshot().profile()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-project-profile-mismatch");
         var activation=scoped(actor,team,()->memory.read(actor.scope(),team,id));
-        var settings=receipt==null?projects.defaults(null):receipt.snapshot().settings();
+        var settings=receipt==null?projects.defaults(null):product.runSettings(receipt.snapshot());
         return product.forRun(settings,activation,usage->scoped(actor,team,()->{
             memory.record(actor.scope(),team,id,usage);
             return null;
@@ -413,10 +414,10 @@ public class BpmnProcessRuntime {
         }
     }
     private Task activeTask(Instance row,Work work,Bound bound){
-        if(!"ACTIVE".equals(row.state()))throw conflict();
+        if(!"ACTIVE".equals(row.state()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-run-not-active");
         var task=tasks.createTaskQuery().taskId(work.taskId()).processInstanceId(row.engineId()).singleResult();
         if(task==null||!work.activityId().equals(task.getTaskDefinitionKey())||!work.assignee().equals(task.getAssignee())
-                ||!bound.publication().definitionId().equals(task.getProcessDefinitionId()))throw conflict();
+                ||!bound.publication().definitionId().equals(task.getProcessDefinitionId()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-engine-task-mismatch");
         return task;
     }
     private void finish(Access.Identity actor,String team,Instance row,Bound bound,Work work,Map<String,Object> output,Map<String,Object> evidence,String requiredState){
@@ -451,8 +452,7 @@ public class BpmnProcessRuntime {
         Input.rejectKeyMaterial(artifact);Input.rejectKeyMaterial(feedback);
         return scoped(actor,team,()->{
             lockTeam(actor,team);var row=instance(actor.scope(),team,id);var bound=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
-            if(!"HUMAN".equals(w.kind())||!actor.id().equals(w.assignee())
-                    ||!"PENDING".equals(w.state())||!w.inputSha256().equals(expectedHash))throw conflict();
+            checkHumanWork(w, actor.id(), expectedHash);
             if(productProfile(actor,team,bound.publication())){
                 noClaim(actor,team,id);
                 if("human.decide".equals(w.operation())&&!artifact.isBlank()&&!artifact.equals(w.inputs().get("artifact"))&&
@@ -468,9 +468,14 @@ public class BpmnProcessRuntime {
             return detailIn(actor,team,id);
         });
     }
+    static void checkHumanWork(Work w,String actor,String expectedHash){
+        if(!"HUMAN".equals(w.kind())||!actor.equals(w.assignee()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-task-assignee");
+        if(!"PENDING".equals(w.state()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-task-not-pending");
+        if(!w.inputSha256().equals(expectedHash))throw new ApiError(HttpStatus.CONFLICT,"bpmn-task-input-changed");
+    }
     private void noClaim(Access.Identity actor,String team,UUID id){
         Integer count=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND state IN ('CLAIMED','UNKNOWN')",Integer.class,actor.scope(),team,id);
-        if(count==null||count>0)throw conflict();
+        if(count==null||count>0)throw new ApiError(HttpStatus.CONFLICT,"bpmn-unresolved-work");
         Integer consultations=jdbc.queryForObject("""
             SELECT count(*)::int FROM orchestration.bpmn_consultation
             WHERE scope=? AND team_id=? AND instance_id=? AND state='CLAIMED' AND created_at>=now()-interval '5 minutes'
