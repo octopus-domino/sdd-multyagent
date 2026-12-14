@@ -196,4 +196,37 @@ class SharedStoryContextTest {
         assertFalse(nodes.get(3).has("statement"));
         assertEquals("developer",nodes.get(3).path("role").asText());
     }
+
+    @Test void compactWireKeepsHumanDecisionsAndAllDependencyValues() throws Exception {
+        var data=mapper.createObjectNode();
+        var rows=data.putArray("conversation");
+        var peer=rows.addObject().put("kind","CURRENT_PEER_OPINION").put("taskId","old").put("role","qa");
+        var opinion=mapper.createObjectNode().put("schemaVersion",BpmnCollectiveReview.OPINION).put("role","qa")
+            .put("artifactSha256","a".repeat(64)).put("artifactType","architecture").put("summary","Подтвердить");
+        opinion.putArray("findings").addObject().put("target","REQ_1").put("recommendation","Правка");
+        peer.put("opinion",opinion.toString());
+        var decision=rows.addObject().put("kind","HUMAN_DECISION").put("taskId","human").put("answer","Сохранить");
+        var original=decision.deepCopy();
+        var dep=data.putArray("acceptedDependencies").addObject().put("stepId","requirements");
+        var items=dep.putArray("nodes");
+        for(int i=0;i<15;i++)items.addObject().put("id","REQ_"+i).put("kind","REQUIREMENT")
+            .put("title","Пункт "+i).put("statement","Обязательное условие "+i).putArray("links").add("REF");
+        var body=mapper.createObjectNode().put("max_tokens",2048);
+        var messages=body.putArray("messages");
+        messages.addObject().put("content","role");
+        messages.addObject().put("content",data.toString());
+        var metrics=ContextManager.prepare(story,body,data,"architect",true);
+        assertTrue((int)metrics.get("boardBytes")>0);
+        assertTrue((int)metrics.get("requestBytes")<(int)metrics.get("originalBytes"));
+        assertEquals(original,rows.get(1));
+        assertEquals(opinion.get("findings"),peer.at("/opinion/findings"));
+        assertEquals(items.size(),dep.path("nodeRows").size());
+        for(int i=0;i<items.size();i++){
+            var restored=mapper.createObjectNode();
+            int j=0;
+            for(var key:dep.path("nodeColumns"))restored.set(key.asText(),dep.path("nodeRows").get(i).get(j++));
+            assertEquals(items.get(i),restored);
+        }
+        System.out.println("Compact fixture: "+metrics.get("originalBytes")+" -> "+metrics.get("requestBytes"));
+    }
 }

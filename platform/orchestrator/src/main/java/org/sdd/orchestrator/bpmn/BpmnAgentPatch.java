@@ -129,6 +129,7 @@ public final class BpmnAgentPatch {
             nextFiles.set(path,val.deepCopy());changed.add("FILE:"+path);
         }
         if(nextFiles.size()>12)throw reject("capacity");
+        ModelResponseProcessor.bindModelFile(next,locks,id->scope.whole()||allowed.contains(id)||seen.contains(id)&&changed.contains(id),changed);
         try{BpmnArtifactProtection.verify(next,locks);}
         catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-agent-protected-human-content");}
         String content=next.toString();

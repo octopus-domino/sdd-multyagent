@@ -49,11 +49,16 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
 export function StoryContextPanel({detail}:{detail:Detail}){
  const s={...contextSummary(detail.work),...(detail.passport?{policy:detail.passport.policy}:{})};
  if(!s.policy||s.policy.contextMode==="LEGACY")return null;
+ const measured=s.calls.filter(c=>c.boardBytes!==undefined);
+ const totals=measured.reduce((sum,c)=>({before:sum.before+c.originalBytes,after:sum.after+c.requestBytes,board:sum.board+(c.boardBytes??0)}),{before:0,after:0,board:0});
  const n=(v:number)=>v.toLocaleString("ru-RU");
  return <details className="story-board">
   <summary>Общая память · {s.policy.contextMode==="COMPACT"?"по ролям":"полная"} · {s.calls.length} вызовов · {n(s.bytes)} Б · повторно использовано заключений {s.reused}
     {s.original>0&&<> · объём запросов {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
   <p>{detail.artifacts.length} редакций · повторно использовано заключений {s.reused}</p>
+  {s.reused===0&&s.calls.length>0&&<p>Готовых заключений без нового вызова не применялось. Для повторного использования проверяются редакция, роль, зависимости, обсуждение и настройки модели. Отдельно проверяются локальные правки задач декомпозиции.</p>}
+  {measured.length>0&&<p><strong>После обновления · {measured.length} из {s.calls.length} вызовов</strong><br/>
+    До обработки {n(totals.before)} Б → после {n(totals.after)} Б. Из них общие данные истории занимают {n(totals.board)} Б до экранирования JSON.</p>}
   {s.carried.length>0&&<details><summary>Пропущено вызовов по незатронутым задачам · {s.carried.length}</summary>
    {s.carried.map(c=><p key={c.task}>{roles[c.role]??c.role} · правки в других задачах · {c.changes.join(", ")}</p>)}
   </details>}
@@ -72,7 +77,7 @@ export function StoryContextPanel({detail}:{detail:Detail}){
   {s.calls.slice().reverse().map(c=><details key={c.task}>
     <summary>{artifactNames[c.type]??c.type} · {roles[c.role]??c.role} · {n(c.requestBytes)} Б {c.checks.length>0&&"· проверок "+c.checks.length}</summary>
     <p>{c.mode==="FULL"?"Полный":"Компактный"} · снимок {c.storyRevision.slice(0,12)} · исходный запрос {n(c.originalBytes)} Б · лимит ответа {c.outputBudget} токенов</p>
-    <p>Пунктов в индексе · {c.indexedNodes} · решений из принятых этапов · {c.inheritedDecisions??0}</p>
+    <p>Пунктов в индексе · {c.indexedNodes} · решений из принятых этапов · {c.inheritedDecisions??0}{c.boardBytes!==undefined&&<> · общие данные {n(c.boardBytes)} Б</>}</p>
     {c.checks.map(v=><p key={v.id}><strong>{v.target} · {v.status==="VERIFIED"?"Подтверждено":"Открыто"}</strong> — {v.reason}</p>)}
   </details>)}
  </details>;

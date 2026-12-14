@@ -582,7 +582,13 @@ public final class BpmnProductService {
                     meta.put("storyContextRevision",shared.revision());
                     meta.put("opinionContextKey",shared.opinionKey(mapper));
                 }
-                String conversationHash=Workflow.hash(mapper.valueToTree(messages).toString());
+                JsonNode conversation=mapper.valueToTree(messages);
+                // Exclude only the new receipt ID of a peer opinion. Keep the entire signed text,
+                // all human decisions and integration hashes in the reuse key.
+                if(shared!=null&&"COMPACT".equals(shared.policy().mode()))
+                    for(var row:conversation)if("CURRENT_PEER_OPINION".equals(row.path("kind").asText()))
+                        ((com.fasterxml.jackson.databind.node.ObjectNode)row).remove("taskId");
+                String conversationHash=Workflow.hash(conversation.toString());
                 meta.put("conversationSha256",conversationHash);
                 Work producer=history.get(evidence.currentIndex(history,type,material));
                 // An unchanged signed revision remains bound to its original review set in every memory mode.

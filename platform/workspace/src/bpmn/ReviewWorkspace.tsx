@@ -1,3 +1,5 @@
+import {ArchitectureModel} from "./ArchitectureModel";
+import {bindModel,modelFile,modelIssue,readModel} from "./architecture-model";
 import {useId,useState,type ReactNode} from "react";
 import {SafeMarkdown} from "../Artifacts";
 import {ArtifactDiff} from "./ArtifactReview";
@@ -37,8 +39,21 @@ export function ReviewWorkspace({summary,dialog,pending,raw,previousApproved,own
  const visibleGroup=(g:(typeof groups.groups)[number])=>visibleNode(g.requirement.id)||g.criteria.some(c=>visibleNode(c.id));
  const comments:Remark[]=Object.entries(remarks).map(([target,text])=>({target,text}));
  const feedback=remarkFeedback(comments);
- const hasRemarks=comments.length>0,readyRemarks=hasRemarks&&validFeedback(feedback,base);
- const issue=changed?reviewEditIssue(doc,draft):"";
+ const hasRemarks=comments.length>0,readyRemarks=hasRemarks&&validFeedback(feedback,base)&&!remarks["FILE:"+modelFile]?.split("\n").some(line=>line.trimEnd().endsWith(" —"));
+ const modelRaw=doc.stepId==="architecture-model"?doc.files[modelFile]:undefined;
+ const bound=bindModel(doc);
+ const model=modelRaw&&readModel(modelRaw);
+ const issue=changed?(reviewEditIssue(doc,draft)||(modelRaw!==undefined?(model?modelIssue(model):"Проверьте структуру архитектурной модели."):"")):"";
+ const fileTarget="FILE:"+modelFile;
+ const commentModel=(address:string)=>{
+  setShowAll(true);
+  setRemarks(old=>({...old,[fileTarget]:[old[fileTarget],address+" — "].filter(Boolean).join("\n")}));
+  requestAnimationFrame(()=>{
+   const input=document.getElementById(editorId+"-comment") as HTMLTextAreaElement|null;
+   input?.focus();
+   input?.setSelectionRange(input.value.length,input.value.length);
+  });
+ };
  const change=(next:Doc)=>setDraft(JSON.stringify(next));
  const reveal=(id:string)=>requestAnimationFrame(()=>document.getElementById(editorId+"-"+id)?.scrollIntoView({block:"center",behavior:"smooth"}));
  const addNode=()=>{const next=addTypedNode(doc);const ids=next.nodes.filter(n=>!doc.nodes.some(p=>p.id===n.id)).map(n=>n.id);change(next);setExpanded(old=>[...old,...ids]);if(ids.length)reveal(ids[0]);};
@@ -59,7 +74,7 @@ export function ReviewWorkspace({summary,dialog,pending,raw,previousApproved,own
   onSubmit(owner?raw:"",decision,decision==="APPROVE"?"":feedback);
  };
  const remarkForm=(target:string):ReactNode=>Object.hasOwn(remarks,target)&&<div className="review-remark">
-  <label>Замечание к {target==="DOCUMENT"?"документу":target.startsWith("FILE:")?"файлу":"пункту"}<textarea disabled={busy} maxLength={2000} rows={3} value={remarks[target]} onChange={e=>setRemarks(old=>({...old,[target]:e.target.value}))}/></label>
+  <label>Замечание к {target==="DOCUMENT"?"документу":target.startsWith("FILE:")?"файлу":"пункту"}<textarea id={target===fileTarget?editorId+"-comment":undefined} disabled={busy} maxLength={2000} rows={3} value={remarks[target]} onChange={e=>setRemarks(old=>({...old,[target]:e.target.value}))}/></label>
   <button type="button" disabled={busy} onClick={()=>removeRemark(target)}>Удалить замечание</button>
  </div>;
  const actions=(target:string,original:boolean,extra?:ReactNode)=><div className="actions review-item-actions">
@@ -94,6 +109,10 @@ export function ReviewWorkspace({summary,dialog,pending,raw,previousApproved,own
   {dialog}
   <div className="review-heading"><div><span className="eyebrow">{owner?"Ревью владельца документа":"Согласование документа"}</span><h2>{doc.title}</h2><p className="muted tiny">Несохранённые правки видны только вам.</p></div><div className="review-counts"><strong>{changes.length} правок</strong><strong>{comments.length} замечаний</strong></div></div>
   {pending&&<p className="muted">Зафиксируйте итоговые решения выше или отправьте документ на доработку. Для ручной доработки или отклонения добавьте замечание к документу.</p>}
+  {canEdit&&bound!==doc&&<div className="notice">
+   Обнаружен файл модели без привязки к инженерным объектам. Содержимое файла сохранится.
+   <button type="button" disabled={busy} onClick={()=>change(bound)}>Привязать architecture-model.json</button>
+  </div>}
   <div className="review-toolbar">
    {!changed&&<button className="primary" disabled={pending||busy||hasRemarks||over.length>0} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать"}</button>}
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REWORK")}>Вернуть на доработку</button>
@@ -108,6 +127,11 @@ export function ReviewWorkspace({summary,dialog,pending,raw,previousApproved,own
   {issue&&<p className="notice error" role="alert">{issue}</p>}
   {changed&&<div className="actions"><button disabled={busy} onClick={discard}>Отменить все правки</button><details><summary>Посмотреть изменения перед отправкой ({changes.length})</summary><ArtifactDiff before={raw} after={draft}/></details></div>}
   {changed&&!owner&&<label>Причина ручной правки (необязательно)<textarea rows={2} maxLength={1000} disabled={busy} value={note} onChange={e=>setNote(e.target.value)}/></label>}
+  {modelRaw!==undefined&&<>
+   <ArchitectureModel raw={modelRaw} busy={busy} save={canEdit?value=>change({...doc,files:{...doc.files,[modelFile]:value}}):undefined}
+    comment={!changed?commentModel:undefined}/>
+   {remarkForm(fileTarget)}
+  </>}
   {(!deltaOnly||[...changedIds].some(id=>id.startsWith("DOCUMENT:")))&&<section className="review-node">
    <h3>Описание и границы</h3>
    {expanded.includes("DOCUMENT")?<div className="review-inline-editor"><label>Название<input maxLength={200} disabled={busy} value={doc.title} onChange={e=>change({...doc,title:e.target.value})}/></label><label>Описание и открытые вопросы<textarea rows={4} maxLength={3000} disabled={busy} value={doc.summary} onChange={e=>change({...doc,summary:e.target.value})}/></label></div>:<SafeMarkdown content={doc.summary}/>}
@@ -115,7 +139,7 @@ export function ReviewWorkspace({summary,dialog,pending,raw,previousApproved,own
   </section>}
   {doc.stepId==="requirements"?<><h3>Требования и критерии приёмки</h3>{groups.groups.map((g,i)=>visibleGroup(g)?<article className="requirement-card" key={g.requirement.id}>{nodeView(g.requirement,String(i+1))}<div className="requirement-criteria"><h4>Критерии приёмки ({g.criteria.length})</h4>{g.criteria.map((n,j)=>nodeView(n,String(i+1)+"."+String(j+1)))}{!g.criteria.length&&<p className="notice error">Нет критерия приёмки.</p>}</div></article>:null)}{groups.remaining.filter(n=>visibleNode(n.id)).map(n=>nodeView(n))}</>:<><h3>Инженерные объекты</h3>{doc.nodes.map((n,i)=>visibleNode(n.id)?<article className="requirement-card" key={n.id}>{nodeView(n,String(i+1))}</article>:null)}</>}
   {canEdit&&addButton("review-add")}
-  {Object.entries(doc.files).filter(([file])=>visibleNode("FILE:"+file)).map(([file,content])=><section className="review-node" key={file}><h3>{file}</h3>{expanded.includes("FILE:"+file)?<textarea disabled={busy} rows={12} value={content} maxLength={12000} onChange={e=>change({...doc,files:{...doc.files,[file]:e.target.value}})}/>:<details><summary>Содержимое файла</summary><pre>{content}</pre></details>}{actions("FILE:"+file,true)}{remarkForm("FILE:"+file)}</section>)}
+  {Object.entries(doc.files).filter(([file])=>visibleNode("FILE:"+file)).map(([file,content])=><details className="review-node" key={file}><summary>{file===modelFile?"Технические данные · ":""}{file}</summary>{expanded.includes("FILE:"+file)?<textarea disabled={busy} rows={12} value={content} maxLength={12000} onChange={e=>change({...doc,files:{...doc.files,[file]:e.target.value}})}/>:<details><summary>Содержимое файла</summary><pre>{content}</pre></details>}{actions("FILE:"+file,true)}{(file!==modelFile||modelRaw===undefined)&&remarkForm("FILE:"+file)}</details>)}
   <details className="artifact-technical"><summary>Исходная проверенная редакция (JSON)</summary><pre>{JSON.stringify(base,null,2)}</pre></details>
  </section>;
 }
