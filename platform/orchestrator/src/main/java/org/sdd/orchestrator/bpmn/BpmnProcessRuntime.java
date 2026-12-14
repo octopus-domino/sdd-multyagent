@@ -180,6 +180,9 @@ public class BpmnProcessRuntime {
         return scoped(actor,team,()->jdbc.query("SELECT "+PUB+" FROM orchestration.bpmn_publication WHERE scope=? AND team_id=? ORDER BY created_at DESC LIMIT 200",(rs,i)->pub(rs),actor.scope(),team));
     }
     public Publication publish(Access.Identity actor,String team,UUID draftId,int expected,UUID id,Map<UUID,Integer> expectedVersions){
+        return publish(actor,team,draftId,expected,id,expectedVersions,null);
+    }
+    private Publication publish(Access.Identity actor,String team,UUID draftId,int expected,UUID id,Map<UUID,Integer> expectedVersions,Publication migrationSource){
         actor.require("process:edit");
         return scoped(actor,team,()->{
             lockTeam(actor,team);
@@ -203,6 +206,11 @@ public class BpmnProcessRuntime {
                 ?new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(candidate.expanded().xml(),key,product.assignments())
                 :new DraftProcessCompiler(RuntimeAdmission.definitions()).compileQueued(candidate.expanded().xml(),key,Map.of("analyst","analyst-reviewer"));
             String profile=productMode?product.profile():RuntimeAdmission.PROFILE;
+            if(migrationSource!=null){
+                // Keep the admitted execution profile of a live instance, including compatible historical pins.
+                if(!productMode||!productProfile(actor,team,migrationSource))throw conflict();
+                profile=migrationSource.profile();
+            }
             List<SourceMember> members=candidate.expanded().sources().stream().map(s->new SourceMember(s.id(),s.version(),s.sha256(),s.key())).toList();
             var deployment=repository.createDeployment().name(key).addString(key+".bpmn20.xml",compiled.xml()).deploy();
             var definition=repository.createProcessDefinitionQuery().deploymentId(deployment.getId()).singleResult();
@@ -237,7 +245,7 @@ public class BpmnProcessRuntime {
                 memory.read(actor.scope(),team,id),product.contracts(project==null?projects.defaults(null):project.snapshot().settings()),
                 memory.usage(actor.scope(),team,id)):null;
         return new Detail(row,publication,items,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
-            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport);
+            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items,b.nodes()),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport);
     }
     /** Only the existing pin may be read. Never resolve a new package or accept an arbitrary context UUID. */
     public List<RunPassport.Knowledge> knowledge(Access.Identity actor,String team,UUID id){
@@ -461,7 +469,7 @@ public class BpmnProcessRuntime {
                 var ctx=context(actor,team,row,bound,w);
                 var targets=feedback.startsWith(StageHandoff.PREFIX)
                     ?BpmnRuntimeRoute.read(repository.getBpmnModel(bound.publication().definitionId()),bound.nodes())
-                        .withTargets(ctx.history()).handoffTargets().getOrDefault(ctx.node().settings().getOrDefault("artifactType",""),Map.of())
+                        .withTargets(ctx.history(),bound.nodes()).handoffTargets().getOrDefault(ctx.node().settings().getOrDefault("artifactType",""),Map.of())
                     :Map.<String,String>of();
                 var result=execution(actor,team,id).human(ctx,actor,artifact,decision,feedback,targets);
                 finish(actor,team,row,bound,w,result.outputs(),result.evidence(),"PENDING");
@@ -802,17 +810,18 @@ public class BpmnProcessRuntime {
         return Collections.unmodifiableMap(members);
     }
     private int migrationVersion(Bound source){
-        if(source.nodes().values().stream().anyMatch(n->"collective.review".equals(n.operationKey())))throw BpmnMigrationCheckpoint.blocked("already-collective");
+        if(source.nodes().values().stream().anyMatch(n->"stage.register".equals(n.operationKey())))throw BpmnMigrationCheckpoint.blocked("already-v5");
+        if(source.nodes().values().stream().anyMatch(n->"collective.review".equals(n.operationKey())))return 5;
         if(source.nodes().values().stream().anyMatch(n->"agent.review".equals(n.operationKey())))return 4;
         return source.nodes().values().stream().anyMatch(n->"approval.plan".equals(n.operationKey()))?3:2;
     }
     private String migrationRoot(int version){
-        return switch(version){case 2->"SDD_Pilot_Overview";case 3->"SDD_Pilot_Team_Overview";case 4->"SDD_Pilot_Collective_Overview";default->throw BpmnMigrationCheckpoint.blocked("target-version");};
+        return switch(version){case 2->"SDD_Pilot_Overview";case 3->"SDD_Pilot_Team_Overview";case 4->"SDD_Pilot_Collective_Overview";case 5->"SDD_Pilot_Decisions_Overview";default->throw BpmnMigrationCheckpoint.blocked("target-version");};
     }
     private Map<String,String> migrationMembers(int version){
         if(version==2)return exactV2Members();if(version==3)return exactV3Members();
         var pack=templates.packageFor(migrationRoot(version));
-        if(pack.size()!=18||pack.stream().anyMatch(t->t.revision()!=4))throw BpmnMigrationCheckpoint.blocked("library-not-v4");
+        if(pack.size()!=18||pack.stream().anyMatch(t->t.revision()!=version))throw BpmnMigrationCheckpoint.blocked("library-not-v"+version);
         Map<String,String> members=new TreeMap<>();
         for(var t:pack)members.put(t.id(),Workflow.hash(templates.xml(t.id())));
         return Collections.unmodifiableMap(members);
@@ -828,7 +837,7 @@ public class BpmnProcessRuntime {
         Map<String,String> out=new TreeMap<>();
         for(var member:publication.sourceMembers())if(out.putIfAbsent(member.key(),member.sha256())!=null)
             throw BpmnMigrationCheckpoint.blocked("package-members");
-        if(!publication.sourceMembers().stream().anyMatch(m->m.draftId().equals(publication.draftId())&&Set.of("SDD_Pilot_Overview","SDD_Pilot_Team_Overview","SDD_Pilot_Collective_Overview").contains(m.key())))
+        if(!publication.sourceMembers().stream().anyMatch(m->m.draftId().equals(publication.draftId())&&Set.of("SDD_Pilot_Overview","SDD_Pilot_Team_Overview","SDD_Pilot_Collective_Overview","SDD_Pilot_Decisions_Overview").contains(m.key())))
             throw BpmnMigrationCheckpoint.blocked("package-root");
         return out;
     }
@@ -857,7 +866,7 @@ public class BpmnProcessRuntime {
         if(live==null||!source.publication().definitionId().equals(live.getProcessDefinitionId())||
             !row.id().toString().equals(live.getBusinessKey())||current.size()!=1)
             throw BpmnMigrationCheckpoint.blocked("engine-state");
-        var proof=upgrade?BpmnTeamMigration.check(mapper,source.nodes(),history,runtime.getVariables(row.engineId()),product.assignments(),
+        var proof=version==5?BpmnTeamMigration.decisionWait(mapper,source.nodes(),history,runtime.getVariables(row.engineId()),product.assignments()):upgrade?BpmnTeamMigration.check(mapper,source.nodes(),history,runtime.getVariables(row.engineId()),product.assignments(),
             migrations.isEmpty()?"":migrations.getFirst().legacyReviewTaskId()):
             BpmnMigrationCheckpoint.check(mapper,source.nodes(),history,runtime.getVariables(row.engineId()),product.assignments().get("analyst"));
         activeTask(row,proof.pending(),source);
@@ -870,10 +879,13 @@ public class BpmnProcessRuntime {
             throw BpmnMigrationCheckpoint.blocked("engine-binding");
         return proof;
     }
+    private String migrationAssignee(MigrationCheck check){
+        return check.destination().kind()==Kind.HUMAN?check.proof().pending().assignee():RuntimeAdmission.WORKER;
+    }
     private ProcessInstanceMigrationBuilder migrationBuilder(MigrationCheck check){
         return migrations.createProcessInstanceMigrationBuilder().migrateToProcessDefinition(check.target().publication().definitionId())
             .addActivityMigrationMapping(ActivityMigrationMapping.createMappingFor(check.proof().pending().activityId(),check.destination().activityId())
-                .withNewAssignee(RuntimeAdmission.WORKER));
+                .withNewAssignee(migrationAssignee(check)));
     }
     private MigrationCheck migrationCheck(Access.Identity actor,String team,UUID id,UUID targetId){
         var row=instance(actor.scope(),team,id);
@@ -886,7 +898,7 @@ public class BpmnProcessRuntime {
             !memberHashes(target.publication()).equals(migrationMembers(version)))
             throw BpmnMigrationCheckpoint.blocked("target-not-exact-v2");
         verifyDeployed(target.publication());
-        Node destination=version==4?BpmnTeamMigration.collectiveTarget(source.nodes(),target.nodes(),proof):upgrade?BpmnTeamMigration.target(source.nodes(),target.nodes(),proof):BpmnMigrationCheckpoint.target(source.nodes(),target.nodes(),history,proof);
+        Node destination=version==5?BpmnTeamMigration.decisionTarget(source.nodes(),target.nodes(),proof):version==4?BpmnTeamMigration.collectiveTarget(source.nodes(),target.nodes(),proof):upgrade?BpmnTeamMigration.target(source.nodes(),target.nodes(),proof):BpmnMigrationCheckpoint.target(source.nodes(),target.nodes(),history,proof);
         var evidence=new BpmnProductEvidence(mapper);
         String material=(String)proof.pending().inputs().get("artifact");
         BpmnReviewPlan.Plan plan=null;
@@ -903,7 +915,7 @@ public class BpmnProcessRuntime {
             targetId,target.publication().compiledSha256(),destination.activityId(),proof.variables(),history,upgrade?"TEAM_REVIEW_V"+version:plan)));
         var preview=new MigrationPreview(source.publication().id(),targetId,proof.pending().activityId(),destination.activityId(),
             proof.pending().taskId(),proof.review().taskId(),proof.validation().taskId(),proof.artifactSha256(),proof.kaneoTaskId(),
-            completed,upgrade?"AGENT_"+destination.role().toUpperCase(Locale.ROOT):plan.nextRole(),upgrade?"":plan.initiator(),token);
+            completed,version==5?destination.role().toUpperCase(Locale.ROOT):upgrade?"AGENT_"+destination.role().toUpperCase(Locale.ROOT):plan.nextRole(),upgrade?"":plan.initiator(),token);
         var check=new MigrationCheck(row,source,target,proof,destination,history,preview);
         if(!migrationBuilder(check).validateMigration(row.engineId()).isMigrationValid())
             throw BpmnMigrationCheckpoint.blocked("flowable-validation");
@@ -934,7 +946,7 @@ public class BpmnProcessRuntime {
                     versions.put(d.id(),d.version());
                 }
                 if(!hashes.equals(expected))throw BpmnMigrationCheckpoint.blocked("draft-not-exact-v2");
-                publish(actor,team,group,draft.version(),target,versions);
+                publish(actor,team,group,draft.version(),target,versions,version==5?source.publication():null);
             }
             return migrationCheck(actor,team,id,target).preview();
         });
@@ -969,7 +981,7 @@ public class BpmnProcessRuntime {
                 throw BpmnMigrationCheckpoint.blocked("engine-readback");
             var next=current.getFirst();
             if(!check.destination().activityId().equals(next.getTaskDefinitionKey())||
-                !RuntimeAdmission.WORKER.equals(next.getAssignee())||
+                !migrationAssignee(check).equals(next.getAssignee())||
                 !check.target().publication().definitionId().equals(next.getProcessDefinitionId()))
                 throw BpmnMigrationCheckpoint.blocked("target-wait-readback");
             for(var entry:check.proof().variables().entrySet())if(!Objects.equals(entry.getValue(),runtime.getVariable(row.engineId(),entry.getKey())))
@@ -993,7 +1005,7 @@ public class BpmnProcessRuntime {
                     UPDATE orchestration.bpmn_work_order SET activity_id=?,operation=?,executor_kind=?,assignee=?,updated_at=now()
                     WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='PENDING' AND attempt_count=0 AND input_sha256=?
                     """,check.destination().activityId(),check.destination().operationKey(),check.destination().kind().name(),
-                    RuntimeAdmission.WORKER,actor.scope(),team,id,old.taskId(),old.inputSha256());
+                    migrationAssignee(check),actor.scope(),team,id,old.taskId(),old.inputSha256());
             }else{
                 changed=jdbc.update("""
                     UPDATE orchestration.bpmn_work_order SET state='CANCELLED',actor=?,updated_at=now()
@@ -1005,7 +1017,7 @@ public class BpmnProcessRuntime {
             synchronize(actor,team,migrated,check.target());
             var newWork=work(actor.scope(),team,id,next.getId());
             if(!"PENDING".equals(newWork.state())||!check.destination().activityId().equals(newWork.activityId())||
-                !check.destination().operationKey().equals(newWork.operation())||!old.inputs().equals(newWork.inputs())||
+                !check.destination().operationKey().equals(newWork.operation())||!migrationAssignee(check).equals(newWork.assignee())||!old.inputs().equals(newWork.inputs())||
                 !old.inputSha256().equals(newWork.inputSha256()))
                 throw BpmnMigrationCheckpoint.blocked("work-readback");
             if(!check.history().stream().filter(w->"COMPLETE".equals(w.state())).toList().equals(history(actor,team,id).stream().filter(w->"COMPLETE".equals(w.state())).toList())||

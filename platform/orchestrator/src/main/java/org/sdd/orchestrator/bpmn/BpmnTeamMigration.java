@@ -11,6 +11,42 @@ import static org.sdd.orchestrator.bpmn.BpmnMigrationCheckpoint.blocked;
 /** Only an unclaimed, validated requirements human wait in the exact v2 package may enter v3. */
 public final class BpmnTeamMigration {
     private BpmnTeamMigration(){}
+    /** v4 -> v5 keeps the same human wait. No model invocation, task replay or reassignment. */
+    static BpmnMigrationCheckpoint.Proof decisionWait(ObjectMapper mapper,Map<String,Node> source,List<Work> history,
+            Map<String,Object> live,Map<String,String> humans){
+        var waits=history.stream().filter(w->Set.of("PENDING","CLAIMED","UNKNOWN").contains(w.state())).toList();
+        if(waits.size()!=1)throw blocked("not-single-wait");
+        Work pending=waits.getFirst();
+        Node n=source.get(pending.activityId());
+        if(n==null||n.kind()!=Kind.HUMAN||!"HUMAN".equals(pending.kind())||!"PENDING".equals(pending.state())||
+            pending.attempts()!=0||!pending.result().isEmpty()||!n.operationKey().equals(pending.operation())||
+            !Set.of("human.review","human.decide").contains(n.operationKey())||BpmnCollectiveReview.policyOf(n).isBlank()||
+            n.settings().getOrDefault("approvalScope","").isBlank()||!pending.assignee().equals(humans.get(n.role())))
+            throw blocked("checkpoint-not-supported");
+        if(!pending.inputs().keySet().equals(Set.of("artifact"))||!(pending.inputs().get("artifact") instanceof String material)||
+            !material.equals(live.get(n.inputs().get("artifact"))))throw blocked("input-mismatch");
+        String type=n.settings().get("artifactType");
+        var evidence=new BpmnProductEvidence(mapper);
+        if(!type.equals(evidence.artifactType(material)))throw blocked("input-mismatch");
+        var validation=evidence.validation(history,type,material);
+        var receipt=evidence.meta(validation).path("receipt");
+        if(!"PASS".equals(receipt.path("status").asText())||!Workflow.hash(material).equals(receipt.path("artifactSha256").asText())||
+            !receipt.path("receiptId").asText().equals(validation.result().get("receipt")))throw blocked("validation-not-proven");
+        evidence.requireCollectiveFinal(history,type,material,BpmnCollectiveReview.policyOf(n));
+        Work plan=history.stream().filter(w->"COMPLETE".equals(w.state())&&"approval.plan".equals(w.operation())&&
+            type.equals(evidence.type(w))).reduce((a,c)->c).orElseThrow(()->blocked("review-not-proven"));
+        if(!material.equals(plan.inputs().get("artifact"))||!n.role().toUpperCase(Locale.ROOT).equals(plan.result().get("nextRole"))||
+            !validation.taskId().equals(evidence.meta(plan).path("validationTaskId").asText()))throw blocked("review-not-proven");
+        String task=history.stream().filter(w->"COMPLETE".equals(w.state())&&type.equals(evidence.type(w))&&
+            "agent.execute".equals(w.operation())).map(w->(String)w.inputs().get("task")).filter(Objects::nonNull)
+            .reduce((a,c)->c).orElseThrow(()->blocked("task-mismatch"));
+        if(task.isBlank())throw blocked("task-mismatch");
+        return new BpmnMigrationCheckpoint.Proof(pending,plan,validation,Workflow.hash(material),task,new TreeMap<>(live));
+    }
+    static Node decisionTarget(Map<String,Node> source,Map<String,Node> target,BpmnMigrationCheckpoint.Proof proof){
+        if(!target.entrySet().containsAll(source.entrySet()))throw blocked("target-history-mapping");
+        return target.get(proof.pending().activityId());
+    }
     public static BpmnMigrationCheckpoint.Proof check(ObjectMapper mapper,Map<String,Node> source,List<Work> history,
             Map<String,Object> live,Map<String,String> humans,String legacyReview){
         var pendingRows=history.stream().filter(w->Set.of("PENDING","CLAIMED","UNKNOWN").contains(w.state())).toList();

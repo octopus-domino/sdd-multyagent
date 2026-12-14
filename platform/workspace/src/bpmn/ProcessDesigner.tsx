@@ -1,3 +1,4 @@
+import {artifactNames} from "./RuntimeRoute";
 import {StorySettings} from "./StoryContextPanel";
 import {useEffect,useRef,useState,type ChangeEvent,type MouseEvent as ReactMouseEvent,type DragEvent as ReactDragEvent} from "react";
 import Modeler from "bpmn-js/lib/Modeler";
@@ -471,11 +472,28 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
         </select></label>)}
        <small>Первый вызов входит в общий лимит. При повторении ошибки автоматические вызовы прекращаются. Действует меньший из лимитов шага и модели.</small>
       </details>}
+      {operation?.key==="stage.register"&&<fieldset>
+       <legend>Куда можно передать замечания</legend>
+       <p>После итогового решения документ переходит к обязательным согласованиям. На ревью поступает новая редакция.</p>
+       <label><input type="checkbox" checked={settings.destinations===undefined} onChange={e=>{
+        const next={...settings};if(e.target.checked)delete next.destinations;else next.destinations="NONE";
+        attr("settings",JSON.stringify(next));
+       }}/>Все доступные следующие этапы</label>
+       {settings.destinations!==undefined&&Object.entries(artifactNames).filter(([id])=>id!==settings.artifactType).map(([id,name])=>{
+        const selected=new Set(String(settings.destinations).split(",").filter(x=>x!=="NONE"));
+        return <label key={id}><input type="checkbox" checked={selected.has(id)} onChange={e=>{
+         if(e.target.checked)selected.add(id);else selected.delete(id);
+         attr("settings",JSON.stringify({...settings,destinations:[...selected].join(",")||"NONE"}));
+        }}/>{name}</label>;
+       })}
+       <small>При согласовании доступны только последующие этапы маршрута, которые ещё не начались. Пустой список запрещает передачу.</small>
+      </fieldset>}
+      {operation?.key==="stage.receive"&&<p>Исполнитель получит замечания из принятых редакций перед подготовкой документа.</p>}
       {operation?.key==="knowledge.pin"&&<StorySettings settings={settings} onChange={next=>attr("settings",JSON.stringify(next))}/>}
       <label>Что нужно сделать<textarea rows={3} maxLength={3000} value={text(bo,"sdd:instruction")} onChange={e=>attr("instruction",e.target.value)}/></label>
       <label>Результат<input value={text(bo,"sdd:outputName")} maxLength={200} onChange={e=>attr("outputName",e.target.value)}/></label>
       <button className="text-button" onClick={()=>setTechnical(v=>!v)}>{technical?"Скрыть технические настройки":"Дополнительные настройки"}</button>
-      {technical&&<><details><summary>Входные данные и связи</summary>{operation&&<><small className="muted">Каталог v{operation.version} · {operation.availability==="EXISTING_COMPONENT"?"Сервис существует; BPMN-адаптер не подключён":"Интеграция запланирована"}</small>
+      {technical&&<><details><summary>Входные данные и связи</summary>{operation&&<><small className="muted">Каталог v{operation.version} · {operation.key.startsWith("stage.")?"Доступно в BPMN v5":operation.availability==="EXISTING_COMPONENT"?"Сервис существует; BPMN-адаптер не подключён":"Интеграция запланирована"}</small>
       {operation.inputs.map(port=><label key={port}>Вход: {port}<input list="bpmn-input-sources" placeholder="Имя результата / источник" maxLength={200} value={mappings.find(x=>x.port===port)?.source??""} onChange={e=>{const value=e.target.value;attr("inputMappings",JSON.stringify([...mappings.filter(x=>x.port!==port),...(value?[{port,source:value}]:[])]));}}/></label>)}</>}
       {operation&&<><strong>Выходные данные</strong>{operation.outputs.map(port=><label key={port}>{port}<input value={outputTarget(port)} onChange={e=>setOutputTarget(port,e.target.value)} maxLength={150}/></label>)}</>}</details>
       <details><summary>Дополнительные настройки</summary>
