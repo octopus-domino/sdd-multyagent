@@ -599,7 +599,18 @@ public final class BpmnProductService {
                 String factsHash=Workflow.hash(encode(new TreeMap<>(actualFacts)));
                 meta.put("collectiveFactsSha256",factsHash);
                 var shared=SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation);
-                var assignment=CollaborationEngine.assign(mapper,shared,n.role(),collectiveMessages(history,type,material,reviews));
+                Work producer=history.get(evidence.currentIndex(history,type,material));
+                var reviewMessages=new ArrayList<>(collectiveMessages(history,type,material,reviews));
+                if(shared!=null&&shared.policy().targeted()&&"GRAPH".equals(shared.policy().strategy())&&
+                    Set.of("collective.integrate","agent.rework").contains(producer.operation())){
+                    Object base=producer.inputs().get("collective.integrate".equals(producer.operation())?"artifact":"previousRevision");
+                    var delta=base instanceof String raw?IncrementalReview.delta(json(raw),json(material)):List.of("DOCUMENT");
+                    if(!delta.isEmpty()){
+                        meta.put("objectDelta",delta);
+                        reviewMessages.add(Map.of("kind","REVIEW_DELTA","changedTargets",delta));
+                    }
+                }
+                var assignment=CollaborationEngine.assign(mapper,shared,n.role(),reviewMessages);
                 var messages=assignment.messages();
                 if(shared!=null){
                     meta.put("storyContextRevision",shared.revision());
@@ -613,7 +624,6 @@ public final class BpmnProductService {
                         ((com.fasterxml.jackson.databind.node.ObjectNode)row).remove("taskId");
                 String conversationHash=Workflow.hash(conversation.toString());
                 meta.put("conversationSha256",conversationHash);
-                Work producer=history.get(evidence.currentIndex(history,type,material));
                 // An unchanged signed revision remains bound to its original review set in every memory mode.
                 String approvedSource=IncrementalReview.approvedSource(evidence,history,producer,reviews,material);
                 if(approvedSource.isEmpty()&&StageHandoff.approved(producer)&&
@@ -622,7 +632,7 @@ public final class BpmnProductService {
                     throw ApiError.invalid("bpmn-approved-review-mismatch");
                 boolean incremental=shared!=null&&"COMPACT".equals(shared.policy().mode())&&shared.policy().targeted()
                     &&shared.policy().verify()&&assignment.checks().isEmpty()&&"collective.integrate".equals(producer.operation())
-                    &&"implementation-plan".equals(type);
+                    &&("implementation-plan".equals(type)||"GRAPH".equals(shared.policy().strategy()));
                 boolean enabled=shared==null||shared.policy().reuse();
                 String layout=IncrementalReview.layoutKey(material);
                 String reason=enabled?"FIRST":"DISABLED";
@@ -658,7 +668,7 @@ public final class BpmnProductService {
                         }else changes=IncrementalReview.carry(mapper,evidence,producer,w,reviews,material,n.role());
                         if(changes.isEmpty())continue;
                         var receipt=new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,type,Workflow.hash(material),n.role(),
-                            formatOnly?"Содержание не изменилось. Сохранено заключение без замечаний.":"Без нового вызова модели. Ранее замечаний не было. Локальная правка другой задачи проверяется автором замечания.",List.of());
+                            formatOnly?"Содержание не изменилось. Сохранено заключение без замечаний.":"Без нового вызова модели. Ранее замечаний не было. Локальная правка независимого пункта проверяется автором замечания.",List.of());
                         String carried=mapper.valueToTree(receipt).toString();
                         BpmnCollectiveReview.parse(mapper,carried,material,type,n.role());
                         for(String field:List.of("modelProfile","modelRevision","modelSha256","roleSha256","contextId"))

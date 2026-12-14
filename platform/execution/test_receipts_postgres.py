@@ -257,7 +257,7 @@ class ReceiptTest(unittest.TestCase):
             admin.execute("CREATE ROLE orchestration_app NOLOGIN")
             admin.execute("CREATE SCHEMA orchestration")
             admin.execute("GRANT USAGE ON SCHEMA orchestration TO orchestration_app")
-            for filename in ("005-bpmn-authoring.sql", "006-bpmn-runtime.sql", "009-bpmn-artifact-journal.sql",
+            for filename in ("005-bpmn-authoring.sql", "006-bpmn-runtime.sql", "008-bpmn-work-dispatch.sql", "009-bpmn-artifact-journal.sql",
                              "013-bpmn-run-memory.sql", "014-bpmn-context.sql"):
                 script = (ROOT / "database/orchestrator" / filename).read_text()
                 admin.execute(script.replace(':"app_role"', "orchestration_app"))
@@ -288,6 +288,18 @@ class ReceiptTest(unittest.TestCase):
                     VALUES ('demo','alpha',%s,%s,'api',1,'task','{"nodes":[{"id":"I","links":["R"]}]}',repeat('a',64),'owner','{}')""",(run,run))
                 admin.execute("""INSERT INTO orchestration.bpmn_validation_retry
                     VALUES ('demo','alpha',%s,'task','h',1,'owner','{"status":"PASS"}')""",(run,))
+            with admin.transaction():
+                admin.execute("""INSERT INTO orchestration.bpmn_work_order
+                    (scope,team_id,instance_id,task_id,activity_id,operation,executor_kind,assignee,state,input_data,input_sha256,attempt_count,claim_token)
+                    VALUES ('demo','alpha',%s,'budget','api','collective.review','AGENT','role','CLAIMED','{}','hash',1,%s)""",(run,run))
+                admin.execute("""UPDATE orchestration.bpmn_work_order SET state='PENDING',claim_token=NULL,lease_until=NULL,
+                    attempt_count=attempt_count-1,failure_code='stage-token-limit',next_attempt_at='infinity'
+                    WHERE task_id='budget' AND state='CLAIMED' AND claim_token=%s""",(run,))
+                ready="SELECT task_id,attempt_count FROM orchestration.bpmn_work_order WHERE state='PENDING' AND next_attempt_at<=now()"
+                self.assertEqual([],admin.execute(ready).fetchall())
+                admin.execute("""UPDATE orchestration.bpmn_work_order SET next_attempt_at=now(),failure_code=NULL
+                    WHERE state='PENDING' AND task_id='budget' AND failure_code='stage-token-limit'""")
+                self.assertEqual([("budget",0)],admin.execute(ready).fetchall())
             self.assertEqual([("I","R")],admin.execute("SELECT object_id,target_id FROM orchestration.bpmn_object_relation").fetchall())
             views=["bpmn_context_policy","bpmn_object_revision","bpmn_object_relation","bpmn_context_event","bpmn_validation_retry"]
             for name in views:

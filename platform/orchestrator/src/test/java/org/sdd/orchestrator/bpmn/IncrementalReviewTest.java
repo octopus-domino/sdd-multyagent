@@ -229,6 +229,23 @@ class IncrementalReviewTest{
         }
     }
 
+    @Test void independentObjectsRequireExplicitOwnershipAndIsolatedLinks()throws Exception{
+        for(String type:BpmnProductOperations.artifactTypes()){
+            String base=doc.replace("implementation-plan",type);
+            var prior=json.readTree(base);
+            var next=json.readTree(base.replace("Manual check","New check"));
+            assertEquals(List.of("TASK_TEST"),IncrementalReview.delta(prior,next),type);
+            var modified=next.deepCopy();
+            ((com.fasterxml.jackson.databind.node.ObjectNode)modified.path("files")).put("test.json","{}");
+            assertEquals(List.of("DOCUMENT"),IncrementalReview.delta(prior,modified));
+            assertEquals(Set.of("TASK_TEST"),IncrementalReview.localChanges(prior,next,"developer"),type);
+            assertTrue(IncrementalReview.localChanges(prior,next,"qa").isEmpty());
+            for(var tree:List.of(prior,next))for(var n:tree.path("nodes"))
+                ((com.fasterxml.jackson.databind.node.ArrayNode)n.path("links")).add("SAME_REQUIREMENT");
+            assertTrue(IncrementalReview.localChanges(prior,next,"developer").isEmpty());
+        }
+    }
+
     @Test void onlyCleanUnaffectedRolesCanCarryAfterAnAppliedMinorFinding()throws Exception{
         var raw=json.writeValueAsString(new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,"implementation-plan",
             Workflow.hash(doc),"developer","No problems",List.of()));

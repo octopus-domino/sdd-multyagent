@@ -18,13 +18,21 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
     // Preserve the full audit revision. Reuse additionally requires exact content, conversation,
     // policy, dependency revisions, execution facts, context package, role and model pins.
     String opinionKey(ObjectMapper mapper){
-        return "COMPACT".equals(policy.mode())?Workflow.hash("compact-v2|"+policy+"|"+mapper.valueToTree(modelBoard())):revision;
+        // Accounting ceilings do not change the material, output budget or the reviewer contract.
+        if(!"COMPACT".equals(policy.mode()))return revision;
+        var reviewPolicy=List.of(policy.mode(),policy.reviewTokens(),policy.verify(),policy.targeted(),
+            "SHADOW".equals(policy.strategy())?"ROLE":policy.strategy(),policy.expand());
+        return Workflow.hash("compact-v3|"+reviewPolicy+"|"+mapper.valueToTree(modelBoard()));
     }
-    record Policy(String mode, int inputBytes, int reviewTokens, boolean verify, boolean targeted,String strategy,int tokenBudget,boolean reuse) {
+    record Policy(String mode, int inputBytes, int reviewTokens, boolean verify, boolean targeted,String strategy,int tokenBudget,boolean reuse,
+                  int stageBudget,int storyBudget,boolean expand) {
+        Policy(String mode,int bytes,int tokens,boolean verify,boolean targeted,String strategy,int budget,boolean reuse){
+            this(mode,bytes,tokens,verify,targeted,strategy,budget,reuse,0,0,false);
+        }
         Policy(String mode,int bytes,int tokens,boolean verify,boolean targeted){
             this(mode,bytes,tokens,verify,targeted,"ROLE",0,true);
         }
-        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages","strategy","tokenBudget","reuse");
+        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages","strategy","tokenBudget","reuse","stageBudget","storyBudget","expand");
         static Policy read(Map<String,String> s) {
             String mode = s.getOrDefault("contextMode","LEGACY");
             if (!Set.of("LEGACY","FULL","COMPACT").contains(mode) || !KEYS.containsAll(s.keySet()))
@@ -41,7 +49,13 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
                 throw new IllegalArgumentException("Invalid strategy");
             return new Policy(mode, number(s,"inputBytes",240000,16000,240000),
                 number(s,"reviewTokens",2048,512,8192), flag(s,"verifyChanges"), flag(s,"targetedReview"),strategy,
-                s.containsKey("tokenBudget")?number(s,"tokenBudget",64000,1000,240000):0,flag(s,"reuse"));
+                s.containsKey("tokenBudget")?number(s,"tokenBudget",64000,1000,240000):0,flag(s,"reuse"),
+                limit(s,"stageBudget"),limit(s,"storyBudget"),s.containsKey("expand")&&flag(s,"expand"));
+        }
+        private static int limit(Map<String,String> s,String key){
+            if(!s.containsKey(key))return 0;
+            if(!s.get(key).matches("[1-9][0-9]{2,8}"))throw new IllegalArgumentException(key);
+            return Integer.parseInt(s.get(key));
         }
         private static boolean flag(Map<String,String> s,String key) {
             return switch (s.getOrDefault(key,"true")) {
@@ -75,7 +89,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         Policy policy=Policy.read(settings);
         if("LEGACY".equals(policy.mode())) return null;
         if (Arrays.asList(settings.getOrDefault("fullStages","").split(",")).contains(type)) {
-            policy=new Policy("FULL",policy.inputBytes(),policy.reviewTokens(),policy.verify(),policy.targeted(),"ROLE",policy.tokenBudget(),policy.reuse());
+            policy=new Policy("FULL",policy.inputBytes(),policy.reviewTokens(),policy.verify(),policy.targeted(),"ROLE",policy.tokenBudget(),policy.reuse(),policy.stageBudget(),policy.storyBudget(),false);
         }
         var board=new TreeMap<String,Object>();
         var dependencies=evidence.dependencies(history,type);

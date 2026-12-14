@@ -1,3 +1,4 @@
+import {budgetPause} from "./story-context";
 import {useState} from "react";
 import type {AuthoringConnection} from "./authoring-api";
 import * as R from "./runtime-api";
@@ -15,7 +16,7 @@ export function Tokens({rows}:{rows:R.Usage[]}){
  return <details open><summary>Токены · {t.known?num(t.total):"нет замеров"}</summary>
   <p>Учтено ответов с измерениями — {t.known} из {t.calls} зарегистрированных. Вызовы до обновления и оборванные запросы без ответа шлюза в сумму не входят.</p>
   {rows.length>0&&<div className="passport-scroll"><table><thead><tr><th>Этап и роль</th><th>Ответы</th><th>Вход</th><th>Из кеша</th><th>Выход</th></tr></thead>
-  <tbody>{rows.map((r,i)=><tr key={i}><td>{artifactNames[r.stage]??r.stage} · {roles[r.role]??r.role}<small>{r.operation==="consultation"?"Консультация":opLabel(r.operation)}{r.model?" · "+r.model:""}</small></td>
+  <tbody>{rows.map((r,i)=><tr key={i}><td>{artifactNames[r.stage]??r.stage} · {roles[r.role]??r.role}<small>{r.operation==="consultation"?"Консультация":r.operation==="context.expand"?"Дозапрос пунктов":opLabel(r.operation)}{r.model?" · "+r.model:""}</small></td>
    <td>{num(r.calls)}</td><td>{num(r.input)}</td><td>{num(r.cached)}</td><td>{num(r.output)}</td></tr>)}</tbody>
   <tfoot><tr><th>Измерено</th><td>{t.known}</td><td>{num(t.known?t.input:null)}</td><td>{num(t.cached)}</td><td>{num(t.known?t.output:null)}</td></tr></tfoot></table></div>}
   {t.cached!==null&&<p>Вход без кеша — {num(t.input-t.cached)} · из кеша — {num(t.cached)} · выход — {num(t.output)}. Это объём обработки, не расход лимита подписки.</p>}
@@ -41,7 +42,7 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
  const p=detail.passport,snapshot=detail.project?.snapshot,s=snapshot?.settings,practice=s?.practice;
  if(!p&&!snapshot)return null;
  const pendingSteps=detail.work.filter(w=>!["COMPLETE","CANCELLED"].includes(w.state));
- const configurable=p&&["READY","ENABLED"].includes(p.availability)&&pendingSteps.length>0&&pendingSteps.every(w=>w.kind==="HUMAN"&&w.state==="PENDING");
+ const configurable=p&&["READY","ENABLED"].includes(p.availability)&&pendingSteps.length>0&&pendingSteps.every(w=>budgetPause(w)||w.kind==="HUMAN"&&w.state==="PENDING");
  const completed=detail.work.filter(w=>w.state==="COMPLETE").length;
  const cycle=reviewCycle(detail.work,detail.route?.steps??[]);
  const policies=collaboration(detail.route?.steps??[]);
@@ -51,7 +52,7 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
   try{
    const next=await R.enableMemory(connection,detail.instance.id,p.checkpoint,config);
    onUpdated(next);toggle(false);
-  }catch{fail("Включение не подтверждено. Обновите запуск и проверьте, завершены ли вызовы команды и открыт ли шаг для человека.");}
+  }catch{fail("Настройки не сохранены. Обновите запуск. Если достигнут лимит, увеличьте его выше текущего расхода или снимите ограничение.");}
   finally{wait(false);}
  }
  return <details className="run-passport story-board" open>
@@ -73,6 +74,7 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
    {configurable&&(editable?<button type="button" disabled={busy||pending} aria-expanded={show} onClick={()=>{if(!show&&p.availability==="ENABLED")set({...defaults,...p.policy});toggle(!show);}}>{show?"Скрыть настройки":p.availability==="ENABLED"?"Изменить настройки памяти":"Включить общую память"}</button>:<small>Настройку выполняет оператор процесса.</small>)}
    {show&&configurable&&<fieldset disabled={busy||pending}>
     <StorySettings settings={config} onChange={set} live/>
+    {pendingSteps.some(budgetPause)&&<p className="notice">После сохранения достаточного лимита автоматическое выполнение возобновится.</p>}
     <p>Сохранится выполненных заданий — {completed}. Текущее задание и согласования останутся на месте. Повторных вызовов модели при включении нет. Настройки применятся со следующей операции.</p>
     <button type="button" className="primary" onClick={()=>void activate()}>{pending?"Сохраняем…":"Сохранить настройки"}</button>
    </fieldset>}

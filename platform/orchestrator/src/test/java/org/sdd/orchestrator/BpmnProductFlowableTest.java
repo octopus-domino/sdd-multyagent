@@ -30,7 +30,10 @@ class BpmnProductFlowableTest {
         return walk(reject,rework,architectRework,collective,false,false);
     }
     private Trace walk(boolean reject,boolean rework,boolean architectRework,boolean collective,boolean v5,boolean migrate)throws Exception{
-        var compiled=compile(v5?"SDD_Pilot_Decisions_Overview":collective?"SDD_Pilot_Collective_Overview":"SDD_Pilot_Overview");
+        return walk(reject,rework,architectRework,collective,v5,migrate,false);
+    }
+    private Trace walk(boolean reject,boolean rework,boolean architectRework,boolean collective,boolean v5,boolean migrate,boolean graph)throws Exception{
+        var compiled=compile(graph?"SDD_Pilot_Context_Overview":v5?"SDD_Pilot_Decisions_Overview":collective?"SDD_Pilot_Collective_Overview":"SDD_Pilot_Overview");
         var cfg=new StandaloneInMemProcessEngineConfiguration();
         cfg.setJdbcUrl("jdbc:h2:mem:product-"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
         cfg.setDatabaseSchemaUpdate("true");cfg.setAsyncExecutorActivate(false);
@@ -149,6 +152,16 @@ class BpmnProductFlowableTest {
         assertEquals("human.decide:requirements:architect",trace.detail().get(rework+3));
         assertTrue(trace.reworkedTasks().contains("taskId-requirements"));
         assertTrue(trace.ready());
+    }
+    @Test void graphProfileAcceptsAllSixteenStagesWithoutReviewAfterFinalDecision()throws Exception{
+        var trace=walk(false,false,false,true,true,false,true);
+        assertTrue(trace.ready());
+        for(String type:BpmnProductOperations.artifactTypes()){
+            var ops=trace.operations();
+            int owner=ops.indexOf("human.review:"+type),end=ops.indexOf("artifact.accept:"+type);
+            assertTrue(owner>=0&&end>owner,type);
+            assertTrue(ops.subList(owner+1,end).stream().noneMatch(s->s.startsWith("collective.")||s.startsWith("human.review:")),type);
+        }
     }
     @Test void finalOwnerDecisionSkipsAgentsAcrossAllStagesAndAfterNativeMigration()throws Exception{
         for(boolean migrate:List.of(false,true)){

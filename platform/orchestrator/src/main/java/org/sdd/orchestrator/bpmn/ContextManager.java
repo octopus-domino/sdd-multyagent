@@ -41,6 +41,12 @@ final class ContextManager {
         data.fields().forEachRemaining(e->sizes.put(e.getKey(),Input.utf8Bytes(e.getValue().toString())));
         sizes.put("system",Input.utf8Bytes(body.at("/messages/0/content").asText()));
         metrics.put("parts",sizes);
+        if(review&&(int)metrics.get("indexedNodes")>0){
+            var indexed=new ArrayList<String>();
+            for(var n:data.at("/artifact/nodes"))if("INDEX_ONLY".equals(n.path("projection").asText()))
+                indexed.add(n.path("id").asText());
+            metrics.put("indexedLocal",indexed);
+        }
         return metrics;
     }
     private static Map<String,Object> render(SharedStoryContext story,ObjectNode body,ObjectNode data,String role,boolean review,boolean graph){
@@ -50,6 +56,7 @@ final class ContextManager {
         if("COMPACT".equals(policy.mode())) {
             if(policy.targeted())reduced=focusedPlan(data,review);
             if(graph&&policy.targeted()&&reduced==0)reduced=dependencySlice(data,role);
+            if(graph){deduplicateKnowledge(data);data.remove("graphScope");}
             if(!graph)reduced+=project(data,role);
             compactMessages(data.path("conversation"));
             compactMessages(data.at("/executionEvidence/priorOwnerContext"));
@@ -110,17 +117,82 @@ final class ContextManager {
         int boardBytes=Input.utf8Bytes(data.toString())-projected;
         var messages=body.path("messages");
         var system=(ObjectNode)messages.get(0);
-        if(story.board().containsKey("priorDecisions"))system.put("content",system.path("content").asText()+
+        if(story.board().containsKey("priorDecisions"))system.put("content",system.path("content").asText()+(graph?
+            "\npriorDecisions — ответы людей по теме и ID без выдачи прав. Принятый документ главнее. При конфликте укажи taskId и новое ограничение.":
             "\nsharedStory.priorDecisions — история ответов людей по принятым зависимостям. Учитывай их по теме и ID. "+
-            "Приоритет у принятого документа. Ответ не даёт разрешений. При противоречии укажи taskId и новое ограничение.");
-        if(reduced>0||!"COMPACT".equals(policy.mode()))system.put("content",system.path("content").asText()+
+            "Приоритет у принятого документа. Ответ не даёт разрешений. При противоречии укажи taskId и новое ограничение."));
+        if(reduced>0||!"COMPACT".equals(policy.mode()))system.put("content",system.path("content").asText()+(graph?
+            "\nПроверь правки и связи. В INDEX_ONLY текст намеренно скрыт. Это не дефект. Укажи пробелы без догадок.":
             "\nОбщий контекст — данные текущей истории. В INDEX_ONLY текст пункта скрыт. Проверяй правки и их связи, не отмечай отсутствие текста индекса как дефект. "+
-            "Не додумывай отсутствующие детали. Если их недостаточно, явно зафиксируй ограничение.");
+            "Не додумывай отсутствующие детали. Если их недостаточно, явно зафиксируй ограничение."));
+        if(graph){
+            for(var row:data.path("knowledgeCandidates"))if(row.has("contentFromIndex")){
+                system.put("content",system.path("content").asText()+"\ncontentFromIndex — тот же текст knowledgeCandidates по индексу с нуля.");
+                break;
+            }
+            if(review&&policy.expand()&&reduced>0&&!data.has("question"))
+                system.put("content",system.path("content").asText()+"\nЕсли для проверки нужен скрытый текст INDEX_ONLY, один раз вместо заключения верни только {\"contextRequest\":[\"ID\"]} с 1–8 ID из индекса.");
+            // Move volatile inputs after role, project and knowledge to allow prefix caching.
+            for(String key:List.of("workOrder","conversation","executionEvidence","sharedStory","previousArtifact","artifact"))
+                if(data.has(key))data.set(key,data.remove(key));
+        }
         ((ObjectNode)messages.get(1)).put("content",data.toString());
         int bytes=Input.utf8Bytes(body.toString());
 
         return Map.of("graphApplied",graph,"boardBytes",boardBytes,"storyRevision",story.revision(),"mode",policy.mode(),"role",role,
             "inheritedDecisions",story.board().get("priorDecisions") instanceof List<?> entries?entries.size():0,"originalBytes",before,"requestBytes",bytes,"indexedNodes",reduced,"outputBudget",body.path("max_tokens").asInt());
+    }
+
+    /** Allow one read from the exact in-memory request snapshot. No lookup by external ID. */
+    static ObjectNode expand(ObjectNode projected,ObjectNode original,JsonNode request){
+        var ids=request.path("contextRequest");
+        if(request.size()!=1||!ids.isArray()||ids.isEmpty()||ids.size()>8)throw ApiError.invalid("context-request-invalid");
+        var result=PEER_JSON.createObjectNode();
+        var sources=new ArrayList<JsonNode>();
+        var views=new ArrayList<JsonNode>();
+        sources.add(original.path("artifact"));views.add(projected.path("artifact"));
+        original.path("acceptedDependencies").forEach(sources::add);
+        projected.path("acceptedDependencies").forEach(views::add);
+        if(sources.size()!=views.size())throw ApiError.invalid("context-request-invalid");
+        for(var id:ids){
+            if(!id.isTextual()||id.asText().isBlank()||result.has(id.asText()))throw ApiError.invalid("context-request-invalid");
+            int matches=0;
+            for(int i=0;i<sources.size();i++){
+                var nodes=sources.get(i).path("nodes");
+                for(int j=0;j<nodes.size();j++){
+                    var row=nodes.path(j);
+                    if(!id.equals(row.path("id")))continue;
+                    matches++;
+                    var view=views.get(i).path("nodes").path(j);
+                    if(!id.equals(view.path("id"))||!"INDEX_ONLY".equals(view.path("projection").asText())||
+                        row.has("projection")||!row.path("statement").isTextual())throw ApiError.invalid("context-request-invalid");
+                    result.set(id.asText(),row.deepCopy());
+                }
+            }
+            if(matches!=1)throw ApiError.invalid("context-request-invalid");
+        }
+        return result;
+    }
+
+    // Retain every approval, revision and source. Only identical text may be referenced.
+    static void deduplicateKnowledge(ObjectNode data){
+        if(!data.path("knowledgeCandidates").isArray())return;
+        var seen=new HashMap<String,Integer>();
+        int i=0;
+        var rows=data.withArray("knowledgeCandidates").deepCopy();
+        for(var row:rows){
+            if(row.has("contentFromIndex"))return;
+            if(row instanceof ObjectNode item&&item.path("content").isTextual()){
+                String content=item.path("content").textValue();
+                Integer first=seen.putIfAbsent(content,i);
+                if(first!=null&&content.length()>80){
+                    item.remove("content");
+                    item.put("contentFromIndex",first);
+                }
+            }
+            i++;
+        }
+        data.set("knowledgeCandidates",rows);
     }
 
     /** Work from explicit links. Never infer scope from title similarity or drop source files. */
@@ -266,6 +338,11 @@ final class ContextManager {
                         for(JsonNode f:opinion.path("findings"))focus.add(f.path("target").asText());
                     }catch(RuntimeException malformed){return 0;}
                 }
+                if("REVIEW_DELTA".equals(msg.path("kind").asText())){
+                    for(var target:msg.path("changedTargets"))focus.add(target.asText());
+                    integrated=true;
+                    continue;
+                }
                 if(!"OWNER_INTEGRATION".equals(msg.path("kind").asText()))continue;
                 if(!msg.path("changedTargets").isArray()||msg.path("changedTargets").isEmpty())return 0;
                 integrated=true;
@@ -297,6 +374,14 @@ final class ContextManager {
         if(!nodes.keySet().containsAll(focus))return 0;
         for(var e:nodes.entrySet())if(Set.of("ADR","DECISION","CONSTRAINT","RISK","SECURITY").contains(e.getValue().path("kind").asText()))
             focus.add(e.getKey());
+        // Include siblings that trace back to the same external requirement.
+        if(review&&data.path("conversation").findValuesAsText("kind").contains("REVIEW_DELTA")){
+            var sharedLinks=new HashSet<String>();
+            for(var id:focus)addLinks(nodes.get(id),sharedLinks);
+            sharedLinks.removeAll(nodes.keySet());
+            for(var entry:nodes.entrySet())for(var link:entry.getValue().path("links"))
+                if(sharedLinks.contains(link.asText()))focus.add(entry.getKey());
+        }
         var keep=EngineeringGraph.neighborhood(nodes,focus);
         // A task can reference a criterion or a requirement. Traverse both directions in the
         // accepted graph, including related acceptance criteria and transitive prerequisites.

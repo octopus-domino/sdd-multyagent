@@ -18,6 +18,66 @@ import org.sdd.orchestrator.RoleRegistry;
 import org.sdd.orchestrator.Workflow;
 
 class SharedStoryContextTest {
+    @Test void accountingChangesAloneNeverInvalidateAnEquivalentReview(){
+        var graph=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy","GRAPH"));
+        var budget=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy","GRAPH","storyBudget","250000"));
+        var expanded=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy","GRAPH","expand","true"));
+        var base=new SharedStoryContext(graph,"a",Map.of()).opinionKey(mapper);
+        assertEquals(base,new SharedStoryContext(budget,"b",Map.of()).opinionKey(mapper));
+        assertNotEquals(base,new SharedStoryContext(expanded,"c",Map.of()).opinionKey(mapper));
+    }
+    @Test void allStagesProjectOnlyUnrelatedTextAndKeepFilesAndDecisions(){
+        long baseline=0,sent=0;
+        var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy","GRAPH"));
+        for(String stage:BpmnProductOperations.artifactTypes()){
+            var ctx=new SharedStoryContext(policy,"v1",Map.of("stage",stage,"priorDecisions",List.of("keep decision")));
+            var data=mapper.createObjectNode().put("artifactType",stage);
+            data.putArray("conversation").addObject().put("kind","REVIEW_DELTA").putArray("changedTargets").add("TARGET");
+            var artifact=data.putObject("artifact").put("stepId",stage);
+            artifact.putObject("files").put("source.json","original file");
+            var nodes=artifact.putArray("nodes");
+            for(var id:List.of("TARGET","LINK","OTHER")){
+                var row=nodes.addObject().put("id",id).put("kind","SCENARIO").put("statement",id.repeat(170));
+                var links=row.putArray("links");
+                if(id.equals("LINK"))links.add("TARGET");
+            }
+            var body=mapper.createObjectNode().put("max_tokens",2048);
+            var messages=body.putArray("messages");
+            messages.addObject().put("content","check");
+            messages.addObject().put("content",data.toString());
+            var stats=ContextManager.prepare(ctx,body,data,"qa",true);
+            baseline+=(int)stats.get("originalBytes");
+            sent+=(int)stats.get("requestBytes");
+            assertEquals(1,stats.get("indexedNodes"),stage);
+            assertEquals("INDEX_ONLY",data.at("/artifact/nodes/2/projection").asText());
+            assertEquals("LINK".repeat(170),data.at("/artifact/nodes/1/statement").asText());
+            assertEquals("TARGET".repeat(170),data.at("/artifact/nodes/0/statement").asText());
+            var wire=body.at("/messages/1/content").asText();
+            assertTrue(wire.contains("original file")&&wire.contains("keep decision"));
+        }
+        assertTrue(sent<baseline);
+        System.out.println("16-stage synthetic delta packets, bytes before and after projection "+baseline+" -> "+sent);
+    }
+    @Test void actualBudgetsCountCachedInputOnceAndBlockUnknownUsage(){
+        var api=new RunPassport.Usage("qa","api","review","model",700L,300L,500L,1);
+        var unknown=new RunPassport.Usage("lead","code","review","model",null,null,null,1);
+        var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","stageBudget","1000","storyBudget","2000"));
+        RunPassport.checkBudget(policy,"code",List.of(api));
+        assertEquals("stage-token-limit",assertThrows(RunPassport.BudgetPause.class,()->RunPassport.checkBudget(policy,"api",List.of(api))).code);
+        assertEquals("story-token-limit",assertThrows(RunPassport.BudgetPause.class,()->RunPassport.checkBudget(policy,"code",List.of(api,api))).code);
+        assertEquals("missing-token-usage",assertThrows(RunPassport.BudgetPause.class,()->RunPassport.checkBudget(policy,"api",List.of(unknown))).code);
+        assertThrows(IllegalArgumentException.class,()->SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","storyBudget","-1")));
+    }
+    @Test void identicalKnowledgeTextHasOneCopyAndBothApprovals(){
+        var data=mapper.createObjectNode();
+        var rows=data.putArray("knowledgeCandidates");
+        for(String ref:List.of("a","b"))rows.addObject().put("approvalRef",ref).put("content","X".repeat(150));
+        ContextManager.deduplicateKnowledge(data);
+        assertEquals(0,data.at("/knowledgeCandidates/1/contentFromIndex").asInt(-1));
+        assertEquals("b",data.at("/knowledgeCandidates/1/approvalRef").asText());
+        assertTrue(data.at("/knowledgeCandidates/1/content").isMissingNode());
+        assertTrue(rows.get(1).has("content"));
+    }
     @Test void graphKeepsDirectAndRoleDependenciesAndFallsBackForMissingLinks() {
         var mapper=new ObjectMapper();
         var data=mapper.createObjectNode().put("artifactType","api");
@@ -33,7 +93,12 @@ class SharedStoryContextTest {
         var copy=data.deepCopy();
         copy.withObject("/artifact/nodes/0").withArray("links").add("MISSING");
         assertEquals(0,ContextManager.dependencySlice(copy,"qa"));
+        var original=data.deepCopy();
         assertEquals(1,ContextManager.dependencySlice(data,"qa"));
+        var request=mapper.valueToTree(Map.of("contextRequest",List.of("OTHER")));
+        assertEquals(original.at("/acceptedDependencies/0/nodes/4"),ContextManager.expand(data,original,request).get("OTHER"));
+        for(var bad:List.of(List.of("OTHER","OTHER"),List.of("ADR"),List.of("foreign")))
+            assertThrows(ApiError.class,()->ContextManager.expand(data,original,mapper.valueToTree(Map.of("contextRequest",bad))));
         for(int i=0;i<4;i++)assertTrue(nodes.get(i).has("statement"));
         assertEquals("INDEX_ONLY",nodes.get(4).path("projection").asText());
     }
@@ -177,6 +242,54 @@ class SharedStoryContextTest {
         assertEquals("VERIFIED",confirmed.checks().getFirst().get("status"));
         assertThrows(ApiError.class,()->CollaborationEngine.verify(mapper,raw.replace("qa-1","architect-1"),a.checks()));
     }
+    @Test @SuppressWarnings("unchecked")
+    void onDemandReadsOnlyFromSnapshotAndUsesExactlyOneAdditionalCall() throws Exception {
+        var settings=mock(OrchestratorSettings.class);
+        when(settings.maxOutputTokens()).thenReturn(8192);
+        var roles=mock(RoleRegistry.class);
+        var current=RoleRegistry.passports().get("qa");
+        when(roles.role("qa")).thenReturn(new RoleRegistry.Role("qa",current.contract(),current.sha256(),"qa-model"));
+        when(roles.teamContract()).thenReturn("Team");
+        var client=mock(LocalJsonClient.class);
+        HttpResponse<JsonNode> knowledge=mock(HttpResponse.class), response=mock(HttpResponse.class);
+        String hash="a".repeat(64);
+        when(knowledge.body()).thenReturn(mapper.valueToTree(Map.of("id",context.toString(),"storyId","CALC",
+            "items",List.of(Map.of("content","standard","documentId","guide","revision","1","approvalRef","ref","sha256",hash)))));
+        when(client.getContextPackage(null,context,null,0)).thenReturn(knowledge);
+        when(response.headers()).thenReturn(HttpHeaders.of(Map.of("X-Model-Revision",List.of("rev"),"X-Model-Sha256",List.of(hash)),(k,v)->true));
+        var executor=new BpmnAgentExecutor(settings,roles,client,mapper);
+        var calls=new ArrayList<JsonNode>();
+        var draft=mapper.createObjectNode().put("stepId","api");
+        draft.putObject("files");
+        draft.putArray("nodes").addObject().put("id","IF_A").putArray("links").add("T");
+        var dep=mapper.createObjectNode().put("stepId","implementation-plan").put("projection","TRACEABILITY_ONLY");
+        var rows=dep.putArray("nodes");
+        for(String id:List.of("T","OTHER")){
+            rows.addObject().put("kind","TASK").put("id",id).put("role","developer")
+                .put("artifactType",id.equals("T")?"api":"code").put("statement",id.repeat(200)).putArray("links");
+        }
+        // Keep the baseline large enough to exercise graph projection for QA.
+        var adr=rows.addObject().put("kind","ADR").put("id","ADR").put("statement","important");
+        adr.putArray("links").add("OTHER");
+        when(client.post(isNull(),eq("/v1/chat/completions"),any(),isNull(),eq(0))).thenAnswer(call->{
+            JsonNode request=call.getArgument(2);
+            calls.add(mapper.readTree(request.at("/messages/1/content").asText()));
+            return response;
+        });
+        String first="{\"contextRequest\":[\"OTHER\"]}";
+        String last="{\"summary\":\"Checked\",\"findings\":[]}";
+        JsonNode request=mapper.valueToTree(Map.of("choices",List.of(Map.of("finish_reason","stop","message",Map.of("content",first)))));
+        JsonNode answer=mapper.valueToTree(Map.of("choices",List.of(Map.of("finish_reason","stop","message",Map.of("content",last)))));
+        when(response.body()).thenReturn(request,answer);
+        var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy","GRAPH","expand","true"));
+        var result=executor.collectiveOpinion("qa","api","CALC","calculator",context,draft.toString(),"original","rev",hash,
+            List.of(dep.toString()),Map.of(),List.of(),"",new SharedStoryContext(policy,"snapshot",Map.of("stage","api")),List.of());
+        assertEquals(2,calls.size());
+        assertTrue(calls.getFirst().at("/acceptedDependencies/0/nodes/1/statement").isMissingNode());
+        assertEquals("OTHER".repeat(200),calls.getLast().at("/requestedObjects/OTHER/statement").asText());
+        assertTrue(mapper.valueToTree(result.inference()).at("/context/expansionBytes").asInt()>0);
+    }
+
     @Test @SuppressWarnings("unchecked")
     void everyArtifactPassesThroughTheBoundedGatewayAndReturnsAuthorEvidence() throws Exception {
         var settings=mock(OrchestratorSettings.class);
