@@ -41,7 +41,7 @@ def main():
     result=verify(broken,"FAIL",())
     http.require(any(c["validator"]=="spectral" and c["status"]=="FAIL" for c in result["result"]["validationReport"]["checks"]), "Expected Spectral failure")
     seed = "local-pilot/sandbox/maven-seed/"
-    names = ("pom.xml", "src/main/java/org/sdd/pilot/Probe.java", "src/test/java/org/sdd/pilot/ProbeTest.java")
+    names = ("pom.xml", "src/main/java/org/sdd/pilot/BrowserApp.java", "src/main/java/org/sdd/pilot/Probe.java", "src/test/java/org/sdd/pilot/ProbeTest.java")
     http.verify("/v1/tools/execute", http.EXEC, http.job("maven-verify", {name:http.source(seed+name) for name in names}),"PASS",http.JAVA)
     print("PASS: v2 HTTP policy, immutable receipts, scoped validators and existing Java execution; no model.")
 

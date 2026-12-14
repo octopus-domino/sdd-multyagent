@@ -41,3 +41,20 @@ export function storyText(rows:Work[]){
  const story=rows.find(w=>w.operation==="kaneo.story.read"&&w.state==="COMPLETE")?.result.story;
  return typeof story==="string"?story.trim():"";
 }
+
+export function stageProgress(detail:import("./runtime-api.ts").Detail){
+ const steps=detail.route?.steps??[];
+ const byId=new Map(steps.map(s=>[s.id,s]));
+ const work=uniqueWork(detail.work);
+ return [...new Set(steps.map(s=>s.artifactType).filter(Boolean))].map(type=>{
+  const rows=work.filter(w=>byId.get(w.activityId)?.artifactType===type);
+  const owners=steps.filter(s=>s.artifactType===type);
+  const owner=owners.find(s=>["agent.execute","human.produce"].includes(s.operation))??owners.find(s=>s.kind==="AGENT");
+  const latest=detail.artifacts?.filter(a=>a.revision.type===type).sort((a,b)=>b.revision.version-a.revision.version)[0];
+  const state=rows.some(w=>w.state==="UNKNOWN")?"Заблокировано":
+   rows.some(w=>["PENDING","CLAIMED"].includes(w.state))&&detail.instance.state==="ACTIVE"?"В работе":
+   latest?.status==="PUBLISHED"||latest?.status==="ACCEPTED"?"Принято":
+   latest?.status==="STALE"?"Нужна повторная проверка":rows.length?"Начато":"Не достигнуто";
+  return {type,owner,state};
+ });
+}

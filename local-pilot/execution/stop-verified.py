@@ -26,7 +26,7 @@ def connections(port):
                 rows.append((cols[1],cols[3],cols[9]))
     return rows
 
-def identify(role, gateway_policy=None, postgres=False):
+def identify(role, gateway_policy=None, postgres=False, java_image=None):
     user,port,filename=ROLES[role]
     identity=pwd.getpwuid(os.geteuid())
     if identity.pw_name!=user or os.geteuid()==0:
@@ -54,6 +54,8 @@ def identify(role, gateway_policy=None, postgres=False):
             if not any(os.readlink(fd)==inode for fd in (proc/"fd").iterdir()): continue
             environ=dict(pair.split(b"=",1) for pair in (proc/"environ").read_bytes().split(b"\0") if b"=" in pair)
             key,expected=(b"SDD_VALIDATION_POLICY_SHA256",OLD_POLICY) if role=="gateway" else (b"SDD_ARTIFACT_VALIDATION_IMAGE_ID",OLD_IMAGE)
+            if java_image:
+                key,expected=b"SDD_SANDBOX_IMAGE_ID",java_image
             if gateway_policy:
                 expected=gateway_policy
                 if postgres:
@@ -83,7 +85,18 @@ def identify(role, gateway_policy=None, postgres=False):
 def main():
     role,action,*extra=sys.argv[1:]
     policy=None
-    if extra:
+    java_image=None
+    upgrade=action in ("upgrade-check","upgrade-stop")
+    if upgrade:
+        if len(extra)!=1 or role not in ROLES: raise RuntimeError("Bad upgrade parameters")
+        if role=="sandbox" and re.fullmatch("sha256:[a-f0-9]{64}",extra[0]):
+            java_image=extra[0]
+        elif role=="gateway" and re.fullmatch("[a-f0-9]{64}",extra[0]):
+            policy=extra[0]
+        else:
+            raise RuntimeError("Invalid upgrade fingerprint")
+        action=action.removeprefix("upgrade-")
+    elif extra:
         if role!="gateway" or len(extra)!=1 or not re.fullmatch("[a-f0-9]{64}",extra[0]):
             raise RuntimeError("Invalid gateway policy")
         policy=extra[0]
@@ -92,15 +105,15 @@ def main():
         print("PASS: verified PostgreSQL gateway")
         return
     if role not in ROLES or action not in ("check","stop"): raise RuntimeError("Bad command")
-    pid,port=identify(role,policy)
+    pid,port=identify(role,policy,postgres=upgrade,java_image=java_image)
     if action=="check":
         print(f"PASS: verified old {role} PID={pid}, idle")
         return
     fd=os.pidfd_open(pid)
     try:
         # Keep a process handle and recheck identity before sending a signal.
-        if identify(role,policy)!=(pid,port): raise RuntimeError("Listener changed")
-        if policy:
+        if identify(role,policy,postgres=upgrade,java_image=java_image)!=(pid,port): raise RuntimeError("Listener changed")
+        if policy and not upgrade:
             os.umask(0o077)
             target=Path.home()/"receipts"/"gateway.policy"
             if target.is_symlink() or (target.exists() and target.read_text()!=policy):

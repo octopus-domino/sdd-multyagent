@@ -81,14 +81,27 @@ def verify(path, token, payload, expected, image, required=None, forbidden=()):
 
 
 def main():
+    global POLICY, JAVA, IMAGE
+    if len(sys.argv)==2:
+        pins = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
+        require(pins["sourceCommit"] == subprocess.check_output(["git","rev-parse","HEAD"], cwd=ROOT).decode().strip(), "Wrong admission")
+        POLICY, JAVA, IMAGE = pins["policySha256"], pins["javaImageId"], pins["validationImageId"]
     require(not sys.flags.optimize, "Do not disable assertions")
     require(os.environ.get("SDD_ORCHESTRATOR_WORKER_ENABLED") == "false", "Worker must remain disabled")
     require(os.environ.get("SDD_VALIDATION_POLICY_SHA256") == POLICY, "Source policy not confirmed")
     smoke.main()
     seed = "local-pilot/sandbox/maven-seed/"
-    names = ("pom.xml", "src/main/java/org/sdd/pilot/Probe.java", "src/test/java/org/sdd/pilot/ProbeTest.java")
+    names = ("pom.xml", "src/main/java/org/sdd/pilot/BrowserApp.java", "src/main/java/org/sdd/pilot/Probe.java", "src/test/java/org/sdd/pilot/ProbeTest.java")
     files = {name: source(seed + name) for name in names}
     verify("/v1/tools/execute", EXEC, job("maven-verify", files), "PASS", JAVA)
+    if len(sys.argv)==2:
+        web = dict(files)
+        for path in ("src/main/resources/static/index.html","src/main/resources/static/style.css",
+                     "src/main/resources/static/app.js","src/test/browser/ui.json"):
+            web[path] = source("local-pilot/sandbox/browser-seed/" + path)
+        verify("/v1/tools/execute", EXEC, job("maven-verify", web), "PASS", JAVA)
+        web["src/test/browser/ui.json"] = web["src/test/browser/ui.json"].replace('"7"', '"8"')
+        verify("/v1/tools/execute", EXEC, job("maven-verify", web), "FAIL", JAVA)
     broken = dict(files)
     broken[names[-1]] = broken[names[-1]].replace("assertEquals(7,", "assertEquals(8,")
     require(broken != files, "Negative Maven fixture unchanged")

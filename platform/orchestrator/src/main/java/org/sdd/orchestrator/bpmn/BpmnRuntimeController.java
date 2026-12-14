@@ -23,6 +23,25 @@ public class BpmnRuntimeController {
         if(!settings.scope().equals(a.scope()))throw new ApiError(HttpStatus.FORBIDDEN,"scope-not-served");
         teams.require(a,team,write);return a;
     }
+    @PostMapping("/integrations/{kind}")
+    public Map<String,Object> integration(@PathVariable String teamId,@PathVariable String kind,HttpServletRequest request){
+        var identity=actor(request,teamId,true);
+        identity.require("projects:manage");
+        var body=Input.read(request,mapper);
+        Input.only(body,"projectId","version","runId","credential","expected","confirm");
+        UUID project=body.has("projectId")?uuid(Input.text(body,"projectId",36)):null;
+        UUID run=body.has("runId")?uuid(Input.text(body,"runId",36)):null;
+        if(project!=null&&run!=null||body.has("version")!=(project!=null))throw ApiError.invalid("integration-target");
+        int version=project==null?0:Input.integer(body,"version",0,1,Integer.MAX_VALUE);
+        String credential=null,expected=null;
+        if(body.has("credential")||body.has("expected")||body.has("confirm")){
+            if(!body.path("confirm").isBoolean()||!body.path("confirm").booleanValue()||
+                !Set.of("github","kaneo").contains(kind))throw ApiError.invalid("integration-confirm");
+            credential=Input.text(body,"credential",1024);
+            expected=Input.text(body,"expected",12);
+        }
+        return runtime.integration(identity,teamId,kind,project,version,run,credential,expected);
+    }
     @GetMapping("/passports")
     public Map<String,Object> catalog(@PathVariable String teamId,HttpServletRequest request){
         return runtime.catalog(actor(request,teamId,true),teamId);
@@ -95,6 +114,15 @@ public class BpmnRuntimeController {
     @GetMapping("/drafts/{id}/check")
     public BpmnPackageAdmission.Check check(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         return runtime.check(actor(request,teamId,false),teamId,id);
+    }
+    @GetMapping("/publications/{publicationId}/sources")
+    public List<ProcessDraftStore.Draft> sources(@PathVariable String teamId,@PathVariable UUID publicationId,HttpServletRequest request){
+        return runtime.sources(actor(request,teamId,false),teamId,publicationId);
+    }
+    @PostMapping("/publications/{publicationId}/fork")
+    public ProcessDraftStore.Draft fork(@PathVariable String teamId,@PathVariable UUID publicationId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var body=Input.read(request,mapper);Input.only(body,"id");
+        return runtime.fork(a,teamId,publicationId,uuid(Input.text(body,"id",36)));
     }
     @GetMapping("/publications")
     public List<BpmnProcessRuntime.Publication> publications(@PathVariable String teamId,HttpServletRequest request){

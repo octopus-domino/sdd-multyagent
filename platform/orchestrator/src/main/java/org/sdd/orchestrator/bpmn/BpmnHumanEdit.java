@@ -92,7 +92,7 @@ public final class BpmnHumanEdit {
             BpmnArtifactProtection.verify(next,BpmnArtifactProtection.edited(base,next,prior));
         }catch(IllegalArgumentException ex){throw invalid();}
         // Current product publication transport is deliberately bounded. Never truncate the draft.
-        if(after.length()>16000)
+        if(after.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)
             throw ApiError.invalid("bpmn-human-edit-artifact-limit");
         return new Proposal(Workflow.hash(before),Workflow.hash(after),role,actor,after,List.copyOf(changed),note);
     }

@@ -53,3 +53,21 @@ test("GitHub messages distinguish authentication, access, limits and transport",
  assert.match(gitError("bpmn-git-api-read-tls")!,/сертификаты/);
  assert.equal(gitError("bpmn-git-api-other-body"),undefined);
 });
+
+import {stageProgress} from "../src/bpmn/runtime-work.ts";
+import type {Detail} from "../src/bpmn/runtime-api.ts";
+test("progress counts distinct stages, respects reopened work, stale revisions and blocked agents",()=>{
+ const detail={instance:{state:"ACTIVE"},route,work:[],artifacts:[
+  {revision:{type:"requirements",version:2},status:"PUBLISHED"},
+  {revision:{type:"requirements",version:1},status:"SUPERSEDED"}
+ ]} as unknown as Detail;
+ assert.deepEqual(stageProgress(detail).map(r=>r.state),["Принято"]);
+ detail.work=[base];
+ assert.equal(stageProgress(detail)[0].state,"В работе");
+ detail.work.push({...base,state:"UNKNOWN"});
+ assert.equal(stageProgress(detail)[0].state,"Заблокировано");
+ detail.work=[];
+ detail.artifacts[0].status="STALE";
+ assert.equal(stageProgress(detail)[0].state,"Нужна повторная проверка");
+ assert.match(gitError("bpmn-git-api-tree-permission")!,/нехватку прав токена/);
+});
