@@ -26,3 +26,13 @@ test("completed pin provides the run policy independently of edits to other draf
  assert.equal(contextSummary([pin]).policy?.contextMode,"FULL");
  assert.equal(contextSummary([{...pin,state:"UNKNOWN"}]).policy,undefined);
 });
+
+import {reviewRounds} from "../src/bpmn/story-context.ts";
+test("review counts are bound to a single completed plan and producer",()=>{
+ const row=(taskId:string,meta:object)=>({taskId,state:"COMPLETE",operation:"collective.review",result:{_sdd:{producerTaskId:"p",inference:{},...meta}}} as Work);
+ const plan={taskId:"plan",state:"COMPLETE",operation:"collective.plan",result:{reviewAction:"HUMAN",_sdd:{producerTaskId:"p",reviewTaskIds:["a","a","b","c"]}}} as Work;
+ const result=reviewRounds([row("a",{}),row("b",{reusedOpinionTaskId:"old"}),row("c",{producerTaskId:"z"}),plan]);
+ assert.equal(result[0].fresh,1);
+ assert.equal(result[0].reused,1);
+ assert.equal(result[0].integrate,false);
+});

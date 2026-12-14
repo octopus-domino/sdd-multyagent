@@ -3,7 +3,7 @@ export type RouteNode={id:string;type:string;name:string;kind:string;role:string
 export type RouteEdge={id:string;from:string;to:string;name:string;condition?:string;isDefault?:boolean};
 export type RouteLink={target:string;label:string;edgeIds:string[];automatic:string[]};
 export type RouteStep=RouteNode&{links:RouteLink[];reachable:boolean};
-export const importantAutomation=new Set(["kaneo.task.create","kaneo.task.createMany","kaneo.task.publish","git.pr.upsert","git.pr.await","sandbox.test","build.run","scan.run"]);
+export const importantAutomation=new Set(["stage.receive","stage.register","kaneo.task.create","kaneo.task.createMany","kaneo.task.publish","git.pr.upsert","git.pr.await","sandbox.test","build.run","scan.run"]);
 export const isAutomatic=(n:RouteNode)=>n.kind==="SERVICE"&&/Task$/.test(n.type);
 const positive=(e:RouteEdge)=>{
  const v=(e.name+" "+(e.condition??"")).toLowerCase();
