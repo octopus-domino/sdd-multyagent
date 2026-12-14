@@ -1,3 +1,5 @@
+import {reviewTargets} from "./project-graph";
+import {GraphProvider,Revision as GraphRevision} from "./GraphReader";
 import ProcessPreview from "./ProcessPreview";
 import {IntegrationChecks} from "./IntegrationChecks";
 import {ProjectSummary} from "./ProjectSummary";
@@ -122,6 +124,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  {active&&<div className="run-view" hidden={listing} key={active.instance.id}>
  <h1>{title}</h1>
  <RunNavigation detail={active} section={section} go={go}/>
+ <GraphProvider actor={identity?.id} review={()=>go("work")} detail={active} show={section==="map"} go={()=>go("map")}>
  <div hidden={section!=="documents"} className="run-docs">
   {!active.artifacts?.length&&<p className="panel">Документы появятся после подготовки первой редакции.</p>}
  <RunDocuments key={active.instance.id+"-docs"} detail={active} connection={connection} editable={edit}/>
@@ -214,7 +217,9 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const legacyContract=w.kind==="AGENT"&&w.failureCode==="bpmn-collective-contract";
 
     const past=historical.includes(w);
-    return <article hidden={section!==(past?"history":"work")} className="panel runtime-work task-card" key={w.taskId} id={"work-"+w.taskId}>
+    const source=active.artifacts?.find(a=>a.revision.sourceTaskId===w.taskId)?.revision.id;
+    const pinned=active.artifacts?.find(a=>a.revision.type===step?.artifactType&&a.revision.version===revision)?.revision.id;
+    return <GraphRevision.Provider key={w.taskId} value={source??pinned??(past?"unresolved":undefined)}><article hidden={section!==(past?"history":"work")} className="panel runtime-work task-card" key={w.taskId} id={"work-"+w.taskId}>
      {past?<><button className="back-history" onClick={()=>go("history")}>↑ К истории</button>
       <h2>{workLabel(step,w)}</h2><small>{actorLabel(step,w)}</small></>:
       <WorkHeading detail={active} w={w} step={step} actor={identity?.id} editable={edit} revision={revision}/>}
@@ -224,7 +229,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {teamReview&&w.state==="PENDING"&&(review||decide)&&<details><summary>Посмотреть обсуждение агентов</summary><TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/></details>}
   {["agent.review","collective.review"].includes(w.operation)&&w.state==="COMPLETE"&&<details><summary>Заключение цифрового специалиста</summary><StoredOpinion work={w}/></details>}
   {!!policy&&!inlineReview&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} disabled/>}
-  {inlineReview&&<ReviewWorkspace pending={pending} summary={dirty=>policy&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} revision={revision}
+  {inlineReview&&<ReviewWorkspace targets={decide&&planRow?.inputs.artifact===originalRaw?reviewTargets(planMeta?.approvalPlan,step?.role??""):undefined} pending={pending} summary={dirty=>policy&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} revision={revision}
     disabled={busy||consultBusy||dirty} onDiscuss={consultation?.work.taskId===w.taskId?text=>setTopic({task:w.taskId,text}):undefined}
     destinations={active.route?.handoffTargets?.[step!.artifactType]} onHandoff={review&&receipt?.status==="PASS"?feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,originalRaw,"APPROVE",feedback),true):undefined}
     onReturn={feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,review?originalRaw:"","REWORK",feedback),true)}/>}
@@ -261,11 +266,12 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     if(reason?.trim())void action(()=>R.retryAgent(connection,active.instance.id,w.taskId,w.inputSha256,reason.trim()));
    }}>{legacyContract||rejected?"Повторить с подсказкой":"Повторить только вызов цифрового двойника"}</button>}
   </>:<><p className="notice error">Продолжение заблокировано. Автоматического повтора записи нет; требуется сверка внешнего результата.</p>{edit&&active.instance.state==="ACTIVE"&&active.publication.profile.startsWith("PRODUCT_")&&<button disabled={busy} onClick={()=>void action(()=>R.reconcile(connection,active.instance.id,w.taskId,w.inputSha256,["kaneo.task.publish","kaneo.task.completePr"].includes(w.operation)))}>{["kaneo.task.publish","kaneo.task.completePr"].includes(w.operation)?"Сверить Kaneo и завершить публикацию в GitHub":"Сверить фактический результат (без записи)"}</button>}</>}</>}
-  </article>;})}
+  </article></GraphRevision.Provider>;})}
  <footer hidden={section!=="work"} className="run-footer">
   {latest&&<button onClick={()=>focusWork(latest.taskId)}>✓ Последний шаг · {workLabel(active.route?.steps.find(s=>s.id===latest.activityId),latest)} →</button>}
   {storyBody&&<details><summary>Исходная задача</summary><p>{storyBody}</p></details>}
  </footer>
+ </GraphProvider>
  </div>}
  </section>;
 }

@@ -172,10 +172,10 @@ final class ContextManager {
         }
         return count;
     }
-    /** Scope a local patch or follow-up review. Global changes, files and consultations retain the full input. */
+    /** Scope a local patch or follow-up review. Global changes and consultations retain the full input. File bodies are never indexed away. */
     static int focusedPlan(ObjectNode data,boolean review){
         JsonNode plan=data.path(review?"artifact":"previousArtifact");
-        if(!plan.path("stepId").isTextual()||!plan.path("files").isObject()||!plan.path("files").isEmpty()
+        if(!plan.path("stepId").isTextual()||!plan.path("files").isObject()
             ||data.has("question"))return 0;
         Set<String> focus=new HashSet<>();
         if(review){
@@ -203,12 +203,22 @@ final class ContextManager {
             if(!(node instanceof ObjectNode item)||!node.path("links").isArray()||!node.path("id").isTextual()
                 ||nodes.put(node.path("id").asText(),item)!=null)return 0;
         }
-        if(focus.isEmpty()||focus.contains("DOCUMENT")||!nodes.keySet().containsAll(focus))return 0;
-        var keep=new HashSet<>(focus);
-        for(var e:nodes.entrySet())for(JsonNode link:e.getValue().path("links")){
-            if(focus.contains(link.asText()))keep.add(e.getKey());
-            if(focus.contains(e.getKey()))keep.add(link.asText());
+        if(focus.isEmpty()||focus.contains("DOCUMENT"))return 0;
+        for(String target:new HashSet<>(focus)){
+            if(!target.startsWith("FILE:"))continue;
+            String path=target.substring(5);
+            if(!plan.path("files").has(path))return 0;
+            focus.remove(target);
+            boolean matched=false;
+            for(var e:nodes.entrySet())if(path.equals(e.getValue().path("file").asText())){
+                focus.add(e.getKey());matched=true;
+            }
+            if(!matched)return 0;
         }
+        if(!nodes.keySet().containsAll(focus))return 0;
+        for(var e:nodes.entrySet())if(Set.of("ADR","DECISION","CONSTRAINT","RISK","SECURITY").contains(e.getValue().path("kind").asText()))
+            focus.add(e.getKey());
+        var keep=EngineeringGraph.neighborhood(nodes,focus);
         // A task can reference a criterion or a requirement. Traverse both directions in the
         // accepted graph, including related acceptance criteria and transitive prerequisites.
         var deps=new LinkedHashMap<String,ObjectNode>();
@@ -233,8 +243,11 @@ final class ContextManager {
         while(!queue.isEmpty())for(String id:graph.getOrDefault(queue.removeFirst(),Set.of()))
             if(linked.add(id))queue.add(id);
         if(!deps.keySet().containsAll(linked))return 0;
+        // Preserve the graph used to explain the projection only when content actually shrinks.
         int count=index(nodes,keep);
         if(scoped)count+=index(deps,linked);
+        if(count>0)data.putObject("graphScope").put("local",keep.size()).put("dependencies",scoped?linked.size():deps.size())
+            .put("indexed",count);
         return count;
     }
     private static int index(Map<String,ObjectNode> nodes,Set<String> keep){

@@ -223,6 +223,10 @@ public final class BpmnReviewPlan {
                         else pending.add(part.getKey());
                     }
                     for(String removed:prior.keySet())if(!current.containsKey(removed))pending.add(removed);
+                    if(!pending.isEmpty()){
+                        var impacted=EngineeringGraph.impacted(BpmnReviewFeedback.parse(mapper,material),current.keySet(),pending);
+                        for(String key:current.keySet())if(impacted.contains(key)&&retained.remove(key))pending.add(key);
+                    }
                     if(pending.isEmpty()){
                         if(!approvedActors.add(actor))throw invalid();
                         state=previous.equals(material)?"APPROVED":"CARRIED";

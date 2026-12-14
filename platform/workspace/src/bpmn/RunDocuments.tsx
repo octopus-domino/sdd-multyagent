@@ -1,3 +1,4 @@
+import {Revision} from "./GraphReader";
 import {useState} from "react";
 import {errorText} from "../api";
 import type {AuthoringConnection} from "./authoring-api";
@@ -62,7 +63,7 @@ export function RunDocuments({detail,connection,editable}:{detail:Detail;connect
    <select aria-label={"Редакция · "+title} value={r.id} onChange={e=>select({...selected,[type]:e.target.value})}>
     {views.map(v=><option key={v.revision.id} value={v.revision.id}>Редакция {v.revision.version} · {artifactStates[v.status]??v.status}</option>)}
    </select>
-   {typeof raw==="string"?<><details key={r.id}><summary>Открыть документ</summary><ArtifactDocument raw={raw} heading={title} status={artifactStates[view.status]}/></details>
+   {typeof raw==="string"?<><details key={r.id}><summary>Открыть документ</summary><Revision.Provider value={r.id}><ArtifactDocument raw={raw} heading={title} status={artifactStates[view.status]}/></Revision.Provider></details>
     <button onClick={()=>download(raw,type+"-v"+r.version+".json")}>Скачать JSON</button></>:<p>Нет текста этой редакции.</p>}
    <GitDocument key={r.id} view={view} id={detail.instance.id} connection={connection} editable={editable&&!!detail.passport&&detail.instance.state!=="CANCELLED"}/>
   </article>;

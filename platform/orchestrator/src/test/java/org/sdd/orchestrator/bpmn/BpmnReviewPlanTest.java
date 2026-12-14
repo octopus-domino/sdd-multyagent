@@ -95,4 +95,17 @@ class BpmnReviewPlanTest {
         assertThrows(ApiError.class,()->planner.parts(base,"KINDS:ADR"));
         assertThrows(ApiError.class,()->BpmnReviewPlan.scopes("analyst=ALL;architect=ALL","requirements"));
     }
+
+    @Test void changedRequirementReopensItsCriterionWithoutExpandingTheProductScope(){
+        List<Work> h=new ArrayList<>();produce(h,"agent.execute",base);validate(h,base,"PASS");
+        decide(h,"human.review",base,"analyst","APPROVE");validate(h,base,"PASS");
+        decide(h,"human.decide",base,"product","APPROVE");
+        String next=base.replace("Add numbers","Add decimal numbers");
+        produce(h,"agent.rework",next);validate(h,next,"PASS");
+        var plan=planner.plan(h,"requirements",next,scopes);
+        var analyst=plan.roles().stream().filter(r->r.role().equals("analyst")).findFirst().orElseThrow();
+        assertTrue(analyst.pendingParts().containsAll(List.of("REQ_SUM","AC_SUM")));
+        assertFalse(analyst.retainedParts().contains("AC_SUM"));
+        assertEquals(List.of("REQ_SUM"),plan.roles().stream().filter(r->r.role().equals("product")).findFirst().orElseThrow().pendingParts());
+    }
 }

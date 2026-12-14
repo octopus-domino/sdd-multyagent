@@ -1,4 +1,4 @@
-import {useState,type FormEvent} from "react";
+import {Children,useState,type ReactNode,type FormEvent} from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {api,errorText} from "./api";
@@ -9,9 +9,16 @@ import {ValidationReport} from "./ValidationReport";
 import {RequirementsEditor,canEditRequirements} from "./RequirementsEditor";
 
 /** Модельный Markdown рассматривается как данные: нет raw HTML, внешних ссылок и загрузки изображений. */
-export function SafeMarkdown({content}:{content:string}){
+export function SafeMarkdown({content,renderText}:{content:string;renderText?:(s:string)=>ReactNode}){
+  const inline=(children:ReactNode)=>Children.map(children,c=>typeof c==="string"?renderText?.(c)??c:c);
   return <div className="markdown"><ReactMarkdown skipHtml remarkPlugins={[remarkGfm]} urlTransform={()=>""} components={{
-    a:({children})=><span>{children}</span>,
+    ...(renderText?{
+      p:({children})=><p>{inline(children)}</p>,li:({children})=><li>{inline(children)}</li>,
+      td:({children})=><td>{inline(children)}</td>,strong:({children})=><strong>{inline(children)}</strong>,
+      em:({children})=><em>{inline(children)}</em>,
+      code:({children,className})=><code className={className}>{typeof children==="string"&&/^[A-Z][A-Z_0-9]{2,63}$/.test(children)?inline(children):children}</code>
+    }:{}),
+    a:({children})=><span>{inline(children)}</span>,
     img:({alt})=><span>[Изображение: {alt||"не отображается"}]</span>
   }}>{content}</ReactMarkdown></div>;
 }
