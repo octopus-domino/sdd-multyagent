@@ -60,6 +60,17 @@ final class ContextManager {
         var policy=story.policy();
         int reduced=0;
         if("COMPACT".equals(policy.mode())) {
+            // The input port often repeats the complete accepted document as an escaped string.
+            JsonNode order=data.path("workOrder");
+            if(order instanceof ObjectNode work && work.path("inputs").isTextual()) {
+                for(JsonNode dep:data.path("acceptedDependencies")) {
+                    if(dep.toString().equals(work.path("inputs").asText())) {
+                        work.remove("inputs");
+                        work.put("inputsFromDependency",dep.path("stepId").asText());
+                        break;
+                    }
+                }
+            }
             if(policy.targeted())reduced=focusedPlan(data,review,graph);
             if(graph&&policy.targeted()&&reduced==0){
                 reduced=new TeamObjectMemory(data).projectTasks(data);
@@ -86,17 +97,7 @@ final class ContextManager {
                 var value=data.path(key);
                 if(value.isContainerNode()&&value.isEmpty())data.remove(key);
             }
-            // The input port often repeats the complete accepted document as an escaped string.
-            JsonNode order=data.path("workOrder");
-            if(order instanceof ObjectNode work && work.path("inputs").isTextual()) {
-                for(JsonNode dep:data.path("acceptedDependencies")) {
-                    if(dep.toString().equals(work.path("inputs").asText())) {
-                        work.remove("inputs");
-                        work.put("inputsFromDependency",dep.path("stepId").asText());
-                        break;
-                    }
-                }
-            }
+
         }
         if("COMPACT".equals(policy.mode())){
             for(var dep:data.path("acceptedDependencies")) compactDependency(dep);

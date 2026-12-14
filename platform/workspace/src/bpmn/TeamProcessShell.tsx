@@ -105,7 +105,7 @@ export default function TeamProcessShell({
         </header>
         <main>
           {section === "roles" ? (
-            <RoleWorkspace token={token} />
+            <RoleWorkspace token={token} editable={["projects:manage","process:edit"].every(k=>identity.permissions.includes(k))} />
           ) : section === "knowledge" ? (
             <KnowledgeWorkspace token={token} me={identity} />
           ) : (

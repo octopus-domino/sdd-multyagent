@@ -97,7 +97,7 @@ final class TeamObjectMemory {
      * Missing or ambiguous references fall back to the full admitted source, never a guessed match. */
     ObjectNode slice(ObjectNode data,ObjectNode draft,Set<String> targets){
         var out=data.objectNode();
-        for(String k:List.of("service","project","projectCheck","skillIds","artifactType","originalStory","sharedStory",
+        for(String k:List.of("service","project","projectCheck","teamPractice","skillIds","artifactType","originalStory","sharedStory",
                 "reviewRemarks","executionEvidence","knowledgeCandidates","protectedHumanContent"))
             if(data.has(k))out.set(k,data.get(k));
         var seeds=new TreeSet<String>();
@@ -127,7 +127,20 @@ final class TeamObjectMemory {
             var summaries=out.putArray("documents");
             for(var doc:data.path("acceptedDependencies")){
                 var summary=summaries.addObject();
-                for(String k:List.of("stepId","summary","files"))if(doc.has(k))summary.set(k,doc.get(k));
+                for(String k:List.of("stepId","summary"))if(doc.has(k))summary.set(k,doc.get(k));
+                if(!doc.path("files").isObject())continue;
+                var selected=summary.putObject("files");
+                var owned=new HashSet<String>();
+                for(var n:doc.path("nodes"))if(n.has("file")){
+                    String file=n.path("file").asText();
+                    owned.add(file);
+                    if(sources.has(n.path("id").asText())&&doc.path("files").has(file))selected.set(file,doc.path("files").get(file));
+                }
+                // Files with no known owner cannot safely be excluded.
+                doc.path("files").fields().forEachRemaining(e->{
+                    if(!owned.contains(e.getKey()))selected.set(e.getKey(),e.getValue());
+                    else if(!selected.has(e.getKey()))summary.withArray("fileIndex").add(e.getKey());
+                });
             }
         }
         var old=data.at("/previousArtifact/files");

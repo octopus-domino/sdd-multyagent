@@ -44,6 +44,7 @@ public final class BpmnProductService {
     private final Map<String,ModelPin> priorBrowserPins;
     private final Map<String,ModelPin> modelPins;
     private final RoleRegistry roleRegistry;
+    private final Map<String,String> projectMemory;
     private final RunPassport.Activation activation;
     private final OrchestratorSettings settings;
     private final LocalJsonClient client;
@@ -74,7 +75,7 @@ public final class BpmnProductService {
             }
             if(!config.humans().keySet().containsAll(Set.of("product","analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security")))throw new IllegalArgumentException();
             var roles=new RoleRegistry(settings);
-            roleRegistry=roles;activation=null;
+            roleRegistry=roles;activation=null;projectMemory=Map.of();
             Map<String,ModelPin> pins=new TreeMap<>();
             for(var row:roles.list()){
                 String role=row.get("role"),profile=row.get("profile");
@@ -146,7 +147,7 @@ public final class BpmnProductService {
         if(!p.models().keySet().equals(modelPins.keySet())||!p.models().values().stream().allMatch(prior::equals))
             throw ApiError.invalid("project-model-changed");
         return new ProjectRegistry.Settings(p.name(),p.service(),p.query(),p.publicationId(),p.kaneo(),
-            p.github(),modelPins,p.focus(),p.practice());
+            p.github(),modelPins,p.focus(),p.practice(),p.memory());
     }
     BpmnProductService forRun(ProjectRegistry.Settings p,RunPassport.Activation memory,java.util.function.Consumer<RunPassport.Meter> meter){
         return new BpmnProductService(this,p,memory,meter);
@@ -165,7 +166,7 @@ public final class BpmnProductService {
     }
     private BpmnProductService(BpmnProductService base,ProjectRegistry.Settings p,RunPassport.Activation memory,
                                java.util.function.Consumer<RunPassport.Meter> meter){
-        activation=memory;
+        activation=memory;projectMemory=p.memory();
         mapper=base.mapper;story=base.story;client=base.client;settings=base.settings;
         integrations=base.integrations;
         gitToken=integrations.github(p.github().repository());
@@ -562,7 +563,8 @@ public final class BpmnProductService {
             case "knowledge.pin":{
                 if(!x.team().equals(value(in,"team")))throw ApiError.invalid("bpmn-work-team");
                 var ctx=agents.pin(x.story(),config.service(),config.query());
-                return result(Map.of("contextPackage",ctx.id().toString()),n.settings().isEmpty()?Map.of("contextId",ctx.id().toString()):Map.of("contextId",ctx.id().toString(),"storySettings",n.settings()));
+                var policy=projectMemory.isEmpty()?n.settings():projectMemory;
+                return result(Map.of("contextPackage",ctx.id().toString()),policy.isEmpty()?Map.of("contextId",ctx.id().toString()):Map.of("contextId",ctx.id().toString(),"storySettings",policy));
             }
             case "kaneo.task.create":{
                 String role=n.settings().get("role");
@@ -659,7 +661,7 @@ public final class BpmnProductService {
                         ((same||formatOnly)&&!w.taskId().equals(approvedSource)&&!conversationHash.equals(m.path("conversationSha256").asText()))||
                         !factsHash.equals(m.path("collectiveFactsSha256").asText())||
                         !pin.revision().equals(m.path("modelRevision").asText())||!pin.sha256().equals(m.path("modelSha256").asText())||
-                        !ctx.contextId().toString().equals(m.path("contextId").asText())||!roleRegistry.role(n.role()).contractSha256().equals(m.path("roleSha256").asText()))continue;
+                        !ctx.contextId().toString().equals(m.path("contextId").asText())||!agents.roleHash(n.role()).equals(m.path("roleSha256").asText()))continue;
                     if(!same){
                         Set<String> changes;
                         if(formatOnly){
@@ -776,7 +778,7 @@ public final class BpmnProductService {
                 if(prior!=null){
                     var m=evidence.meta(prior);
                     if(pin.revision().equals(m.path("modelRevision").asText())&&pin.sha256().equals(m.path("modelSha256").asText())&&
-                        ctx.contextId().toString().equals(m.path("contextId").asText())&&roleRegistry.role(n.role()).contractSha256().equals(m.path("roleSha256").asText())){
+                        ctx.contextId().toString().equals(m.path("contextId").asText())&&agents.roleHash(n.role()).equals(m.path("roleSha256").asText())){
                         Map<String,Object> meta=new LinkedHashMap<>(decodeOpinionMeta(prior));
                         meta.remove("agentRetryHistory");
                         meta.put("reusedOpinionTaskId",prior.taskId());

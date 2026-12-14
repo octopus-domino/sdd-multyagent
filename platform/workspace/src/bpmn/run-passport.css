@@ -7,3 +7,4 @@
 .run-passport :is(td,th){border-bottom:1px solid #d5e0e9;padding:8px;text-align:right;font-variant-numeric:tabular-nums}
 .run-passport :is(td,th):first-child{text-align:left;min-width:140px}
 .run-passport [role=alert]{color:#8e2c22}
+.run-passport .memory-controls:disabled :is(select,input){opacity:1;color:#264859;background-color:#f6fafb} #run-memory{scroll-margin-top:85px}

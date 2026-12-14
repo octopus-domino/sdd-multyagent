@@ -21,7 +21,17 @@ public final class RunPassport {
     }
     interface Account extends java.util.function.Consumer<Meter> {
         List<Usage> totals();
+        default TeamPractice.Revision practice(){return TeamPractice.BASE;}
         default DocumentAssembly.Store assembly(){return null;}
+    }
+    static boolean rejected(Work w){
+        String code=Objects.toString(w.failureCode(),"");
+        return "AGENT".equals(w.kind())&&"UNKNOWN".equals(w.state())&&w.attempts()>0&&
+            (code.startsWith("bpmn-assembly-")||BpmnAgentOutputBudget.oversized(code)||
+             Set.of("bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit").contains(code));
+    }
+    static boolean configurable(Work w){
+        return rejected(w)||paused(w)||"HUMAN".equals(w.kind())&&"PENDING".equals(w.state());
     }
     static boolean paused(Work w){
         return "AGENT".equals(w.kind())&&"PENDING".equals(w.state())&&
@@ -88,7 +98,7 @@ public final class RunPassport {
         else if(pin==null)availability="NO_PIN";
         else if(activation!=null&&!pin.equals(activation.contextId()))availability="PIN_CHANGED";
         else if(!"LEGACY".equals(settings.get("contextMode")))availability="ENABLED";
-        else if(pending.isEmpty()||pending.stream().anyMatch(w->!"HUMAN".equals(w.kind())||!"PENDING".equals(w.state())))
+        else if(pending.isEmpty()||pending.stream().anyMatch(w->!configurable(w)))
             availability="BUSY";
         else availability="READY";
         var keys=work.stream().map(w->List.of(w.taskId(),w.state(),w.inputSha256(),String.valueOf(w.attempts())).toString()).sorted().toList();

@@ -51,7 +51,7 @@ public class BpmnProcessRuntime {
     public record MigrationPreview(UUID sourcePublicationId,UUID targetPublicationId,String oldActivityId,String targetActivityId,
                                    String oldTaskId,String reviewTaskId,String validationTaskId,String artifactSha256,String kaneoTaskId,
                                    int completedCount,String nextRole,String initiator,String token){}
-    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport,Map<String,List<BpmnArtifactVerifier.Evidence>> validationRetries){}
+    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport,Map<String,List<BpmnArtifactVerifier.Evidence>> validationRetries,int practiceVersion,int latestPracticeVersion){}
     private record MigrationCheck(Instance row,Bound source,Bound target,BpmnMigrationCheckpoint.Proof proof,Node destination,
                                   List<Work> history,MigrationPreview preview){}
 
@@ -98,10 +98,10 @@ public class BpmnProcessRuntime {
         Boolean safe=jdbc.queryForObject("SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname=current_user",Boolean.class);
         Integer count=jdbc.queryForObject("""
             SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-            WHERE n.nspname='orchestration' AND c.relname IN ('bpmn_publication','bpmn_instance','bpmn_work_order','bpmn_artifact_revision','bpmn_artifact_event','bpmn_instance_migration','bpmn_consultation','bpmn_project_revision','bpmn_project_snapshot','bpmn_run_memory','bpmn_model_usage','bpmn_context_policy','bpmn_validation_retry')
+            WHERE n.nspname='orchestration' AND c.relname IN ('bpmn_publication','bpmn_instance','bpmn_work_order','bpmn_artifact_revision','bpmn_artifact_event','bpmn_instance_migration','bpmn_consultation','bpmn_project_revision','bpmn_project_snapshot','bpmn_run_memory','bpmn_model_usage','bpmn_context_policy','bpmn_validation_retry','bpmn_team_practice','bpmn_practice_binding')
             AND c.relrowsecurity AND c.relforcerowsecurity AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)
             """,Integer.class);
-        if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(13).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
+        if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(15).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
         Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no','assembly')",Integer.class);
         if(!Integer.valueOf(7).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
     }
@@ -261,7 +261,8 @@ public class BpmnProcessRuntime {
                 memory.read(actor.scope(),team,id),product.contracts(project==null?projects.defaults(null):project.snapshot().settings()),
                 memory.usage(actor.scope(),team,id)):null;
         return new Detail(row,publication,items,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
-            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items,b.nodes()),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport,passport==null?Map.of():memory.checks(actor.scope(),team,id));
+            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items,b.nodes()),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport,passport==null?Map.of():memory.checks(actor.scope(),team,id),
+            passport==null?0:practice(actor,team).pinned(id),passport==null?0:practice(actor,team).latest());
     }
     /** Only the existing pin may be read. Never resolve a new package or accept an arbitrary context UUID. */
     public List<RunPassport.Knowledge> knowledge(Access.Identity actor,String team,UUID id){
@@ -290,9 +291,9 @@ public class BpmnProcessRuntime {
                 return current;
             var pending=current.work().stream().filter(w->!Set.of("COMPLETE","CANCELLED").contains(w.state())).toList();
             if(!Set.of("READY","ENABLED").contains(view.availability())||!checkpoint.equals(view.checkpoint())||
-                pending.isEmpty()||pending.stream().anyMatch(w->!"PENDING".equals(w.state())||(!"HUMAN".equals(w.kind())&&!RunPassport.paused(w))))
+                pending.isEmpty()||pending.stream().anyMatch(w->!RunPassport.configurable(w)))
                 throw new ApiError(HttpStatus.CONFLICT,"bpmn-memory-checkpoint-changed");
-            noClaim(actor,team,id);
+            configurationIdle(actor,team,id,pending);
             for(var w:pending)if(RunPassport.paused(w)){
                 String stage=bound(actor.scope(),team,current.publication().id()).nodes().get(w.activityId()).settings().get("artifactType");
                 try{RunPassport.checkBudget(SharedStoryContext.Policy.read(policy),Objects.toString(stage,""),view.usage());}
@@ -336,6 +337,41 @@ public class BpmnProcessRuntime {
     private List<Work> history(Access.Identity actor,String team,UUID id){
         return jdbc.query("SELECT "+WORK+" FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? ORDER BY CASE WHEN state='COMPLETE' THEN 0 ELSE 1 END,completion_no NULLS FIRST,updated_at,task_id",
             (rs,i)->work(rs),actor.scope(),team,id);
+    }
+    private TeamPractice practice(Access.Identity actor,String team){
+        return new TeamPractice(jdbc,mapper,actor.scope(),team);
+    }
+    Map<String,Object> practiceView(Access.Identity actor,String team,int version){
+        actor.require("roles:read");
+        if(!productTeam(actor,team))throw new ApiError(HttpStatus.FORBIDDEN,"bpmn-team-forbidden");
+        return scoped(actor,team,()->{
+            var store=practice(actor,team);
+            int latest=store.latest();
+            return Map.of("revision",store.get(version<0?latest:version),"latest",latest,"skills",PracticeCatalog.SKILLS);
+        });
+    }
+    TeamPractice.Revision savePractice(Access.Identity actor,String team,int expected,com.fasterxml.jackson.databind.JsonNode body){
+        requireProjects(actor,team);actor.require("roles:read");actor.require("process:edit");
+        return scoped(actor,team,()->{
+            lockTeam(actor,team);
+            return practice(actor,team).save(expected,actor.id(),body);
+        });
+    }
+    Detail updatePractice(Access.Identity actor,String team,UUID id,int previous,int version,String checkpoint){
+        requireProjects(actor,team);actor.require("roles:read");actor.require("process:edit");
+        return scoped(actor,team,()->{
+            lockTeam(actor,team);
+            var current=detailIn(actor,team,id);
+            var view=current.passport();
+            var pending=current.work().stream().filter(w->!Set.of("COMPLETE","CANCELLED").contains(w.state())).toList();
+            if(view==null||!Set.of("READY","ENABLED").contains(view.availability())||!checkpoint.equals(view.checkpoint())||
+                current.practiceVersion()!=previous||version!=current.latestPracticeVersion()||version<=previous||
+                pending.isEmpty()||pending.stream().anyMatch(w->!RunPassport.configurable(w)))throw conflict();
+            configurationIdle(actor,team,id,pending);
+            if(current.agentStatus().values().stream().anyMatch(a->a.total()>0))throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
+            practice(actor,team).bind(id,version,actor.id());
+            return detailIn(actor,team,id);
+        });
     }
     private void requireProjects(Access.Identity actor,String team){
         actor.require("projects:manage");
@@ -391,7 +427,12 @@ public class BpmnProcessRuntime {
         if(receipt!=null&&!product.matches(team,receipt.snapshot().profile()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-project-profile-mismatch");
         var activation=scoped(actor,team,()->memory.read(actor.scope(),team,id));
         var settings=receipt==null?projects.defaults(null):product.runSettings(receipt.snapshot());
+        var guidance=scoped(actor,team,()->{
+            var store=practice(actor,team);
+            return store.get(store.pinned(id));
+        });
         return product.forRun(settings,activation,new RunPassport.Account(){
+            public TeamPractice.Revision practice(){return guidance;}
             public DocumentAssembly.Store assembly(){
                 if(claim==null)return null;
                 return new DocumentAssembly.Store(){
@@ -465,7 +506,11 @@ public class BpmnProcessRuntime {
                 initial);
             jdbc.update("INSERT INTO orchestration.bpmn_instance(scope,team_id,id,publication_id,engine_id,story_id,creator,state) VALUES(?,?,?,?,?,?,?,'ACTIVE')",
                 actor.scope(),team,id,publicationId,started.getId(),storyId,actor.id());
-            if(productMode)projects.capture(id,revision,selected,platformCommit);
+            if(productMode){
+                projects.capture(id,revision,selected,platformCommit);
+                var store=practice(actor,team);
+                store.bind(id,store.latest(),actor.id());
+            }
             synchronize(actor,team,instance(actor.scope(),team,id),publication);
             return detailIn(actor,team,id);
         });
@@ -569,9 +614,21 @@ public class BpmnProcessRuntime {
         if(!"PENDING".equals(w.state()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-task-not-pending");
         if(!w.inputSha256().equals(expectedHash))throw new ApiError(HttpStatus.CONFLICT,"bpmn-task-input-changed");
     }
+    private void configurationIdle(Access.Identity actor,String team,UUID id,List<Work> pending){
+        // UNKNOWN is only editable for a known, completed local rejection. Uncertain writes remain fenced.
+        if(pending.stream().noneMatch(RunPassport::rejected)){noClaim(actor,team,id);return;}
+        if(pending.size()!=1||!Integer.valueOf(1).equals(jdbc.queryForObject("""
+            SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=?
+            AND task_id=? AND state='UNKNOWN' AND claim_token IS NULL AND lease_until IS NULL
+            """,Integer.class,actor.scope(),team,id,pending.getFirst().taskId())))throw conflict();
+        noConsultation(actor,team,id);
+    }
     private void noClaim(Access.Identity actor,String team,UUID id){
         Integer count=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND state IN ('CLAIMED','UNKNOWN')",Integer.class,actor.scope(),team,id);
         if(count==null||count>0)throw new ApiError(HttpStatus.CONFLICT,"bpmn-unresolved-work");
+        noConsultation(actor,team,id);
+    }
+    private void noConsultation(Access.Identity actor,String team,UUID id){
         Integer consultations=jdbc.queryForObject("""
             SELECT count(*)::int FROM orchestration.bpmn_consultation
             WHERE scope=? AND team_id=? AND instance_id=? AND state='CLAIMED' AND created_at>=now()-interval '5 minutes'

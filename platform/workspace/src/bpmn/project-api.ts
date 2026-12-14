@@ -9,6 +9,7 @@ export type Contract={version:string;sha256:string;mission?:string;outputs?:stri
 export type Practice={purpose:string;technology:string;extras:string[];skills:Record<string,Skill>;roles:Record<string,{mission:string;version:string;outputs:string[]}>};
 export type Settings = {
   practice?:Practice|null;
+  memory?:Record<string,string>|null;
   name: string;
   service: string;
   query: string;

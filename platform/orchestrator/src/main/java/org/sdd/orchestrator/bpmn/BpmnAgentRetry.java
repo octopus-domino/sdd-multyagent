@@ -37,7 +37,7 @@ public final class BpmnAgentRetry {
         if(work.attempts()>=policy.attempts())return "RETRY_EXHAUSTED";
         if(Set.of("bpmn-agent-patch-source","bpmn-agent-protected-human-content","bpmn-collective-stored-opinion").contains(code))
             return "HUMAN_REQUIRED";
-        if("bpmn-assembly-invalid".equals(code)||BpmnAgentOutputBudget.oversized(code)||!BpmnAgentPatch.correction(code).isEmpty()||code.startsWith("bpmn-collective-reply-")||
+        if(code.startsWith("bpmn-assembly-")||BpmnAgentOutputBudget.oversized(code)||!BpmnAgentPatch.correction(code).isEmpty()||code.startsWith("bpmn-collective-reply-")||
             Set.of("bpmn-collective-resolution-unproven","bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit").contains(code))
             return "RESPONSE_REJECTED";
         return "UNKNOWN";
@@ -64,7 +64,7 @@ public final class BpmnAgentRetry {
         for(Object entry:previous(result))if(entry instanceof Map<?,?> row){
             String code=Objects.toString(row.get("failureCode"),"");
             if(BpmnAgentOutputBudget.oversized(code)){oversized++;continue;}
-            if("bpmn-assembly-invalid".equals(code))hints.add("Для $part используй только statement или значение файла и строку задания до 300 символов.");
+            if(code.startsWith("bpmn-assembly-"))hints.add("Верни ровно один JSON. Для незаполненного statement используй \"statement\":{\"$part\":\"что описать\"}. Задание от 1 до 300 символов. Сохрани уникальные id, типы и массивы links. Для файлов используй такие же объекты в files. Не добавляй список parts.");
             hints.add(BpmnAgentPatch.correction(code));
             hints.add(BpmnCollectiveReview.correction(code));
         }

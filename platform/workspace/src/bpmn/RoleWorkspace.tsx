@@ -1,3 +1,4 @@
+import {PracticeEditor} from "./PracticeEditor";
 import {useEffect,useState} from "react";
 import {api,errorText} from "../api";
 import {SafeMarkdown} from "../Artifacts";
@@ -15,7 +16,7 @@ const names:Record<string,string>={...roleNames,analyst:"Системный и �
   frontend:"Фронтенд-разработчик",sdet:"Автоматизация тестирования",qa:"Инженер по качеству",operations:"Инженер сопровождения"};
 const order=["analyst","architect","lead","developer","frontend","qa","sdet","devops","operations"];
 
-export default function RoleWorkspace({token}:{token:string}){
+export default function RoleWorkspace({token,editable=false}:{token:string;editable?:boolean}){
  const [teams,setTeams]=useState<Team[]>([]),[team,setTeam]=useState(""),[data,setData]=useState<Catalog|null>(null);
  const [selected,setSelected]=useState("analyst"),[error,setError]=useState(""),[revision,setRevision]=useState(0);
  useEffect(()=>{
@@ -58,8 +59,8 @@ export default function RoleWorkspace({token}:{token:string}){
        <label className="role-picker">Паспорт роли<select value={role.role} onChange={e=>setSelected(e.target.value)}>
          {rows.map(r=><option key={r.role} value={r.role}>{names[r.role]??r.role}</option>)}
        </select></label>
-       <article key={role.role} className="panel" aria-label={names[role.role]??role.role}>
-         <SafeMarkdown content={role.contract}/>
+       <div style={{minWidth:0}}><article key={role.role} className="panel" aria-label={names[role.role]??role.role}>
+         <details><summary>Стандарт роли · v{role.version}</summary><SafeMarkdown content={role.contract}/></details>
          <h2>Результаты работы</h2>
          <p>{role.outputs.map(key=>artifactNames[key]??key).join(" · ")}</p>
          {role.role==="frontend"&&<p className="notice">В проекте подключается как специализация разработчика. Использует его модель и согласующего.</p>}
@@ -69,6 +70,7 @@ export default function RoleWorkspace({token}:{token:string}){
           <dt>SHA-256 профиля модели</dt><dd className="mono">{role.modelSha256}</dd></dl>
          </details>
        </article>
+         <PracticeEditor contract={role.contract} key={team} token={token} team={team} role={role.role} editable={editable}/></div>
      </div>
      <details className="panel"><summary>Общие правила команды</summary><SafeMarkdown content={data.teamContract}/></details>
    </>}
