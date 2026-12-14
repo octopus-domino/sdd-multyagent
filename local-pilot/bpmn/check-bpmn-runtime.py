@@ -55,6 +55,45 @@ def get(path,token="",expected=200):
         raise RuntimeError(f"{path}: HTTP {code}, expected {expected}; code={safe}")
     print(f"PASS: GET {path} -> {code}",flush=True)
     return payload
+
+EXECUTORS = {"analyst", "architect", "lead", "developer", "qa", "sdet", "devops", "operations"}
+SPECIALIZATIONS = {"frontend": "developer"}
+
+
+def digest(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def check_passports(team, catalog, passports):
+    """Model assignments and professional passports are separate sets."""
+    defaults = catalog["defaults"]
+    if defaults["kaneo"]["teamId"] != team or passports["teamId"] != team:
+        raise RuntimeError("Product passport team mismatch")
+    if set(defaults["models"]) != EXECUTORS:
+        raise RuntimeError("Project catalog model assignments mismatch")
+    if catalog["profile"] != passports["executionProfile"]:
+        raise RuntimeError("Product passport execution profile mismatch")
+
+    rows = passports["roles"]
+    roles = {row["role"]: row for row in rows}
+    expected = EXECUTORS.union(SPECIALIZATIONS)
+    if len(rows) != len(roles):
+        raise RuntimeError("Duplicate role passport")
+    if set(roles) != expected:
+        missing = ",".join(sorted(expected.difference(roles))) or "none"
+        raise RuntimeError(f"Role passports mismatch: missing={missing}, unexpected={len(set(roles)-expected)}")
+    for role, row in roles.items():
+        if not row["contract"].strip() or digest(row["contract"]) != row["contractSha256"]:
+            raise RuntimeError(f"Role passport contract mismatch: {role}")
+    if not passports["teamContract"].strip() or digest(passports["teamContract"]) != passports["teamContractSha256"]:
+        raise RuntimeError("Team contract mismatch")
+    for role, owner in SPECIALIZATIONS.items():
+        for field in ("profile", "modelRevision", "modelSha256", "reviewer"):
+            if not roles[role].get(field) or roles[role][field] != roles[owner].get(field):
+                raise RuntimeError(f"Role passport {role} must share {field} with {owner}")
+    print(f"PASS: {len(roles)} role passports, {len(EXECUTORS)} model assignments, shared frontend binding")
+
+
 def main():
     operator=os.environ["SDD_BPMN_OPERATOR_TOKEN"];analyst=os.environ["SDD_BPMN_ANALYST_TOKEN"]
     get("/v1/bpmn/me",expected=401)
@@ -88,19 +127,9 @@ def main():
         print("PASS: product identity/grant readback (12 identities); no product work invoked")
         role_path="/v1/bpmn/teams/"+team+"/roles"
         passports=get(role_path,operator)
-        expected_roles={"analyst","architect","lead","developer","qa","sdet","devops","operations"}
         catalog=get(root+"/runtime/passports",operator)
-        if (catalog["defaults"]["kaneo"]["teamId"]!=team or
-            set(catalog["defaults"]["models"])!=expected_roles or catalog["profile"]!=passports["executionProfile"]):
-            raise RuntimeError("Project catalog differs from deployed configuration")
         get(root+"/runtime/passports",analyst,403)
-        def digest(value):
-            return hashlib.sha256(value.encode("utf-8")).hexdigest()
-        if (passports["teamId"]!=team or len(passports["roles"])!=8 or
-            {r["role"] for r in passports["roles"]}!=expected_roles or
-            any(not r["contract"].strip() or digest(r["contract"])!=r["contractSha256"] for r in passports["roles"]) or
-            digest(passports["teamContract"])!=passports["teamContractSha256"]):
-            raise RuntimeError("Product passport readback mismatch")
+        check_passports(team, catalog, passports)
         get("/v1/bpmn/teams/nonexistent-team/roles",operator,403)
         get("/v1/workspace/knowledge/documents?offset=0",operator)
         for doc in ("CALC-SCOPE","CALC-ENGINEERING","CALC-QUALITY"):

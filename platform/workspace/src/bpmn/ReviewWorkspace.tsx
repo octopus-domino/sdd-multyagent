@@ -93,7 +93,7 @@ export function ReviewWorkspace({summary,dialog,pending,raw,previousApproved,own
   {summary?.(changed||hasRemarks)}
   {dialog}
   <div className="review-heading"><div><span className="eyebrow">{owner?"Ревью владельца документа":"Согласование документа"}</span><h2>{doc.title}</h2><p className="muted tiny">Несохранённые правки видны только вам.</p></div><div className="review-counts"><strong>{changes.length} правок</strong><strong>{comments.length} замечаний</strong></div></div>
-  {pending&&<p className="muted">Перед согласованием передайте решения владельцу. Для ручной доработки или отклонения добавьте замечание к документу.</p>}
+  {pending&&<p className="muted">Зафиксируйте итоговые решения выше или отправьте документ на доработку. Для ручной доработки или отклонения добавьте замечание к документу.</p>}
   <div className="review-toolbar">
    {!changed&&<button className="primary" disabled={pending||busy||hasRemarks||over.length>0} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать"}</button>}
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REWORK")}>Вернуть на доработку</button>

@@ -10,14 +10,27 @@ import org.flowable.bpmn.model.StartEvent;
 import org.flowable.bpmn.model.ExclusiveGateway;
 import org.sdd.orchestrator.bpmn.BpmnOperationContract.Node;
 
-/** Presentation only: read the deployed definition and its pinned task contracts, never a hard-coded route. */
+/** Read the deployed definition and its pinned task contracts, never a hard-coded route. */
 public final class BpmnRuntimeRoute {
     private BpmnRuntimeRoute(){}
     public record Step(String id,String name,String kind,String role,String operation,String artifactType,String assignee,String collectivePolicy){
         public Step(String id,String name,String kind,String role,String operation,String artifactType,String assignee){this(id,name,kind,role,operation,artifactType,assignee,"");}
     }
     public record Edge(String from,String to,String condition){}
-    public record View(List<Step> steps,List<Edge> edges){}
+    public record View(List<Step> steps,List<Edge> edges,Map<String,Map<String,String>> handoffTargets){
+        public View(List<Step> steps,List<Edge> edges){this(steps,edges,Map.of());}
+        View withTargets(List<BpmnProcessRuntime.Work> history,Map<String,Node> contracts){
+            var targets=new LinkedHashMap<>(StageHandoff.targets(steps,edges,history));
+            for(Node node:contracts.values()){
+                if(!"stage.register".equals(node.operationKey())||!node.settings().containsKey("destinations"))continue;
+                String source=node.settings().get("artifactType");
+                var filtered=new LinkedHashMap<>(targets.getOrDefault(source,Map.of()));
+                filtered.keySet().retainAll(Set.of(node.settings().get("destinations").split(",",-1)));
+                targets.put(source,Collections.unmodifiableMap(filtered));
+            }
+            return new View(steps,edges,Collections.unmodifiableMap(targets));
+        }
+    }
     public static View read(BpmnModel model,Map<String,Node> contracts){
         if(model==null||model.getMainProcess()==null)return new View(List.of(),List.of());
         List<Step> steps=new ArrayList<>();List<Edge> edges=new ArrayList<>();

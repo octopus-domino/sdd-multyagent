@@ -1,0 +1,20 @@
+.role-catalog{max-width:1120px;margin:auto;overflow-wrap:anywhere}
+.passport-reader{display:grid;grid-template-columns:minmax(200px,26%) minmax(0,1fr);align-items:start;gap:20px;margin:20px 0}
+.passport-reader nav{display:grid;gap:4px}
+.passport-reader nav button{border:1px solid transparent;text-align:left;background:transparent;white-space:normal;line-height:1.45;padding:12px}
+.passport-reader nav button:hover{background:#e5edf1;color:#143e4b}
+.passport-reader nav button[aria-pressed=true]{color:#fff;background:#155968}
+.passport-reader .role-picker{display:none}
+.passport-reader .panel{min-width:0;margin:0;padding:clamp(16px,3vw,32px)}
+.passport-reader .markdown h1{font-size:1.32rem;line-height:1.4;margin:0}
+.passport-reader .markdown h1+p{font-size:.84rem;color:#546879;margin:.25rem 0 1rem}
+.passport-reader .panel h2{font-size:1rem;margin:1.25rem 0 .4rem}
+.passport-reader .panel p{line-height:1.65;margin:.4rem 0}
+.passport-reader details{margin-top:20px;border-top:1px solid #dfe7ed;padding-top:14px}
+.passport-reader dd{margin:4px 0 12px}
+@media(max-width:850px){
+ .passport-reader{grid-template-columns:minmax(0,1fr);gap:12px}
+ .passport-reader nav{display:none}
+ .passport-reader .role-picker{display:grid;gap:6px;min-width:0}
+ .passport-reader select{width:100%;min-width:0}
+}

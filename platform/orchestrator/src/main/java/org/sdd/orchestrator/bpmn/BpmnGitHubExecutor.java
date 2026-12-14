@@ -241,7 +241,21 @@ public final class BpmnGitHubExecutor {
             throw ApiError.unavailable("bpmn-git-reconciliation-unconfirmed");
         return head;
     }
-    private static boolean sourcePath(String path){return path!=null&&path.length()<=160&&path.matches("src/(main|test)/java/([A-Za-z0-9][A-Za-z0-9_.-]{0,79}/)*[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\\.java");}
+    static final String WEB_ROOT="src/main/resources/static/", UI_TEST="src/test/browser/ui.json";
+    static boolean sourcePath(String path){
+        if(path==null||path.length()>160)return false;
+        if(UI_TEST.equals(path))return true;
+        if(!path.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,79}(/[A-Za-z0-9][A-Za-z0-9_.-]{0,79})*"))return false;
+        return path.startsWith(WEB_ROOT)&&path.matches(".*\\.(html|css|js)")||
+            path.matches("src/(main|test)/java/.+\\.java");
+    }
+    static void validateBuild(Map<String,String> files){
+        boolean web=files.keySet().stream().anyMatch(x->x.startsWith(WEB_ROOT));
+        if(web!=files.containsKey(UI_TEST)||web&&!files.containsKey(WEB_ROOT+"index.html")||
+            files.keySet().stream().noneMatch(x->x.startsWith("src/main/java/"))||
+            files.keySet().stream().noneMatch(x->x.startsWith("src/test/java/")))
+            throw ApiError.invalid("bpmn-git-build-policy");
+    }
     private Map<String,String> artifacts(String changes,String tests){
         try{
             Map<String,String> files=new TreeMap<>();Set<String> folded=new HashSet<>();
@@ -250,13 +264,13 @@ public final class BpmnGitHubExecutor {
                 if(!item.getKey().equals(a.path("stepId").asText())||!a.path("files").isObject()||a.path("files").isEmpty())throw ApiError.invalid("bpmn-git-artifact");
                 var iter=a.path("files").fields();while(iter.hasNext()){
                     var file=iter.next();String name=file.getKey();
-                    String prefix=item.getKey().equals("code")?"src/main/java/":"src/test/java/";
+                    String prefix=item.getKey().equals("code")?"src/main/":"src/test/";
                     if(!sourcePath(name)||!name.startsWith(prefix)||!file.getValue().isTextual()||file.getValue().asText().isBlank()||
                         Input.utf8Bytes(file.getValue().asText())>32768||!folded.add(name.toLowerCase(Locale.ROOT)))throw ApiError.invalid("bpmn-git-file");
                     Input.rejectKeyMaterial(file.getValue().asText());files.put(name,file.getValue().asText());
                 }
             }
-            files.put("pom.xml",trustedPom);
+            validateBuild(files);files.put("pom.xml",trustedPom);
             if(files.size()>32||files.values().stream().mapToInt(Input::utf8Bytes).sum()>160000)throw ApiError.invalid("bpmn-git-file-limit");
             return files;
         }catch(java.io.IOException invalid){throw ApiError.invalid("bpmn-git-artifact");}
@@ -318,8 +332,8 @@ public final class BpmnGitHubExecutor {
             if(!Arrays.equals(data,text.getBytes(StandardCharsets.UTF_8)))throw ApiError.invalid("bpmn-git-file-encoding");
             files.put(path,text);
         }
-        if(!trustedPom.equals(files.get("pom.xml"))||files.size()>32||files.values().stream().mapToInt(Input::utf8Bytes).sum()>160000||
-                files.keySet().stream().noneMatch(x->x.startsWith("src/main/java/"))||files.keySet().stream().noneMatch(x->x.startsWith("src/test/java/")))
+        validateBuild(files);
+        if(!trustedPom.equals(files.get("pom.xml"))||files.size()>32||files.values().stream().mapToInt(Input::utf8Bytes).sum()>160000)
             throw ApiError.invalid("bpmn-git-build-policy");
         return Map.copyOf(files);
     }

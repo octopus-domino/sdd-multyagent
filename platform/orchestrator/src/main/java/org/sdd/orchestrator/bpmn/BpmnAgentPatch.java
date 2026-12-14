@@ -30,6 +30,8 @@ public final class BpmnAgentPatch {
         Map.entry("no-change","Внеси обоснованную правку в пределах замечаний вместо пустого PATCH.")
     );
     static String correction(String code){
+        if("bpmn-agent-assembled-artifact-limit".equals(code))
+            return "После применения PATCH документ слишком велик. Убери повторы в изменяемых пунктах, не копируй обсуждение. Сохрани ID, связи, условия и ограничения.";
         String prefix="bpmn-agent-patch-";
         return code!=null&&code.startsWith(prefix)?CORRECTIONS.getOrDefault(code.substring(prefix.length()),""):"";
     }
@@ -81,6 +83,7 @@ public final class BpmnAgentPatch {
             !delta.path("fields").isObject()||!delta.path("nodes").isArray()||!delta.path("files").isObject())throw reject("format");
         if(!scope.baseSha256().equals(delta.path("baseSha256").asText()))throw reject("hash");
         var next=(ObjectNode)base.deepCopy();
+        ModelResponseProcessor.repairLength(delta,locks);
         var oldNodes=nodes(base);var nextNodes=nodes(next);
         var allowed=writable(base,scope,type);
         Set<String> changed=new TreeSet<>();
@@ -131,7 +134,7 @@ public final class BpmnAgentPatch {
         String content=next.toString();
         Input.rejectKeyMaterial(content);
         // Kaneo transport splits the complete accepted document into verified parts.
-        if(content.length()>16000)
+        if(content.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)
             throw ApiError.invalid("bpmn-agent-assembled-artifact-limit");
         if(changed.isEmpty()&&!"team-review".equals(scope.actor()))throw ApiError.invalid("bpmn-agent-patch-no-change");
         return new Applied(changed.isEmpty()?previous:content,List.copyOf(changed),Workflow.hash(patch));
