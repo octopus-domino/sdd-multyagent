@@ -55,3 +55,5 @@ export const enableMemory=(c:AuthoringConnection,id:string,checkpoint:string,set
  api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/memory",{checkpoint,settings,confirm:true});
 export const publishDocument=(c:AuthoringConnection,id:string,revision:string)=>
  api<{url:string;sha256:string}>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/documents/"+encodeURIComponent(revision)+"/publish",{confirm:true});
+export const publicationSources=(c:AuthoringConnection,id:string)=>api<import("./authoring-api").ServerDraft[]>(c.token,base(c)+"/publications/"+encodeURIComponent(id)+"/sources");
+export const forkPublication=(c:AuthoringConnection,id:string,requestId:string)=>api<import("./authoring-api").ServerDraft>(c.token,base(c)+"/publications/"+encodeURIComponent(id)+"/fork",{id:requestId});

@@ -176,6 +176,14 @@ public class BpmnProcessRuntime {
     public BpmnPackageAdmission.Check check(Access.Identity actor,String team,UUID draftId){
         return candidate(actor,team,draftId).check();
     }
+    public List<ProcessDraftStore.Draft> sources(Access.Identity actor,String team,UUID publicationId){
+        actor.require("read");
+        return scoped(actor,team,()->drafts.published(actor,team,bound(actor.scope(),team,publicationId).publication()));
+    }
+    public ProcessDraftStore.Draft fork(Access.Identity actor,String team,UUID publicationId,UUID requestId){
+        actor.require("process:edit");
+        return scoped(actor,team,()->drafts.fork(actor,team,bound(actor.scope(),team,publicationId).publication(),requestId));
+    }
     public List<Publication> publications(Access.Identity actor,String team){
         return scoped(actor,team,()->jdbc.query("SELECT "+PUB+" FROM orchestration.bpmn_publication WHERE scope=? AND team_id=? ORDER BY created_at DESC LIMIT 200",(rs,i)->pub(rs),actor.scope(),team));
     }
