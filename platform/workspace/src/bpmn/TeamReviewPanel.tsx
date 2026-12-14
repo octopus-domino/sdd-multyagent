@@ -8,7 +8,7 @@ import {SafeMarkdown} from "../Artifacts";
 import type {AuthoringConnection} from "./authoring-api";
 import * as R from "./runtime-api";
 import {reviewRounds} from "./story-context";
-import {artifactNames} from "./RuntimeRoute";
+import {artifactNames,roles as roleNames} from "./RuntimeRoute";
 import {agentRoles} from "./runtime-work";
 
 type Finding={target:string;severity:string;observation:string;recommendation:string};
@@ -171,8 +171,8 @@ export function AgentExchange({work,onFocus}:{work:R.Work[];onFocus:(id:string)=
 
 
 const resolutionLabels:Record<string,string>={APPLIED:"Правка внесена",REJECTED:"Возражение владельца",OPEN:"Открытый вопрос"};
-export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onReturn,onHandoff,onDiscuss,revision}:{
- replies?:R.Reply[];work:R.Work[];raw:string;type:string;policy:string;disabled:boolean;onHandoff?:(feedback:string)=>Promise<void>;onReturn?:(feedback:string)=>Promise<void>;onDiscuss?:(q:string)=>void;revision?:number
+export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onReturn,destinations={},onHandoff,onDiscuss,revision}:{
+ replies?:R.Reply[];work:R.Work[];raw:string;type:string;policy:string;disabled:boolean;destinations?:Record<string,string>;onHandoff?:(feedback:string)=>Promise<void>;onReturn?:(feedback:string)=>Promise<void>;onDiscuss?:(q:string)=>void;revision?:number
 }){
  const {groups,technical,ready,producer,reason,planId}=decisionModel(work,raw,type,policy);
  const [answers,setAnswers]=useState<Record<string,string>>({});
@@ -190,13 +190,43 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
   catch(e){setSendError(errorText(e)+(e instanceof ApiFailure?" ("+e.code+")":""));}
   finally{setSending(false);}
  }
- const single=groups.length===1&&groups[0].items.length===1?groups[0].items[0]:undefined;
- const qaTask=single&&single.from==="qa"&&type==="implementation-plan"&&doc?.nodes.find(n=>n.id===single.target&&n.kind==="TASK"&&n.role==="qa"&&n.artifactType==="test-plan");
+ const [routes,setRoutes]=useState<Record<string,string>>({});
+ const [reasons,setReasons]=useState<Record<string,string>>({});
+ const ref=(i:Issue)=>JSON.stringify([planId,i.sourceTaskId,i.id]);
+ const required=groups.flatMap(g=>g.items);
+ const selected=[...required,...technical].filter(i=>routes[ref(i)]);
+ const unresolved=required.filter(i=>!routes[ref(i)]).length;
+ const batch=selected.map(i=>{
+  const key=ref(i),stage=routes[key];
+  return {sourceTaskId:i.sourceTaskId,issueId:i.id,...(stage==="CLOSE"?{stage:"",reason:reasons[key]?.trim()??""}:{stage})};
+ });
+ const message="SDD-HANDOFF-1 "+JSON.stringify({plan:planId,routes:batch});
+ const valid=batch.length>0&&!unresolved&&message.length<=23000&&batch.every(r=>r.stage?!!destinations[r.stage]:"reason" in r&&!!r.reason);
+ function disposition(items:Issue[]){
+  if(!onHandoff||!planId)return null;
+  const key=ref(items[0]),stage=routes[key]??"";
+  const update=(v:string)=>setRoutes(old=>({...old,...Object.fromEntries(items.map(i=>[ref(i),v]))}));
+  const suggested=doc?.nodes.find(n=>n.id===items[0].target)?.artifactType;
+  return <div className="handoff-choice">
+   <label>Итоговое решение по замечанию
+    <select value={stage} disabled={disabled||sending} onChange={e=>update(e.target.value)}>
+     <option value="">Не выбрано</option>
+     <option value="CLOSE">Закрыть с обоснованием</option>
+     {Object.entries(destinations).map(([id,role])=><option key={id} value={id}>Передать · {artifactNames[id]??id} · {roleNames[role]??role}{id===suggested?" (по задаче)":""}</option>)}
+    </select>
+   </label>
+   {stage==="CLOSE"&&<label>Почему текущая редакция приемлема
+    <textarea rows={2} maxLength={1000} disabled={disabled||sending} value={reasons[key]??""}
+      onChange={e=>setReasons(old=>({...old,...Object.fromEntries(items.map(i=>[ref(i),e.target.value]))}))}/>
+   </label>}
+  </div>;
+ }
  async function transfer(){
-  if(!qaTask||!planId||!onHandoff||sending||disabled)return;
-  if(!window.confirm("Согласовать текущую декомпозицию без изменений от имени ИТ-лида и передать указанную проверку в тест-план QA? Это завершит ваше задание."))return;
+  if(!valid||!planId||!onHandoff||sending||disabled)return;
+  const summary=selected.map(i=>i.target+" → "+(artifactNames[routes[ref(i)]]??"закрыть с обоснованием")).join("\n");
+  if(!window.confirm("Согласовать текущую редакцию без изменения текста? Ваше задание завершится. Остальные обязательные согласования сохранятся.\n"+summary))return;
   setSending(true);setSendError("");
-  try{await onHandoff("Передать при согласовании плана в задачу "+qaTask.id+" · "+planId);}
+  try{await onHandoff(message);}
   catch(e){setSendError(errorText(e)+(e instanceof ApiFailure?" ("+e.code+")":""));}
   finally{setSending(false);}
  }
@@ -244,6 +274,7 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
       {!owner&&<p>{issue.observation}</p>}<p>{text}</p>
      </article>)}
     </details>
+    {new Set(items.map(i=>i.recommendation)).size===1?disposition(items):onHandoff&&items.map(i=><div key={ref(i)}><p>{i.recommendation}</p>{disposition([i])}</div>)}
     {onReturn&&<><div className="actions">
      <button type="button" disabled={disabled} onClick={()=>choose(key,answer&&!options.includes(answer)?answer:"")}>Указать своё решение</button>
      {onDiscuss&&<button type="button" disabled={disabled} onClick={()=>onDiscuss([target,items[0].observation,...(answer?[answer]:options)].join("\n").slice(0,1500))}>Обсудить с командой</button>}
@@ -253,26 +284,58 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
   })}
   {technical.length>0&&<details><summary>Технические замечания команды ({technical.length})</summary>
    <p>Остались после последней проверки. При возврате владелец получит их вместе с вашими решениями.</p>
-   {technical.map(i=><article key={i.id}><strong>{i.target} · {severities[i.severity]}</strong><p>{i.observation}</p><p>{i.recommendation}</p></article>)}
+   {technical.map(i=><article key={ref(i)}><strong>{i.target} · {severities[i.severity]}</strong><p>{i.observation}</p><p>{i.recommendation}</p>{disposition([i])}</article>)}
   </details>}
   {resolutions.length>0&&<details><summary>Как владелец обработал замечания ({resolutions.length})</summary>
    {resolutions.map(a=><article key={a.id}><p>{meta?.issues?.find(i=>i.id===a.id)?.observation}</p><strong>{resolutionLabels[a.status]}</strong><p>{a.rationale}</p></article>)}
   </details>}
   {onReturn&&(groups.length>0||technical.length>0)&&<>
-   {qaTask&&onHandoff&&planId&&<aside>
-    <strong>Если план уже устраивает</strong>
-    <p>Предложение QA будет передано в задание «{qaTask.title}». Текст декомпозиции останется прежним. Выполнение проверки ещё предстоит подтвердить.</p>
-    <button type="button" disabled={disabled||sending||Object.values(answers).some(v=>v.trim())} onClick={()=>void transfer()}>Согласовать декомпозицию и передать проверку QA</button>
-    <small>Для этого действия оставьте ответ пустым. Для изменения самой декомпозиции заполните решение выше и передайте его ИТ-лиду.</small>
-   </aside>}
-   <p aria-live="polite">{remaining?"Осталось ответить — "+remaining:feedback.length>23000?"Сократите ответы на "+(feedback.length-23000)+" символов.":"После доработки вы сможете проверить новую редакцию. Согласование выполняется отдельно."}</p>
+   {selected.length>0?<aside className="handoff-confirm">
+    <strong>Итоговое согласование без изменения документа</strong>
+    <p>Передать на следующие этапы — {batch.filter(r=>r.stage).length}. Закрыть — {batch.filter(r=>!r.stage).length}. Передача произойдёт после принятия документа.</p>
+    {unresolved>0&&<p>Осталось принять решений — {unresolved}.</p>}
+    {message.length>23000&&<p>Сократите обоснования.</p>}
+    {Object.values(answers).some(v=>v.trim())&&<p>Текст для доработки не входит в итоговое согласование. <button type="button" onClick={()=>setAnswers({})}>Очистить ответы для доработки</button></p>}
+    <button className="primary" type="button" disabled={disabled||sending||!valid||Object.values(answers).some(v=>v.trim())} onClick={()=>void transfer()}>Согласовать и зафиксировать решения</button>
+    <button type="button" disabled={sending} onClick={()=>setRoutes({})}>Отменить выбор</button>
+   </aside>:<p aria-live="polite">{remaining?"Выберите итоговые решения выше или подготовьте ответы для доработки. Осталось ответов — "+remaining:feedback.length>23000?"Сократите ответы на "+(feedback.length-23000)+" символов.":"Доработка создаст новую редакцию и запустит её проверку."}</p>}
    {sendError&&<div role="alert" className="notice error"><strong>Передача решений не подтверждена</strong>
     <p>{sendError}</p><p>Ответы остались в форме. Перед обновлением страницы скопируйте их.</p>
     <details><summary>Текст для копирования</summary><textarea readOnly rows={8} onFocus={e=>e.target.select()}
       value={groups.map(g=>answers[g.key]).join("\n\n")}/></details></div>}
-   <button type="button" className="primary" disabled={disabled||sending||!feedback||feedback.length>23000} onClick={()=>void send()}>
-    {sending?"Передаём решения…":groups.length?"Передать решения для подготовки итоговой редакции":"Передать технические замечания на доработку"} · {owner}
+   <button type="button" className="primary" disabled={selected.length>0||disabled||sending||!feedback||feedback.length>23000} onClick={()=>void send()}>
+    {sending?"Передаём решения…":groups.length?"Отправить на доработку и повторную проверку":"Передать технические замечания на доработку"} · {owner}
    </button>
   </>}
  </section>;
+}
+
+export function StageDecisions({work,destination}:{work:R.Work[];destination?:string}){
+ const producers=new Map<string,R.Work>(),accepted=new Set<string>();
+ const records:{owner:R.Work;source:string;entry:Record<string,string>}[]=[];
+ for(const w of work){
+  if(w.state!=="COMPLETE")continue;
+  const meta=w.result._sdd as Record<string,unknown>|undefined;
+  const source=meta?.artifactType;
+  if(typeof source!=="string")continue;
+  if(w.operation==="artifact.accept"){
+   const prior=producers.get(source);
+   if(prior&&typeof w.result.artifactRevision==="string"&&prior.result.artifact===w.result.artifactRevision)accepted.add(prior.taskId);
+  }
+  if(["agent.execute","agent.rework","agent.integrate","collective.integrate","human.produce","human.rework","human.review"].includes(w.operation))producers.set(source,w);
+  if(w.operation!=="human.review"||w.result.decision!=="APPROVE"||w.inputs.artifact!==w.result.artifact)continue;
+  for(const entry of Array.isArray(meta?.stageHandoffs)?meta.stageHandoffs:[meta?.stageHandoff]){
+   if(entry&&typeof entry.stage==="string"&&typeof entry.question==="string")records.push({owner:w,source,entry});
+  }
+ }
+ const current=(row:typeof records[number])=>producers.get(row.source)?.taskId===row.owner.taskId;
+ const visible=destination?records.filter(r=>r.entry.stage===destination&&current(r)&&accepted.has(r.owner.taskId)):records;
+ if(!visible.length)return null;
+ return <details><summary>{destination?"Замечания с предыдущих этапов":"Итоговые решения по замечаниям"} ({visible.length})</summary>
+  {visible.map(({source,entry:h,owner},i)=><article key={owner.taskId+"-"+i}>
+   <strong>{artifactNames[source]??source} → {h.stage?(artifactNames[h.stage]??h.stage)+" · "+(roleNames[h.role]??h.role):"Закрыто с обоснованием"}</strong>
+   <p>{h.question}</p><p>{h.stage?h.instruction:h.reason}</p>
+   <small>{owner.actor} · {h.task} · {!current(visible[i])?"Предыдущая редакция":accepted.has(owner.taskId)?"Редакция принята":"Ожидает принятия редакции"}</small>
+  </article>)}
+ </details>;
 }

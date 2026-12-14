@@ -18,7 +18,7 @@ import {OpenSpecPreview} from "./OpenSpecPreview";
 import {artifactIssue,parseArtifact,validFeedback} from "./artifact-document";
 import {ArtifactDiff,FeedbackEditor,FeedbackView,ApprovalPlanView} from "./ArtifactReview";
 import {MigrationPanel} from "./MigrationPanel";
-import {TeamOpinions,StoredOpinion,TwinConsultation,AgentExchange,CollectiveResults} from "./TeamReviewPanel";
+import {StageDecisions,TeamOpinions,StoredOpinion,TwinConsultation,AgentExchange,CollectiveResults} from "./TeamReviewPanel";
 import {activeConsultation,splitWork,uniqueWork} from "./runtime-work";
 const states:Record<string,string>={ACTIVE:"Выполняется",ENDED:"Завершён (не равно выпуску)",CANCELLED:"Отменён",PENDING:"Ожидает",CLAIMED:"Вызов начат",COMPLETE:"Завершено",UNKNOWN:"Исход неизвестен"};
 const opName=opLabel;
@@ -166,6 +166,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {edit&&active.instance.state==="ACTIVE"&&<button disabled={busy||consultBusy||active.work.some(w=>w.state==="CLAIMED"||w.state==="UNKNOWN")} onClick={()=>{if(window.confirm("Отменить экземпляр? Уже совершённые внешние операции не откатываются автоматически."))void action(()=>R.cancel(connection,active.instance.id));}}>Отменить запуск</button>}
  </section>}
  {section==="history"&&<section className="panel">
+   <StageDecisions work={active.work}/>
    {active.route?.steps.some(s=>s.operation==="agent.review"||s.operation==="collective.review")&&<AgentExchange work={uniqueWork(active.work)} onFocus={focusWork}/>}
   <RunHistory detail={active} rows={workGroups.history} selected={selected} onSelect={focusWork}/>
  </section>}
@@ -213,6 +214,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      {past?<><button className="back-history" onClick={()=>go("history")}>↑ К истории</button>
       <h2>{workLabel(step,w)}</h2><small>{actorLabel(step,w)}</small></>:
       <WorkHeading detail={active} w={w} step={step} actor={identity?.id} editable={edit} revision={revision}/>}
+     {!past&&step?.artifactType&&<StageDecisions work={active.work} destination={step.artifactType}/> }
      {status&&labels[status.status]&&<p>{labels[status.status]}</p>}
   {inlineReview&&receipt&&receipt.status!=="PASS"&&<section className="artifact-document"><h3>Замечания автоматической проверки</h3><p className="notice error">Редакция не прошла проверку: {receipt.status??"не подтверждено"}</p>{Array.isArray(receipt.checks)&&receipt.checks.filter(r=>["FAIL","ERROR","NOT_RUN"].includes(r.status??"")).map((r,i)=><div className="review-remark" key={i}><p>{r.ruleId==="SCHEMA-maxLength"&&r.location?.endsWith("/statement")?"Превышен лимит формулировки в 1500 символов.":r.message}</p></div>)}</section>}
   {teamReview&&w.state==="PENDING"&&(review||decide)&&<details><summary>Посмотреть обсуждение агентов</summary><TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/></details>}
@@ -220,7 +222,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {!!policy&&!inlineReview&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} disabled/>}
   {inlineReview&&<ReviewWorkspace pending={pending} summary={dirty=>policy&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} revision={revision}
     disabled={busy||consultBusy||dirty} onDiscuss={consultation?.work.taskId===w.taskId?text=>setTopic({task:w.taskId,text}):undefined}
-    onHandoff={review&&step?.role==="lead"&&receipt?.status==="PASS"?feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,originalRaw,"APPROVE",feedback),true):undefined}
+    destinations={active.route?.handoffTargets?.[step!.artifactType]} onHandoff={review&&receipt?.status==="PASS"?feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,originalRaw,"APPROVE",feedback),true):undefined}
     onReturn={feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,review?originalRaw:"","REWORK",feedback),true)}/>}
     dialog={<>{consultation&&consultation.work.taskId===w.taskId&&<TwinConsultation topic={topic} key={"consultation:"+active.instance.id+":"+consultation.work.taskId+":"+consultation.work.inputSha256} connection={connection} runId={active.instance.id} work={consultation.work} role={consultation.role} teamRoles={consultation.teamRoles} busy={busy} onBusy={setConsultBusy} onApplied={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}}/>}</>} key={"review:"+w.taskId+"|"+w.inputSha256} raw={originalRaw} previousApproved={previousApproved} owner={review} canEdit={canEditReview} busy={busy||consultBusy}
      onSubmit={(artifact,decision,feedback)=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,artifact,decision,feedback))}/>}

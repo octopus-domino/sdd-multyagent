@@ -27,24 +27,44 @@ class IncrementalReviewTest{
     }
     Work plan(List<Issue> issues){
         return row("plan","collective.plan",doc,Map.of("reviewAction","HUMAN"),
-            Map.of("decisions",issues,"reviewTaskIds",List.of("review-a","review-qa")));
+            Map.of("decisions",issues,"issues",issues,"reviewTaskIds",List.of("review-a","review-qa")));
     }
-    @Test void explicitQaHandoffOnlyForOneMatchingQuestionAndExactRevision(){
-        String transfer=StageHandoff.PREFIX+"TASK_TEST · plan";
-        var handoff=StageHandoff.resolve(json,plan(List.of(item)),doc,transfer);
-        assertEquals("Verify keyboard",handoff.get("instruction"));
-        assertThrows(ApiError.class,()->StageHandoff.resolve(json,plan(List.of(item,item)),doc,transfer));
-        assertThrows(ApiError.class,()->StageHandoff.resolve(json,plan(List.of(item)),doc+" ",transfer));
-        assertThrows(ApiError.class,()->StageHandoff.resolve(json,plan(List.of(item)),doc,transfer+"2"));
-        var other=new Issue("qa-2","r","qa","lead","TASK_DEV","QUESTION","x","y");
-        assertThrows(ApiError.class,()->StageHandoff.resolve(json,plan(List.of(other)),doc,transfer.replace("TASK_TEST","TASK_DEV")));
-        var approved=row("approved","human.review",doc,Map.of("artifact",doc,"decision","APPROVE"),Map.of("stageHandoff",handoff));
-        var accepted=row("accepted","artifact.accept",doc,Map.of("artifactRevision",doc),Map.of("dependencies",Map.of()));
-        var mock=org.mockito.Mockito.spy(evidence);
-        var history=List.of(approved,accepted);
-        org.mockito.Mockito.doReturn(Map.of(StageHandoff.PLAN,new BpmnProductEvidence.Accepted(StageHandoff.PLAN,doc,Workflow.hash(doc),Map.of(),"approved",Map.of())))
-            .when(mock).dependencies(history,"test-plan");
-        assertEquals("Verify keyboard",StageHandoff.accepted(mock,history).path("instruction").asText());
+    String request(List<?> routes){
+        return StageHandoff.PREFIX+json.valueToTree(Map.of("plan","plan","routes",routes));
+    }
+    Map<String,String> route(Issue i,String stage){
+        return Map.of("stage",stage,"sourceTaskId",i.sourceTaskId(),"issueId",i.id());
+    }
+    @Test void multipleDestinationsBoundToExactPlan(){
+        var other=new Issue("qa-2","r","architect","lead","DOCUMENT","QUESTION","x","y");
+        var plan=plan(List.of(item,other));
+        var targets=Map.of("test-plan","qa","deployment","devops");
+        var routes=List.of(route(item,"test-plan"),route(other,"deployment"));
+        var result=StageHandoff.resolve(json,plan,doc,request(routes),targets,"actor");
+        assertEquals("Verify keyboard",result.getFirst().get("instruction"));
+        assertEquals("devops",result.getLast().get("role"));
+        assertThrows(ApiError.class,()->StageHandoff.resolve(json,plan,doc+" ",request(routes),targets,"actor"));
+        for(var bad:List.of(List.of(routes.getFirst()),List.of(routes.getFirst(),routes.getFirst()),List.of(routes.getFirst(),route(other,"requirements"))))
+            assertThrows(ApiError.class,()->StageHandoff.resolve(json,plan,doc,request(bad),targets,"actor"));
+        var close=new HashMap<>(route(other,""));close.put("reason","Already addressed");
+        assertEquals("Already addressed",StageHandoff.resolve(json,plan,doc,request(List.of(routes.getFirst(),close)),targets,"actor").getLast().get("reason"));
+    }
+    @Test void everyArtifactCanReceiveFromReachablePredecessorsOnly(){
+        var steps=new ArrayList<BpmnRuntimeRoute.Step>();
+        var edges=new ArrayList<BpmnRuntimeRoute.Edge>();
+        var ordered=new ArrayList<>(BpmnArtifactPolicy.current().dependencies("release-review"));ordered.add("release-review");
+        assertEquals(BpmnProductOperations.artifactTypes(),Set.copyOf(ordered));
+        String previous="";
+        for(String type:ordered){
+            steps.add(new BpmnRuntimeRoute.Step(type,type,"AGENT","role-"+type,"agent.execute",type,""));
+            steps.add(new BpmnRuntimeRoute.Step("accept-"+type,type,"SERVICE","","artifact.accept",type,""));
+            edges.add(new BpmnRuntimeRoute.Edge(type,"accept-"+type,""));
+            if(!previous.isEmpty())edges.add(new BpmnRuntimeRoute.Edge(previous,type,""));
+            previous="accept-"+type;
+        }
+        var targets=StageHandoff.targets(steps,edges,List.of());
+        for(int i=0;i<ordered.size();i++)assertEquals(ordered.subList(i+1,ordered.size()),List.copyOf(targets.get(ordered.get(i)).keySet()));
+        assertFalse(StageHandoff.targets(steps,edges,List.of(row("code","agent.execute",doc,Map.of(),Map.of()))).get("requirements").containsKey("code"));
     }
     @Test void approvalReusesOnlyTheExactPrecedingReviewPrefix(){
         var approved=row("approved","human.review",doc,Map.of("artifact",doc,"decision","APPROVE"),Map.of());
@@ -61,7 +81,7 @@ class IncrementalReviewTest{
         var answer=row("h","human.review",doc,Map.of("decision","REWORK","feedback",text),Map.of());
         var history=List.of(plan(List.of(item)),answer,row("end","agent.rework",doc,Map.of(),Map.of()),
             plan(List.of(item)),row("later","human.review",doc,Map.of("decision","REWORK","feedback",text+" later"),Map.of()));
-        var deps=Map.of(StageHandoff.PLAN,new BpmnProductEvidence.Accepted(StageHandoff.PLAN,doc,Workflow.hash(doc),Map.of(),"end",Map.of()));
+        var deps=Map.of("implementation-plan",new BpmnProductEvidence.Accepted("implementation-plan",doc,Workflow.hash(doc),Map.of(),"end",Map.of()));
         var entries=HumanDecisionLedger.inherited(history,deps);
         assertEquals(1,entries.size());
         assertEquals("FOCUS",entries.getFirst().get("topic"));
@@ -100,11 +120,13 @@ class IncrementalReviewTest{
         assertTrue(nodes.get(0).has("statement")&&nodes.get(1).has("statement"));
         assertEquals("INDEX_ONLY",nodes.get(2).path("projection").asText());
     }
-    @Test void leadDispositionRevalidatesAndReusesFourOpinionsWithoutGateway()throws Exception{
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"COMPACT","FULL","LEGACY"})
+    void leadDispositionRevalidatesAndReusesFourOpinionsWithoutGateway(String mode)throws Exception{
         var service=new ProjectRegistryTest().product();
         var h=new ArrayList<Work>();
         String policy="lead;analyst,architect,developer,qa;2";
-        String type=StageHandoff.PLAN;
+        String type="implementation-plan";
         var id=UUID.randomUUID();
         var actor=new org.sdd.common.Access.Identity("lead-reviewer","demo",Set.of("approve:lead"));
         var input=Map.<String,Object>of("artifact",doc);
@@ -112,7 +134,7 @@ class IncrementalReviewTest{
         var human=new BpmnOperationContract.Node("review",BpmnOperationContract.Kind.HUMAN,"lead","human.review",1,Map.of(),Map.of(),"",
             Map.of("artifactType",type,"collectivePolicy",policy,"approvalScope","ALL"),"EXISTING");
         h.add(row("story","kaneo.story.read",doc,Map.of("story","Story"),Map.of()));
-        h.add(row("pin","knowledge.pin",doc,Map.of("contextPackage",id.toString()),Map.of("storySettings",Map.of("contextMode","COMPACT"))));
+        h.add(row("pin","knowledge.pin",doc,Map.of("contextPackage",id.toString()),Map.of("storySettings",Map.of("contextMode",mode))));
         h.add(new Work("req","r","agent.execute","AGENT","a","COMPLETE",Map.of(),"sha",
             Map.of("artifact","req","_sdd",Map.of("artifactType","requirements")),"a"));
         h.add(new Work("ok","r","artifact.accept","SERVICE","a","COMPLETE",Map.of(),"sha",
@@ -132,18 +154,18 @@ class IncrementalReviewTest{
             m.put("role",role);m.put("collectivePolicy",policy);m.put("artifactType",type);m.put("artifactSha256",Workflow.hash(doc));
             m.put("producerTaskId","final");m.put("opinionSha256",Workflow.hash(raw));m.put("dependencyHashes",deps);
             m.put("dependencyRevisions",Map.of("requirements","req"));m.put("contextId",id.toString());
-            m.put("opinionContextKey",shared.opinionKey(json));m.put("collectiveFactsSha256",Workflow.hash("{}"));
+            if(shared!=null)m.put("opinionContextKey",shared.opinionKey(json));m.put("collectiveFactsSha256",Workflow.hash("{}"));
             m.put("modelRevision","r1");m.put("modelSha256","a".repeat(64));
             m.put("roleSha256",org.sdd.orchestrator.RoleRegistry.passports().get(role).sha256());
             h.add(new Work("review-"+role,"r","collective.review","AGENT","a","COMPLETE",input,"sha",
                 Map.of("opinion",raw,"_sdd",m),"a"));
         }
-        h.add(row("plan","collective.plan",doc,Map.of("reviewAction","HUMAN"),Map.of("producerTaskId","final","decisions",List.of(item),
+        h.add(row("plan","collective.plan",doc,Map.of("reviewAction","HUMAN"),Map.of("producerTaskId","final","decisions",List.of(item),"issues",List.of(item),
             "collectivePolicy",policy,"reviewTaskIds",reviewers.stream().map(r->"review-"+r).toList())));
         var ctx=new BpmnProductService.Context(id,id,"team","story","creator",human,input,h);
         assertThrows(ApiError.class,()->service.human(ctx,actor,doc,"APPROVE",""));
-        var approval=service.human(ctx,actor,doc,"APPROVE",StageHandoff.PREFIX+"TASK_TEST · plan");
-        assertTrue(approval.evidence().containsKey("stageHandoff"));
+        var approval=service.human(ctx,actor,doc,"APPROVE",request(List.of(route(item,"test-plan"))),Map.of("test-plan","qa"));
+        assertTrue(approval.evidence().containsKey("stageHandoffs"));
         h.add(new Work("accepted-review","r","human.review","HUMAN",actor.id(),"COMPLETE",input,"sha",
             BpmnProductRuntimeSupport.storedResult(approval.outputs(),approval.evidence()),actor.id()));
         h.add(row("validation-2","artifact.validate",doc,Map.of("verdict","PASS"),Map.of("dependencies",deps)));
@@ -164,10 +186,12 @@ class IncrementalReviewTest{
             h.add(new Work(op,"s",op,"SERVICE","a","COMPLETE",input,"sha",
                 BpmnProductRuntimeSupport.storedResult(result.outputs(),result.evidence()),"a"));
         }
+        assertEquals("Verify keyboard",StageHandoff.accepted(evidence,h,"test-plan").getFirst().path("instruction").asText());
+        assertTrue(StageHandoff.accepted(evidence,h,"code").isEmpty());
     }
 
     @Test void onlyCleanUnaffectedRolesCanCarryAfterAnAppliedMinorFinding()throws Exception{
-        var raw=json.writeValueAsString(new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,StageHandoff.PLAN,
+        var raw=json.writeValueAsString(new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,"implementation-plan",
             Workflow.hash(doc),"developer","No problems",List.of()));
         var prior=row("prior","collective.review",doc,Map.of("opinion",raw),Map.of("producerTaskId","p","opinionSha256",Workflow.hash(raw),"inference",Map.of("checks",List.of())));
         var next=doc.replace("Manual check","Manual focus check");

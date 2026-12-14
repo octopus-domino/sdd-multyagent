@@ -237,7 +237,7 @@ public class BpmnProcessRuntime {
                 memory.read(actor.scope(),team,id),product.contracts(project==null?projects.defaults(null):project.snapshot().settings()),
                 memory.usage(actor.scope(),team,id)):null;
         return new Detail(row,publication,items,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
-            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport);
+            artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport);
     }
     /** Only the existing pin may be read. Never resolve a new package or accept an arbitrary context UUID. */
     public List<RunPassport.Knowledge> knowledge(Access.Identity actor,String team,UUID id){
@@ -458,7 +458,12 @@ public class BpmnProcessRuntime {
                 if("human.decide".equals(w.operation())&&!artifact.isBlank()&&!artifact.equals(w.inputs().get("artifact"))&&
                     !BpmnHumanEdit.supported(bound.nodes().get(w.activityId()),bound.nodes().values()))
                     throw ApiError.invalid("bpmn-human-edit-route-not-supported");
-                var result=execution(actor,team,id).human(context(actor,team,row,bound,w),actor,artifact,decision,feedback);
+                var ctx=context(actor,team,row,bound,w);
+                var targets=feedback.startsWith(StageHandoff.PREFIX)
+                    ?BpmnRuntimeRoute.read(repository.getBpmnModel(bound.publication().definitionId()),bound.nodes())
+                        .withTargets(ctx.history()).handoffTargets().getOrDefault(ctx.node().settings().getOrDefault("artifactType",""),Map.of())
+                    :Map.<String,String>of();
+                var result=execution(actor,team,id).human(ctx,actor,artifact,decision,feedback,targets);
                 finish(actor,team,row,bound,w,result.outputs(),result.evidence(),"PENDING");
             }else{
                 actor.require("approve:analyst");
