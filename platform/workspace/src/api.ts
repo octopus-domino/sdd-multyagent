@@ -4,6 +4,7 @@ export class ApiFailure extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
 }
 const labels: Record<string,string> = {
+  "bpmn-publication-source-mismatch":"Не удалось подтвердить исходную редакцию публикации. Просмотр и копирование остановлены.",
   "project-version-conflict":"Паспорт уже изменён. Обновите список проектов и проверьте последнюю версию.",
   "bpmn-project-skills":"Проверьте навыки проекта. Укажите непустой текст и уникальную пару роли и этапа для каждой проверки.",
   "project-invalid":"Проверьте код сервиса, проект Kaneo, репозиторий и назначения ролей. Публичный репозиторий CALC закреплён за исходным проектом.",
