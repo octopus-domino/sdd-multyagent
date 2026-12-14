@@ -49,3 +49,11 @@ test("project checks survive editing separately from the optional skill catalog"
   form.checks[0].instruction="Другое";
   assert.equal(skill.instruction,"Граница");
 });
+
+test("project memory is optional and cannot mutate the pinned revision",()=>{
+ const memory={contextMode:"COMPACT",strategy:"GRAPH"};
+ const form=formOf({...settings,memory});
+ form.memory.strategy="ROLE";
+ assert.equal(memory.strategy,"GRAPH");
+ assert.deepEqual(formOf(settings).memory,{});
+});

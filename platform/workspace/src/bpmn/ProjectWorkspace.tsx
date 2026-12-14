@@ -1,3 +1,4 @@
+import {StorySettings} from "./StoryContextPanel";
 import {artifactNames} from "./RuntimeRoute";
 import { ProjectSummary } from "./ProjectSummary";
 import { useEffect, useState } from "react";
@@ -333,6 +334,11 @@ function Editor({
             Для нового сервиса нужен отдельный закрытый репозиторий с начальным коммитом без кода и CI. Сервер
             проверит доступ и закрепит коммит. Исключение для открытого репозитория действует только для CALC.
           </p>
+        </section>
+        <section className="panel">
+          <h2>Общая память проекта</h2>
+          <p>Параметры для новых запусков. По умолчанию используются настройки BPMN. Для уже начатой истории откройте её паспорт.</p>
+          <StorySettings project settings={f.memory} onChange={memory=>{confirm(false);set({...f,memory});}}/>
         </section>
         <section className="panel">
           <h2>Навыки команды · Skills</h2>

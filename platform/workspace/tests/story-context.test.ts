@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {stageCosts,budgetPause,budgetTotals,changePolicy,contextSummary} from "../src/bpmn/story-context.ts";
+import {configurationOpen,stageCosts,budgetPause,budgetTotals,changePolicy,contextSummary} from "../src/bpmn/story-context.ts";
 import type {Work} from "../src/bpmn/runtime-api.ts";
 
 test("the BPMN policy clears stale overrides when changing modes",()=>{
@@ -81,4 +81,15 @@ test("assembly bytes include completed batches only once after resume",()=>{
  assert.equal(result.bytes,4400);
  assert.equal(result.calls[0].resumedParts,8);
  assert.equal(stageCosts([row,row],[],["code"])[0].sentBytes,4400);
+});
+
+test("memory editor is available after a confirmed CALC6 rejection but not uncertain work",()=>{
+ const w={kind:"AGENT",state:"UNKNOWN",attempts:2,failureCode:"bpmn-assembly-invalid"} as Work;
+ assert.equal(configurationOpen("ENABLED",[w]),true);
+ assert.equal(configurationOpen("READY",[{...w,failureCode:"bpmn-assembly-part-keys"}]),true);
+ assert.equal(configurationOpen("ENABLED",[{...w,failureCode:"lease-expired"}]),false);
+ assert.equal(configurationOpen("ENABLED",[{...w,kind:"SERVICE"}]),false);
+ assert.equal(configurationOpen("ENABLED",[w,{...w,state:"CLAIMED"}]),false);
+ assert.equal(configurationOpen("INCOMPATIBLE",[w]),false);
+ assert.equal(configurationOpen("ENABLED",[{...w,kind:"HUMAN",state:"PENDING"}]),true);
 });

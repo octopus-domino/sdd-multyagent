@@ -91,3 +91,16 @@ export function stageCosts(work:Work[],usage:Usage[],stages:string[]){
    unknown:totals.unknown,tokens:totals.total,expanded:measured.filter(r=>r.operation==="context.expand").reduce((n,r)=>n+r.calls,0)};
  });
 }
+
+/** Match the server's whitelist. An uncertain inference, external write or running claim never qualifies. */
+export function rejectedDraft(w:Work){
+ const code=w.failureCode??"";
+ return w.kind==="AGENT"&&w.state==="UNKNOWN"&&(w.attempts??0)>0&&
+  (code.startsWith("bpmn-assembly-")||code==="codex-answer-too-long"||code.endsWith("-codex-answer-too-long")||
+    ["bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit"].includes(code));
+}
+export function configurationOpen(availability:string,steps:Work[]){
+ const pending=steps.filter(w=>!["COMPLETE","CANCELLED"].includes(w.state));
+ return ["READY","ENABLED"].includes(availability)&&pending.length>0&&pending.every(w=>
+  w.kind==="HUMAN"&&w.state==="PENDING"||budgetPause(w)||pending.length===1&&rejectedDraft(w));
+}

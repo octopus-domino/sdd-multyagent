@@ -77,7 +77,7 @@ class DocumentAssemblyTest {
         var store=new Store();
         var engine=new DocumentAssembly(json,store,(body,op)->reply(op.equals("agent.execute")?
             skeleton("code",1).toString():"{\"OTHER\":\"wrong\"}"));
-        try{run(engine,"code","old");throw new AssertionError();}catch(ApiError rejected){check("bpmn-assembly-invalid".equals(rejected.code()));}
+        try{run(engine,"code","old");throw new AssertionError();}catch(ApiError rejected){check("bpmn-assembly-part-keys".equals(rejected.code()));}
         check(store.raw!=null);
         var single=new DocumentAssembly(json,store,(body,op)->{
             check("agent.execute".equals(op));return reply(skeleton("code",0).toString());
@@ -133,5 +133,58 @@ class DocumentAssemblyTest {
             try{ModelResponseProcessor.patch(json,delta,previous,scope,locked,type,null);throw new AssertionError();}
             catch(ModelResponseProcessor.Rejected failure){check(failure.error.code().equals("bpmn-agent-protected-human-content"));}
         }
+    }
+    @Test void completedDraftSurvivesFailureBeforeFinish(){
+        var store=new Store();
+        var engine=new DocumentAssembly(json,store,(body,op)->{
+            if(op.equals("agent.execute"))return reply(skeleton("implementation-plan",14).toString());
+            var keys=BpmnReviewFeedback.parse(json,body.at("/messages/1/content").asText()).path("targets");
+            var out=json.createObjectNode();
+            keys.fieldNames().forEachRemaining(id->out.putObject(id).put("statement","готово"));
+            return reply(json.createObjectNode().set("parts",out).toString());
+        });
+        var first=run(engine,"implementation-plan","same");
+        var resume=new DocumentAssembly(json,store,(a,b)->{throw new AssertionError("unnecessary inference");});
+        var result=run(resume,"implementation-plan","same");
+        check(result.resumed()==14&&first.content().equals(result.content()));
+    }
+    @Test void assemblyOmitsOnlyFilesWithKnownUnrelatedOwners(){
+        var data=source();
+        var dep=(ObjectNode)data.at("/acceptedDependencies/0");
+        ((ObjectNode)dep.at("/nodes/1")).put("file","other");
+        dep.putObject("files").put("other","x".repeat(12000)).put("global","unknown");
+        var packet=new TeamObjectMemory(data).slice(data,skeleton("code",1),Set.of("OBJ_0"));
+        check(!packet.at("/documents/0/files").has("other"));
+        check(packet.at("/documents/0/files/global").asText().equals("unknown"));
+    }
+    @Test void extraAndDuplicateValuesDoNotAdvanceCheckpoint(){
+        for(String bad:List.of("{\"OBJ_0\":\"yes\",\"OTHER\":\"wrong\"}","{\"OBJ_0\":\"one\",\"OBJ_0\":\"two\"}","{\"OBJ_0\":{\"statement\":\"X\",\"extra\":true}}")){
+            var store=new Store();
+            var engine=new DocumentAssembly(json,store,(body,op)->reply(op.equals("agent.execute")?skeleton("code",1).toString():bad));
+            try{run(engine,"code","same");throw new AssertionError();}catch(ApiError expected){
+                check(expected.code().startsWith("bpmn-assembly-part-"));
+                check(BpmnReviewFeedback.parse(json,store.raw).path("filled").asInt()==0);
+            }
+        }
+    }
+    @Test void graphRemovesExactDuplicateInputBeforeProjection(){
+        var data=source().put("artifactType","code");
+        var plan=data.withArray("acceptedDependencies").addObject().put("stepId","implementation-plan");
+        var tasks=plan.putArray("nodes");
+        for(String stage:List.of("code","deployment")){
+            var task=tasks.addObject().put("id","TASK_"+stage.toUpperCase(Locale.ROOT)).put("kind","TASK")
+                .put("artifactType",stage).put("statement",stage.repeat(130));
+            task.putArray("links").add("REQ_A");
+        }
+        data.putObject("workOrder").put("inputs",plan.toString());
+        var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy","GRAPH"));
+        var ctx=new SharedStoryContext(policy,"v1",Map.of("stage","code"));
+        var body=request();
+        ((ObjectNode)body.at("/messages/1")).put("content",data.toString());
+        ContextManager.prepare(ctx,body,data,"developer",false);
+        check(!data.at("/workOrder").has("inputs"));
+        check(data.at("/workOrder/inputsFromDependency").asText().equals("implementation-plan"));
+        check(!body.toString().contains("deployment".repeat(130)));
+        check(body.toString().contains("code".repeat(130)));
     }
 }

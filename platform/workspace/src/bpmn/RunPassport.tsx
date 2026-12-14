@@ -1,4 +1,5 @@
-import {budgetPause} from "./story-context";
+import {RunPractice} from "./RunPractice";
+import {configurationOpen,rejectedDraft,budgetPause} from "./story-context";
 import {useState} from "react";
 import type {AuthoringConnection} from "./authoring-api";
 import * as R from "./runtime-api";
@@ -36,13 +37,24 @@ function Documents({connection,id,pin}:{connection:AuthoringConnection;id:string
   {items?.map((row,i)=><p key={i}><b>{row.documentId}</b> · редакция {row.revision}<small>Согласование · {row.approvalRef}</small></p>)}
  </details>;
 }
-export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:R.Detail;connection:AuthoringConnection;busy:boolean;editable:boolean;onUpdated:(d:R.Detail)=>void}){
+export function RunPassport({detail,connection,busy,editable,canManage=false,onUpdated}:{canManage?:boolean;detail:R.Detail;connection:AuthoringConnection;busy:boolean;editable:boolean;onUpdated:(d:R.Detail)=>void}){
  const [config,set]=useState<Record<string,unknown>>({...defaults,contextMode:"COMPACT",strategy:"SHADOW"});
  const [pending,wait]=useState(false),[error,fail]=useState(""),[show,toggle]=useState(false);
  const p=detail.passport,snapshot=detail.project?.snapshot,s=snapshot?.settings,practice=s?.practice;
  if(!p&&!snapshot)return null;
  const pendingSteps=detail.work.filter(w=>!["COMPLETE","CANCELLED"].includes(w.state));
- const configurable=p&&["READY","ENABLED"].includes(p.availability)&&pendingSteps.length>0&&pendingSteps.every(w=>budgetPause(w)||w.kind==="HUMAN"&&w.state==="PENDING");
+ const configurable=!!p&&configurationOpen(p.availability,pendingSteps);
+ const version=detail.practiceVersion??0,latest=detail.latestPracticeVersion??0;
+ const partial=Object.values(detail.agentStatus??{}).some(s=>!!s.total);
+ const legacy=p?.policy.contextMode==="LEGACY";
+ const updating=show&&editable&&configurable;
+ async function applyVersion(){
+  if(!p||pending||busy||!canManage||!configurable||partial||version>=latest)return;
+  wait(true);fail("");
+  try{onUpdated(await R.pinPractice(connection,detail.instance.id,p.checkpoint,version,latest));}
+  catch{fail("Версия не применена. Обновите запуск и проверьте состояние задания.");}
+  finally{wait(false);}
+ }
  const completed=detail.work.filter(w=>w.state==="COMPLETE").length;
  const cycle=reviewCycle(detail.work,detail.route?.steps??[]);
  const policies=collaboration(detail.route?.steps??[]);
@@ -69,15 +81,35 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
    <div><small>Общая память</small><b>{p?p.policy.strategy==="GRAPH"?"По связям":p.policy.strategy==="SHADOW"?"Сравнение":modes[p.policy.contextMode]:"нет данных"}</b></div>
   </div>
   {p&&<>
-   <p role="status">{availability[p.availability]}</p>
+   <h3 id="run-memory">Настройки общей памяти</h3>
+   <p role="status">{availability[p.availability]}{" "}
+    {p.activation?"Изменены для этого запуска.":Object.keys(s?.memory??{}).length?"Заданы в паспорте проекта.":"Источник настроек — опубликованный процесс."}</p>
    {p.activation&&<small>Настроил {p.activation.actor} · {new Date(p.activation.createdAt).toLocaleString("ru-RU")}</small>}
-   {configurable&&(editable?<button type="button" disabled={busy||pending} aria-expanded={show} onClick={()=>{if(!show&&p.availability==="ENABLED")set({...defaults,...p.policy});toggle(!show);}}>{show?"Скрыть настройки":p.availability==="ENABLED"?"Изменить настройки памяти":"Включить общую память"}</button>:<small>Настройку выполняет оператор процесса.</small>)}
-   {show&&configurable&&<fieldset disabled={busy||pending}>
-    <StorySettings settings={config} onChange={set} live/>
-    {pendingSteps.some(budgetPause)&&<p className="notice">После сохранения достаточного лимита автоматическое выполнение возобновится.</p>}
-    <p>Сохранится выполненных заданий — {completed}. Текущее задание и согласования останутся на месте. Повторных вызовов модели при включении нет. Настройки применятся со следующей операции.</p>
-    <button type="button" className="primary" onClick={()=>void activate()}>{pending?"Сохраняем…":"Сохранить настройки"}</button>
+   {!editable?<p className="notice">Доступен просмотр. Настройки меняет оператор процесса.</p>:
+    !configurable?<p className="notice">Доступен просмотр. Изменения разрешены при ожидании человека, остановке по бюджету или подтверждённом отклонении ответа агента.</p>:
+    <button type="button" disabled={busy||pending} aria-expanded={updating} onClick={()=>{
+      if(!show)set(legacy?{...defaults,contextMode:"COMPACT",strategy:"GRAPH"}:{...defaults,...p.policy});
+      toggle(!show);fail("");
+    }}>{updating?"Отменить правки":legacy?"Включить общую память":"Изменить настройки памяти"}</button>}
+   {pendingSteps.some(rejectedDraft)&&<p className="notice">Ответ отклонён. Изменение настроек не расходует попытку. Для продолжения отдельно подтвердите повтор на вкладке «Сейчас».</p>}
+   {(!legacy||updating)&&<fieldset disabled={!updating||busy||pending} className="memory-controls">
+    <StorySettings settings={updating?config:p.policy} onChange={set} live/>
+    {updating&&<>
+     {pendingSteps.some(budgetPause)&&<p className="notice">После сохранения достаточного лимита автоматическое выполнение возобновится.</p>}
+     {partial&&<p className="notice">Часть документа уже собрана. При изменении исходного контекста потребуется новая сборка.</p>}
+     <p>Выполненные задания ({completed}) и согласования сохранятся.</p>
+     <button type="button" className="primary" onClick={()=>void activate()}>{pending?"Сохраняем…":"Сохранить настройки"}</button>
+    </>}
    </fieldset>}
+   <h3>Версия настроек цифровых двойников</h3>
+   <p>В запуске · {version||"стандарт"} · В команде · {latest||"стандарт"}. Редактирование доступно в разделе «Цифровые двойники».</p>
+   {version>0&&<details><summary>Настройки этого запуска</summary><RunPractice key={version} version={version} connection={connection}/></details>}
+   {latest>version&&<details><summary>Посмотреть версию {latest} и применить к запуску</summary>
+     <RunPractice key={latest} version={latest} connection={connection}/>
+     <p>Новые настройки применятся со следующего задания. Выполненные этапы и решения сохранятся.</p>
+     {partial?<p>Завершите сборку начатого документа перед сменой версии команды.</p>:canManage&&configurable?
+      <button type="button" disabled={pending||busy||show} onClick={()=>void applyVersion()}>Применить версию {latest} к этому запуску</button>:<p>Нужны права оператора и остановка в точке изменения настроек.</p>}
+   </details>}
    {error&&<p role="alert">{error}</p>}
    <details><summary>Паспорта ролей и модели · {Object.keys(p.contracts).length}</summary>
     <p>{detail.instance.state==="ACTIVE"?"Новые задания используют текущий каталог. Завершённые задания сохраняют свои версии.":"Версия в каталоге показана для сравнения. История запуска сохранена."}</p>
@@ -99,7 +131,7 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
      </article>;
     })}
    </details>
-   <details><summary>Навыки · {practice?"отдельный каталог":"базовый набор"}</summary>
+   <details><summary>Навыки при запуске · {practice?"отдельный каталог":"базовый набор"}</summary>
     {!practice&&<p>На старте список навыков не фиксировался. Для новых заданий используется базовый набор.</p>}
     {practice&&Object.entries(practice.skills).map(([key,value])=><p key={key}><b>{artifactNames[key]??key} · v{value.version}</b> · {value.role==="*"?"Команда":roles[value.role]}<small>{value.instruction}</small></p>)}
    </details>

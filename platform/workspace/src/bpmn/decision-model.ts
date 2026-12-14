@@ -107,6 +107,21 @@ export function failureMessage(code:string){
  if(Object.hasOwn(collectiveErrors,code))return collectiveErrors[code];
  if(code.startsWith("bpmn-agent-patch-"))return patchErrors[code.slice("bpmn-agent-patch-".length)]??"Правки не прошли проверку.";
  if(code==="bpmn-agent-protected-human-content")return "Двойник попытался изменить защищённую правку человека.";
+ if(code.startsWith("bpmn-assembly-")&&code!=="bpmn-assembly-invalid"){
+  const reason:Record<string,string>={
+   "structure":"В структуре документа неверны тип, состав разделов или связи пунктов.",
+   "structure-json":"Первый ответ не удалось разобрать как один JSON-объект.",
+   "checkpoint-json":"Не удалось прочитать сохранённую часть. Требуется проверка оператора.",
+   "placeholder":"Вместо текста пункта или файла ожидается задание $part длиной от 1 до 300 символов.",
+   "node-id":"Обнаружены повторяющиеся или недопустимые идентификаторы пунктов.",
+   "part-json":"Ответ на запрос части не удалось разобрать как один JSON-объект.",
+   "part-keys":"В ответе на запрос части пропущены, повторены или добавлены пункты.",
+   "part-text":"Вместо текста пункта получено пустое значение или объект.",
+   "part-length":"Превышен размер пункта (1 500 символов) или файла (12 000 символов).",
+   "part-count":"Исчерпан лимит запросов на сборку документа."
+  };
+  return reason[code.slice("bpmn-assembly-".length)]??"Сборка остановлена до проверки.";
+ }
  if(code==="bpmn-assembly-invalid")return "Состав или формат частей не совпал с заданием. Неполная редакция не отправлена на проверку.";
  if(code==="bpmn-agent-assembled-artifact-limit")return "После применения правок документ превысил лимит сборки. Предыдущая редакция сохранена.";
  if(code.endsWith("invalid-codex-answer"))return "Адаптер отклонил ответ. В старой версии возможны превышение размера, пустой ответ, неверная кодировка или защита от секретов.";

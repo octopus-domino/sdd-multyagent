@@ -13,7 +13,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class ProjectRegistry {
     public record Settings(String name,String service,String query,UUID publicationId,
                            KaneoTaskExecutor.Config kaneo,BpmnGitHubExecutor.Config github,
-                           Map<String,ModelPin> models,Map<String,String> focus,PracticeCatalog.Project practice) {
+                           Map<String,ModelPin> models,Map<String,String> focus,PracticeCatalog.Project practice,Map<String,String> memory) {
+        public Settings(String name,String service,String query,UUID publicationId,KaneoTaskExecutor.Config kaneo,
+                        BpmnGitHubExecutor.Config github,Map<String,ModelPin> models,Map<String,String> focus,PracticeCatalog.Project practice){
+            this(name,service,query,publicationId,kaneo,github,models,focus,practice,Map.of());
+        }
         public Settings(String name,String service,String query,UUID publicationId,KaneoTaskExecutor.Config kaneo,
                         BpmnGitHubExecutor.Config github,Map<String,ModelPin> models,Map<String,String> focus){
             this(name,service,query,publicationId,kaneo,github,models,focus,null);
@@ -21,10 +25,11 @@ public final class ProjectRegistry {
         Settings effective(){
             var active=practice!=null?PracticeCatalog.current(practice):
                 "calculator".equals(service)?PracticeCatalog.calculator():PracticeCatalog.bind(name,"По паспорту проекта",List.of());
-            return new Settings(name,service,query,publicationId,kaneo,github,models,focus,active);
+            return new Settings(name,service,query,publicationId,kaneo,github,models,focus,active,memory);
         }
         public Settings {
             models=Map.copyOf(models);
+            memory=memory==null?Map.of():Map.copyOf(memory);
             focus=Map.copyOf(focus);
         }
     }
@@ -67,7 +72,7 @@ public final class ProjectRegistry {
     }
     Settings prepare(String team,UUID publication,JsonNode body){
         Input.only((com.fasterxml.jackson.databind.node.ObjectNode)body,"name","service","query","projectId","openStatus","reworkStatus","doneStatus",
-            "assignees","repository","branch","reviewers","profiles","focus","purpose","technology","extras","checks");
+            "assignees","repository","branch","reviewers","profiles","focus","purpose","technology","extras","checks","memory");
         Input.rejectKeyMaterial(body.toString());
         String name=Input.text(body,"name",120).strip(),service=Input.text(body,"service",63);
         String query=Input.text(body,"query",500).strip(),project=Input.id(body,"projectId");
@@ -95,7 +100,9 @@ public final class ProjectRegistry {
                 Input.id(body,"doneStatus"),people);
             var reviewers=new TreeSet<>(Arrays.asList(Input.text(body,"reviewers",410).strip().split("[,\\s]+")));
             var git=product.resolveRepository(repo,branch,reviewers);
-            var settings=new Settings(name,service,query,publication,board,git,selected,focus,practice);
+            Map<String,String> memory=body.has("memory")?strings(body.path("memory"),600):Map.of();
+            if(!memory.isEmpty())RunPassport.validate(memory);
+            var settings=new Settings(name,service,query,publication,board,git,selected,focus,practice,memory);
             product.forProject(settings).verifyTarget();
             return settings;
         }catch(IllegalArgumentException ex){throw invalid();}

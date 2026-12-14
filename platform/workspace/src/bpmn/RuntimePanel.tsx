@@ -147,7 +147,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   </details>
  </div>
  <div hidden={section!=="passport"}>
- <RunPassport key={active.instance.id+(active.passport?.checkpoint??"")} detail={active} connection={connection} editable={edit} busy={busy||consultBusy} onUpdated={row=>setActive(old=>old?.instance.id===row.instance.id?row:old)}/>
+ <RunPassport canManage={edit&&identity?.permissions.includes("projects:manage")} key={active.instance.id+(active.passport?.checkpoint??"")} detail={active} connection={connection} editable={edit} busy={busy||consultBusy} onUpdated={row=>setActive(old=>old?.instance.id===row.instance.id?row:old)}/>
  {active.project&&identity?.permissions.includes("projects:manage")&&<details className="panel"><summary>Подключения и интеграции · версия этого запуска</summary><IntegrationChecks c={connection} target={{runId:active.instance.id}} settings={active.project.snapshot.settings}/></details>}
  </div>
  {section==="usage"&&active.passport&&<section className="panel run-passport">
@@ -156,7 +156,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  </section>}
  {section==="decisions"&&<DecisionHistory detail={active}/>}
  {section==="memory"&&active.passport&&<section className="panel run-passport">
-  <div className="panel-heading"><h3>Общая память запуска</h3><button onClick={()=>go("passport")}>Настроить в паспорте</button></div>
+  <div className="panel-heading"><h3>Общая память запуска</h3><button onClick={()=>{go("passport");requestAnimationFrame(()=>document.getElementById("run-memory")?.scrollIntoView({block:"start"}));}}>Настройки памяти</button></div>
   {active.passport.policy.contextMode==="LEGACY"?<p>Общая память выключена.</p>:<StoryContextPanel detail={active}/>}
  </section>}
  {section==="tech"&&<section className="panel run-debug">
@@ -238,7 +238,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      {budgetPause(w)&&<div className="notice" role="status">
       <strong>{w.failureCode==="missing-token-usage"?"Нет полных показаний шлюза":w.failureCode==="stage-token-limit"?"Достигнут лимит токенов этапа":"Достигнут лимит токенов запуска"}</strong>
       <p>Автоматический вызов приостановлен. Оператор может увеличить или отключить лимит. При неполных показаниях снимите соответствующий лимит.</p>
-      <button onClick={()=>go("passport")}>Открыть настройки в паспорте</button></div>}
+      <button onClick={()=>{go("passport");requestAnimationFrame(()=>document.getElementById("run-memory")?.scrollIntoView({block:"start"}));}}>Открыть настройки в паспорте</button></div>}
      {!!status?.total&&<div className="notice" role="status"><strong>Сборка документа · сохранено {status.filled} из {status.total}</strong>
       <p>При тех же исходных данных работа продолжится с недостающих частей. На проверку поступит только целый документ.</p></div>}
      {status&&labels[status.status]&&<p>{labels[status.status]}</p>}

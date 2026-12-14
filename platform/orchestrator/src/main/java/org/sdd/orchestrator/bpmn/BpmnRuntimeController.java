@@ -42,6 +42,25 @@ public class BpmnRuntimeController {
         }
         return runtime.integration(identity,teamId,kind,project,version,run,credential,expected);
     }
+    @GetMapping("/practice")
+    public Map<String,Object> practice(@PathVariable String teamId,@RequestParam(defaultValue="-1") int version,HttpServletRequest request){
+        return runtime.practiceView(actor(request,teamId,false),teamId,version);
+    }
+    @PostMapping("/practice")
+    public TeamPractice.Revision savePractice(@PathVariable String teamId,HttpServletRequest request){
+        var identity=actor(request,teamId,true);
+        var body=Input.read(request,mapper);
+        Input.only(body,"expected","document");
+        return runtime.savePractice(identity,teamId,Input.integer(body,"expected",-1,0,Integer.MAX_VALUE),body.path("document"));
+    }
+    @PostMapping("/instances/{id}/practice")
+    public BpmnProcessRuntime.Detail updatePractice(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var identity=actor(request,teamId,true);
+        var body=Input.read(request,mapper);
+        Input.only(body,"previous","version","checkpoint");
+        return runtime.updatePractice(identity,teamId,id,Input.integer(body,"previous",-1,0,Integer.MAX_VALUE),
+            Input.integer(body,"version",-1,1,Integer.MAX_VALUE),Input.text(body,"checkpoint",64));
+    }
     @GetMapping("/passports")
     public Map<String,Object> catalog(@PathVariable String teamId,HttpServletRequest request){
         return runtime.catalog(actor(request,teamId,true),teamId);

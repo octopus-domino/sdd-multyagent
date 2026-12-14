@@ -5,7 +5,11 @@ import "./story-context.css";
 
 export const artifactStates:Record<string,string>={DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Завершено в Kaneo",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"};
 
-export function StorySettings({settings,onChange,live=false}:{live?:boolean;settings:Record<string,unknown>;onChange:(next:Record<string,unknown>)=>void}){
+export function StorySettings({settings,onChange,live=false,project=false}:{project?:boolean;live?:boolean;settings:Record<string,unknown>;onChange:(next:Record<string,unknown>)=>void}){
+ const choices=(key:string,values:number[])=>{
+   const current=Number(settings[key]);
+   return Number.isInteger(current)&&current>0&&!values.includes(current)?[current,...values]:values;
+ };
  const mode=String(settings.contextMode??"LEGACY");
  const stages=new Set(String(settings.fullStages??"").split(",").filter(Boolean));
  const change=(key:string,value:string)=>onChange(changePolicy(settings,key,value));
@@ -27,14 +31,14 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
      <select value={String(settings[key]??"")} onChange={e=>{
        const next={...settings};if(e.target.value)next[key]=e.target.value;else delete next[key];onChange(next);
      }}><option value="">Без ограничения</option>
-     {[50000,100000,250000,500000,1000000,2000000,5000000,10000000].map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}</select></label>)}
+     {choices(key,[50000,100000,250000,500000,1000000,2000000,5000000,10000000]).map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}</select></label>)}
    <small>Вход с кешем плюс выход по показаниям шлюза, включая предыдущие вызовы запуска. После достижения лимита или при неполных показаниях следующий вызов ждёт оператора. Последний ответ может превысить лимит.</small>
    <label>Повторное использование заключений<select value={String(settings.reuse??"true")} onChange={e=>change("reuse",e.target.value)}>
     <option value="true">При совпадении условий</option><option value="false">Только обязательное сохранение решений человека</option>
    </select></label>
    <label>Порог предупреждения, входных токенов<select value={String(settings.tokenBudget??"")} onChange={e=>{
     const next={...settings};if(e.target.value)next.tokenBudget=e.target.value;else delete next.tokenBudget;onChange(next);
-   }}><option value="">Только лимит байтов</option>{[8000,16000,32000,64000].map(v=><option key={v}>{v}</option>)}</select></label>
+   }}><option value="">Только лимит байтов</option>{choices("tokenBudget",[8000,16000,32000,64000]).map(v=><option key={v}>{v}</option>)}</select></label>
    <small>Ориентировочно 3 байта на токен. При превышении появится предупреждение. Жёсткий лимит задаётся в байтах.</small>
    {mode==="COMPACT"&&<details><summary>Всегда полный контекст · {stages.size} из {Object.keys(artifactNames).length}</summary>
     {Object.entries(artifactNames).map(([id,title])=><label key={id} className="story-stage">
@@ -46,11 +50,11 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
     </label>)}
    </details>}
    <label>Лимит запроса, байт UTF-8<select value={String(settings.inputBytes??defaults.inputBytes)} onChange={e=>change("inputBytes",e.target.value)}>
-    {[32000,64000,120000,180000,240000].map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}
+    {choices("inputBytes",[32000,64000,120000,180000,240000]).map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}
    </select></label>
    <small>При превышении лимита вызов остановится. Обязательные данные сохранятся.</small>
    <label>Ответ на ревью или консультацию, токенов<select value={String(settings.reviewTokens??defaults.reviewTokens)} onChange={e=>change("reviewTokens",e.target.value)}>
-    {[512,1024,2048,4096,8192].map(n=><option key={n}>{n}</option>)}
+    {choices("reviewTokens",[512,1024,2048,4096,8192]).map(n=><option key={n}>{n}</option>)}
    </select></label>
    <label>Адресное ревью<select value={String(settings.targetedReview??defaults.targetedReview)} onChange={e=>change("targetedReview",e.target.value)}>
     <option value="true">По связям и замечаниям</option><option value="false">Все правки команды</option>
@@ -59,7 +63,7 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
    <label>Подтверждение исправлений<select value={String(settings.verifyChanges??defaults.verifyChanges)} onChange={e=>change("verifyChanges",e.target.value)}>
     <option value="true">Требовать от автора замечания</option><option value="false">Обычное повторное ревью</option>
    </select></label>
-   <small>Обязательные роли и согласования остаются. {live?"Настройки применятся со следующего вызова в этом запуске.":"Настройки действуют с новой публикации."}</small>
+   <small>Обязательные роли и согласования остаются. {live?"Настройки применятся со следующего вызова в этом запуске.":project?"Настройки действуют с нового запуска проекта.":"Настройки действуют с новой публикации."}</small>
   </>}
  </fieldset>;
 }

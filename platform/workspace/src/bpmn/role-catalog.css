@@ -18,3 +18,12 @@
  .passport-reader .role-picker{display:grid;gap:6px;min-width:0}
  .passport-reader select{width:100%;min-width:0}
 }
+.practice-editor{margin-top:16px}
+.practice-editor fieldset{border:0;padding:0;min-width:0}
+.practice-editor label{display:grid;gap:6px;margin:12px 0}
+.practice-editor label.inline,.practice-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.practice-editor textarea,.practice-editor select,.practice-editor input:not([type=checkbox]){width:100%;min-width:0;box-sizing:border-box;font:inherit;line-height:1.55;border:1px solid #becfd9;border-radius:6px;padding:9px}
+.practice-editor details,.practice-skill{border-top:1px solid #d5e0e9;padding:12px 0}
+.practice-editor summary{cursor:pointer;color:#125665}
+.practice-editor h3,.practice-actions{margin-top:20px}
+.practice-editor fieldset:disabled :is(input,textarea,select){opacity:1;color:#374958}

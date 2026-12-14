@@ -258,7 +258,7 @@ class ReceiptTest(unittest.TestCase):
             admin.execute("CREATE SCHEMA orchestration")
             admin.execute("GRANT USAGE ON SCHEMA orchestration TO orchestration_app")
             for filename in ("005-bpmn-authoring.sql", "006-bpmn-runtime.sql", "008-bpmn-work-dispatch.sql", "009-bpmn-artifact-journal.sql",
-                             "013-bpmn-run-memory.sql", "014-bpmn-context.sql", "015-bpmn-assembly.sql"):
+                             "013-bpmn-run-memory.sql", "014-bpmn-context.sql", "015-bpmn-assembly.sql", "016-bpmn-team-practice.sql"):
                 script = (ROOT / "database/orchestrator" / filename).read_text()
                 admin.execute(script.replace(':"app_role"', "orchestration_app"))
             admin.execute("SET ROLE orchestration_app")
@@ -304,16 +304,23 @@ class ReceiptTest(unittest.TestCase):
                 admin.execute("""UPDATE orchestration.bpmn_work_order SET next_attempt_at=now(),failure_code=NULL
                     WHERE state='PENDING' AND task_id='budget' AND failure_code='stage-token-limit'""")
                 self.assertEqual([("budget",0)],admin.execute(ready).fetchall())
+            admin.execute("""INSERT INTO orchestration.bpmn_team_practice(scope,team_id,version,actor,document)
+                VALUES ('demo','alpha',1,'operator','{}')""")
+            admin.execute("""INSERT INTO orchestration.bpmn_practice_binding(scope,team_id,instance_id,version,actor)
+                VALUES ('demo','alpha',%s,1,'operator')""",(run,))
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                admin.execute("UPDATE orchestration.bpmn_team_practice SET document='{}'")
             progress="SELECT assembly->>'filled',result_data FROM orchestration.bpmn_work_order WHERE task_id='budget'"
             self.assertEqual([("2",None)],admin.execute(progress).fetchall())
             self.assertEqual([("I","R")],admin.execute("SELECT object_id,target_id FROM orchestration.bpmn_object_relation").fetchall())
-            views=["bpmn_context_policy","bpmn_object_revision","bpmn_object_relation","bpmn_context_event","bpmn_validation_retry"]
+            views=["bpmn_context_policy","bpmn_object_revision","bpmn_object_relation","bpmn_context_event","bpmn_validation_retry","bpmn_practice_binding"]
             for name in views:
                 self.assertEqual([(run,)],admin.execute("SELECT instance_id FROM orchestration."+name).fetchall())
             query = "SELECT instance_id FROM orchestration.bpmn_run_memory"
             self.assertEqual([(run,)], admin.execute(query).fetchall())
             admin.execute("SET sdd.team='beta'")
             self.assertEqual([],admin.execute(progress).fetchall())
+            self.assertEqual([],admin.execute("SELECT version FROM orchestration.bpmn_team_practice").fetchall())
             self.assertEqual([], admin.execute(query).fetchall())
             for name in views:
                 self.assertEqual([],admin.execute("SELECT instance_id FROM orchestration."+name).fetchall())
