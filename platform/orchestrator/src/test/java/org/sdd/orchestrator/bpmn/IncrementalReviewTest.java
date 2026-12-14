@@ -13,8 +13,8 @@ class IncrementalReviewTest{
     final ObjectMapper json=new ObjectMapper();
     final BpmnProductEvidence evidence=new BpmnProductEvidence(json);
     final String doc="""
-        {"schemaVersion":"1.0","stepId":"implementation-plan","nodes":[{"id":"TASK_TEST","role":"qa","artifactType":"test-plan","kind":"TASK","links":[],"statement":"Manual check"},
-        {"id":"TASK_DEV","role":"developer","artifactType":"code","kind":"TASK","links":[],"statement":"Build"}],"files":{}}
+        {"schemaVersion":"1.0","stepId":"implementation-plan","nodes":[{"id":"TASK_TEST","title":"Проверка","role":"qa","artifactType":"test-plan","kind":"TASK","links":[],"statement":"Manual check"},
+        {"id":"TASK_DEV","title":"Реализация","role":"developer","artifactType":"code","kind":"TASK","links":[],"statement":"Build"}],"files":{}}
         """;
     final Issue item=new Issue("qa-1","review-qa","qa","lead","TASK_TEST","BLOCKER","No focus test","Verify keyboard","FOCUS");
     Work row(String id,String op,String input,Map<String,Object> output,Map<String,Object> extra){

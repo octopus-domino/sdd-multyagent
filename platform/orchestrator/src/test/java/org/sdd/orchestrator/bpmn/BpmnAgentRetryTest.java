@@ -27,7 +27,7 @@ class BpmnAgentRetryTest {
         assertTrue(BpmnAgentRetry.correction(BpmnAgentRetry.record(second,"operator","checked")).contains("9000"));
         assertTrue(BpmnAgentRetry.correction(Map.of()).isEmpty());
         assertFalse(BpmnAgentOutputBudget.oversized("codex-timeout"));
-        assertTrue(BpmnAgentOutputBudget.instruction("implementation-plan").contains("14 TASK"));
+        assertFalse(BpmnAgentOutputBudget.instruction("implementation-plan").contains("14 TASK"));
         assertFalse(BpmnAgentOutputBudget.instruction("code").contains("14 TASK"));
     }
     @Test void auditPreservedOnCompletion(){
@@ -36,5 +36,32 @@ class BpmnAgentRetryTest {
         var result=BpmnAgentRetry.preserve(second,Map.of("artifactType","requirements"));
         assertEquals("requirements",result.get("artifactType"));
         assertEquals(2,((java.util.List<?>)result.get("agentRetryHistory")).size());
+    }
+
+    @Test void ownerRecoveryIsExplicitBoundedAndPreservesThreeAttempts(){
+        var policy=BpmnAgentRetry.Policy.read(Map.of());
+        for(String code:java.util.List.of("bpmn-assembly-placeholder","codex-timeout","bpmn-claim-expired","bpmn-agent-protected-human-content")){
+            var work=new Work("t","a","agent.execute","AGENT","worker","UNKNOWN",Map.of(),"a".repeat(64),
+                Map.of("_sdd",Map.of("agentRetryHistory",java.util.List.of(Map.of("previousAttempt",1,"failureCode","codex-answer-too-long"),Map.of("previousAttempt",2,"failureCode","bpmn-assembly-invalid")))),null,3,code);
+            var view=BpmnAgentRetry.view(work,policy);
+            assertFalse(view.canRetry());
+            if(!"bpmn-assembly-placeholder".equals(code)){
+                assertFalse(view.canRebuild());
+                assertThrows(org.sdd.common.ApiError.class,()->BpmnAgentRetry.rebuild(work,policy,"operator"));
+                continue;
+            }
+            assertTrue(view.canRebuild());
+            var next=BpmnAgentRetry.rebuild(work,policy,"operator");
+            assertFalse(BpmnAgentRetry.splitRetry(next));
+            assertTrue(BpmnAgentRetry.correction(next).isEmpty());
+            assertEquals(3,((java.util.List<?>)BpmnAgentRetry.preserve(next,Map.of()).get("agentRetryHistory")).size());
+            for(int i=4;i<=6;i++){
+                var current=new Work("t","a","agent.execute","AGENT","worker","UNKNOWN",Map.of(),work.inputSha256(),next,null,i,code);
+                assertFalse(BpmnAgentRetry.canRebuild(current,policy));
+                assertEquals(i<6,BpmnAgentRetry.view(current,policy).canRetry());
+                if(i<6)next=BpmnAgentRetry.record(current,"operator","manual",policy);
+            }
+        }
+        assertFalse(BpmnAgentRetry.canRebuild(work("AGENT","agent.execute",3,Map.of()),policy));
     }
 }

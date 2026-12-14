@@ -123,27 +123,44 @@ public final class KaneoTaskExecutor {
     }
     private Map<String,TaskRef> createMany(UUID run,UUID operation,String team,String story,JsonNode plan,boolean reconcile){
         verifyProject(team,story);
-        if(!"implementation-plan".equals(plan.path("stepId").asText())||!plan.path("nodes").isArray()||plan.path("nodes").isEmpty()||plan.path("nodes").size()>30)
-            throw ApiError.invalid("bpmn-decomposition-invalid");
-        record Item(String title,String statement,String role,String type){}
-        Map<String,Item> items=new LinkedHashMap<>();
-        // Complete validation before first side effect.
-        for(var n:plan.path("nodes")){
-            if(!"TASK".equals(n.path("kind").asText()))throw ApiError.invalid("bpmn-decomposition-invalid");
-            String type=Input.text(n,"artifactType",64),role=Input.text(n,"role",32),title=Input.text(n,"title",200),statement=Input.text(n,"statement",1500);
-            assignee(role);Input.rejectKeyMaterial(title);Input.rejectKeyMaterial(statement);
-            if(!BpmnProductOperations.artifactType(type)||Set.of("requirements","implementation-plan").contains(type)||items.putIfAbsent(type,new Item(title,statement,role,type))!=null)
-                throw ApiError.invalid("bpmn-decomposition-task-type");
+        var items=PlanTasks.read(plan);
+        for(var item:items){
+            assignee(item.role());Input.rejectKeyMaterial(item.title());Input.rejectKeyMaterial(item.statement());
         }
-        Set<String> required=new HashSet<>(BpmnProductOperations.artifactTypes());
-        required.removeAll(Set.of("requirements","implementation-plan"));
-        if(!items.keySet().equals(required))throw ApiError.invalid("bpmn-decomposition-incomplete");
-        Map<String,TaskRef> tasks=new LinkedHashMap<>();
-        for(var item:items.values()){
-            UUID sub=UUID.nameUUIDFromBytes((operation+"|"+item.type()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            tasks.put(item.type(),reconcile?readCreated(run,sub,story,item.title(),item.statement(),item.role(),item.type()):createOne(run,sub,story,item.title(),item.statement(),item.role(),item.type()));
+        // Old batches used type as the operation suffix. Retain the suffix for unique types so an
+        // in-flight batch can still be reconciled, but always return a map keyed by the plan ID.
+        var counts=items.stream().collect(java.util.stream.Collectors.groupingBy(PlanTasks.Item::type,java.util.stream.Collectors.counting()));
+        Map<String,TaskRef> tasks=new TreeMap<>();
+        for(var item:items){
+            UUID sub=PlanTasks.operation(operation,counts.get(item.type())==1?item.type():item.id());
+            tasks.put(item.id(),reconcile?readCreated(run,sub,story,item.title(),item.statement(),item.role(),item.type())
+                :createOne(run,sub,story,item.title(),item.statement(),item.role(),item.type()));
         }
-        return Map.copyOf(tasks);
+        return Collections.unmodifiableMap(tasks);
+    }
+
+    void verifyStage(UUID run,PlanTasks.Stage stage){
+        for(String id:stage.cards())verifyTask(run,id,stage.role(),stage.type());
+    }
+
+    String assignStage(UUID run,UUID operation,PlanTasks.Stage stage,String role,boolean reconcile){
+        if(!role.equals(stage.role()))throw ApiError.invalid("bpmn-kaneo-task-binding");
+        for(String id:stage.cards())verifyType(run,id,stage.type());
+        var revisions=new ArrayList<String>();
+        for(String id:stage.cards())
+            revisions.add(reconcile?reconcileAssign(run,id,role):assign(run,id,role));
+        return stage.revision(operation,revisions);
+    }
+
+    String updateStage(UUID run,UUID operation,PlanTasks.Stage stage,String content,String hash,boolean rework,boolean reconcile){
+        verifyStage(run,stage);
+        var revisions=new ArrayList<String>();
+        for(String id:stage.cards()){
+            UUID sub=stage.effect(operation,id);
+            if(rework)revisions.add(reconcile?reconcileRework(run,sub,id,content,hash):rework(run,sub,id,content,hash));
+            else revisions.add(reconcile?reconcilePublish(run,sub,id,content,hash):publish(run,sub,id,content,hash));
+        }
+        return stage.revision(operation,revisions);
     }
     public String assign(UUID run,String id,String role){
         owned(run,id);String user=assignee(role);

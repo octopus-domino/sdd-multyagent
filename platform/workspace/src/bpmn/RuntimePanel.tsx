@@ -171,7 +171,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {active.passport&&<details><summary>Данные паспорта запуска</summary><pre>{JSON.stringify(active.passport,null,2)}</pre></details>}
   <MigrationPanel key={active.instance.id+"|"+active.publication.id} connection={connection} detail={active} editable={edit} onMigrated={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setPubs(old=>[row.publication,...old.filter(x=>x.id!==row.publication.id)]);setNotes({});setEditing({});setError("");}}/>
   <RuntimeRoute detail={{...active,work:uniqueWork(active.work)}} onFocus={focusWork}/>
-   {!!active.artifacts?.length&&<details><summary>Редакции артефактов ({active.artifacts.length})</summary>{active.artifacts.map(a=><div key={a.revision.id} className="runtime-work"><strong>{a.revision.type} · ред. {a.revision.version}</strong><p>{({DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Завершено в Kaneo",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"} as Record<string,string>)[a.status]??a.status}</p><small>{a.revision.author} · {a.revision.sha256.slice(0,12)}</small><details><summary>Решения и закреплённые зависимости</summary><pre>{JSON.stringify(a.controls,null,2)}</pre></details></div>)}</details>}
+   {!!active.artifacts?.length&&<details><summary>Редакции артефактов ({active.artifacts.length})</summary>{active.artifacts.map(a=><div key={a.revision.id} className="runtime-work"><strong>{a.revision.type} · ред. {a.revision.version}</strong><p>{({DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Этап завершён",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"} as Record<string,string>)[a.status]??a.status}</p><small>{a.revision.author} · {a.revision.sha256.slice(0,12)}</small><details><summary>Решения и закреплённые зависимости</summary><pre>{JSON.stringify(a.controls,null,2)}</pre></details></div>)}</details>}
    <details><summary>Технические доказательства</summary><p>Экземпляр Flowable: <code>{active.instance.engineId}</code></p><p>Редакция: <code>{active.publication.sourceSha256}</code></p>{active.work.map(w=><p key={w.taskId}>{opName(w.operation)} · <code>{w.inputSha256}</code></p>)}</details>
   <h3>Данные заданий</h3>
   {[...workGroups.current,...workGroups.history.slice().reverse()].map(w=><details key={w.taskId}>
@@ -222,6 +222,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const planMeta=planRow?.result._sdd as Record<string,unknown>|undefined;
     const status=active.agentStatus?.[w.taskId];
     const limit=status?.maxAttempts??3;
+    const exhausted=status?.status==="RETRY_EXHAUSTED";
     const rejected=w.kind==="AGENT"&&(status?.status==="RESPONSE_REJECTED"||patchRejected(w.failureCode));
     const retryAllowed=status?.canRetry??((w.attempts??0)<limit);
     const labels:Record<string,string>={CORRECTION_PENDING:"Ожидает повтора",RETRY_EXHAUSTED:"Лимит исчерпан",HUMAN_REQUIRED:"Нужно решение человека",RESPONSE_REJECTED:"Ответ отклонён"};
@@ -276,11 +277,17 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {w.state==="CLAIMED"&&edit&&<details><summary>Задание выполняется слишком долго?</summary><button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button></details>}
   {w.failureCode&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
   {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"?<>
-   <p className="notice error">
+   {status?.canRebuild?<div className="notice">
+    Попытки исчерпаны. Принятые документы, задачи Kaneo и история сохранятся. Можно один раз продолжить это задание с обновлёнными правилами сборки.
+    {edit&&active.automaticDispatch?<button type="button" disabled={busy} onClick={()=>{
+     if(window.confirm("Продолжить подготовку текущего документа? Будут использованы токены модели. Завершённые этапы не повторятся."))
+      void action(()=>R.rebuildAgent(connection,active.instance.id,w.taskId,w.inputSha256));
+    }}>Продолжить с обновлёнными правилами</button>:<p>{edit?"Проверьте доступность автоматического выполнения.":"Продолжение доступно оператору."}</p>}
+   </div>:exhausted?<p className="notice">Использовано попыток — {w.attempts} из {limit}. Повтор недоступен. Принятые документы сохранены.</p>:<p className="notice error">
     {legacyContract?"Проверьте завершение прошлого вызова. Можно продолжить эту историю.":rejected?"Ответ отклонён. Новая редакция не сохранена.":"Перед повтором проверьте, что предыдущий вызов завершился."}
     {" "}Задачи Kaneo и остальные шаги не повторяются. Использовано попыток — {w.attempts??0} из {limit}.
     {!retryAllowed?" Повтор недоступен.":!edit?" Повтор доступен оператору.":""}
-   </p>
+   </p>}
    {edit&&active.automaticDispatch&&retryAllowed&&<button disabled={busy} onClick={()=>{
     const attempt="Попытка "+((w.attempts??0)+1)+" из "+limit+". Будут использованы токены модели.";
     const reason=rejected?(window.confirm("Повторить задание по той же редакции? "+attempt)?"Повтор после ошибки проверки ответа":""):

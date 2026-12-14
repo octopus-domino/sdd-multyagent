@@ -55,7 +55,7 @@ export function RunDocuments({detail,connection,editable}:{detail:Detail;connect
  return <section className="panel"><h3>Документы процесса</h3>
  {repo&&/^[\w.-]+\/[\w.-]+$/.test(repo)&&detail.artifacts.some(a=>a.status==="PUBLISHED")&&
   <a target="_blank" rel="noreferrer" href={"https://github.com/"+repo+"/tree/"+branch+"/openspec/changes/calc-"+detail.instance.id}>Открыть изменение OpenSpec в GitHub ↗</a>}
- <p className="muted">После согласования и закрытия задачи в Kaneo результат добавляется в OpenSpec в репозитории проекта.</p>
+ <p className="muted">После согласования этапа результат добавляется в OpenSpec. Связанные работы закрываются в Kaneo. Для кода требуется подтверждённый PR.</p>
  {[...groups].map(([type,views])=>{
   views.sort((a,b)=>b.revision.version-a.revision.version);
   const view=views.find(v=>v.revision.id===selected[type])??views[0],r=view.revision;

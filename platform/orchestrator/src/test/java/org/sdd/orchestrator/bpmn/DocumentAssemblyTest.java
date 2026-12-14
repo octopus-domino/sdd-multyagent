@@ -187,4 +187,34 @@ class DocumentAssemblyTest {
         check(!body.toString().contains("deployment".repeat(130)));
         check(body.toString().contains("code".repeat(130)));
     }
+
+    @Test void missingValueResumesOnlyOutstandingIdsAndKeepsLongLegacyHints(){
+        var store=new Store();
+        var doc=skeleton("implementation-plan",8);
+        ((ObjectNode)doc.at("/nodes/0/statement")).put("$part","я".repeat(301));
+        ((ObjectNode)doc.at("/nodes/1/statement")).put("$part",true);
+        var engine=new DocumentAssembly(json,store,(request,op)->{
+            if("agent.execute".equals(op))return reply(doc.toString());
+            var targets=BpmnReviewFeedback.parse(json,request.at("/messages/1/content").asText()).path("targets");
+            if(targets.size()==1){
+                check(targets.has("OBJ_7"));
+                throw new RunPassport.BudgetPause("stage-token-limit");
+            }
+            check(targets.size()==8&&targets.path("OBJ_0").asText().length()==301);
+            var out=json.createObjectNode();
+            for(int i=0;i<7;i++)out.put("OBJ_"+i,"ready "+i);
+            return reply(out.toString());
+        });
+        try{run(engine,"implementation-plan","same");throw new AssertionError();}
+        catch(RunPassport.BudgetPause expected){check(BpmnReviewFeedback.parse(json,store.raw).path("filled").asInt()==7);}
+        var resume=new DocumentAssembly(json,store,(request,op)->{
+            check("artifact.part".equals(op));
+            var targets=BpmnReviewFeedback.parse(json,request.at("/messages/1/content").asText()).path("targets");
+            check(targets.size()==1&&targets.has("OBJ_7"));
+            return reply(json.createObjectNode().put("OBJ_7","ready 7").toString());
+        });
+        var result=run(resume,"implementation-plan","same");
+        check(result.resumed()==7&&result.parts()==8);
+        for(int i=0;i<8;i++)check(BpmnReviewFeedback.parse(json,result.content()).at("/nodes/"+i+"/statement").asText().equals("ready "+i));
+    }
 }

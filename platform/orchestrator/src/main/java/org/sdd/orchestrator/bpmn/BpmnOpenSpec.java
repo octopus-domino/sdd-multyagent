@@ -14,7 +14,6 @@ import org.sdd.orchestrator.bpmn.BpmnProductEvidence.Accepted;
  */
 public final class BpmnOpenSpec {
     public static final List<String> DESIGN=List.of("requirements","implementation-plan","architecture","architecture-model","api","test-plan","contract-tests");
-    private static final Set<String> TASK_TYPES=Set.of("architecture","architecture-model","api","test-plan","contract-tests","code","automated-tests","quality-review","developer-review","architecture-review","pr-review","deployment","runbook","release-review");
     private final ObjectMapper mapper;
     private final String service;
     public BpmnOpenSpec(ObjectMapper mapper){this(mapper,"calculator");}
@@ -157,15 +156,16 @@ public final class BpmnOpenSpec {
         if(docs.keySet().stream().anyMatch(t->DESIGN.contains(t)&&!Set.of("requirements","implementation-plan").contains(t)))paths.put(root+"design.md",design.toString());
         if(!docs.containsKey("implementation-plan"))return;
         StringBuilder tasks=new StringBuilder(live?"# Tasks\n\nОтмечены согласованные и завершённые этапы.\n\n## 1. Работы по декомпозиции\n\n":"# Tasks\n\nСнимок на начало разработки. Галочки обозначают только уже принятые артефакты на этом рубеже; текущий прогресс ведётся BPMN/Kaneo.\n\n## 1. Работы по декомпозиции\n\n");
-        Set<String> taskTypes=new HashSet<>();int i=0;
+        Set<String> taskIds=new HashSet<>();int i=0;
         for(JsonNode task:docs.get("implementation-plan").path("nodes")){
-            if(!"TASK".equals(task.path("kind").asText()))continue;
+            if(!"TASK".equals(task.path("kind").asText()))throw invalid();
             String type=task.path("artifactType").asText("");
-            if(!TASK_TYPES.contains(type)||!taskTypes.add(type))throw invalid();
+            if(!BpmnProductOperations.artifactType(type)||Set.of("requirements","implementation-plan").contains(type)
+                ||!taskIds.add(id(task)))throw invalid();
             tasks.append("- [").append(docs.containsKey(type)?"x":" ").append("] 1.").append(++i).append(" ")
                 .append(id(task)).append(" — ").append(text(task.path("title").asText())).append(" (").append(type).append(")\n");
         }
-        if(!taskTypes.equals(TASK_TYPES))throw invalid();
+        if(taskIds.isEmpty())throw invalid();
         if(!live)tasks.append("\n## 2. Независимые доказательства\n\n- [ ] 2.1 Тестирование точного коммита в Sandbox\n- [ ] 2.2 Решение по PR\n- [ ] 2.3 Подготовка выпуска подтверждена процессом\n");
         paths.put(root+"tasks.md",tasks.toString());
     }

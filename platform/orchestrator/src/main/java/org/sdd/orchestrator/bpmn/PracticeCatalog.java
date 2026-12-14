@@ -47,7 +47,7 @@ public final class PracticeCatalog {
                     out.append("\n").append(RoleRegistry.passports().get(key).contract());
                     continue;
                 }
-                Skill skill=skills.get(key);
+                Skill skill=effectiveSkill(key,skills.get(key));
                 out.append("\n").append(key).append(" v").append(skill.version()).append(" — ").append(skill.instruction());
             }
             return out.toString();
@@ -69,7 +69,7 @@ public final class PracticeCatalog {
         String common="\nСохрани требования к UI и принятую этапность. Не выноси повторно решённый вопрос без нового противоречия и ссылки на него. "
             +"Стенд принимает HTML, CSS, JS в src/main/resources/static/ и проверяет UI в Chromium. Макет и API не доказывают готовность UI.";
         return common+switch(type){
-            case "implementation-plan" -> " Выдели работу фронтенд-разработчика, зависимости от API и проверку в браузере на согласованном этапе. Исполнитель фронтенда в TASK — developer.";
+            case "implementation-plan" -> " Учти работу фронтенд-разработчика, зависимости от API и проверку в браузере. Для реализации интерфейса используй developer и code.";
             case "requirements" -> " Бери объём из истории и решений человека. Опиши ввод, результат и ошибки. Профиль сам по себе не задаёт объём.";
             case "architecture","architecture-model","api" -> " Проверь границу клиента и сервера, состояния экрана и обработку ошибок API.";
             case "test-plan","automated-tests","quality-review" -> " Свяжи критерии с проверками в браузере. Отмечай непроверенные сценарии отдельно от дефектов.";
@@ -95,10 +95,19 @@ public final class PracticeCatalog {
         });
         return Map.copyOf(result);
     }
+    // Only the exact retired built-in instruction is superseded. Preserve signed snapshots and team guidance.
+    static Skill effectiveSkill(String key,Skill saved){
+        if("implementation-plan".equals(key)&&"lead".equals(saved.role())&&"1.0".equals(saved.version())
+            &&"e6b7393f8a0dcf16708b2ad8ccadbfd82e7b1baddef9ac479fa1bb00c739a102".equals(org.sdd.orchestrator.Workflow.hash(saved.instruction())))
+            return SKILLS.get(key);
+        return saved;
+    }
     static Project current(Project saved){
         var roles=new TreeMap<>(ROLES);
         if(!saved.extras().contains("frontend"))roles.remove("frontend");
-        return new Project(saved.purpose(),saved.technology(),saved.extras(),roles,saved.skills());
+        var skills=new TreeMap<>(saved.skills());
+        skills.replaceAll(PracticeCatalog::effectiveSkill);
+        return new Project(saved.purpose(),saved.technology(),saved.extras(),roles,skills);
     }
     static Project bind(String purpose,String technology,List<String> extras){
         if(new HashSet<>(extras).size()!=extras.size()||extras.stream().anyMatch(k->!SKILLS.containsKey(k)||!SKILLS.get(k).optional()))

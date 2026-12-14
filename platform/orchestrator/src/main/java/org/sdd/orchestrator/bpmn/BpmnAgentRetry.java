@@ -22,7 +22,36 @@ public final class BpmnAgentRetry {
     static int budget(Map<String,Object> facts,int ceiling){
         return facts.remove("retryOutputTokens") instanceof Integer limit?Math.min(limit,ceiling):ceiling;
     }
-    public record View(String status,int maxAttempts,boolean canRetry,int filled,int total){}
+    public record View(String status,int maxAttempts,boolean canRetry,int filled,int total,boolean canRebuild){
+        View(String status,int maxAttempts,boolean canRetry,int filled,int total){
+            this(status,maxAttempts,canRetry,filled,total,false);
+        }
+    }
+    private static final String REBUILD="REBUILD_ASSEMBLY_V2";
+    private static boolean rebuilt(Map<String,Object> result){
+        return previous(result).stream().anyMatch(x->x instanceof Map<?,?> row&&REBUILD.equals(row.get("decision")));
+    }
+    // A single, operator-authorised recovery window for a known, completed local rejection.
+    // Timeouts, expired leases, uncertain effects and human decisions are never eligible.
+    static boolean canRebuild(Work w,Policy policy){
+        String code=Objects.toString(w.failureCode(),"");
+        return "AGENT".equals(w.kind())&&"agent.execute".equals(w.operation())&&"UNKNOWN".equals(w.state())
+            &&w.attempts()==policy.attempts()&&!rebuilt(w.result())
+            &&(BpmnAgentOutputBudget.oversized(code)||Set.of("bpmn-assembly-invalid","bpmn-assembly-placeholder",
+                "bpmn-assembly-placeholder-empty","bpmn-assembly-placeholder-shape","bpmn-assembly-placeholder-length",
+                "bpmn-assembly-placeholder-position","bpmn-assembly-structure","bpmn-assembly-structure-json",
+                "bpmn-assembly-part-keys","bpmn-assembly-part-json","bpmn-assembly-part-text","bpmn-assembly-part-length").contains(code));
+    }
+    static Map<String,Object> rebuild(Work w,Policy policy,String actor){
+        if(!canRebuild(w,policy))throw ApiError.invalid("bpmn-agent-rebuild-not-admitted");
+        var history=previous(w.result());
+        history.add(Map.of("previousAttempt",w.attempts(),"failureCode",w.failureCode(),"actor",actor,"time",Instant.now().toString(),
+            "inputSha256",w.inputSha256(),"decision",REBUILD,"diagnostic",diagnostic(w.result())));
+        return Map.of("_sdd",Map.of("agentRetryHistory",List.copyOf(history)));
+    }
+    private static int limit(Work w,Policy policy){
+        return rebuilt(w.result())?policy.attempts()*2:policy.attempts();
+    }
     static View view(Work work,Policy policy){
         String status=switch(work.state()){
             case "COMPLETE" -> "COMPLETED";
@@ -30,15 +59,15 @@ public final class BpmnAgentRetry {
             case "UNKNOWN" -> blockedStatus(work,policy);
             default -> work.state();
         };
-        return new View(status,policy.attempts(),allowed(work,policy),0,0);
+        return new View(status,limit(work,policy),allowed(work,policy),0,0,canRebuild(work,policy));
     }
     private static String blockedStatus(Work work,Policy policy){
         String code=Objects.toString(work.failureCode(),"");
-        if(work.attempts()>=policy.attempts())return "RETRY_EXHAUSTED";
+        if(work.attempts()>=limit(work,policy))return "RETRY_EXHAUSTED";
         if(Set.of("bpmn-agent-patch-source","bpmn-agent-protected-human-content","bpmn-collective-stored-opinion").contains(code))
             return "HUMAN_REQUIRED";
         if(code.startsWith("bpmn-assembly-")||BpmnAgentOutputBudget.oversized(code)||!BpmnAgentPatch.correction(code).isEmpty()||code.startsWith("bpmn-collective-reply-")||
-            Set.of("bpmn-collective-resolution-unproven","bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit").contains(code))
+            Set.of("bpmn-agent-plan-invalid","bpmn-collective-resolution-unproven","bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit").contains(code))
             return "RESPONSE_REJECTED";
         return "UNKNOWN";
     }
@@ -46,7 +75,7 @@ public final class BpmnAgentRetry {
     static boolean allowed(Work work,Policy policy){
         return "UNKNOWN".equals(work.state())&&"AGENT".equals(work.kind())&&
             Set.of("agent.execute","agent.rework","agent.review","agent.integrate","collective.review","collective.integrate").contains(work.operation())&&
-            work.attempts()>=1&&work.attempts()<policy.attempts()&&
+            work.attempts()>=1&&work.attempts()<limit(work,policy)&&
             !Set.of("bpmn-agent-patch-source","bpmn-collective-stored-opinion").contains(Objects.toString(work.failureCode(),""));
     }
     private static List<Object> previous(Map<String,Object> result){
@@ -54,17 +83,24 @@ public final class BpmnAgentRetry {
         if(meta instanceof Map<?,?> m&&m.get("agentRetryHistory") instanceof List<?> rows)return new ArrayList<>(rows);
         return new ArrayList<>();
     }
+    private static List<Object> currentWindow(Map<String,Object> result){
+        var rows=previous(result);
+        for(int i=rows.size()-1;i>=0;i--)
+            if(rows.get(i) instanceof Map<?,?> row&&REBUILD.equals(row.get("decision")))return rows.subList(i+1,rows.size());
+        return rows;
+    }
     static boolean splitRetry(Map<String,Object> result){
-        return previous(result).stream().anyMatch(entry->entry instanceof Map<?,?> row&&
+        return currentWindow(result).stream().anyMatch(entry->entry instanceof Map<?,?> row&&
             BpmnAgentOutputBudget.oversized(Objects.toString(row.get("failureCode"),"")));
     }
     static String correction(Map<String,Object> result){
         Set<String> hints=new LinkedHashSet<>();
         int oversized=0;
-        for(Object entry:previous(result))if(entry instanceof Map<?,?> row){
+        for(Object entry:currentWindow(result))if(entry instanceof Map<?,?> row){
             String code=Objects.toString(row.get("failureCode"),"");
             if(BpmnAgentOutputBudget.oversized(code)){oversized++;continue;}
-            if(code.startsWith("bpmn-assembly-"))hints.add("Верни ровно один JSON. Для незаполненного statement используй \"statement\":{\"$part\":\"что описать\"}. Задание от 1 до 300 символов. Сохрани уникальные id, типы и массивы links. Для файлов используй такие же объекты в files. Не добавляй список parts.");
+            if(code.startsWith("bpmn-assembly-"))hints.add("Верни ровно один JSON. Для незаполненного statement используй \"statement\":{\"$part\":true}. Подсказка не нужна. Сохрани уникальные id, типы и массивы links. Для файлов используй такие же объекты в files. Не добавляй список parts.");
+            if("bpmn-agent-plan-invalid".equals(code))hints.add("Проверь уникальность id задач, заголовок, statement, допустимые role и artifactType каждой работы.");
             hints.add(BpmnAgentPatch.correction(code));
             hints.add(BpmnCollectiveReview.correction(code));
         }
@@ -76,7 +112,7 @@ public final class BpmnAgentRetry {
         return result.get("_sdd") instanceof Map<?,?> meta&&meta.get("rejection") instanceof Map<?,?> d?d:Map.of();
     }
     static boolean correct(Work work,Policy policy,ModelResponseProcessor.Rejected failure){
-        if(work.attempts()>policy.automatic()||work.attempts()>=policy.attempts()||
+        if(work.attempts()>policy.automatic()||work.attempts()>=limit(work,policy)||
             !BpmnDispatchPolicy.correctable(work.operation(),failure.error))return false;
         for(var entry:previous(work.result()))if(entry instanceof Map<?,?> row&&
             (failure.error.code().equals(row.get("failureCode"))||failure.diagnostic.get("responseSha256").equals(row.get("responseSha256"))))return false;
@@ -100,7 +136,7 @@ public final class BpmnAgentRetry {
         if(!allowed(work,policy)||reason==null||reason.isBlank()||reason.length()>1000)throw ApiError.invalid("bpmn-agent-retry-not-admitted");
         Input.rejectKeyMaterial(reason);
         List<Object> history=previous(work.result());
-        if(history.size()>=policy.attempts()-1)throw ApiError.invalid("bpmn-agent-retry-not-admitted");
+        if(history.size()>=limit(work,policy)-1)throw ApiError.invalid("bpmn-agent-retry-not-admitted");
         history.add(Map.of("previousAttempt",work.attempts(),"failureCode",Objects.toString(work.failureCode(),"unknown"),
             "diagnostic",diagnostic(work.result()),"actor",actor,"reason",reason,"time",Instant.now().toString(),"inputSha256",work.inputSha256(),"decision",!BpmnAgentPatch.correction(work.failureCode()).isEmpty()?"CORRECT_REJECTED_PATCH":
             !BpmnCollectiveReview.correction(work.failureCode()).isEmpty()?"RETRY_COLLECTIVE_RESPONSE":"DISCARD_UNKNOWN_RESULT_AND_RETRY_INFERENCE"));

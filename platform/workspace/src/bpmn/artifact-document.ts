@@ -116,6 +116,13 @@ export function parseHumanEditRef(raw:unknown):HumanEditRef|null{
   return x;
  }catch{return null;}
 }
+// A task has one acceptance stage. Multiple tasks may map to the same stage.
+export const planOwners:Readonly<Record<string,string>>={
+ architecture:"architect","architecture-model":"architect",api:"architect","test-plan":"qa",
+ "contract-tests":"sdet",code:"developer","automated-tests":"sdet","quality-review":"qa",
+ "developer-review":"developer","architecture-review":"architect","pr-review":"lead",
+ deployment:"devops",runbook:"operations","release-review":"lead"
+};
 export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
  const issue=artifactIssue(doc);
  if(issue)return issue;
@@ -127,6 +134,11 @@ export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
  if(doc.nodes.some(n=>["ARCH_MODEL","IMPLEMENTATION","AUTOTEST","DEPLOYMENT"].includes(n.kind)&&(!n.file||!Object.hasOwn(doc.files,n.file))))
   return "Для инженерного объекта укажите существующий файл артефакта.";
  if(doc.nodes.some(n=>n.kind==="TASK"&&(!n.role||!n.artifactType)))return "Укажите роль и тип результата для каждой задачи.";
+ if(doc.stepId==="implementation-plan"){
+  if(!doc.nodes.length)return "Добавьте хотя бы одну работу.";
+  if(doc.nodes.some(n=>n.kind!=="TASK"||!Object.hasOwn(planOwners,String(n.artifactType))||planOwners[String(n.artifactType)]!==n.role))
+   return "Проверьте этап приёмки и роль исполнителя каждой работы.";
+ }
  if(Object.values(doc.files).some(s=>!s.trim()||s.length>12000))return "Заполните содержимое файлов в пределах допустимого размера.";
  for(const [name,text] of Object.entries(doc.files)){
   if(name.toLowerCase().endsWith(".json"))try{JSON.parse(text);}catch{return "Проверьте синтаксис JSON в файле "+name;}

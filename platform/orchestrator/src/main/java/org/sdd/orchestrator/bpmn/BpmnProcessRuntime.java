@@ -251,7 +251,7 @@ public class BpmnProcessRuntime {
             """,rs->{
                 String task=rs.getString(1);
                 var v=statuses.get(task);
-                if(v!=null)statuses.put(task,new BpmnAgentRetry.View(v.status(),v.maxAttempts(),v.canRetry(),rs.getInt(2),rs.getInt(3)));
+                if(v!=null)statuses.put(task,new BpmnAgentRetry.View(v.status(),v.maxAttempts(),v.canRetry(),rs.getInt(2),rs.getInt(3),v.canRebuild()));
             },actor.scope(),team,id);
         var project=projects.receipt(actor.scope(),team,id);
         var passport=productTeam(actor,team)&&!RuntimeAdmission.PROFILE.equals(publication.profile())
@@ -563,7 +563,7 @@ public class BpmnProcessRuntime {
         Map<String,Object> vars=new HashMap<>();
         node.outputs().forEach((port,variable)->{
             Object value=output.get(port);
-            if(!(value instanceof String s)||s.length()>("artifact".equals(port)?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:24000))throw ApiError.invalid("bpmn-output-contract");
+            if(!(value instanceof String s)||s.length()>(Set.of("artifact","artifactRevision","resultRef").contains(port)?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:24000))throw ApiError.invalid("bpmn-output-contract");
             vars.put(variable,value);
         });
         Map<String,Object> recordedEvidence=BpmnAgentRetry.preserve(work.result(),evidence);
@@ -796,15 +796,19 @@ public class BpmnProcessRuntime {
     }
     /** Explicit retry of text inference only. Existing Kaneo/GitHub work is never replayed. */
     public Detail retryAgent(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,String reason){
+        return retryAgent(actor,team,id,taskId,expectedHash,reason,false);
+    }
+    Detail retryAgent(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,String reason,boolean rebuild){
         actor.require("process:edit");
         return scoped(actor,team,()->{
             lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
             var policy=BpmnAgentRetry.Policy.read(b.nodes().get(w.activityId()).settings());
-            if(!productProfile(actor,team,b.publication())||!product.automaticDispatch()||!expectedHash.equals(w.inputSha256())||!BpmnAgentRetry.allowed(w,policy))throw conflict();
+            if(!productProfile(actor,team,b.publication())||!product.automaticDispatch()||!expectedHash.equals(w.inputSha256())||
+                !(rebuild?BpmnAgentRetry.canRebuild(w,policy):BpmnAgentRetry.allowed(w,policy)))throw conflict();
             activeTask(row,w,b);
             Integer others=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND task_id<>? AND state IN ('CLAIMED','UNKNOWN')",Integer.class,actor.scope(),team,id,taskId);
             if(!Integer.valueOf(0).equals(others))throw conflict();
-            String audit=encode(BpmnAgentRetry.record(w,actor.id(),reason,policy));
+            String audit=encode(rebuild?BpmnAgentRetry.rebuild(w,policy,actor.id()):BpmnAgentRetry.record(w,actor.id(),reason,policy));
             int changed=jdbc.update("""
                 UPDATE orchestration.bpmn_work_order SET state='PENDING',actor=?,updated_at=now(),
                     result_data=CAST(? AS jsonb),next_attempt_at=now(),failure_code=NULL

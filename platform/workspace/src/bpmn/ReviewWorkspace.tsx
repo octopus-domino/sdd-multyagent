@@ -1,3 +1,4 @@
+import {artifactNames,roles} from "./RuntimeRoute";
 import {FileSource} from "./FileSource";
 import {ApiOverview} from "./ApiOverview";
 import {ArchitectureModel} from "./ArchitectureModel";
@@ -5,13 +6,10 @@ import {bindModel,modelFile,modelIssue,readModel,repairDescriptions} from "./arc
 import {useId,useLayoutEffect,useState,type ReactNode} from "react";
 import {Names,Readable,ChangePreview,useGraphRemark} from "./GraphReader";
 import {ArtifactDiff} from "./ArtifactReview";
-import {oversizedStatements,parseArtifact,requirementGroups,addCriterion,addTypedNode,editNodeFields,documentDiff,reviewEditIssue,
+import {planOwners,oversizedStatements,parseArtifact,requirementGroups,addCriterion,addTypedNode,editNodeFields,documentDiff,reviewEditIssue,
  remarkFeedback,validFeedback,type ArtifactDocument as Doc,type ArtifactNode,type Remark} from "./artifact-document";
 
 const labels:Record<string,string>={REQUIREMENT:"Требование",CRITERION:"Критерий приёмки",ADR:"Архитектурное решение",ARCH_MODEL:"Архитектурная модель",INTERFACE:"Интерфейс",SCENARIO:"Тестовый сценарий",TASK:"Задача",IMPLEMENTATION:"Реализация",CONTRACT_TEST:"Контрактная проверка",AUTOTEST:"Автотест",REVIEW:"Ревью",DEPLOYMENT:"Поставка",RUNBOOK:"Инструкция"};
-const roleKeys=["analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security","product"];
-const artifactTypes=["requirements","architecture","architecture-model","api","test-plan","contract-tests","implementation-plan","code","automated-tests","quality-review","developer-review","architecture-review","pr-review","deployment","runbook","release-review"];
-
 function NodeEditor({node,doc,disabled,change}:{node:ArtifactNode;doc:Doc;disabled:boolean;change:(patch:Partial<ArtifactNode>)=>void}){
  const [links,setLinks]=useState(node.links.join(", "));
  return <div className="review-inline-editor">
@@ -20,8 +18,12 @@ function NodeEditor({node,doc,disabled,change}:{node:ArtifactNode;doc:Doc;disabl
   {node.kind==="CRITERION"&&doc.stepId==="requirements"?<fieldset><legend>Связанные требования</legend>{doc.nodes.filter(n=>n.kind==="REQUIREMENT").map(r=><label className="check" key={r.id}><input disabled={disabled} type="checkbox" checked={node.links.includes(r.id)} onChange={e=>change({links:e.target.checked?[...node.links,r.id]:node.links.filter(id=>id!==r.id)})}/>{r.title||r.id}</label>)}</fieldset>:<label>Ссылки на инженерные объекты (ID через запятую)<textarea disabled={disabled} rows={2} value={links} onChange={e=>{setLinks(e.target.value);change({links:e.target.value.split(/[\s,;]+/).filter(Boolean)});}}/></label>}
   {node.kind==="INTERFACE"||typeof node.operationId==="string"?<label>operationId<input disabled={disabled} maxLength={128} value={node.operationId??""} onChange={e=>change({operationId:e.target.value})}/></label>:null}
   {["ARCH_MODEL","IMPLEMENTATION","AUTOTEST","DEPLOYMENT"].includes(node.kind)||typeof node.file==="string"?<label>Файл<select disabled={disabled} value={node.file??""} onChange={e=>change({file:e.target.value})}><option value="">Выберите файл</option>{Object.keys(doc.files).map(f=><option key={f}>{f}</option>)}</select></label>:null}
-  {node.kind==="TASK"||typeof node.role==="string"?<label>Роль<select disabled={disabled} value={String(node.role??"")} onChange={e=>change({role:e.target.value})}><option value="">Выберите роль</option>{roleKeys.map(r=><option key={r}>{r}</option>)}</select></label>:null}
-  {node.kind==="TASK"||typeof node.artifactType==="string"?<label>Тип результата<select disabled={disabled} value={String(node.artifactType??"")} onChange={e=>change({artifactType:e.target.value})}><option value="">Выберите тип</option>{artifactTypes.map(t=><option key={t}>{t}</option>)}</select></label>:null}
+  {node.kind==="TASK"&&<>
+   <label>Этап приёмки работы<select disabled={disabled} value={String(node.artifactType??"")} onChange={e=>change({artifactType:e.target.value,role:planOwners[e.target.value]??""})}>
+    <option value="">Выберите этап</option>{Object.keys(planOwners).map(t=><option key={t} value={t}>{artifactNames[t]??t}</option>)}
+   </select></label>
+   <p>Исполнитель · {roles[String(node.role)]??"определяется по этапу"}</p>
+  </>}
  </div>;
 }
 
@@ -104,6 +106,7 @@ export function ReviewWorkspace({targets,summary,dialog,pending,raw,previousAppr
   return <section className={"review-node"+(modified?" review-modified":"")} key={node.id} id={editorId+"-"+node.id}>
    <div className="artifact-node-head"><strong>{number?number+". ":""}{node.title||"Новый пункт"}</strong><small title={node.id}>{labels[node.kind]??node.kind}{added?" · новый":modified?" · изменён":""}</small></div>
    {editing?<NodeEditor node={node} doc={doc} disabled={busy} change={patch=>change(editNodeFields(doc,node.id,patch))}/>:<>
+    {node.kind==="TASK"&&<p className="muted">{roles[String(node.role)]??"Нет исполнителя"} · {artifactNames[String(node.artifactType)]??"Этап не выбран"}</p>}
     <Readable content={node.statement}/>{node.links.length>0&&<small>Связи: <Names ids={node.links}/></small>}
     {node.operationId&&<p className="tiny">operationId: {node.operationId}</p>}{node.file&&<p className="tiny">Файл: {node.file}</p>}
    </>}
@@ -124,6 +127,7 @@ export function ReviewWorkspace({targets,summary,dialog,pending,raw,previousAppr
   {summary?.(changed||hasRemarks)}
   {dialog}
   <div className="review-heading"><div><span className="eyebrow">{owner?"Ревью владельца документа":"Согласование документа"}</span><h2>{doc.title}</h2><p className="muted tiny">Несохранённые правки видны только вам.</p></div><div className="review-counts"><strong>{changes.length} правок</strong><strong>{comments.length} замечаний</strong></div></div>
+  {doc.stepId==="implementation-plan"&&<p className="notice">Работ в плане · {doc.nodes.length}. Для каждой работы будет создана карточка Kaneo. Работы одного этапа принимаются вместе. Проверки без собственных карточек сохраняются.</p>}
   {pending&&<p className="muted">Зафиксируйте итоговые решения выше или отправьте документ на доработку. Для ручной доработки или отклонения добавьте замечание к документу.</p>}
   {canEdit&&model&&model.relationships.some(e=>[...e.description].length>500)&&<div className="notice">
    <strong>Описание длиннее 500 символов</strong>

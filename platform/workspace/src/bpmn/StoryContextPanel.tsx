@@ -3,7 +3,7 @@ import {artifactNames,roles} from "./RuntimeRoute";
 import type {Detail} from "./runtime-api";
 import "./story-context.css";
 
-export const artifactStates:Record<string,string>={DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Завершено в Kaneo",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"};
+export const artifactStates:Record<string,string>={DRAFT:"Черновик",VALIDATED:"Проверено",VALIDATION_FAILED:"Ошибка проверки",AWAITING_APPROVALS:"Согласование",ACCEPTED:"Принято",PUBLISHED:"Этап завершён",REWORK:"На доработку",REJECTED:"Отклонено",SUPERSEDED:"Заменено",STALE:"Устарели зависимости"};
 
 export function StorySettings({settings,onChange,live=false,project=false}:{project?:boolean;live?:boolean;settings:Record<string,unknown>;onChange:(next:Record<string,unknown>)=>void}){
  const choices=(key:string,values:number[])=>{

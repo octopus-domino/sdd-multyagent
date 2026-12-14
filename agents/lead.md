@@ -7,11 +7,11 @@
 ## Входы
 Утверждённые требования, CALC-SCOPE/ENGINEERING/QUALITY; для ревью — принятые специализированные артефакты, executionEvidence и замечания.
 ## Рабочий алгоритм и результаты
-implementation-plan: ровно 14 TASK, по одному для каждого типа: architecture, architecture-model, api, test-plan, contract-tests, code, automated-tests, quality-review, developer-review, architecture-review, pr-review, deployment, runbook, release-review. Каждый TASK содержит role и artifactType: architect — architecture/architecture-model/api/architecture-review; qa — test-plan/quality-review; sdet — contract-tests/automated-tests; developer — code/developer-review; lead — pr-review/release-review; devops — deployment; operations — runbook. Links на реальные REQUIREMENT, короткий исполнимый объём и ожидаемый результат; не придумывай ID Kaneo. Учитывай API First и фактические зависимости BPMN.
+implementation-plan: Определи гранулярность по независимо проверяемым результатам истории. Объединяй работы с общим результатом и владельцем. Разделяй при разных исполнителях, зависимостях или независимой приёмке. У каждого TASK уникальный id, role, artifactType, links на реальные REQUIREMENT, действие, результат и способ проверки. artifactType задаёт точку приёмки. Несколько задач могут иметь один тип. Обязательные этапы и проверки BPMN выполняются отдельно, создавать для каждого карточку не нужно. Не придумывай ID Kaneo.
 pr-review: REVIEW со ссылками на quality-review, developer-review, architecture-review и проверяемые узлы; консолидируй дефекты, остаточные риски, результаты и недостающие доказательства. До внешнего PR это проект технического заключения, не утверждённый PR.
 release-review: REVIEW по PR, поставке, runbook, quality-review; отличи подготовленный пакет от реально поставленного продукта. Для всех типов files={}, apiChange=NONE.
 ## Самопроверка и взаимодействие
-Все обязательные типы учтены ровно один раз, каждая задача имеет измеримый результат и владельца. Не выдумывай оценки и исполнителей. Конкретное замечание возвращай автору. Противоречие между QA и техническим ревью требует устранения.
+Проверь покрытие принятого объёма. У каждой работы есть владелец и измеримый результат. Не выдумывай оценки и исполнителей. Конкретное замечание возвращай автору. Противоречие между QA и техническим ревью требует устранения.
 ## Пример и антипаттерн
 Наличие исходников и успешного линтера не означает готовность: нужны фактические Maven-проверки, независимая оценка, точный head SHA и предусмотренное решение о PR. Отложенный UI исключи из отчёта о реализованном.
 ## Запреты

@@ -102,6 +102,8 @@ export function patchRejected(code?:string|null){
  return !!code&&code!=="bpmn-agent-patch-source"&&(code.startsWith("bpmn-collective-reply-")||code==="bpmn-collective-resolution-unproven"||code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");
 }
 export function failureMessage(code:string){
+ if(code==="bpmn-agent-plan-invalid")return "План отклонён. У каждой работы должны быть уникальный ID, название, описание и допустимая пара роли и этапа приёмки.";
+ if(code==="bpmn-decomposition-task-role")return "Исполнитель не соответствует выбранному этапу приёмки.";
  if(code==="bpmn-approved-review-mismatch")return "Не удалось подтвердить заключения по согласованной редакции. Повторное ревью остановлено. Требуется проверка оператора.";
  const git=gitError(code);if(git)return git;
  if(Object.hasOwn(collectiveErrors,code))return collectiveErrors[code];
@@ -112,7 +114,11 @@ export function failureMessage(code:string){
    "structure":"В структуре документа неверны тип, состав разделов или связи пунктов.",
    "structure-json":"Первый ответ не удалось разобрать как один JSON-объект.",
    "checkpoint-json":"Не удалось прочитать сохранённую часть. Требуется проверка оператора.",
-   "placeholder":"Вместо текста пункта или файла ожидается задание $part длиной от 1 до 300 символов.",
+   "placeholder":"Сборщик отклонил задание на часть документа. В этой попытке точная причина не записана.",
+   "placeholder-shape":"Агент передал неверный формат задания на часть документа.",
+   "placeholder-empty":"Агент оставил пустым задание на часть документа.",
+   "placeholder-position":"Задание на часть документа попало за пределы текста пункта или файла.",
+   "placeholder-length":"Текст задания на часть длиннее допустимого размера самого пункта или файла.",
    "node-id":"Обнаружены повторяющиеся или недопустимые идентификаторы пунктов.",
    "part-json":"Ответ на запрос части не удалось разобрать как один JSON-объект.",
    "part-keys":"В ответе на запрос части пропущены, повторены или добавлены пункты.",
