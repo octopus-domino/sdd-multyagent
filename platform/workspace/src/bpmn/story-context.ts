@@ -5,12 +5,13 @@ export const defaults={inputBytes:"240000",reviewTokens:"2048",verifyChanges:"tr
 export function changePolicy(settings:Record<string,unknown>,key:string,value:string){
  if(key==="contextMode"&&value==="LEGACY")return {};
  const next:Record<string,unknown>={...defaults,...settings,[key]:value};
+ if(next.contextMode!=="COMPACT")delete next.strategy;
  if(next.contextMode!=="COMPACT"||!next.fullStages)delete next.fullStages;
  return next;
 }
 type Check={target:string;status:string;reason:string;id:string};
-type Receipt={boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
-type Meta={unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
+type Receipt={strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
+type Meta={reviewReason?:string;unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
  inference?:{context?:Receipt;checks?:Check[]}};
 export function contextSummary(work:Work[]){
  const rows=uniqueWork(work).filter(w=>w.state==="COMPLETE");
@@ -31,7 +32,7 @@ export function contextSummary(work:Work[]){
   bytes+=receipt.requestBytes;
   original+=receipt.originalBytes;
   indexed+=receipt.indexedNodes;
-  return [{...receipt,task:w.taskId,type:m?.artifactType??"",checks:m?.inference?.checks??[]}];
+  return [{...receipt,reason:m?.reviewReason,task:w.taskId,type:m?.artifactType??"",checks:m?.inference?.checks??[]}];
  });
  return {policy,calls,carried,reused,bytes,original,indexed};
 }

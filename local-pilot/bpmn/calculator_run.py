@@ -167,7 +167,7 @@ def compact(xml):
     require(len(pins)==1,"Missing or ambiguous knowledge.pin")
     i=pins[0]
     require(lines[i].count('sdd:settings="{}"')==1,"Unexpected pin settings")
-    settings=dict(contextMode="COMPACT",targetedReview="true",verifyChanges="true")
+    settings=dict(contextMode="COMPACT",strategy="GRAPH",reuse="true",targetedReview="true",verifyChanges="true")
     lines[i]=lines[i].replace('sdd:settings="{}"',"sdd:settings="+quoteattr(json.dumps(settings,separators=(",",":"))))
     return "".join(lines)
 

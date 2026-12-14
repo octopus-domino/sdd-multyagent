@@ -36,10 +36,12 @@ function Documents({connection,id,pin}:{connection:AuthoringConnection;id:string
  </details>;
 }
 export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:R.Detail;connection:AuthoringConnection;busy:boolean;editable:boolean;onUpdated:(d:R.Detail)=>void}){
- const [config,set]=useState<Record<string,unknown>>({...defaults,contextMode:"COMPACT",fullStages:"requirements,architecture,api"});
+ const [config,set]=useState<Record<string,unknown>>({...defaults,contextMode:"COMPACT",strategy:"SHADOW"});
  const [pending,wait]=useState(false),[error,fail]=useState(""),[show,toggle]=useState(false);
  const p=detail.passport,snapshot=detail.project?.snapshot,s=snapshot?.settings,practice=s?.practice;
  if(!p&&!snapshot)return null;
+ const pendingSteps=detail.work.filter(w=>!["COMPLETE","CANCELLED"].includes(w.state));
+ const configurable=p&&["READY","ENABLED"].includes(p.availability)&&pendingSteps.length>0&&pendingSteps.every(w=>w.kind==="HUMAN"&&w.state==="PENDING");
  const completed=detail.work.filter(w=>w.state==="COMPLETE").length;
  const cycle=reviewCycle(detail.work,detail.route?.steps??[]);
  const policies=collaboration(detail.route?.steps??[]);
@@ -63,16 +65,16 @@ export function RunPassport({detail,connection,busy,editable,onUpdated}:{detail:
   <div className="passport-grid">
    {s&&<div><small>Репозиторий</small><b>{s.github.repository}</b></div>}
    {p&&<div><small>Паспортов ролей</small><b>{Object.keys(p.contracts).length}</b></div>}
-   <div><small>Общая память</small><b>{p?modes[p.policy.contextMode]:"нет данных"}</b></div>
+   <div><small>Общая память</small><b>{p?p.policy.strategy==="GRAPH"?"По связям":p.policy.strategy==="SHADOW"?"Сравнение":modes[p.policy.contextMode]:"нет данных"}</b></div>
   </div>
   {p&&<>
    <p role="status">{availability[p.availability]}</p>
-   {p.activation&&<small>Включил {p.activation.actor} · {new Date(p.activation.createdAt).toLocaleString("ru-RU")}</small>}
-   {p.availability==="READY"&&(editable?<button type="button" disabled={busy||pending} aria-expanded={show} onClick={()=>toggle(!show)}>{show?"Скрыть настройки":"Включить общую память"}</button>:<small>Настройку выполняет оператор процесса.</small>)}
-   {show&&p.availability==="READY"&&<fieldset disabled={busy||pending}>
+   {p.activation&&<small>Настроил {p.activation.actor} · {new Date(p.activation.createdAt).toLocaleString("ru-RU")}</small>}
+   {configurable&&(editable?<button type="button" disabled={busy||pending} aria-expanded={show} onClick={()=>{if(!show&&p.availability==="ENABLED")set({...defaults,...p.policy});toggle(!show);}}>{show?"Скрыть настройки":p.availability==="ENABLED"?"Изменить настройки памяти":"Включить общую память"}</button>:<small>Настройку выполняет оператор процесса.</small>)}
+   {show&&configurable&&<fieldset disabled={busy||pending}>
     <StorySettings settings={config} onChange={set} live/>
-    <p>Сохранится выполненных заданий — {completed}. Текущее задание и согласования останутся на месте. Повторных вызовов модели при включении нет. Выбор фиксируется для этого запуска.</p>
-    <button type="button" className="primary" onClick={()=>void activate()}>{pending?"Включаем…":"Подтвердить включение"}</button>
+    <p>Сохранится выполненных заданий — {completed}. Текущее задание и согласования останутся на месте. Повторных вызовов модели при включении нет. Настройки применятся со следующей операции.</p>
+    <button type="button" className="primary" onClick={()=>void activate()}>{pending?"Сохраняем…":"Сохранить настройки"}</button>
    </fieldset>}
    {error&&<p role="alert">{error}</p>}
    <details><summary>Паспорта ролей и модели · {Object.keys(p.contracts).length}</summary>

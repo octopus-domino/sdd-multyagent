@@ -257,7 +257,8 @@ class ReceiptTest(unittest.TestCase):
             admin.execute("CREATE ROLE orchestration_app NOLOGIN")
             admin.execute("CREATE SCHEMA orchestration")
             admin.execute("GRANT USAGE ON SCHEMA orchestration TO orchestration_app")
-            for filename in ("005-bpmn-authoring.sql", "006-bpmn-runtime.sql", "013-bpmn-run-memory.sql"):
+            for filename in ("005-bpmn-authoring.sql", "006-bpmn-runtime.sql", "009-bpmn-artifact-journal.sql",
+                             "013-bpmn-run-memory.sql", "014-bpmn-context.sql"):
                 script = (ROOT / "database/orchestrator" / filename).read_text()
                 admin.execute(script.replace(':"app_role"', "orchestration_app"))
             admin.execute("SET ROLE orchestration_app")
@@ -276,10 +277,27 @@ class ReceiptTest(unittest.TestCase):
                 admin.execute("""INSERT INTO orchestration.bpmn_run_memory
                     VALUES ('demo','alpha',%s,%s,%s,'owner','{"contextMode":"COMPACT"}',repeat('a',64))""",
                               (run, run, run))
+                admin.execute("""INSERT INTO orchestration.bpmn_context_policy
+                    (scope,team_id,instance_id,context_id,publication_id,actor,policy,checkpoint)
+                    VALUES ('demo','alpha',%s,%s,%s,'owner','{"contextMode":"COMPACT","strategy":"GRAPH"}',repeat('b',64))""",(run,run,run))
+                admin.execute("""INSERT INTO orchestration.bpmn_work_order
+                    (scope,team_id,instance_id,task_id,activity_id,operation,executor_kind,assignee,state,input_data,input_sha256,result_data,completion_no)
+                    VALUES ('demo','alpha',%s,'task','api','agent.execute','AGENT','role','COMPLETE','{}','h','{}',1)""",(run,))
+                admin.execute("""INSERT INTO orchestration.bpmn_artifact_revision
+                    (scope,team_id,instance_id,id,artifact_type,revision_no,source_task_id,content,sha256,author,metadata)
+                    VALUES ('demo','alpha',%s,%s,'api',1,'task','{"nodes":[{"id":"I","links":["R"]}]}',repeat('a',64),'owner','{}')""",(run,run))
+                admin.execute("""INSERT INTO orchestration.bpmn_validation_retry
+                    VALUES ('demo','alpha',%s,'task','h',1,'owner','{"status":"PASS"}')""",(run,))
+            self.assertEqual([("I","R")],admin.execute("SELECT object_id,target_id FROM orchestration.bpmn_object_relation").fetchall())
+            views=["bpmn_context_policy","bpmn_object_revision","bpmn_object_relation","bpmn_context_event","bpmn_validation_retry"]
+            for name in views:
+                self.assertEqual([(run,)],admin.execute("SELECT instance_id FROM orchestration."+name).fetchall())
             query = "SELECT instance_id FROM orchestration.bpmn_run_memory"
             self.assertEqual([(run,)], admin.execute(query).fetchall())
             admin.execute("SET sdd.team='beta'")
             self.assertEqual([], admin.execute(query).fetchall())
+            for name in views:
+                self.assertEqual([],admin.execute("SELECT instance_id FROM orchestration."+name).fetchall())
             with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                 admin.execute("""INSERT INTO orchestration.bpmn_model_usage
                     (scope,team_id,instance_id,request_id,role_key,stage,operation)

@@ -34,7 +34,9 @@ class RunPassportTest {
         assertEquals("COMPACT",snapshot.policy().mode());
         assertEquals("ENABLED",view(work,restored).availability());
         assertEquals(original,json.writeValueAsString(work));
-        assertEquals(before.checkpoint(),view(work,restored).checkpoint());
+        // Policy changes invalidate concurrent settings forms without changing work.
+        assertNotEquals(before.checkpoint(),view(work,restored).checkpoint());
+        assertEquals(view(work,activation).checkpoint(),view(work,restored).checkpoint());
         assertEquals("NO_PIN",view(List.of(pending),null).availability());
         assertEquals("BUSY",view(List.of(pin,draft),null).availability());
         assertNotEquals(before.checkpoint(),view(List.of(pin,pending),null).checkpoint());

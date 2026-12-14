@@ -36,3 +36,13 @@ test("review counts are bound to a single completed plan and producer",()=>{
  assert.equal(result[0].reused,1);
  assert.equal(result[0].integrate,false);
 });
+test("shadow size does not count as a second call and full mode clears graph selection",()=>{
+ const settings=changePolicy({contextMode:"COMPACT"},"strategy","SHADOW");
+ assert.equal(changePolicy(settings,"contextMode","FULL").strategy,undefined);
+ const context={strategy:"SHADOW",originalBytes:4000,baselineBytes:3100,candidateBytes:2100,requestBytes:3100,indexedNodes:0};
+ const row={taskId:"a",state:"COMPLETE",operation:"collective.review",result:{_sdd:{inference:{context}}}} as Work;
+ const result=contextSummary([row]);
+ assert.equal(result.bytes,3100);
+ assert.equal(result.calls.length,1);
+ assert.equal(result.calls[0].candidateBytes,2100);
+});

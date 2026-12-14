@@ -484,6 +484,25 @@ public final class BpmnProductService {
         if(teamDiscussion)contextRows.add(Map.of("kind","TEAM_DISCUSSION","recipient",recipient));
         return agents.advise(recipient,x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),question,contextRows);
     }
+    BpmnArtifactVerifier.Evidence retryValidation(Context x,String previous,List<BpmnArtifactVerifier.Evidence> retries){
+        String material=value(x.input(),"artifact"),type=evidence.artifactType(material);
+        if(!type.equals(x.node().settings().get("artifactType")))throw blocked();
+        var history=x.history();
+        int source=evidence.currentIndex(history,type,material);
+        var validation=history.subList(source+1,history.size()).stream().filter(w->"COMPLETE".equals(w.state())&&
+            "artifact.validate".equals(w.operation())&&type.equals(evidence.type(w))&&material.equals(w.inputs().get("artifact")))
+            .reduce((a,b)->b).orElseThrow(BpmnProductService::blocked);
+        if(!"ERROR".equals(validation.result().get("verdict")))throw blocked();
+        var receipt=retries.isEmpty()?evidence.meta(validation).path("receipt"):mapper.valueToTree(retries.get(retries.size()-1));
+        if(!"ERROR".equals(receipt.path("status").asText())||!previous.equals(receipt.path("receiptId").asText())||
+            !Workflow.hash(material).equals(receipt.path("artifactSha256").asText()))throw blocked();
+        var deps=evidence.dependencies(history,type);
+        if(!mapper.valueToTree(evidence.hashes(deps)).equals(evidence.meta(validation).path("dependencies"))||
+            !evidence.revisions(deps).equals(evidence.revisions(evidence.dependencies(history.subList(0,history.indexOf(validation)),type))))throw blocked();
+        var operation=BpmnProductRuntimeSupport.operationId(x.run(),"retry-validation|"+x.operation()+"|"+previous);
+        return verifier.verify(operation,x.run(),Workflow.hash(operation+"|"+Workflow.hash(material)+"|"+encode(evidence.revisions(deps))),
+            x.story(),config.service(),type,deps.values().stream().map(BpmnProductEvidence.Accepted::content).toList(),material);
+    }
     public Result dispatch(Context x){return execute(x,false);}
     /** Only independent readback or side-effect-free computation; never issues a second mutation. */
     private Map<String,String> stage(UUID id,List<Work> history,String type,String material){
@@ -604,28 +623,42 @@ public final class BpmnProductService {
                 boolean incremental=shared!=null&&"COMPACT".equals(shared.policy().mode())&&shared.policy().targeted()
                     &&shared.policy().verify()&&assignment.checks().isEmpty()&&"collective.integrate".equals(producer.operation())
                     &&"implementation-plan".equals(type);
+                boolean enabled=shared==null||shared.policy().reuse();
+                String layout=IncrementalReview.layoutKey(material);
+                String reason=enabled?"FIRST":"DISABLED";
                 // Both paths require identical dependencies, policy and pinned role/model/context.
                 // A new producer still gets a distinct completed review receipt, without claiming a fresh model invocation.
                 for(int i=history.size()-1;i>=0;i--){
                     Work w=history.get(i);
                     if(!"COMPLETE".equals(w.state())||!"collective.review".equals(w.operation())||!type.equals(evidence.type(w)))continue;
-                    boolean same=material.equals(w.inputs().get("artifact"));
-                    if(!approvedSource.isEmpty()&&!approvedSource.equals(w.taskId()))continue;
-                    if(!same&&!incremental)continue;
+                    if(!enabled&&approvedSource.isEmpty())break;
                     var m=evidence.meta(w);
+                    if(!n.role().equals(m.path("role").asText()))continue;
+                    boolean same=material.equals(w.inputs().get("artifact"));
+                    boolean formatOnly=!same&&shared!=null&&assignment.checks().isEmpty()&&w.inputs().get("artifact") instanceof String prior
+                        &&layout.equals(IncrementalReview.layoutKey(prior));
+                    if("FIRST".equals(reason))reason=same||formatOnly?"CONTEXT":"CHANGED";
+                    if(!approvedSource.isEmpty()&&!approvedSource.equals(w.taskId()))continue;
+                    if(!same&&!incremental&&!formatOnly)continue;
                     if(approvedSource.isEmpty()&&shared!=null && !meta.get("opinionContextKey").equals(m.path("opinionContextKey").asText(m.path("storyContextRevision").asText())))continue;
                     if(!n.role().equals(m.path("role").asText())||!policy.canonical().equals(m.path("collectivePolicy").asText())||
                         !mapper.valueToTree(meta.get("dependencyHashes")).equals(m.path("dependencyHashes"))||
                         !mapper.valueToTree(meta.get("dependencyRevisions")).equals(m.path("dependencyRevisions"))||
-                        (same&&!w.taskId().equals(approvedSource)&&!conversationHash.equals(m.path("conversationSha256").asText()))||
+                        ((same||formatOnly)&&!w.taskId().equals(approvedSource)&&!conversationHash.equals(m.path("conversationSha256").asText()))||
                         !factsHash.equals(m.path("collectiveFactsSha256").asText())||
                         !pin.revision().equals(m.path("modelRevision").asText())||!pin.sha256().equals(m.path("modelSha256").asText())||
                         !ctx.contextId().toString().equals(m.path("contextId").asText())||!roleRegistry.role(n.role()).contractSha256().equals(m.path("roleSha256").asText()))continue;
                     if(!same){
-                        var changes=IncrementalReview.carry(mapper,evidence,producer,w,reviews,material,n.role());
+                        Set<String> changes;
+                        if(formatOnly){
+                            String raw=value(w.result(),"opinion");
+                            if(!Workflow.hash(raw).equals(m.path("opinionSha256").asText())||!m.path("inference").path("checks").isEmpty()||
+                                !BpmnCollectiveReview.parse(mapper,raw,(String)w.inputs().get("artifact"),type,n.role()).findings().isEmpty())continue;
+                            changes=Set.of("JSON_LAYOUT");
+                        }else changes=IncrementalReview.carry(mapper,evidence,producer,w,reviews,material,n.role());
                         if(changes.isEmpty())continue;
                         var receipt=new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,type,Workflow.hash(material),n.role(),
-                            "Без нового вызова модели. Ранее замечаний не было. Локальная правка другой задачи проверяется автором замечания.",List.of());
+                            formatOnly?"Содержание не изменилось. Сохранено заключение без замечаний.":"Без нового вызова модели. Ранее замечаний не было. Локальная правка другой задачи проверяется автором замечания.",List.of());
                         String carried=mapper.valueToTree(receipt).toString();
                         BpmnCollectiveReview.parse(mapper,carried,material,type,n.role());
                         for(String field:List.of("modelProfile","modelRevision","modelSha256","roleSha256","contextId"))
@@ -643,6 +676,7 @@ public final class BpmnProductService {
                     return result(Map.of("opinion",raw),old);
                 }
                 if(!approvedSource.isEmpty())throw ApiError.invalid("bpmn-approved-review-mismatch");
+                meta.put("reviewReason",reason);
                 var candidate=agents.collectiveOpinion(n.role(),type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
                     pin.revision(),pin.sha256(),dependencyContent(history,type),withCorrection(x,actualFacts),messages,"",shared,assignment.checks());
                 meta.putAll(inferenceMeta(candidate,n.role()));meta.put("opinionSha256",candidate.sha256());

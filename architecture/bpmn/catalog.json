@@ -913,6 +913,23 @@
     "revision": 4
   },
   {
+    "id": "SDD_Pilot_Context_Overview",
+    "name": "SDLC v6 · общая память по связям",
+    "description": "16 этапов с отбором контекста по связям, итоговыми решениями человека и передачей замечаний.",
+    "category": "Пилот · общая память",
+    "status": "v6 · контекст по связям",
+    "children": [
+      "SDD_C5_requirements",
+      "SDD_C5_implementation_plan",
+      "SDD_C5_Design",
+      "SDD_C5_Implementation",
+      "SDD_C5_Release"
+    ],
+    "tasks": 8,
+    "roles": [],
+    "revision": 6
+  },
+  {
     "id": "SDD_Pilot_Decisions_Overview",
     "name": "CALC-PILOT · коллективная подготовка SDLC v5",
     "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",

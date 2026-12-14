@@ -15,7 +15,8 @@ export type Knowledge={documentId:string;revision:string;approvalRef:string;sha2
 export type Reply={decisions?:{target:string;topic:string;answer:string}[];type:string;taskId:string;role:string;actor:string;artifactSha256:string;answer:string};
 export type Passport={replies?:Reply[];currentCommit:string;contracts:Record<string,import("./project-api").Contract>;contextId:string|null;policy:Record<string,string>;
  activation:{actor:string;createdAt:string;contextId:string;checkpoint:string}|null;checkpoint:string;availability:string;collective:boolean;usage:Usage[]};
-export type Detail={passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
+export type ValidationReport={receiptId:string;artifactSha256:string;status:string;checks:{ruleId:string;status:string;location:string;message:string}[]};
+export type Detail={validationRetries?:Record<string,ValidationReport[]>;passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
 export type Project={id:string;name:string};
 export type StoryPage={rows:{id:string;title:string;status:string}[];page:number;totalPages:number};
 const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id)+"/runtime";
@@ -36,6 +37,8 @@ export const cancel=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(
 
 export const reconcile=(c:AuthoringConnection,id:string,task:string,inputSha256:string,publishDocument=false)=>api<Detail>(c.token,workPath(c,id,task)+"/reconcile",{inputSha256,publishDocument});
 
+export const retryValidation=(c:AuthoringConnection,id:string,task:string,inputSha256:string,receiptId:string)=>
+ api<Detail>(c.token,workPath(c,id,task)+"/retry-validation",{inputSha256,receiptId});
 export const retryAgent=(c:AuthoringConnection,id:string,task:string,inputSha256:string,reason:string)=>api<Detail>(c.token,workPath(c,id,task)+"/retry-agent",{inputSha256,reason,confirm:true});
 
 export type OpenSpecPreview={markdown:string;sha256:string;state:"PREVIEW_ONLY";changeId:string};

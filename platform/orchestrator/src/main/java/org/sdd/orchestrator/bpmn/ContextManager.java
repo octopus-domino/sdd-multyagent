@@ -12,12 +12,45 @@ final class ContextManager {
     private static final com.fasterxml.jackson.databind.ObjectMapper PEER_JSON=new com.fasterxml.jackson.databind.ObjectMapper();
     static Map<String,Object> prepare(SharedStoryContext story, ObjectNode body, ObjectNode data, String role, boolean review) {
         if(story==null) return Map.of();
+        var policy=story.policy();
+        boolean compare=!"ROLE".equals(policy.strategy());
+        var candidateBody=compare?body.deepCopy():null;
+        var candidateData=compare?data.deepCopy():null;
+        var baseline=render(story,body,data,role,review,false);
+        var metrics=new LinkedHashMap<>(baseline);
+        if(compare){
+            var candidate=render(story,candidateBody,candidateData,role,review,true);
+            metrics.put("baselineBytes",baseline.get("requestBytes"));
+            metrics.put("candidateBytes",candidate.get("requestBytes"));
+            metrics.put("candidateIndexed",candidate.get("indexedNodes"));
+            if("GRAPH".equals(policy.strategy())&&(int)candidate.get("requestBytes")<(int)baseline.get("requestBytes")){
+                body.removeAll();body.setAll(candidateBody);
+                data.removeAll();data.setAll(candidateData);
+                metrics.putAll(candidate);
+            }
+        }
+        metrics.put("strategy",policy.strategy());
+        int bytes=(int)metrics.get("requestBytes");
+        // Heuristic only. Actual token usage comes from the model receipt.
+        int estimate=(bytes+2)/3;
+        metrics.put("estimatedTokens",estimate);
+        if(policy.tokenBudget()>0)metrics.put("estimateExceeded",estimate>policy.tokenBudget());
+        if(bytes>policy.inputBytes())
+            throw ApiError.unavailable("context-budget-exceeded");
+        var sizes=new TreeMap<String,Integer>();
+        data.fields().forEachRemaining(e->sizes.put(e.getKey(),Input.utf8Bytes(e.getValue().toString())));
+        sizes.put("system",Input.utf8Bytes(body.at("/messages/0/content").asText()));
+        metrics.put("parts",sizes);
+        return metrics;
+    }
+    private static Map<String,Object> render(SharedStoryContext story,ObjectNode body,ObjectNode data,String role,boolean review,boolean graph){
         int before=Input.utf8Bytes(body.toString());
         var policy=story.policy();
         int reduced=0;
         if("COMPACT".equals(policy.mode())) {
             if(policy.targeted())reduced=focusedPlan(data,review);
-            reduced+=project(data,role);
+            if(graph&&policy.targeted()&&reduced==0)reduced=dependencySlice(data,role);
+            if(!graph)reduced+=project(data,role);
             compactMessages(data.path("conversation"));
             compactMessages(data.at("/executionEvidence/priorOwnerContext"));
             // The server already rendered these same peer findings as structured collectiveIssues.
@@ -67,7 +100,12 @@ final class ContextManager {
         }
         if(review) body.put("max_tokens",Math.min(body.path("max_tokens").asInt(),policy.reviewTokens()));
         int projected=Input.utf8Bytes(data.toString());
-        data.putPOJO("sharedStory",story.modelBoard());
+        var board=new TreeMap<>(story.modelBoard());
+        if(graph){
+            // Delivery status and pin hashes stay in the immutable audit. Keep all human decisions verbatim.
+            for(String key:List.of("progress","storyRevision","stage","acceptedRevisions"))board.remove(key);
+        }
+        if(!board.isEmpty())data.putPOJO("sharedStory",board);
         if(!"COMPACT".equals(policy.mode()))data.put("storyContextRevision",story.revision());
         int boardBytes=Input.utf8Bytes(data.toString())-projected;
         var messages=body.path("messages");
@@ -80,9 +118,50 @@ final class ContextManager {
             "Не додумывай отсутствующие детали. Если их недостаточно, явно зафиксируй ограничение.");
         ((ObjectNode)messages.get(1)).put("content",data.toString());
         int bytes=Input.utf8Bytes(body.toString());
-        if(bytes>policy.inputBytes()) throw ApiError.unavailable("context-budget-exceeded");
-        return Map.of("boardBytes",boardBytes,"storyRevision",story.revision(),"mode",policy.mode(),"role",role,
+
+        return Map.of("graphApplied",graph,"boardBytes",boardBytes,"storyRevision",story.revision(),"mode",policy.mode(),"role",role,
             "inheritedDecisions",story.board().get("priorDecisions") instanceof List<?> entries?entries.size():0,"originalBytes",before,"requestBytes",bytes,"indexedNodes",reduced,"outputBudget",body.path("max_tokens").asInt());
+    }
+
+    /** Work from explicit links. Never infer scope from title similarity or drop source files. */
+    static int dependencySlice(ObjectNode data,String role){
+        if(data.has("question"))return 0;
+        var current=data.has("artifact")?data.path("artifact"):data.path("previousArtifact");
+        String stage=data.path("artifactType").asText(current.path("stepId").asText());
+        var local=new HashSet<String>();
+        var roots=new HashSet<String>();
+        for(var node:current.path("nodes")){
+            if(!node.path("links").isArray()||!local.add(node.path("id").asText()))return 0;
+            addLinks(node,roots);
+        }
+        roots.removeAll(local);
+        var nodes=new LinkedHashMap<String,ObjectNode>();
+        var mandatory=new HashSet<String>();
+        var traceTasks=new HashSet<String>();
+        for(var dep:data.path("acceptedDependencies"))for(var node:dep.path("nodes")){
+            String id=node.path("id").asText(),kind=node.path("kind").asText();
+            if(!(node instanceof ObjectNode item)||id.isBlank()||local.contains(id)||nodes.put(id,item)!=null||
+               !node.path("links").isArray()||node.has("projection"))return 0;
+            if("TASK".equals(kind)&&"TRACEABILITY_ONLY".equals(dep.path("projection").asText()))traceTasks.add(id);
+            if("TASK".equals(kind)&&stage.equals(node.path("artifactType").asText()))roots.add(id);
+            if(!"TRACEABILITY_ONLY".equals(dep.path("projection").asText())||!Set.of("TASK","SCENARIO","CONTRACT_TEST","AUTOTEST","REVIEW","DEPLOYMENT","RUNBOOK").contains(kind)
+                ||role.equals(node.path("role").asText())||node.has("file"))mandatory.add(id);
+        }
+        if(roots.isEmpty()||!nodes.keySet().containsAll(roots))return 0;
+        for(var node:nodes.values())for(var link:node.path("links"))if(!nodes.containsKey(link.asText()))return 0;
+        roots.addAll(mandatory);
+        var queue=new ArrayDeque<>(roots);
+        while(!queue.isEmpty()){
+            var source=nodes.get(queue.removeFirst());
+            for(var link:source.path("links")){
+                // A citation in an ADR is not a dependency between implementation tasks.
+                // Keep the entire chain from directly selected tasks, even across roles.
+                String id=link.asText();
+                if(traceTasks.contains(id)&&!"TASK".equals(source.path("kind").asText()))continue;
+                if(roots.add(id))queue.addLast(id);
+            }
+        }
+        return index(nodes,roots);
     }
 
     // Current peer opinions have already passed role, artifact hash and schema validation.

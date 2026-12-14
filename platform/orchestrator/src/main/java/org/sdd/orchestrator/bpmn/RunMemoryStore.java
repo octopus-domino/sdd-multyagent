@@ -13,8 +13,11 @@ final class RunMemoryStore {
     RunMemoryStore(JdbcTemplate db,ObjectMapper json){this.db=db;this.json=json;}
     Activation read(String scope,String team,UUID run){
         return db.query("""
-            SELECT context_id,policy,actor,created_at,checkpoint FROM orchestration.bpmn_run_memory
-            WHERE scope=? AND team_id=? AND instance_id=?
+            SELECT context_id,policy,actor,created_at,checkpoint FROM (
+              SELECT scope,team_id,instance_id,context_id,policy,actor,created_at,checkpoint,version FROM orchestration.bpmn_context_policy
+              UNION ALL SELECT scope,team_id,instance_id,context_id,policy,actor,created_at,checkpoint,0 FROM orchestration.bpmn_run_memory
+            ) versions
+            WHERE scope=? AND team_id=? AND instance_id=? ORDER BY version DESC LIMIT 1
             """,(rs,n)->{
                 try{
                     Map<String,String> policy=json.readValue(rs.getString(2),new TypeReference<>(){});
@@ -25,9 +28,27 @@ final class RunMemoryStore {
     }
     void enable(String scope,String team,UUID run,UUID publication,String actor,View current,Map<String,String> policy){
         db.update("""
-            INSERT INTO orchestration.bpmn_run_memory(scope,team_id,instance_id,context_id,publication_id,actor,policy,checkpoint)
+            INSERT INTO orchestration.bpmn_context_policy(scope,team_id,instance_id,context_id,publication_id,actor,policy,checkpoint)
             VALUES(?,?,?,?,?,?,CAST(? AS jsonb),?)
             """,scope,team,run,current.contextId(),publication,actor,json.valueToTree(policy).toString(),current.checkpoint());
+    }
+    Map<String,List<BpmnArtifactVerifier.Evidence>> checks(String scope,String team,UUID run){
+        var rows=new LinkedHashMap<String,List<BpmnArtifactVerifier.Evidence>>();
+        db.query("""
+            SELECT task_id,receipt FROM orchestration.bpmn_validation_retry
+            WHERE scope=? AND team_id=? AND instance_id=? ORDER BY attempt
+            """,rs->{
+                try{rows.computeIfAbsent(rs.getString(1),key->new ArrayList<>()).add(
+                    json.readValue(rs.getString(2),BpmnArtifactVerifier.Evidence.class));}
+                catch(java.io.IOException invalid){throw new IllegalStateException(invalid);}
+            },scope,team,run);
+        return rows;
+    }
+    void checked(String scope,String team,UUID run,String task,String hash,int attempt,String actor,BpmnArtifactVerifier.Evidence report){
+        db.update("""
+            INSERT INTO orchestration.bpmn_validation_retry(scope,team_id,instance_id,task_id,input_sha,attempt,actor,receipt)
+            VALUES(?,?,?,?,?,?,?,CAST(? AS jsonb)) ON CONFLICT DO NOTHING
+            """,scope,team,run,task,hash,attempt,actor,json.valueToTree(report).toString());
     }
     void record(String scope,String team,UUID run,Meter meter){
         db.update("""

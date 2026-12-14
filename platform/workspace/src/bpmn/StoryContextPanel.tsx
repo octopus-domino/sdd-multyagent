@@ -10,7 +10,7 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
  const stages=new Set(String(settings.fullStages??"").split(",").filter(Boolean));
  const change=(key:string,value:string)=>onChange(changePolicy(settings,key,value));
  return <fieldset className="story-config"><legend>Совместная работа · SDLC</legend>
-  <small>Для коллективной подготовки SDLC v4 и v5</small>
+  <small>Для коллективной подготовки SDLC v4–v6</small>
   <label>Контекст всей истории<select value={mode} onChange={e=>change("contextMode",e.target.value)}>
    {!live&&<option value="LEGACY">Исходные настройки процесса</option>}
    <option value="COMPACT">Компактный по роли и связям</option>
@@ -18,6 +18,16 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
   </select></label>
   {mode!=="LEGACY"&&<>
    <small>{mode==="COMPACT"?"При адресных правках команда получает связанные пункты и индекс остальных. Для общего ревью сохраняется полное ТЗ.":"Все доступные материалы передаются без сокращения зависимостей."}</small>
+   {mode==="COMPACT"&&<label>Стратегия подготовки запроса<select value={String(settings.strategy??"ROLE")} onChange={e=>change("strategy",e.target.value)}>
+    <option value="ROLE">По роли</option><option value="SHADOW">Сравнить с графом без второго вызова</option><option value="GRAPH">По графу, если запрос меньше</option>
+   </select></label>}
+   <label>Повторное использование заключений<select value={String(settings.reuse??"true")} onChange={e=>change("reuse",e.target.value)}>
+    <option value="true">При совпадении условий</option><option value="false">Только обязательное сохранение решений человека</option>
+   </select></label>
+   <label>Порог предупреждения, входных токенов<select value={String(settings.tokenBudget??"")} onChange={e=>{
+    const next={...settings};if(e.target.value)next.tokenBudget=e.target.value;else delete next.tokenBudget;onChange(next);
+   }}><option value="">Только лимит байтов</option>{[8000,16000,32000,64000].map(v=><option key={v}>{v}</option>)}</select></label>
+   <small>Ориентировочно 3 байта на токен. При превышении появится предупреждение. Жёсткий лимит задаётся в байтах.</small>
    {mode==="COMPACT"&&<details><summary>Всегда полный контекст · {stages.size} из {Object.keys(artifactNames).length}</summary>
     {Object.entries(artifactNames).map(([id,title])=><label key={id} className="story-stage">
      <input type="checkbox" checked={stages.has(id)} onChange={e=>{
@@ -46,21 +56,28 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
  </fieldset>;
 }
 
-export function StoryContextPanel({detail}:{detail:Detail}){
+export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boolean}){
  const s={...contextSummary(detail.work),...(detail.passport?{policy:detail.passport.policy}:{})};
  if(!s.policy||s.policy.contextMode==="LEGACY")return null;
  const measured=s.calls.filter(c=>c.boardBytes!==undefined);
  const totals=measured.reduce((sum,c)=>({before:sum.before+c.originalBytes,after:sum.after+c.requestBytes,board:sum.board+(c.boardBytes??0)}),{before:0,after:0,board:0});
  const n=(v:number)=>v.toLocaleString("ru-RU");
- return <details className="story-board">
-  <summary>Общая память · {s.policy.contextMode==="COMPACT"?"по ролям":"полная"} · {s.calls.length} вызовов · {n(s.bytes)} Б · повторно использовано заключений {s.reused}
+ const compared=s.calls.filter(c=>c.candidateBytes!==undefined&&c.baselineBytes!==undefined);
+ const base=compared.reduce((sum,c)=>sum+c.baselineBytes!,0),candidate=compared.reduce((sum,c)=>sum+c.candidateBytes!,0);
+ const parts:Record<string,string>={acceptedDependencies:"Принятые документы",system:"Инструкции и навыки",artifact:"Текущая редакция",previousArtifact:"Предыдущая редакция",knowledgeCandidates:"База знаний",originalStory:"История",conversation:"Обсуждение",sharedStory:"Общие решения",executionEvidence:"Результаты проверок",protectedHumanContent:"Защищённые правки",workOrder:"Задание"};
+ const reasons:Record<string,string>={FIRST:"Первая проверка роли на этапе",DISABLED:"Повторное использование выключено",CHANGED:"Изменился документ. Нет применимого заключения",CONTEXT:"Не совпали условия проверки или обсуждение"};
+ return <details className="story-board" open={!usage}>
+  <summary>Общая память · {s.policy.contextMode==="FULL"?"полная":s.policy.strategy==="GRAPH"?"по связям":s.policy.strategy==="SHADOW"?"сравнение":"по ролям"} · вызовов {s.calls.length} · {n(s.bytes)} Б · повторно использовано заключений {s.reused}
     {s.original>0&&<> · объём запросов {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
+  <p>Стратегия · {s.policy.contextMode==="FULL"?"Полный контекст":s.policy.strategy==="GRAPH"?"Граф зависимостей":s.policy.strategy==="SHADOW"?"Сравнение с графом":"По роли"}</p>
+  {s.policy.fullStages&&<p>Всегда полный контекст · {s.policy.fullStages.split(",").map(k=>artifactNames[k]??k).join(", ")}</p>}
+  {base>0&&<p className="notice">Сравнение на одних и тех же данных · вызовов {compared.length}<br/>По роли {n(base)} Б · по графу {n(candidate)} Б · разница {((candidate/base-1)*100).toFixed(1)}%. Выбран граф в {compared.filter(c=>c.graphApplied).length} случаях. Второго вызова модели не было.</p>}
   <p>{detail.artifacts.length} редакций · повторно использовано заключений {s.reused}</p>
   {s.reused===0&&s.calls.length>0&&<p>Готовых заключений без нового вызова не применялось. Для повторного использования проверяются редакция, роль, зависимости, обсуждение и настройки модели. Отдельно проверяются локальные правки задач декомпозиции.</p>}
   {measured.length>0&&<p><strong>После обновления · {measured.length} из {s.calls.length} вызовов</strong><br/>
     До обработки {n(totals.before)} Б → после {n(totals.after)} Б. Из них общие данные истории занимают {n(totals.board)} Б до экранирования JSON.</p>}
-  {s.carried.length>0&&<details><summary>Пропущено вызовов по незатронутым задачам · {s.carried.length}</summary>
-   {s.carried.map(c=><p key={c.task}>{roles[c.role]??c.role} · правки в других задачах · {c.changes.join(", ")}</p>)}
+  {s.carried.length>0&&<details><summary>Повторно применены заключения · {s.carried.length}</summary>
+   {s.carried.map(c=><p key={c.task}>{roles[c.role]??c.role} · {c.changes.includes("JSON_LAYOUT")?"изменилось только форматирование JSON":"правки в других задачах · "+c.changes.join(", ")}</p>)}
   </details>}
   <details><summary>Редакции и зависимости</summary>
    {detail.artifacts.length===0&&<p>Пока нет редакций.</p>}
@@ -78,6 +95,11 @@ export function StoryContextPanel({detail}:{detail:Detail}){
     <summary>{artifactNames[c.type]??c.type} · {roles[c.role]??c.role} · {n(c.requestBytes)} Б {c.checks.length>0&&"· проверок "+c.checks.length}</summary>
     <p>{c.mode==="FULL"?"Полный":"Компактный"} · снимок {c.storyRevision.slice(0,12)} · исходный запрос {n(c.originalBytes)} Б · лимит ответа {c.outputBudget} токенов</p>
     <p>Пунктов в индексе · {c.indexedNodes} · решений из принятых этапов · {c.inheritedDecisions??0}{c.boardBytes!==undefined&&<> · общие данные {n(c.boardBytes)} Б</>}</p>
+    {c.estimateExceeded&&<p className="notice">Оценка входа выше выбранного порога. Фактический расход см. в разделе «Расход токенов».</p>}
+    {c.reason&&<p>{reasons[c.reason]??c.reason}</p>}
+    {c.baselineBytes!==undefined&&<p>По роли {n(c.baselineBytes)} Б · по графу {n(c.candidateBytes!)} Б · отправлено {c.graphApplied?"по графу":"по роли"}</p>}
+    {c.parts&&<details><summary>Состав запроса до экранирования · оценка входа {n(c.estimatedTokens??0)} токенов</summary>
+     {Object.entries(c.parts).sort((a,b)=>b[1]-a[1]).map(([k,v])=><p key={k}>{parts[k]??k} · {n(v)} Б</p>)}</details>}
     {c.checks.map(v=><p key={v.id}><strong>{v.target} · {v.status==="VERIFIED"?"Подтверждено":"Открыто"}</strong> — {v.reason}</p>)}
   </details>)}
  </details>;

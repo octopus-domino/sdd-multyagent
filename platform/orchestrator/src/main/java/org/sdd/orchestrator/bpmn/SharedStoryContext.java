@@ -20,8 +20,11 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
     String opinionKey(ObjectMapper mapper){
         return "COMPACT".equals(policy.mode())?Workflow.hash("compact-v2|"+policy+"|"+mapper.valueToTree(modelBoard())):revision;
     }
-    record Policy(String mode, int inputBytes, int reviewTokens, boolean verify, boolean targeted) {
-        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages");
+    record Policy(String mode, int inputBytes, int reviewTokens, boolean verify, boolean targeted,String strategy,int tokenBudget,boolean reuse) {
+        Policy(String mode,int bytes,int tokens,boolean verify,boolean targeted){
+            this(mode,bytes,tokens,verify,targeted,"ROLE",0,true);
+        }
+        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages","strategy","tokenBudget","reuse");
         static Policy read(Map<String,String> s) {
             String mode = s.getOrDefault("contextMode","LEGACY");
             if (!Set.of("LEGACY","FULL","COMPACT").contains(mode) || !KEYS.containsAll(s.keySet()))
@@ -33,8 +36,12 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
                 if (!"COMPACT".equals(mode) || !BpmnProductOperations.artifactTypes().containsAll(stages)
                     || new HashSet<>(stages).size()!=stages.size()) throw new IllegalArgumentException("Invalid full stages");
             }
+            String strategy=s.getOrDefault("strategy","ROLE");
+            if(!Set.of("ROLE","GRAPH","SHADOW").contains(strategy)||!"COMPACT".equals(mode)&&!"ROLE".equals(strategy))
+                throw new IllegalArgumentException("Invalid strategy");
             return new Policy(mode, number(s,"inputBytes",240000,16000,240000),
-                number(s,"reviewTokens",2048,512,8192), flag(s,"verifyChanges"), flag(s,"targetedReview"));
+                number(s,"reviewTokens",2048,512,8192), flag(s,"verifyChanges"), flag(s,"targetedReview"),strategy,
+                s.containsKey("tokenBudget")?number(s,"tokenBudget",64000,1000,240000):0,flag(s,"reuse"));
         }
         private static boolean flag(Map<String,String> s,String key) {
             return switch (s.getOrDefault(key,"true")) {
@@ -60,7 +67,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         Work pin=history.stream().filter(w -> "COMPLETE".equals(w.state()) && "knowledge.pin".equals(w.operation())
             && context.toString().equals(w.result().get("contextPackage"))).reduce((a,b)->b).orElseThrow(()->ApiError.invalid("bpmn-story-context-not-pinned"));
         JsonNode config=evidence.meta(pin).path("storySettings");
-        if(activation!=null&&activation.contextId().equals(context)&&"LEGACY".equals(config.path("contextMode").asText("LEGACY")))
+        if(activation!=null&&activation.contextId().equals(context))
             config=mapper.valueToTree(activation.policy());
         if(config.isMissingNode()) return null; // Existing publications retain the previous wire contract.
         Map<String,String> settings=new TreeMap<>();
@@ -68,7 +75,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         Policy policy=Policy.read(settings);
         if("LEGACY".equals(policy.mode())) return null;
         if (Arrays.asList(settings.getOrDefault("fullStages","").split(",")).contains(type)) {
-            policy=new Policy("FULL",policy.inputBytes(),policy.reviewTokens(),policy.verify(),policy.targeted());
+            policy=new Policy("FULL",policy.inputBytes(),policy.reviewTokens(),policy.verify(),policy.targeted(),"ROLE",policy.tokenBudget(),policy.reuse());
         }
         var board=new TreeMap<String,Object>();
         var dependencies=evidence.dependencies(history,type);
