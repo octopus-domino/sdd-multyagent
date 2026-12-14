@@ -16,3 +16,9 @@ RUN cd /opt/sdd-seed \
     && chmod -R a+rX /opt/maven-repo \
     && rm -rf /opt/sdd-seed/target \
     && /usr/bin/java -version && /usr/bin/mvn --version
+# Browser installation is limited to building this base. Runtime is offline.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
+    && python3 -m venv /opt/ui && /opt/ui/bin/pip install --no-cache-dir playwright==1.56.0 \
+    && /opt/ui/bin/playwright install --with-deps --only-shell chromium \
+    && chmod -R a+rX /opt/browsers /opt/ui && rm -rf /var/lib/apt/lists/*

@@ -31,7 +31,7 @@ def role_hashes():
             source=checks.committed("platform/orchestrator/src/main/resources/roles/"+role+".md")
             raw=jar.read("BOOT-INF/classes/roles/"+role+".md")
             require(source.replace(b"\r\n",b"\n")==raw.replace(b"\r\n",b"\n"),"Role resource mismatch: "+role)
-            if role!="team": result[role]=checks.sha(raw)
+            if role!="team": result[role]=checks.sha(raw.replace(b"\r\n",b"\n"))
     return result
 
 def preflight(enabled):

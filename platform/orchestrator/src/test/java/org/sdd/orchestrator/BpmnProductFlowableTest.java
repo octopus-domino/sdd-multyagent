@@ -27,7 +27,10 @@ class BpmnProductFlowableTest {
         return walk(reject,rework,architectRework,false);
     }
     private Trace walk(boolean reject,boolean rework,boolean architectRework,boolean collective)throws Exception{
-        var compiled=compile(collective?"SDD_Pilot_Collective_Overview":"SDD_Pilot_Overview");
+        return walk(reject,rework,architectRework,collective,false,false);
+    }
+    private Trace walk(boolean reject,boolean rework,boolean architectRework,boolean collective,boolean v5,boolean migrate)throws Exception{
+        var compiled=compile(v5?"SDD_Pilot_Decisions_Overview":collective?"SDD_Pilot_Collective_Overview":"SDD_Pilot_Overview");
         var cfg=new StandaloneInMemProcessEngineConfiguration();
         cfg.setJdbcUrl("jdbc:h2:mem:product-"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
         cfg.setDatabaseSchemaUpdate("true");cfg.setAsyncExecutorActivate(false);
@@ -50,7 +53,27 @@ class BpmnProductFlowableTest {
             for(int step=0;step<1000;step++){
                 if(engine.getRuntimeService().createProcessInstanceQuery().processInstanceId(pi.getId()).singleResult()==null)
                     return new Trace(List.copyOf(operations),List.copyOf(detail),commits,prReviews,Set.copyOf(reworkedTasks),ready);
-                var task=engine.getTaskService().createTaskQuery().processInstanceId(pi.getId()).singleResult();
+                var waiting=engine.getTaskService().createTaskQuery().processInstanceId(pi.getId()).singleResult();
+                if(migrate&&waiting!=null&&"human.review".equals(compiled.nodes().get(waiting.getTaskDefinitionKey()).operationKey())&&
+                    "implementation-plan".equals(compiled.nodes().get(waiting.getTaskDefinitionKey()).settings().get("artifactType"))){
+                    var next=compile("SDD_Pilot_Decisions_Overview");
+                    var deployment5=engine.getRepositoryService().createDeployment().addString("decisions.bpmn20.xml",next.xml()).deploy();
+                    var def5=engine.getRepositoryService().createProcessDefinitionQuery().deploymentId(deployment5.getId()).singleResult();
+                    var rt=engine.getRuntimeService();
+                    var variables=rt.getVariables(pi.getId());
+                    var activity=waiting.getTaskDefinitionKey();
+                    var builder=engine.getProcessMigrationService().createProcessInstanceMigrationBuilder().migrateToProcessDefinition(def5.getId())
+                        .addActivityMigrationMapping(org.flowable.engine.migration.ActivityMigrationMapping.createMappingFor(activity,activity).withNewAssignee(waiting.getAssignee()));
+                    assertTrue(builder.validateMigration(pi.getId()).isMigrationValid());
+                    builder.migrate(pi.getId());
+                    var migrated=engine.getTaskService().createTaskQuery().processInstanceId(pi.getId()).singleResult();
+                    assertEquals(activity,migrated.getTaskDefinitionKey());
+                    assertEquals("lead-reviewer",migrated.getAssignee());
+                    assertEquals(def5.getId(),migrated.getProcessDefinitionId());
+                    variables.forEach((k,v)->assertEquals(v,rt.getVariable(pi.getId(),k)));
+                    compiled=next;waiting=migrated;migrate=false;
+                }
+                var task=waiting;
                 assertNotNull(task,"No work order at step "+step);
                 Node node=compiled.nodes().get(task.getTaskDefinitionKey());assertNotNull(node);
                 assertEquals(node.kind()==Kind.HUMAN?node.role()+"-reviewer":RuntimeAdmission.WORKER,task.getAssignee());
@@ -65,6 +88,7 @@ class BpmnProductFlowableTest {
                 if("collective.integrate".equals(key)){integrated.add(type);fixtureApprovals.remove(type);}
                 Map<String,Object> output=new HashMap<>();
                 for(var entry:node.outputs().entrySet())output.put(entry.getValue(),entry.getKey()+"-"+type);
+                if("stage.register".equals(key))output.put(node.outputs().get("route"),fixtureApprovals.containsKey(type)?"FINAL":"REVIEW");
                 if("collective.plan".equals(key))output.put(node.outputs().get("reviewAction"),integrated.contains(type)?"HUMAN":"INTEGRATE");
                 if("collective.integrate".equals(key))output.put(node.outputs().get("artifact"),in.get("artifact"));
                 if("approval.plan".equals(key)){
@@ -125,6 +149,21 @@ class BpmnProductFlowableTest {
         assertEquals("human.decide:requirements:architect",trace.detail().get(rework+3));
         assertTrue(trace.reworkedTasks().contains("taskId-requirements"));
         assertTrue(trace.ready());
+    }
+    @Test void finalOwnerDecisionSkipsAgentsAcrossAllStagesAndAfterNativeMigration()throws Exception{
+        for(boolean migrate:List.of(false,true)){
+            var trace=walk(false,false,false,true,!migrate,migrate);
+            assertTrue(trace.ready());
+            var ops=trace.operations();
+            assertEquals(migrate?14:16,ops.stream().filter(s->s.startsWith("stage.receive:")).count());
+            for(String type:BpmnProductOperations.artifactTypes()){
+                if(migrate&&type.equals("requirements"))continue;
+                int owner=ops.indexOf("human.review:"+type),end=ops.indexOf("artifact.accept:"+type);
+                assertTrue(owner>=0&&end>owner,type);
+                assertEquals(List.of("artifact.validate:"+type,"stage.register:"+type,"approval.plan:"+type),ops.subList(owner+1,owner+4));
+                assertTrue(ops.subList(owner+1,end).stream().noneMatch(s->s.startsWith("collective.")||s.startsWith("human.review:")),type);
+            }
+        }
     }
     @Test void allSixteenCollectiveStagesReachReadinessAndUseCheckedDeveloperPr()throws Exception{
         var trace=walk(false,false,false,true);

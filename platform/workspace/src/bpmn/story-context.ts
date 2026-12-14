@@ -9,18 +9,23 @@ export function changePolicy(settings:Record<string,unknown>,key:string,value:st
  return next;
 }
 type Check={target:string;status:string;reason:string;id:string};
-type Receipt={mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
-type Meta={storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
+type Receipt={inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
+type Meta={unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
  inference?:{context?:Receipt;checks?:Check[]}};
 export function contextSummary(work:Work[]){
  const rows=uniqueWork(work).filter(w=>w.state==="COMPLETE");
  const meta=(w:Work)=>w.result._sdd as Meta|undefined;
  const pin=rows.find(w=>w.operation==="knowledge.pin");
  const policy=pin?meta(pin)?.storySettings:undefined;
+ const carried:{task:string;role:string;changes:string[]}[]=[];
  let reused=0,bytes=0,original=0,indexed=0;
  const calls=rows.flatMap(w=>{
   const m=meta(w);
-  if(m?.reusedOpinionTaskId){reused++;return [];}
+  if(m?.reusedOpinionTaskId){
+   reused++;
+   if(m.unaffectedChanges)carried.push({task:w.taskId,role:m.role??"",changes:m.unaffectedChanges});
+   return [];
+  }
   const receipt=m?.inference?.context;
   if(!receipt)return [];
   bytes+=receipt.requestBytes;
@@ -28,5 +33,26 @@ export function contextSummary(work:Work[]){
   indexed+=receipt.indexedNodes;
   return [{...receipt,task:w.taskId,type:m?.artifactType??"",checks:m?.inference?.checks??[]}];
  });
- return {policy,calls,reused,bytes,original,indexed};
+ return {policy,calls,carried,reused,bytes,original,indexed};
+}
+
+/** One completed routing decision references only the reviews for that exact producer. */
+export function reviewRounds(work:Work[]){
+ const rows=uniqueWork(work).filter(w=>w.state==="COMPLETE");
+ const byId=new Map(rows.map(w=>[w.taskId,w]));
+ return rows.flatMap(w=>{
+  if(w.operation!=="collective.plan")return [];
+  const plan=w.result._sdd as Record<string,unknown>|undefined;
+  if(!Array.isArray(plan?.reviewTaskIds))return [];
+  let fresh=0,reused=0;
+  for(const id of new Set(plan.reviewTaskIds)){
+   const r=byId.get(id);
+   const meta=r?.result._sdd as Record<string,unknown>|undefined;
+   if(r?.operation!=="collective.review"||!meta||meta.producerTaskId!==plan.producerTaskId)continue;
+   if(meta.reusedOpinionTaskId)reused++;
+   else if(meta.inference)fresh++;
+  }
+  return [{id:w.taskId,type:String(plan.artifactType??""),fresh,reused,round:Number(plan.integrationRounds??0)+1,
+   integrate:w.result.reviewAction==="INTEGRATE",reason:String(plan.routingReason??""),issues:Array.isArray(plan.issues)?plan.issues.length:0}];
+ }).reverse();
 }

@@ -60,6 +60,32 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(value, execution(value))
 
 
+    def test_browser_suite_is_declarative_and_mandatory(self):
+        value = payload()
+        value["profile"] = "maven-verify"
+        index = "src/main/resources/static/index.html"
+        suite = "src/test/browser/ui.json"
+        files = value["files"] = {"pom.xml": "pom", "src/test/java/T.java": "test", index: "ok"}
+        with self.assertRaises(Rejected):
+            execution(value)
+        valid = '{"cases":[{"id":"AC_UI","steps":[["click","#go"],["text","#out","7"]]}]}'
+        for bad in [valid.replace("click","evaluate"), valid.replace("text","press"),
+                    valid.replace("click","visible"), '{"cases":[]}', valid.replace('"id"', '"url":"file:///tmp/x","id"')]:
+            files[suite] = bad
+            with self.assertRaises(Rejected):
+                execution(value)
+        files[suite] = valid
+        execution(value)
+        for path in ["src/main/resources/static/evil.xml","src/test/browser/evil.js","src/main/java/not.js"]:
+            files[path] = "x"
+            with self.assertRaises(Rejected):
+                execution(value)
+            del files[path]
+        del files[index]
+        with self.assertRaises(Rejected):
+            execution(value)
+
+
 class SandboxCommandTest(unittest.TestCase):
     """Проверяет неизменность параметров запуска, не фактическую изоляцию ядра."""
 

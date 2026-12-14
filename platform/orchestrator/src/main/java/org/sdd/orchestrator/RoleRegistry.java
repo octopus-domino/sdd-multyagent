@@ -9,11 +9,36 @@ import org.sdd.common.Input;
 import org.sdd.common.LocalEndpoint;
 import org.springframework.stereotype.Component;
 
-/** Восемь версионируемых ролевых инструкций, загружаемых из ресурсов сборки. */
+/** Единый каталог профессиональных паспортов. Назначения моделей хранятся отдельно. */
 @Component
 public final class RoleRegistry {
     /** Роль, текст паспорта, хеш и назначенный профиль модели. */
     public record Role(String role,String contract,String contractSha256,String profile) {}
+    public record Passport(String version,String mission,String contract,String sha256){}
+    private static final List<String> EXECUTORS=List.of("architect","analyst","lead","developer","qa","sdet","devops","operations");
+    private static final Map<String,Passport> PASSPORTS=loadPassports();
+    public static Map<String,Passport> passports(){return PASSPORTS;}
+    private static String resource(String role){
+        try(var stream=RoleRegistry.class.getResourceAsStream("/roles/"+role+".md")){
+            if(stream==null)throw new IllegalStateException("Missing role "+role);
+            byte[] raw=stream.readNBytes(16001);
+            if(raw.length==0||raw.length>16000)throw new IllegalStateException("Invalid role length "+role);
+            return new String(raw,StandardCharsets.UTF_8).replace("\r\n","\n");
+        }catch(IOException ex){throw new IllegalStateException("Cannot read "+role,ex);}
+    }
+    private static Map<String,Passport> loadPassports(){
+        var result=new LinkedHashMap<String,Passport>();
+        var names=new java.util.ArrayList<>(EXECUTORS);
+        names.add("frontend");
+        for(String name:names){
+            String text=resource(name);
+            String[] parts=text.split("\n\n",4);
+            if(parts.length!=4||!parts[0].startsWith("# ")||!parts[1].matches("Версия [0-9]+[.][0-9]+")||
+                parts[2].isBlank()||!parts[3].startsWith("## "))throw new IllegalStateException("Invalid passport "+name);
+            result.put(name,new Passport(parts[1].substring("Версия ".length()),parts[2],text,Workflow.hash(text)));
+        }
+        return Map.copyOf(result);
+    }
     /** Фиксированный каталог ролей. */
     private final Map<String,Role> roles;
     /** Хеш графа, паспортов и политики формирования контекста. */
@@ -39,22 +64,13 @@ public final class RoleRegistry {
                 || settings.timeoutSeconds()<1 || settings.timeoutSeconds()>300
                 || settings.profiles()==null) throw new IllegalArgumentException("Invalid orchestrator configuration");
         Map<String,Role> result=new LinkedHashMap<>();
-        for(String role:List.of("architect","analyst","lead","developer","qa","sdet","devops","operations")) {
+        for(String role:EXECUTORS){
             String profile=Input.identifier(settings.profiles().get(role));
-            String path="/roles/"+role+".md";
-            try(var stream=RoleRegistry.class.getResourceAsStream(path)) {
-                if(stream==null) throw new IllegalStateException("Role contract missing");
-                String contract=new String(stream.readNBytes(16001),StandardCharsets.UTF_8);
-                if(contract.length()>16000 || contract.isBlank()) throw new IllegalStateException("Invalid role contract");
-                result.put(role,new Role(role,contract,Workflow.hash(contract),profile));
-            } catch(IOException error) { throw new IllegalStateException("Cannot read role contract"); }
+            Passport passport=PASSPORTS.get(role);
+            result.put(role,new Role(role,passport.contract(),passport.sha256(),profile));
         }
         roles=Map.copyOf(result);
-        try(var stream=RoleRegistry.class.getResourceAsStream("/roles/team.md")) {
-            if(stream==null) throw new IllegalStateException("Team contract missing");
-            teamContract=new String(stream.readNBytes(16001),StandardCharsets.UTF_8);
-            if(teamContract.isBlank() || teamContract.length()>16000) throw new IllegalStateException("Invalid team contract");
-        } catch(IOException error) { throw new IllegalStateException("Cannot read team contract"); }
+        teamContract=resource("team");
         StringBuilder manifest=new StringBuilder("workflow-0.7-product-story-analyst-review|").append(settings.validationPolicySha256()).append('|').append(Workflow.hash(teamContract)).append('|').append(settings.searchMode()).append('|')
                 .append(settings.maxOutputTokens()).append('|').append(Workflow.STEPS);
         for(Workflow.Step step:Workflow.STEPS)manifest.append('|').append(Workflow.hash(ArtifactValidation.instruction(step)));
@@ -63,19 +79,13 @@ public final class RoleRegistry {
         digest=Workflow.hash(manifest.toString());
     }
 
-    /** Project specialization extends the built-in contract without changing human permissions. */
-    public RoleRegistry specialize(Map<String,String> profiles,Map<String,String> focus) {
-        return specialize(profiles,focus,Map.of());
-    }
-    public RoleRegistry specialize(Map<String,String> profiles,Map<String,String> focus,Map<String,String> contracts) {
-        if(!contracts.isEmpty()&&!contracts.keySet().equals(roles.keySet()))throw new IllegalArgumentException("Role set");
-        if(!roles.keySet().equals(profiles.keySet())||!roles.keySet().containsAll(focus.keySet()))
-            throw new IllegalArgumentException("Invalid role mapping");
+    /** Project settings can select a model. Only the trusted catalogue supplies role instructions. */
+    public RoleRegistry specialize(Map<String,String> profiles){
+        if(!roles.keySet().equals(profiles.keySet()))throw new IllegalArgumentException("Invalid role mapping");
         Map<String,Role> selected=new LinkedHashMap<>();
         for(var base:roles.values()){
-            String extra=focus.getOrDefault(base.role(),"").strip();
-            String text=contracts.getOrDefault(base.role(),base.contract())+(extra.isEmpty()?"":"\nСпециализация для проекта в рамках полномочий роли: "+extra);
-            selected.put(base.role(),new Role(base.role(),text,Workflow.hash(text),Input.identifier(profiles.get(base.role()))));
+            String id=base.role();
+            selected.put(id,new Role(id,base.contract(),base.contractSha256(),Input.identifier(profiles.get(id))));
         }
         return new RoleRegistry(this,selected);
     }
