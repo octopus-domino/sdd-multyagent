@@ -196,7 +196,7 @@ try {
     Set-Clipboard -Value ([string]$session.operator)
     Write-Host 'PASS: real BPMN runtime and authoring API readiness; operator token copied to clipboard.'
     Write-Host 'Open http://127.0.0.1:5180/bpmn-pilot.html'
-    if($AdmitSyntheticProduct){Write-Host 'Synthetic product profile enabled for the explicitly admitted resources. E01–E16 still require real acceptance.'}
+    if($AdmitSyntheticProduct){Write-Host 'Synthetic product profile enabled for the explicitly admitted resources. E01-E16 still require real acceptance.'}
     else{Write-Host 'Only Kaneo read diagnostics admitted. Full product/agents/PR remain NO-GO.'}
 }finally{
     if($refreshLock){$refreshLock.Dispose()}
