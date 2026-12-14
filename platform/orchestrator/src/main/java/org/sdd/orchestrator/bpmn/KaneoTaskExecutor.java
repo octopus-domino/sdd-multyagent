@@ -219,7 +219,8 @@ public final class KaneoTaskExecutor {
         return stage.revision(operation,revisions);
     }
     public String assign(UUID run,String id,String role){
-        owned(run,id);String user=assignee(role);
+        var original=owned(run,id);String user=assignee(role);
+        if(user.equals(original.path("userId").asText()))return revision(original);
         client.kaneoWrite("assignee",id,mapper.createObjectNode().put("userId",user),token);
         var confirmed=owned(run,id);
         if(!user.equals(confirmed.path("userId").asText()))throw ApiError.unavailable("bpmn-kaneo-assign-readback");
@@ -252,7 +253,16 @@ public final class KaneoTaskExecutor {
         owned(run,id);
         var parts=comments(run,operation,heading,content);
         Map<String,String> created=new HashMap<>();
+        var existing=client.kaneoRelated("comment",id,token);
+        if(!existing.isArray()||existing.size()>1000)throw unconfirmed();
+        String prefix=marker(run)+"\nSDD-OP:"+operation+"\n";
+        for(var prior:existing){
+            String text=prior.path("content").asText();
+            if(!id.equals(prior.path("taskId").asText())||!text.startsWith(prefix))continue;
+            if(!parts.contains(text)||created.put(text,Input.id(prior,"id"))!=null)throw unconfirmed();
+        }
         for(String text:parts){
+            if(created.containsKey(text))continue;
             JsonNode row=client.kaneoWrite("comment",id,mapper.createObjectNode().put("content",text),token);
             created.put(text,Input.identifier(row.path("id").asText()));
         }
@@ -288,6 +298,8 @@ public final class KaneoTaskExecutor {
     public String publish(UUID run,UUID operation,String id,String artifact,String exactHash){
         if(!Workflow.hash(artifact).equals(exactHash))throw ApiError.invalid("bpmn-artifact-hash");
         comment(run,operation,id,"Принятый результат · SHA-256 "+exactHash,artifact);
+        var before=owned(run,id);
+        if(config.doneStatus().equals(before.path("status").asText()))return revision(before);
         client.kaneoWrite("status",id,mapper.createObjectNode().put("status",config.doneStatus()),token);
         JsonNode row=owned(run,id);
         if(!config.doneStatus().equals(row.path("status").asText()))throw ApiError.unavailable("bpmn-kaneo-status-readback");
@@ -296,6 +308,8 @@ public final class KaneoTaskExecutor {
     public String rework(UUID run,UUID operation,String id,String feedback,String exactRevision){
         if(feedback.isBlank()||feedback.length()>24000)throw ApiError.invalid("bpmn-rework-feedback");
         comment(run,operation,id,"Доработка редакции "+exactRevision,feedback);
+        var before=owned(run,id);
+        if(config.reworkStatus().equals(before.path("status").asText()))return revision(before);
         client.kaneoWrite("status",id,mapper.createObjectNode().put("status",config.reworkStatus()),token);
         JsonNode row=owned(run,id);
         if(!config.reworkStatus().equals(row.path("status").asText()))throw ApiError.unavailable("bpmn-kaneo-status-readback");

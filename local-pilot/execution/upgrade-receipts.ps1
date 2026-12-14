@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1. Only the dedicated Tool Gateway is replaced.
 [CmdletBinding()]
-param([switch]$Offline,[switch]$InitializeEmpty)
+param([switch]$Refresh,[switch]$Offline,[switch]$InitializeEmpty)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
@@ -13,6 +13,7 @@ try {
     . (Join-Path $PSScriptRoot '..\pilot-helpers.ps1')
     $env:SDD_LOCAL_INFRA='podman'
     $flags=@()
+    if($Refresh){$flags+="--refresh"}
     if($Offline){ $flags+='--offline' }
     else {
         Read-Session $names

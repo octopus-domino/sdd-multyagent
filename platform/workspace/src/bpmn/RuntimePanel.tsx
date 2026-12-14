@@ -1,3 +1,4 @@
+import {AttemptHistory} from "./AttemptHistory";
 import {effectsOf} from "./service-recovery";
 import {ServiceRecovery} from "./ServiceRecovery";
 import {DecisionHistory} from "./DecisionHistory";
@@ -223,6 +224,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const planRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="approval.plan"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const planMeta=planRow?.result._sdd as Record<string,unknown>|undefined;
     const slotIssue=effectsOf(w).filter(e=>e.phase==="ASSEMBLY").at(-1)?.reference;
+    const recovery=active.recovery?.[w.taskId];
     const status=active.agentStatus?.[w.taskId];
     const limit=status?.maxAttempts??3;
     const exhausted=status?.status==="RETRY_EXHAUSTED";
@@ -250,7 +252,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
       <p>При тех же исходных данных работа продолжится с недостающих частей. На проверку поступит только целый документ.</p></div>}
      {status&&labels[status.status]&&<p>{labels[status.status]}</p>}
   {w.state==="PENDING"&&(review||decide)&&<>
-   <ValidationFailures receipt={report}/>
+   <ValidationFailures receipt={report} raw={originalRaw}/>
    {latest&&<p role="status" className="notice">Повторная проверка сохранённой редакции · {latest.status} · попытка {retries.length} из 3. Решение человека не зарегистрировано.</p>}
    {review&&report?.status==="ERROR"&&report.receiptId&&(inlineReview||edit)&&retries.length<3&&
      <button type="button" disabled={busy||consultBusy} onClick={()=>action(()=>R.retryValidation(connection,active.instance.id,w.taskId,w.inputSha256,report.receiptId!))}>Повторить проверку сохранённой редакции</button>}
@@ -258,7 +260,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {teamReview&&w.state==="PENDING"&&(review||decide)&&<details><summary>Посмотреть обсуждение агентов</summary><TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/></details>}
   {["agent.review","collective.review"].includes(w.operation)&&w.state==="COMPLETE"&&<details><summary>Заключение цифрового специалиста</summary><StoredOpinion work={w}/></details>}
   {!!policy&&!inlineReview&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} disabled/>}
-  {inlineReview&&<ReviewWorkspace targets={decide&&planRow?.inputs.artifact===originalRaw?reviewTargets(planMeta?.approvalPlan,step?.role??""):undefined} pending={pending} summary={dirty=>policy&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} revision={revision}
+  {inlineReview&&<ReviewWorkspace failed={!!report&&report.status!=="PASS"} targets={decide&&planRow?.inputs.artifact===originalRaw?reviewTargets(planMeta?.approvalPlan,step?.role??""):undefined} pending={pending} summary={dirty=>policy&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} revision={revision}
     disabled={busy||consultBusy||dirty} onDiscuss={consultation?.work.taskId===w.taskId?text=>setTopic({task:w.taskId,text}):undefined}
     destinations={active.route?.handoffTargets?.[step!.artifactType]} onHandoff={review&&receipt?.status==="PASS"?feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,originalRaw,"APPROVE",feedback),true):undefined}
     onReturn={feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,review?originalRaw:"","REWORK",feedback),true)}/>}
@@ -280,9 +282,11 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     <button className="primary" disabled={busy||(!decide&&(!form.artifact.trim()||(!diagnostic&&(form.artifact.length>48000||!parseArtifact(form.artifact)||!!artifactIssue(parseArtifact(form.artifact)!)))))||((review||decide)&&(!form.decision||(form.decision!=="APPROVE"&&!validFeedback(form.feedback,parseArtifact(form.artifact)))))} onClick={()=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,decide?"":form.artifact,form.decision,form.decision==="APPROVE"?"":form.feedback))}>{review||decide?"Зафиксировать решение":"Завершить задание"}</button>
   </>}
   {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id!==w.assignee&&<p className="muted">Войдите под назначенным исполнителем. Оператор не может подменить его решение.</p>}
-  {w.state==="CLAIMED"&&edit&&<details><summary>Задание выполняется слишком долго?</summary><button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button></details>}
+  {edit&&w.kind!=="HUMAN"&&<AttemptHistory key={w.taskId+w.state+w.attempts} connection={connection} id={active.instance.id} w={w} info={recovery} canCheck={!!identity?.permissions.includes("projects:manage")}/>}
+  {w.state==="CLAIMED"&&edit&&recovery?.leaseUntil&&<p>Срок выполнения до {new Date(recovery.leaseUntil).toLocaleString("ru-RU")}</p>}
+  {w.state==="CLAIMED"&&edit&&(!recovery?.leaseUntil||Date.parse(recovery.leaseUntil)<=Date.now())&&<details><summary>Задание выполняется слишком долго?</summary><button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button></details>}
   {w.failureCode&&!(w.state==="UNKNOWN"&&w.operation==="artifact.validate")&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
-  {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"?<>
+  {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"&&!recovery?.checkpoint?<>
    {status?.canRebuild?<div className="notice">
     Попытки исчерпаны. Принятые документы, задачи Kaneo и история сохранятся. Можно один раз продолжить это задание с обновлёнными правилами сборки.
     {edit&&active.automaticDispatch?<button type="button" disabled={busy} onClick={()=>{
@@ -300,7 +304,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      window.prompt("Подтвердите завершение прошлого вызова и укажите причину повтора. "+attempt);
     if(reason?.trim())void action(()=>R.retryAgent(connection,active.instance.id,w.taskId,w.inputSha256,reason.trim()));
    }}>{legacyContract||rejected?"Повторить с подсказкой":"Повторить только вызов цифрового двойника"}</button>}
-  </>:<ServiceRecovery w={w} editable={edit&&active.instance.state==="ACTIVE"&&active.publication.profile.startsWith("PRODUCT_")} busy={busy} run={mode=>void action(async()=>{
+  </>:<ServiceRecovery w={w} info={recovery} editable={edit&&active.instance.state==="ACTIVE"&&active.publication.profile.startsWith("PRODUCT_")} busy={busy} run={mode=>void action(async()=>{
      try{return mode==="READ"?await R.reconcile(connection,active.instance.id,w.taskId,w.inputSha256,["kaneo.task.publish","kaneo.task.completePr"].includes(w.operation)):
          await R.recoverService(connection,active.instance.id,w,mode);}
      catch(error){setActive(await R.detail(connection,active.instance.id));throw error;}

@@ -262,8 +262,12 @@ public class KnowledgeStore {
 
     /** Сохраняет ссылки на активные редакции, ограничивает объём передаваемого текста. */
     public ContextPackage createPackage(Access.Identity identity, String storyId, String mode,
-                                        String query, String service, String vector, String digest, int limit, int maxChars) {
+                                        String query, String service, String vector, String digest, int limit, int maxChars, String key) {
         return scoped(packageTx, identity, () -> {
+            UUID packageId=key==null?UUID.randomUUID():packageKey(identity.scope(),identity.id(),key,storyId,mode,query,service,digest,limit,maxChars);
+            if(key!=null&&Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS(SELECT FROM knowledge.context_package WHERE scope=? AND package_id=? AND created_by=?)
+                    """,Boolean.class,identity.scope(),packageId,identity.id())))return loadPackage(identity,packageId);
             // Один SQL-срез на всю операцию: сначала поиск, затем запись ссылок на найденные версии.
             List<Hit> ranked = searchInTransaction(identity, query, service, vector, digest, limit);
             List<Hit> selected = new ArrayList<>();
@@ -273,7 +277,6 @@ public class KnowledgeStore {
                 selected.add(hit);
                 chars += hit.content().length();
             }
-            UUID packageId = UUID.randomUUID();
             boolean truncated = selected.size() < ranked.size();
             jdbc.update("""
                     INSERT INTO knowledge.context_package(scope,package_id,story_id,created_by,mode,item_count,truncated)
@@ -288,6 +291,15 @@ public class KnowledgeStore {
             }
             return loadPackage(identity, packageId);
         });
+    }
+
+    static UUID packageKey(Object... values) {
+        var key=new StringBuilder("knowledge-package-v1");
+        for(Object value:values){
+            String s=String.valueOf(value);
+            key.append('|').append(s.length()).append(':').append(s);
+        }
+        return UUID.nameUUIDFromBytes(key.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     /** При каждом чтении проверяет текущую применимость и принадлежность пакета вызывающей стороне. */

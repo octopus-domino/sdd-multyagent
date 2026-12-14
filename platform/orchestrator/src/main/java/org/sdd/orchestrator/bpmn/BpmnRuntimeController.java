@@ -135,6 +135,11 @@ public class BpmnRuntimeController {
         var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));
         return runtime.recover(a,teamId,id,Input.identifier(taskId));
     }
+    @GetMapping("/instances/{id}/work/{taskId}/attempts")
+    public List<Map<String,Object>> attempts(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,
+            @RequestParam(defaultValue="0") int offset,HttpServletRequest request){
+        return runtime.attempts(actor(request,teamId,true),teamId,id,Input.identifier(taskId),offset);
+    }
     @PostMapping("/instances/{id}/work/{taskId}/recover-service")
     public BpmnProcessRuntime.Detail recoverService(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);
@@ -143,6 +148,9 @@ public class BpmnRuntimeController {
             throw ApiError.invalid("bpmn-service-confirmation-required");
         var mode=switch(Input.text(b,"action",16)){
             case "VALIDATE" -> BpmnProcessRuntime.Repair.VALIDATE;
+            case "RESTORE" -> BpmnProcessRuntime.Repair.RESTORE;
+            case "RESUME" -> BpmnProcessRuntime.Repair.RESUME;
+            case "TEST" -> BpmnProcessRuntime.Repair.TEST;
             case "CARDS" -> BpmnProcessRuntime.Repair.CARDS;
             default -> throw ApiError.invalid("bpmn-service-recovery-operation");
         };

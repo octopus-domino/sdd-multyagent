@@ -102,11 +102,11 @@ public final class BpmnAgentExecutor {
     private String transportContract(){
         return roles.teamContract()+"\n"+BpmnAgentOutputBudget.WRITING+"\nФормат задаёт операция BPMN. Консультация — обычный текст, остальные операции — компактный JSON. Максимум 16000 символов.";
     }
-    public Context pin(String storyId,String service,String query){
+    public Context pin(String storyId,String service,String query,UUID operation){
         Input.identifier(storyId);Input.identifier(service);
         ObjectNode body=mapper.createObjectNode().put("storyId",storyId).put("service",service).put("query",query)
             .put("mode",settings.searchMode()).put("limit",8).put("maxChars",6000);
-        return context(client.post(settings.knowledgeEndpoint(),"/v1/context-packages",body,settings.knowledgeToken(),settings.timeoutSeconds()).body(),storyId,null);
+        return context(client.pinContext(settings.knowledgeEndpoint(),body,settings.knowledgeToken(),settings.timeoutSeconds(),operation),storyId,null);
     }
     Context read(UUID id,String storyId){
         try{return context(client.getContextPackage(settings.knowledgeEndpoint(),id,settings.knowledgeToken(),settings.timeoutSeconds()).body(),storyId,id);}

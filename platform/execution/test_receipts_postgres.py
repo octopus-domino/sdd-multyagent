@@ -93,6 +93,28 @@ class ReceiptTest(unittest.TestCase):
         self.src.commit()
         return p
 
+    def test_abandoned_execution_is_fenced_across_database_restart(self):
+        p = self.add("RUNNING")
+        migrate(self.path, self.app)
+        store = Receipts(self.app)
+        key = p["requestId"]
+        with self.app() as live:
+            live.execute("SELECT pg_advisory_lock(8093,hashtext(%s))", (key,))
+            self.assertEqual(0, store.expire_abandoned())
+            self.assertEqual("RUNNING",store.get(key)["status"])
+        subprocess.run(self.ctl+["restart","-m","fast"],check=True)
+        recovered = Receipts(self.app)
+        self.assertEqual(1, recovered.expire_abandoned())
+        self.assertEqual(0, recovered.expire_abandoned())
+        self.assertEqual("ERROR",recovered.get(key)["status"])
+        with self.assertRaises(RuntimeError):
+            store.finish(key,dict(status="PASS"))
+        same = recovered.execute_once(p, lambda: self.fail("duplicate"))
+        self.assertEqual("ERROR",same["status"])
+        other=payload()
+        self.assertTrue(recovered.start(other))
+        self.assertEqual(0,recovered.expire_abandoned())
+
     def test_wal_backup_all_states_exact_repeat_and_restart(self):
         items = [self.add(state) for state in ("RUNNING", "PASS", "FAIL", "ERROR")]
         before = self.src.execute("SELECT * FROM receipt ORDER BY id").fetchall()

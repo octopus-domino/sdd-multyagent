@@ -136,6 +136,13 @@ def main():
         pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
         print("PASS: 016-bpmn-team-practice.sql")
     validate(practice)
+    if pg.sql(pg.DATABASE,"SELECT count(*) FROM pg_attribute WHERE attrelid='orchestration.bpmn_work_order'::regclass AND attname='attempt_log' AND NOT attisdropped;")=="0":
+        if not (args.apply or args.projects):raise RuntimeError("Missing recovery migration")
+        sql=(ROOT/"database"/"orchestrator"/"017-bpmn-recovery.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 017-bpmn-recovery.sql")
+    if pg.sql(pg.DATABASE,"SELECT has_column_privilege('orchestration_app','orchestration.bpmn_work_order','recovery_checkpoint','UPDATE') AND NOT has_column_privilege('orchestration_app','orchestration.bpmn_work_order','attempt_log','UPDATE') AND EXISTS(SELECT FROM pg_trigger WHERE tgrelid='orchestration.bpmn_work_order'::regclass AND tgname='work_attempt' AND tgenabled='O');")!="t":
+        raise RuntimeError("Incorrect recovery storage")
     for name in projects+memory+context+practice:
         if pg.sql(pg.DATABASE,f"SELECT has_any_column_privilege('orchestration_app','orchestration.{name}','UPDATE') OR has_table_privilege('orchestration_app','orchestration.{name}','DELETE,TRUNCATE');")!="f":
             raise RuntimeError("Project records must be append-only")

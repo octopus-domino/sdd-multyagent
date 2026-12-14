@@ -81,3 +81,33 @@ class Receipts:
         if result is None or result["runId"] != value["runId"] or result["snapshotSha256"] != value["snapshotSha256"]:
             raise Rejected(404, "receipt-not-found")
         return result
+
+    def execute_once(self, payload, invoke):
+        """Hold a session lock across the sandbox call without holding a transaction."""
+        key = payload["requestId"]
+        with self.open() as owner:
+            owner.autocommit = True
+            if not owner.execute("SELECT pg_try_advisory_lock(8093,hashtext(%s))", (key,)).fetchone()[0]:
+                raise Rejected(409, "execution-in-progress")
+            if self.start(payload):
+                self.finish(key, invoke())
+            return self.get(key)
+
+    def expire_abandoned(self):
+        """Only terminal ERROR is possible here. Never infer PASS or resubmit work."""
+        with self.open() as db:
+            rows = db.execute("""
+                SELECT id FROM tool_gateway.receipt
+                WHERE status='RUNNING' AND profile IN ('artifact-verify','maven-verify','java-verify')
+                AND created_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$'
+                AND created_at < to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '10 minutes',
+                                         'YYYY-MM-DD HH24:MI:SS')
+                ORDER BY created_at LIMIT 100
+            """).fetchall()
+            count = 0
+            for (key,) in rows:
+                if db.execute("SELECT pg_try_advisory_xact_lock(8093,hashtext(%s))", (key,)).fetchone()[0]:
+                    count += db.execute("""UPDATE tool_gateway.receipt SET status='ERROR',result=%s
+                        WHERE id=%s AND status='RUNNING'""",
+                        (canonical(dict(status="ERROR", reason="gateway-interrupted")).decode(), key)).rowcount
+            return count

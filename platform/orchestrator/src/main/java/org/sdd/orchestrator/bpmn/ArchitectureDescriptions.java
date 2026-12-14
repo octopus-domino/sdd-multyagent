@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Set;
+import java.util.HashSet;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.sdd.common.ApiError;
@@ -33,6 +34,17 @@ final class ArchitectureDescriptions {
         try {model=BpmnReviewFeedback.parse(mapper,files.path(FILE).textValue());}
         catch(ApiError malformed){return;} // Leave malformed evidence for the validator.
         if(!"1.0".equals(model.path("schemaVersion").textValue()) || !model.path("relationships").isArray())return;
+        // Only a unique, explicit systemId pointing at a declared system can be renamed.
+        Set<String> systems=new HashSet<>();
+        for(var s:model.path("systems"))if(s.path("id").isTextual()&&!systems.add(s.path("id").asText()))return;
+        boolean renamed=false;
+        for(var s:model.path("services")){
+            if(s instanceof ObjectNode service&&!s.has("system")&&s.path("systemId").isTextual()
+                    &&systems.contains(s.path("systemId").asText())){
+                service.set("system",service.remove("systemId"));
+                renamed=true;
+            }
+        }
         StringBuilder notes=new StringBuilder(statement);
         int index=0;
         for(var item:model.path("relationships")){
@@ -50,7 +62,7 @@ final class ArchitectureDescriptions {
             notes.append("\nСвязь ").append(index).append(" (").append(from).append(" → ").append(to)
                  .append("):").append(text.substring(cut));
         }
-        if(notes.length()==statement.length() || notes.codePointCount(0,notes.length())>1500)return;
+        if((!renamed&&notes.length()==statement.length()) || notes.codePointCount(0,notes.length())>1500)return;
         String value=model.toString();
         if(value.length()>12000)return;
         var candidate=draft.deepCopy();

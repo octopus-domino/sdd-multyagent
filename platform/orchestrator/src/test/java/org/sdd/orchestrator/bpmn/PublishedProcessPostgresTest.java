@@ -43,6 +43,12 @@ class PublishedProcessPostgresTest {
             BpmnProcessRuntime.appendEffects(db,actor,team,id,"t",token,event);
             assertThrows(ApiError.class,()->BpmnProcessRuntime.appendEffects(db,actor,team,id,"t",UUID.randomUUID(),event));
             BpmnProcessRuntime.appendEffects(db,actor,team,id,"t",token,event);
+            db.update("UPDATE orchestration.bpmn_work_order SET state='UNKNOWN',failure_code='model-gateway-timeout',claim_token=NULL,lease_until=NULL WHERE instance_id=?",id);
+            db.update("UPDATE orchestration.bpmn_work_order SET state='CLAIMED',actor='operator',claim_token=?,lease_until=now()+interval '1 minute',attempt_count=2,failure_code=NULL WHERE instance_id=?",token,id);
+            db.update("UPDATE orchestration.bpmn_work_order SET recovery_checkpoint='{}' WHERE instance_id=?",id);
+            db.update("UPDATE orchestration.bpmn_work_order SET state='COMPLETE',claim_token=NULL,lease_until=NULL WHERE instance_id=?",id);
+            assertEquals("model-gateway-timeout",db.queryForObject("SELECT attempt_log#>>'{0,code}' FROM orchestration.bpmn_work_order WHERE instance_id=?",String.class,id));
+            assertTrue(db.queryForObject("SELECT jsonb_array_length(attempt_log)=3 AND recovery_checkpoint IS NULL AND NOT has_column_privilege(current_user,'orchestration.bpmn_work_order','attempt_log','UPDATE') FROM orchestration.bpmn_work_order WHERE instance_id=?",Boolean.class,id));
             assertEquals(2,db.queryForObject("SELECT jsonb_array_length(result_data#>'{_sdd,effects}') FROM orchestration.bpmn_work_order WHERE instance_id=?",Integer.class,id));
         });
     }

@@ -67,7 +67,7 @@ export function RunDocuments({detail,connection,editable}:{detail:Detail;connect
    <select aria-label={"Редакция · "+title} value={r.id} onChange={e=>select({...selected,[type]:e.target.value})}>
     {views.map(v=><option key={v.revision.id} value={v.revision.id}>Редакция {v.revision.version} · {artifactStates[v.status]??v.status}</option>)}
    </select>
-   <ValidationFailures receipt={revisionReceipt(view)}/>
+   <ValidationFailures receipt={revisionReceipt(view)} raw={typeof raw==="string"?raw:undefined}/>
    {typeof raw==="string"?<><details key={r.id}><summary>Открыть документ</summary><Revision.Provider value={r.id}><ArtifactDocument raw={raw} heading={title} status={artifactStates[view.status]}/></Revision.Provider></details>
     {api&&<button onClick={()=>download(jsonLayout(api),"openapi.json")}>Скачать openapi.json</button>}
     <button onClick={()=>download(raw,type+"-v"+r.version+".json")}>{api?"Скачать всю редакцию JSON":"Скачать JSON"}</button></>:<p>Нет текста этой редакции.</p>}

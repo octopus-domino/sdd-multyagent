@@ -44,7 +44,13 @@ class BpmnAgentRetryTest {
             var work=new Work("t","a","agent.execute","AGENT","worker","UNKNOWN",Map.of(),"a".repeat(64),
                 Map.of("_sdd",Map.of("agentRetryHistory",java.util.List.of(Map.of("previousAttempt",1,"failureCode","codex-answer-too-long"),Map.of("previousAttempt",2,"failureCode","bpmn-assembly-invalid")))),null,3,code);
             var view=BpmnAgentRetry.view(work,policy);
-            assertFalse(view.canRetry());
+            boolean outage=code.equals("codex-timeout")||code.equals("bpmn-claim-expired");
+            assertEquals(outage,view.canRetry());
+            if(outage){
+                assertEquals(4,view.maxAttempts());
+                var resumed=BpmnAgentRetry.record(work,"operator","Подтверждена остановка адаптера",policy);
+                assertFalse(BpmnAgentRetry.allowed(work("AGENT","agent.execute",4,resumed),policy));
+            }
             if(!"bpmn-assembly-placeholder".equals(code)){
                 assertFalse(view.canRebuild());
                 assertThrows(org.sdd.common.ApiError.class,()->BpmnAgentRetry.rebuild(work,policy,"operator"));

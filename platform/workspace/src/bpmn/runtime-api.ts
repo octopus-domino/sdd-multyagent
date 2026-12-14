@@ -16,7 +16,7 @@ export type Reply={decisions?:{target:string;topic:string;answer:string}[];type:
 export type Passport={replies?:Reply[];currentCommit:string;contracts:Record<string,import("./project-api").Contract>;contextId:string|null;policy:Record<string,string>;
  activation:{actor:string;createdAt:string;contextId:string;checkpoint:string}|null;checkpoint:string;availability:string;collective:boolean;usage:Usage[]};
 export type ValidationReport={receiptId:string;artifactSha256:string;status:string;checks:{ruleId:string;status:string;location:string;message:string}[]};
-export type Detail={practiceVersion?:number;latestPracticeVersion?:number;validationRetries?:Record<string,ValidationReport[]>;passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean;canRebuild?:boolean;filled?:number;total?:number}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
+export type Detail={recovery?:Record<string,Recovery>;practiceVersion?:number;latestPracticeVersion?:number;validationRetries?:Record<string,ValidationReport[]>;passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean;canRebuild?:boolean;filled?:number;total?:number}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
 export type Project={id:string;name:string};
 export type StoryPage={rows:{id:string;title:string;status:string}[];page:number;totalPages:number};
 const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id)+"/runtime";
@@ -35,7 +35,7 @@ export const complete=(c:AuthoringConnection,id:string,task:string,inputSha256:s
 export const recover=(c:AuthoringConnection,id:string,task:string)=>api<Detail>(c.token,workPath(c,id,task)+"/recover",{});
 export const cancel=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/cancel",{});
 
-export const recoverService=(c:AuthoringConnection,id:string,w:Work,action:"VALIDATE"|"CARDS")=>
+export const recoverService=(c:AuthoringConnection,id:string,w:Work,action:Exclude<RecoveryAction,"READ">)=>
  api<Detail>(c.token,workPath(c,id,w.taskId)+"/recover-service",{inputSha256:w.inputSha256,attempt:w.attempts,action,confirm:true});
 export const reconcile=(c:AuthoringConnection,id:string,task:string,inputSha256:string,publishDocument=false)=>api<Detail>(c.token,workPath(c,id,task)+"/reconcile",{inputSha256,publishDocument});
 
@@ -66,3 +66,11 @@ export const forkPublication=(c:AuthoringConnection,id:string,requestId:string)=
 
 export const pinPractice=(c:AuthoringConnection,id:string,checkpoint:string,previous:number,version:number)=>
  api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/practice",{checkpoint,previous,version});
+
+export type RecoveryAction="READ"|"VALIDATE"|"CARDS"|"TEST"|"RESTORE"|"RESUME";
+export type Recovery={component:string;category:string;actions:RecoveryAction[];checkpoint:boolean;leaseUntil:string};
+export type Attempt={at:string;actor?:string;attempt:number;from:string;state:string;code?:string;elapsedMs?:number;checkpoint:boolean};
+export const attempts=(c:AuthoringConnection,id:string,task:string,offset:number)=>
+ api<Attempt[]>(c.token,workPath(c,id,task)+"/attempts?offset="+offset);
+export const checkService=(c:AuthoringConnection,id:string,kind:string)=>
+ api<{ok:boolean;error?:string}>(c.token,base(c)+"/integrations/"+kind,{runId:id});

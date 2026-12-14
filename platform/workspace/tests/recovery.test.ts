@@ -26,3 +26,14 @@ test("manual recovery is scoped to the uncertain service and journal",()=>{
  assert.ok(recoveryState({...cards,result:{_sdd:{effects:[{phase:"START"}]}}}).canResume);
  assert.ok(!recoveryState({...cards,operation:"agent.execute"}).canValidate);
 });
+
+import {requiredMessage,missingModelFields} from "../src/bpmn/architecture-model.ts";
+test("legacy required findings identify the actual missing keys, not a guessed system",()=>{
+ const file=JSON.stringify({systems:[{id:"SYS_A",name:"A"}],services:[{id:"SVC_API",name:"API",systemId:"SYS_A"},{id:"SVC_B",system:"SYS_A"}]});
+ const raw=JSON.stringify({files:{"architecture-model.json":file}});
+ assert.equal(missingModelFields(file)[0].alias,"systemId");
+ assert.match(requiredMessage(raw,"architecture-model.json#/services/0")! ,/system/);
+ assert.match(requiredMessage(raw,"architecture-model.json#/services/1")! ,/name/);
+ assert.equal(requiredMessage(raw,"architecture-model.json#/services/2"),undefined);
+ assert.equal(requiredMessage("bad","architecture-model.json#/services/1"),undefined);
+});

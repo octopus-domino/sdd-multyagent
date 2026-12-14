@@ -6,9 +6,9 @@ import org.sdd.common.ApiError;
 /** Only a locally rejected completed model response may be regenerated within the step budget. Never replay uncertain inference or writes. */
 public final class BpmnDispatchPolicy {
     public static final int MAX_ATTEMPTS=3;
-    private static final Set<String> READ_ONLY=Set.of("kaneo.story.read","git.pr.await");
+
     private BpmnDispatchPolicy(){}
-    public static boolean readOnly(String operation){return READ_ONLY.contains(operation);}
+    public static boolean readOnly(String operation){return RecoveryPolicy.of(operation)==RecoveryPolicy.READ;}
     public static boolean retry(String operation,int attempt,RuntimeException failure){
         if(attempt==1&&correctable(operation,failure))return true;
         return readOnly(operation)&&attempt<MAX_ATTEMPTS&&failure instanceof ApiError e

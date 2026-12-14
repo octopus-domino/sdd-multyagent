@@ -540,6 +540,7 @@ public final class BpmnProductService {
             effects.append(x.operation(),"VALIDATION_ID",id.toString());
         }
         var checked=verifier.verify(id,x.run(),snapshot,x.story(),config.service(),type,selected.documents(),material,readOnly,effects);
+        if("ERROR".equals(checked.status()))throw ApiError.unavailable("bpmn-validation-executor-error");
         Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));
         m.put("receipt",checked);m.put("dependencies",evidence.hashes(deps));m.put("verifiedPredecessors",selected.receipts());
         return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),m);
@@ -617,15 +618,20 @@ public final class BpmnProductService {
         tracker.verifyStage(x.run(),stage);
     }
 
+    Result resume(Context x){
+        if(x.node().kind()!=Kind.SERVICE||!Set.of(RecoveryPolicy.TEST,RecoveryPolicy.GIT,
+            RecoveryPolicy.UPDATE,RecoveryPolicy.PIN).contains(RecoveryPolicy.of(x.node().operationKey())))throw blocked();
+        effects.append(x.operation(),"RESUME",x.node().operationKey());
+        return execute(x,false,true);
+    }
     Result resumeCards(Context x){
         if(x.node().kind()!=Kind.SERVICE||!Set.of("kaneo.task.create","kaneo.task.createMany").contains(x.node().operationKey()))throw blocked();
         return execute(x,false,true);
     }
     private Result execute(Context x,boolean reconcile){return execute(x,reconcile,false);}
     private Result execute(Context x,boolean reconcile,boolean resume){
-        if(reconcile&&!Set.of("kaneo.story.read","kaneo.task.create","kaneo.task.createMany","kaneo.task.assign",
-            "kaneo.task.publish","kaneo.task.rework","kaneo.task.completePr","kaneo.task.pick","git.checkout","git.commit",
-            "git.pr.upsert","git.pr.await","artifact.validate","approval.plan","review.plan","collective.plan","stage.register","stage.receive","artifact.accept","sandbox.test","product.ready").contains(x.node().operationKey()))
+        var recovery=RecoveryPolicy.of(x.node().operationKey());
+        if(reconcile&&(recovery==null||recovery==RecoveryPolicy.HUMAN||recovery==RecoveryPolicy.GENERATE||recovery==RecoveryPolicy.PIN))
             throw ApiError.unavailable("bpmn-reconciliation-provider-not-supported");
         if(!config.teamId().equals(x.team())||x.node().kind()==Kind.HUMAN)throw ApiError.invalid("bpmn-product-dispatch");
         Node n=x.node();BpmnProductOperations.validateSettings(n);
@@ -635,7 +641,7 @@ public final class BpmnProductService {
             case "kaneo.story.read":return result(story.execute(x.team(),x.story(),in,config.projectId()));
             case "knowledge.pin":{
                 if(!x.team().equals(value(in,"team")))throw ApiError.invalid("bpmn-work-team");
-                var ctx=agents.pin(x.story(),config.service(),config.query());
+                var ctx=agents.pin(x.story(),config.service(),config.query(),x.operation());
                 var policy=projectMemory.isEmpty()?n.settings():projectMemory;
                 return result(Map.of("contextPackage",ctx.id().toString()),policy.isEmpty()?Map.of("contextId",ctx.id().toString()):Map.of("contextId",ctx.id().toString(),"storySettings",policy));
             }
@@ -1012,7 +1018,7 @@ public final class BpmnProductService {
                 String changes=value(in,"changes"),tests=value(in,"tests");
                 evidence.requireAccepted(history,"code",changes);evidence.requireAccepted(history,"automated-tests",tests);
                 var specs=requireOpenSpec(x,value(in,"baseSha"));
-                String sha=reconcile?git.reconcileCommit(x.run(),x.operation(),value(in,"branch"),value(in,"baseSha"),changes,tests):git.commit(x.run(),x.operation(),value(in,"branch"),value(in,"baseSha"),changes,tests);
+                String sha=(reconcile||resume&&!git.atBase(x.run(),value(in,"branch"),value(in,"baseSha")))?git.reconcileCommit(x.run(),x.operation(),value(in,"branch"),value(in,"baseSha"),changes,tests):git.commit(x.run(),x.operation(),value(in,"branch"),value(in,"baseSha"),changes,tests);
                 git.verifyOpenSpec(sha,specs);
                 return result(Map.of("headSha",sha),Map.of("codeSha256",Workflow.hash(changes),"testsSha256",Workflow.hash(tests),"openSpecChange",BpmnOpenSpec.changeId(x.run())));
             }
@@ -1042,8 +1048,13 @@ public final class BpmnProductService {
                 String snapshot=Workflow.hash(x.run()+"|"+sha);
                 requireOpenSpec(x,sha);
                 var exactFiles=git.readFiles(sha);
-                var checked=reconcile?sandbox.reconcile(x.operation(),x.run(),snapshot,sha,exactFiles)
-                    :sandbox.execute(x.operation(),x.run(),snapshot,sha,exactFiles);
+                String latest=effects.last(x.operation(),"SANDBOX_ID");
+                UUID sandboxKey=latest.isEmpty()?x.operation():UUID.fromString(latest);
+                if(resume)sandboxKey=sandbox.next(x.operation(),sandboxKey,x.run(),snapshot);
+                if(!reconcile)effects.append(x.operation(),"SANDBOX_ID",sandboxKey.toString());
+                var checked=reconcile?sandbox.reconcile(sandboxKey,x.run(),snapshot,sha,exactFiles)
+                    :sandbox.execute(sandboxKey,x.run(),snapshot,sha,exactFiles);
+                effects.append(sandboxKey,"VERIFIED",checked.status());
                 var resultMeta=new LinkedHashMap<String,Object>();
                 resultMeta.put("commitSha",sha);resultMeta.put("receipt",checked);
                 if(exactFiles.containsKey(BpmnGitHubExecutor.UI_TEST)){
@@ -1138,6 +1149,15 @@ public final class BpmnProductService {
         if("human.review".equals(n.operationKey())){
             evidence.currentIndex(history,type,before);
             if(artifact.isBlank())artifact=before;
+            if("APPROVE".equals(decision)&&before.equals(artifact)){
+                for(int i=history.size()-1;i>=0;i--){
+                    var check=history.get(i);
+                    if("artifact.validate".equals(check.operation())&&"COMPLETE".equals(check.state())&&before.equals(check.inputs().get("artifact"))){
+                        if("FAIL".equals(check.result().get("verdict")))throw ApiError.invalid("bpmn-validation-failed");
+                        break;
+                    }
+                }
+            }
             if(!type.equals(evidence.artifactType(artifact)))throw blocked();
             BpmnArtifactProtection.edited(json(before),json(artifact),locks(history,type));
             String boundFeedback=BpmnReviewFeedback.bind(mapper,feedback,artifact,n.role(),actor.id());

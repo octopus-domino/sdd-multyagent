@@ -41,6 +41,15 @@ public final class LocalJsonClient {
         return execute(request, token, seconds);
     }
 
+    /** Повтор закрепления знаний использует ключ конкретной операции BPMN. */
+    public JsonNode pinContext(String endpoint, JsonNode body, String token, int seconds, java.util.UUID operation) {
+        var request=HttpRequest.newBuilder(LocalEndpoint.validate(endpoint).resolve("/v1/context-packages"))
+                .timeout(Duration.ofSeconds(seconds)).header("Content-Type","application/json")
+                .header("Idempotency-Key",operation.toString())
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
+        return execute(request,token,seconds).body();
+    }
+
     /** Ограниченный интерфейс управления знаниями; адрес и операции не задаются пользователем. */
     public JsonNode knowledge(String endpoint,String path,JsonNode body,String token) {
         String id="[A-Za-z0-9][A-Za-z0-9._-]{0,127}";
@@ -200,13 +209,14 @@ public final class LocalJsonClient {
             return response;
         } catch (java.util.concurrent.TimeoutException timeout) {
             pending.cancel(true);
-            throw new ApiError(HttpStatus.GATEWAY_TIMEOUT, "runtime-timeout");
+            throw new ApiError(HttpStatus.GATEWAY_TIMEOUT, tool?"tool-transport-timeout":gateway?"model-gateway-timeout":codex?"codex-timeout":"runtime-timeout");
         } catch (InterruptedException interrupted) {
             pending.cancel(true);
             Thread.currentThread().interrupt();
             throw ApiError.unavailable("request-interrupted");
         } catch (java.util.concurrent.ExecutionException failure) {
-            throw new ApiError(HttpStatus.BAD_GATEWAY, kaneo?kaneoFailureCode(failure):tool?kaneoFailureCode(failure).replace("kaneo-","tool-"):"runtime-unavailable-or-invalid");
+            String source=kaneo?"kaneo":tool?"tool":gateway?"model-gateway":codex?"codex":knowledge?"knowledge":"runtime";
+            throw new ApiError(HttpStatus.BAD_GATEWAY,kaneoFailureCode(failure).replace("kaneo-",source+"-"));
         }
     }
 

@@ -51,7 +51,7 @@ public class BpmnProcessRuntime {
     public record MigrationPreview(UUID sourcePublicationId,UUID targetPublicationId,String oldActivityId,String targetActivityId,
                                    String oldTaskId,String reviewTaskId,String validationTaskId,String artifactSha256,String kaneoTaskId,
                                    int completedCount,String nextRole,String initiator,String token){}
-    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport,Map<String,List<BpmnArtifactVerifier.Evidence>> validationRetries,int practiceVersion,int latestPracticeVersion){}
+    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport,Map<String,List<BpmnArtifactVerifier.Evidence>> validationRetries,int practiceVersion,int latestPracticeVersion,Map<String,RecoveryPolicy.View> recovery){}
     private record MigrationCheck(Instance row,Bound source,Bound target,BpmnMigrationCheckpoint.Proof proof,Node destination,
                                   List<Work> history,MigrationPreview preview){}
 
@@ -102,8 +102,8 @@ public class BpmnProcessRuntime {
             AND c.relrowsecurity AND c.relforcerowsecurity AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)
             """,Integer.class);
         if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(15).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
-        Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no','assembly')",Integer.class);
-        if(!Integer.valueOf(7).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
+        Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no','assembly','recovery_checkpoint','attempt_log')",Integer.class);
+        if(!Integer.valueOf(9).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
     }
     private <T> T scoped(Access.Identity actor,String team,Supplier<T> operation){
         return tx.execute(status->{
@@ -260,9 +260,21 @@ public class BpmnProcessRuntime {
                 b.nodes().values().stream().anyMatch(n->"collective.review".equals(n.operationKey())),
                 memory.read(actor.scope(),team,id),product.contracts(project==null?projects.defaults(null):project.snapshot().settings()),
                 memory.usage(actor.scope(),team,id)):null;
+        var recovery=new HashMap<String,RecoveryPolicy.View>();
+        var indexed=new HashMap<String,Work>();
+        for(var item:items)indexed.put(item.taskId(),item);
+        jdbc.query("""
+            SELECT task_id,recovery_checkpoint IS NOT NULL,lease_until
+            FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND state IN ('CLAIMED','UNKNOWN')
+            """,rs->{
+                String task=rs.getString(1);
+                var item=indexed.get(task);
+                if(item!=null)recovery.put(task,RecoveryPolicy.view(item,rs.getBoolean(2),
+                    rs.getTimestamp(3)==null?"":rs.getTimestamp(3).toInstant().toString()));
+            },actor.scope(),team,id);
         return new Detail(row,publication,items,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
             artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items,b.nodes()),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport,passport==null?Map.of():memory.checks(actor.scope(),team,id),
-            passport==null?0:practice(actor,team).pinned(id),passport==null?0:practice(actor,team).latest());
+            passport==null?0:practice(actor,team).pinned(id),passport==null?0:practice(actor,team).latest(),Map.copyOf(recovery));
     }
     /** Only the existing pin may be read. Never resolve a new package or accept an arbitrary context UUID. */
     public List<RunPassport.Knowledge> knowledge(Access.Identity actor,String team,UUID id){
@@ -699,6 +711,8 @@ public class BpmnProcessRuntime {
         try{
             var input=claim.context();
             var result=claim.productMode()?execution(actor,team,id,taskId,claim.token()).dispatch(input):new BpmnProductService.Result(kaneo.execute(team,input.story(),input.input()),Map.of(),false);
+            if(RecoveryPolicy.of(claim.operation())==RecoveryPolicy.GENERATE&&!result.waiting())
+                saveAnswer(actor,team,id,taskId,claim,expectedHash,result);
             return scoped(actor,team,()->{
                 lockTeam(actor,team);var row=instance(actor.scope(),team,id);var bound=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
                 if(!ownsClaim(actor,team,id,taskId,claim.token())||!w.inputSha256().equals(expectedHash))throw conflict();
@@ -751,8 +765,8 @@ public class BpmnProcessRuntime {
         }
     }
     private String validationFailure(Claim claim,RuntimeException failure){
-        if("artifact.validate".equals(claim.operation())&&failure instanceof org.springframework.dao.DataAccessException)
-            return "bpmn-validation-storage";
+        if(failure instanceof org.springframework.dao.DataAccessException||failure instanceof org.springframework.transaction.TransactionException)
+            return "artifact.validate".equals(claim.operation())?"bpmn-validation-storage":"bpmn-operation-storage";
         return BpmnDispatchPolicy.failureCode(failure);
     }
     private boolean ownsClaim(Access.Identity actor,String team,UUID id,String task,UUID token){
@@ -798,7 +812,43 @@ public class BpmnProcessRuntime {
             catch(ApiError expected){/* Stable state and safe error code are persisted by dispatchInternal. */}
         }
     }
-    enum Repair { READ, VALIDATE, CARDS }
+    enum Repair { READ, VALIDATE, CARDS, RESTORE, RESUME, TEST }
+
+    List<Map<String,Object>> attempts(Access.Identity actor,String team,UUID id,String task,int offset){
+        actor.require("process:edit");
+        if(offset<0)throw conflict();
+        return scoped(actor,team,()->jdbc.query("""
+            SELECT event::text FROM orchestration.bpmn_work_order w,
+              LATERAL jsonb_array_elements(w.attempt_log) WITH ORDINALITY AS e(event,n)
+            WHERE scope=? AND team_id=? AND instance_id=? AND task_id=?
+            ORDER BY n LIMIT 51 OFFSET ?
+            """,(rs,n)->decode(rs.getString(1)),actor.scope(),team,id,task,offset));
+    }
+    private String checkpoint(Access.Identity actor,String team,UUID id,String task){
+        return jdbc.queryForObject("""
+            SELECT recovery_checkpoint::text FROM orchestration.bpmn_work_order
+            WHERE scope=? AND team_id=? AND instance_id=? AND task_id=?
+            """,String.class,actor.scope(),team,id,task);
+    }
+    private void saveAnswer(Access.Identity actor,String team,UUID id,String task,Claim claim,String hash,BpmnProductService.Result result){
+        String body=encode(result);
+        var envelope=encode(Map.of("operation",claim.context().operation().toString(),"input",hash,
+            "payload",body,"sha256",Workflow.hash(body)));
+        scoped(actor,team,()->{
+            if(jdbc.update("""
+                UPDATE orchestration.bpmn_work_order SET recovery_checkpoint=CAST(? AS jsonb)
+                WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND input_sha256=? AND state='CLAIMED'
+                AND claim_token=? AND lease_until>now() AND recovery_checkpoint IS NULL
+                """,envelope,actor.scope(),team,id,task,hash,claim.token())!=1)throw conflict();
+            return null;
+        });
+    }
+    private BpmnProductService.Result restoreAnswer(Access.Identity actor,String team,UUID id,String task,Claim claim,String hash){
+        var saved=decode(scoped(actor,team,()->checkpoint(actor,team,id,task)));
+        if(!hash.equals(saved.get("input"))||!claim.context().operation().toString().equals(saved.get("operation"))
+            ||!(saved.get("payload") instanceof String payload)||!Workflow.hash(payload).equals(saved.get("sha256")))throw conflict();
+        return mapper.convertValue(decode(payload),BpmnProductService.Result.class);
+    }
     public Detail reconcile(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,boolean publishDocument){
         return recoverService(actor,team,id,taskId,expectedHash,publishDocument,Repair.READ,-1);
     }
@@ -807,17 +857,17 @@ public class BpmnProcessRuntime {
         var claim=scoped(actor,team,()->{
             lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
             if(!productProfile(actor,team,b.publication())||!"UNKNOWN".equals(w.state())||!w.inputSha256().equals(expectedHash)||"HUMAN".equals(w.kind()))throw conflict();
+            boolean saved=checkpoint(actor,team,id,taskId)!=null;
+            if(!RecoveryPolicy.view(w,saved,"").actions().contains(mode))throw conflict();
             if(mode!=Repair.READ){
-                if(!"SERVICE".equals(w.kind())||w.attempts()!=expectedAttempt||
-                    !(mode==Repair.VALIDATE?"artifact.validate".equals(w.operation()):
-                        Set.of("kaneo.task.create","kaneo.task.createMany").contains(w.operation())))throw conflict();
+                if(w.attempts()!=expectedAttempt)throw conflict();
                 noConsultation(actor,team,id);
                 if(!Integer.valueOf(0).equals(jdbc.queryForObject("""
                     SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=?
                     AND task_id<>? AND state IN ('CLAIMED','UNKNOWN')
                     """,Integer.class,actor.scope(),team,id,taskId)))throw conflict();
             }
-            if(Set.of("kaneo.task.publish","kaneo.task.completePr").contains(w.operation())!=publishDocument)
+            if(mode==Repair.READ&&Set.of("kaneo.task.publish","kaneo.task.completePr").contains(w.operation())!=publishDocument)
                 throw ApiError.invalid("bpmn-document-confirm");
             activeTask(row,w,b);
             UUID token=UUID.randomUUID();
@@ -840,10 +890,21 @@ public class BpmnProcessRuntime {
                 case READ -> service.reconcile(claim.context());
                 case VALIDATE -> service.revalidate(claim.context());
                 case CARDS -> service.resumeCards(claim.context());
+                case RESTORE -> restoreAnswer(actor,team,id,taskId,claim,expectedHash);
+                case RESUME,TEST -> service.resume(claim.context());
             };
             return scoped(actor,team,()->{
                 lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
-                if(!ownsClaim(actor,team,id,taskId,claim.token())||!expectedHash.equals(w.inputSha256())||result.waiting())throw conflict();
+                if(!ownsClaim(actor,team,id,taskId,claim.token())||!expectedHash.equals(w.inputSha256()))throw conflict();
+                if(result.waiting()){
+                    if(!"git.pr.await".equals(w.operation()))throw conflict();
+                    jdbc.update("""
+                        UPDATE orchestration.bpmn_work_order SET state='PENDING',claim_token=NULL,lease_until=NULL,
+                        attempt_count=0,failure_code=NULL,updated_at=now(),next_attempt_at=now()+interval '15 seconds'
+                        WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND claim_token=?
+                        """,actor.scope(),team,id,taskId,claim.token());
+                    return detailIn(actor,team,id);
+                }
                 finish(actor,team,row,b,w,result.outputs(),result.evidence(),"CLAIMED");return detailIn(actor,team,id);
             });
         }catch(RuntimeException failure){
@@ -862,6 +923,7 @@ public class BpmnProcessRuntime {
         actor.require("process:edit");
         return scoped(actor,team,()->{
             lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
+            if(checkpoint(actor,team,id,taskId)!=null)throw conflict();
             var policy=BpmnAgentRetry.Policy.read(b.nodes().get(w.activityId()).settings());
             if(!productProfile(actor,team,b.publication())||!product.automaticDispatch()||!expectedHash.equals(w.inputSha256())||
                 !(rebuild?BpmnAgentRetry.canRebuild(w,policy):BpmnAgentRetry.allowed(w,policy)))throw conflict();

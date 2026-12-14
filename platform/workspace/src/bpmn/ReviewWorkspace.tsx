@@ -27,7 +27,7 @@ function NodeEditor({node,doc,disabled,change}:{node:ArtifactNode;doc:Doc;disabl
  </div>;
 }
 
-export function ReviewWorkspace({targets,summary,dialog,pending,raw,previousApproved,owner,canEdit,busy,onSubmit}:{targets?:{pending:string[];retained:string[]};summary?:(dirty:boolean)=>ReactNode;dialog?:ReactNode;pending?:boolean;raw:string;previousApproved?:string;owner:boolean;canEdit:boolean;busy:boolean;onSubmit:(artifact:string,decision:string,feedback:string)=>void}){
+export function ReviewWorkspace({failed,targets,summary,dialog,pending,raw,previousApproved,owner,canEdit,busy,onSubmit}:{failed?:boolean;targets?:{pending:string[];retained:string[]};summary?:(dirty:boolean)=>ReactNode;dialog?:ReactNode;pending?:boolean;raw:string;previousApproved?:string;owner:boolean;canEdit:boolean;busy:boolean;onSubmit:(artifact:string,decision:string,feedback:string)=>void}){
  const editorId=useId();
  const [showAll,setShowAll]=useState(false);
  const [draft,setDraft]=useState(raw),[expanded,setExpanded]=useState<string[]>([]),[remarks,setRemarks]=useState<Record<string,string>>({}),[note,setNote]=useState("");
@@ -141,7 +141,7 @@ export function ReviewWorkspace({targets,summary,dialog,pending,raw,previousAppr
    <button type="button" disabled={busy} onClick={()=>change(bound)}>Привязать architecture-model.json</button>
   </div>}
   <div className="review-toolbar">
-   {!changed&&<button className="primary" disabled={pending||busy||hasRemarks||over.length>0} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать"}</button>}
+   {!changed&&<button className="primary" disabled={failed||pending||busy||hasRemarks||over.length>0||modelRaw!==undefined&&!model} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать"}</button>}
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REWORK")}>Вернуть на доработку</button>
    {canEdit&&changed&&<button className="primary" disabled={pending||busy||!!issue||hasRemarks} onClick={submitEdits}>Сохранить и согласовать после проверки</button>}
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REJECT")}>Отклонить</button>

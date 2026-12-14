@@ -22,7 +22,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--initialize-empty", action="store_true")
+    parser.add_argument("--refresh", action="store_true")
     args = parser.parse_args()
+    if args.refresh and args.offline:
+        parser.error("Refresh requires the active PostgreSQL gateway")
     if args.initialize_empty and not args.offline:
         sys.exit("Empty initialization requires offline mode")
     if run("git", "status", "--porcelain", "--untracked-files=no", "--", "platform/execution", "local-pilot/execution",
@@ -54,6 +57,20 @@ print(int(any(row[1]=='0A' for row in module['connections'](8089))))
         credentials = {k: os.environ[k] for k in TOKENS}
         if len(set(credentials.values())) != 4 or any(not re.fullmatch("[!-~]{32,1024}", v) for v in credentials.values()):
             sys.exit("Invalid or duplicate service credentials")
+        if args.refresh:
+            # Refresh an admitted PostgreSQL installation even after a crash between stop and launch.
+            # Do not open the retired SQLite store or initialize an empty database.
+            run(*py, "-c", "import sys; sys.path.insert(0,'platform/execution'); "
+                "from receipt_store import Receipts; Receipts()")
+            if active:
+                run(*stop, "verify-pg", policy)
+                run(sys.executable, "-B", HERE.parent/"bpmn/check-idle.py")
+                run(*stop, "refresh-stop", policy)
+            # launch independently verifies the exact saved policy and listener ownership.
+            payload = json.dumps(dict(credentials=credentials, gatewayPolicy=policy)).encode()
+            run(*py, "local-pilot/execution/launch.py", "gateway", data=payload)
+            print("PASS: PostgreSQL gateway refreshed", head)
+            return
         if active:
             probe = """from pathlib import Path
 from receipt_store import connect

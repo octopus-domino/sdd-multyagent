@@ -88,3 +88,32 @@ export function repairDescriptions(doc:ArtifactDocument) {
  const result={...next,nodes:next.nodes.map(n=>n===owners[0]?{...n,statement}:n),files:{[modelFile]:raw}};
  return raw.length<=12000&&JSON.stringify(result).length<=48000?result:null;
 }
+
+const requiredFields={systems:["id","name"],services:["id","name","system"],interfaces:["id","name","from","to"],relationships:["from","to","description"]} as const;
+export function missingModelFields(raw:string){
+ const missing:{section:Section;index:number;field:string;options:string[];alias?:string}[]=[];
+ try{
+  const data=JSON.parse(raw);
+  const systems:string[]=Array.isArray(data.systems)?data.systems.map((s:any)=>s?.id).filter((id:any)=>typeof id==="string"):[];
+  for(const section of Object.keys(requiredFields) as Section[]){
+   if(!Array.isArray(data[section]))continue;
+   data[section].forEach((row:any,index:number)=>{
+    if(!row||typeof row!=="object"||Array.isArray(row))return;
+    for(const field of requiredFields[section])if(!Object.hasOwn(row,field)){
+     const alias=field==="system"&&Object.hasOwn(row,"systemId")&&systems.includes(row.systemId)?"systemId":undefined;
+     missing.push({section,index,field,options:field==="system"?systems:[],alias});
+    }
+   });
+  }
+ }catch{return [];}
+ return missing;
+}
+export function requiredMessage(raw?:string,location?:string){
+ const match=location?.match(/^architecture-model\.json#\/(systems|services|interfaces|relationships)\/(\d+)$/);
+ if(!raw||!match)return;
+ try{
+  const fields=missingModelFields(JSON.parse(raw).files[modelFile]).filter(m=>m.section===match[1]&&m.index===Number(match[2]));
+  if(fields.length)return "Заполните обязательные поля "+fields.map(m=>m.field).join(", ")+". "+
+   (fields.some(m=>m.field==="system")?"В system выберите идентификатор системы из systems. ":"")+"Исправить можно в редакторе модели.";
+ }catch{return;}
+}

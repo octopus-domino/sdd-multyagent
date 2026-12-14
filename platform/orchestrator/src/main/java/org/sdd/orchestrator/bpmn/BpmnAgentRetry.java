@@ -36,7 +36,7 @@ public final class BpmnAgentRetry {
     static boolean canRebuild(Work w,Policy policy){
         String code=Objects.toString(w.failureCode(),"");
         return "AGENT".equals(w.kind())&&"agent.execute".equals(w.operation())&&"UNKNOWN".equals(w.state())
-            &&w.attempts()==policy.attempts()&&!rebuilt(w.result())
+            &&w.attempts()==limit(w,policy)&&!rebuilt(w.result())
             &&(BpmnAgentOutputBudget.oversized(code)||Set.of("bpmn-assembly-invalid","bpmn-assembly-placeholder",
                 "bpmn-assembly-placeholder-empty","bpmn-assembly-placeholder-shape","bpmn-assembly-placeholder-length",
                 "bpmn-assembly-placeholder-position","bpmn-assembly-structure","bpmn-assembly-structure-json",
@@ -50,7 +50,17 @@ public final class BpmnAgentRetry {
         return Map.of("_sdd",EffectJournal.preserve(w.result(),Map.of("agentRetryHistory",List.copyOf(history))));
     }
     private static int limit(Work w,Policy policy){
-        return rebuilt(w.result())?policy.attempts()*2:policy.attempts();
+        // An infrastructure outage consumes no document correction slot. Each further
+        // inference still requires the operator's explicit confirmation and a budget check.
+        int interruptions=(int)previous(w.result()).stream().filter(x->x instanceof Map<?,?> m&&
+            interruption(Objects.toString(m.get("failureCode"),""))).count();
+        return (rebuilt(w.result())?policy.attempts()*2:policy.attempts())+interruptions+
+            ("UNKNOWN".equals(w.state())&&interruption(w.failureCode())?1:0);
+    }
+    static boolean interruption(String code){
+        if(code==null||BpmnAgentOutputBudget.oversized(code)||code.contains("invalid-codex")||code.contains("answer-"))return false;
+        return Set.of("INTERRUPTED","STORAGE","TIMEOUT","ACTIVE").contains(RecoveryPolicy.category(code))
+            ||code.matches(".*(unavailable|connect-failed|transport-error|response-ended|quarantined|http-50[234])($|-.*)");
     }
     static View view(Work work,Policy policy){
         String status=switch(work.state()){

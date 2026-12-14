@@ -86,6 +86,10 @@ def main():
     role,action,*extra=sys.argv[1:]
     policy=None
     java_image=None
+    refresh=action=="refresh-stop"
+    if refresh:
+        if role!="gateway" or len(extra)!=1: raise RuntimeError("Expected admitted gateway")
+        action="upgrade-stop"
     upgrade=action in ("upgrade-check","upgrade-stop")
     if upgrade:
         if len(extra)!=1 or role not in ROLES: raise RuntimeError("Bad upgrade parameters")
@@ -113,9 +117,13 @@ def main():
     try:
         # Keep a process handle and recheck identity before sending a signal.
         if identify(role,policy,postgres=upgrade,java_image=java_image)!=(pid,port): raise RuntimeError("Listener changed")
-        if policy and not upgrade:
+        if policy and (not upgrade or refresh):
             os.umask(0o077)
             target=Path.home()/"receipts"/"gateway.policy"
+            if refresh and target.exists() and not target.is_symlink() and target.is_file() and target.read_text()!=policy:
+                # The verified live PostgreSQL listener, not an earlier SQLite cutover, owns this policy.
+                import secrets
+                target.rename(target.with_name("gateway.policy."+secrets.token_hex(8)+".bak"))
             if target.is_symlink() or (target.exists() and target.read_text()!=policy):
                 raise RuntimeError("Unexpected saved gateway policy")
             if not target.exists():

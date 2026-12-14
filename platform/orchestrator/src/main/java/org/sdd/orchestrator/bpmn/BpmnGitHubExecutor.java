@@ -230,6 +230,11 @@ public final class BpmnGitHubExecutor {
         }
         if(!seen.equals(expected.keySet()))throw ApiError.unavailable("bpmn-openspec-content-mismatch");
     }
+    boolean atBase(UUID run,String branch,String expected){
+        if(!branch(run).equals(branch)||!sha(expected))throw ApiError.invalid("bpmn-git-head-changed");
+        verifyRepository();verifyDedicatedBase();
+        return expected.equals(ref(branch,false));
+    }
     public String reconcileCommit(UUID run,UUID operation,String branch,String expectedHead,String changes,String tests){
         verifyRepository();verifyDedicatedBase();
         if(!branch(run).equals(branch)||!sha(expectedHead))throw ApiError.invalid("bpmn-git-head-changed");

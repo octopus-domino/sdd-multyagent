@@ -7,7 +7,9 @@ import org.sdd.orchestrator.bpmn.BpmnOperationContract.*;
 public final class BpmnProductOperations {
     private BpmnProductOperations(){}
     private static Set<String> ports(String csv){return csv.isBlank()?Set.of():Set.of(csv.split(","));}
-    private static Definition op(String key,Kind kind,String in,String out){return new Definition(key,1,Set.of(kind),ports(in),ports(out));}
+    private static Definition op(String key,Kind kind,String in,String out){
+        if(RecoveryPolicy.of(key)==null)throw new IllegalStateException("Missing recovery policy: "+key);
+        return new Definition(key,1,Set.of(kind),ports(in),ports(out));}
     public static List<Definition> definitions(){
         return List.of(
             op("kaneo.story.read",Kind.SERVICE,"storyId","story,revision"),

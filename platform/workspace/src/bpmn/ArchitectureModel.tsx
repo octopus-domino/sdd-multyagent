@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {flows,modelIssue,readModel,type Model,type Section,type View} from "./architecture-model";
+import {missingModelFields,flows,modelIssue,readModel,type Model,type Section,type View} from "./architecture-model";
 import "./architecture-model.css";
 
 const views={conceptual:"Концептуальная",system_interfaces:"Системные интерфейсы",application:"Прикладная"};
@@ -11,6 +11,29 @@ export function ArchitectureModel({raw,save,comment,busy}:Props){
  const [view,setView]=useState<View>("conceptual");
  const [selection,select]=useState<Selection>();
  const parsed=readModel(raw);
+ const missing=parsed?[]:missingModelFields(raw);
+ if(!parsed&&save&&missing.length)return <section className="notice">
+  <h4>Заполните пропущенные поля модели</h4>
+  {missing.map(({section,index,field,options,alias})=>{
+   const row=JSON.parse(raw)[section][index];
+   const label=kinds[section]+" "+(row.name||row.id||("№ "+(index+1)))+" · "+field;
+   return <form key={section+index+field} onSubmit={e=>{
+    e.preventDefault();
+    const value=String(new FormData(e.currentTarget).get("value")??"").trim();
+    if(!value||options.length&&!options.includes(value))return;
+    const updated=JSON.parse(raw);
+    const target=updated[section][index];
+    if(alias)delete target[alias];
+    target[field]=value;
+    save(JSON.stringify(updated));
+   }}>
+    <label>{label}{options.length?<select required name="value" defaultValue={alias?row[alias]:""}>
+     <option value="">Выберите систему</option>{options.map(id=><option key={id}>{id}</option>)}</select>
+     :<input required name="value"/>}</label>
+    <button type="submit" disabled={busy}>{alias?"Заменить systemId на system":"Внести в черновик"}</button>
+   </form>;
+  })}
+ </section>;
  if(!parsed)return <p className="notice error">Модель не удалось прочитать. Проверьте структуру файла в технических данных.</p>;
  const model=parsed;
  const {systems,services}=model;

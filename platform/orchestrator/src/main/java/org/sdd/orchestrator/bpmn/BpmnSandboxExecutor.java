@@ -21,25 +21,50 @@ public final class BpmnSandboxExecutor {
     public Evidence reconcile(UUID operation,UUID run,String snapshot,String sha,Map<String,String> files){
         return execute(operation,run,snapshot,sha,files,true);
     }
+    private JsonNode lookup(UUID operation,UUID run,String snapshot){
+        JsonNode row=client.post(settings.toolEndpoint(),"/v1/tools/evidence",
+            mapper.createObjectNode().put("receiptId",operation.toString()).put("runId",run.toString()).put("snapshotSha256",snapshot),
+            settings.toolEvidenceToken(),30).body();
+        if(!operation.toString().equals(row.path("receiptId").asText())||!run.toString().equals(row.path("runId").asText())
+            ||!snapshot.equals(row.path("snapshotSha256").asText())||!"maven-verify".equals(row.path("profile").asText()))
+            throw ApiError.unavailable("bpmn-sandbox-receipt");
+        if("RUNNING".equals(row.path("status").asText()))throw ApiError.unavailable("bpmn-validation-running");
+        return row;
+    }
+    UUID next(UUID root,UUID last,UUID run,String snapshot){
+        try{
+            var row=lookup(last,run,snapshot);
+            if("ERROR".equals(row.path("status").asText()))
+                return BpmnProductRuntimeSupport.operationId(root,"sandbox-again|"+last);
+            if(!Set.of("PASS","FAIL").contains(row.path("status").asText()))throw ApiError.unavailable("bpmn-sandbox-receipt");
+            return last;
+        }catch(ApiError e){if("tool-http-404".equals(e.code()))return last;throw e;}
+    }
     private Evidence execute(UUID operation,UUID run,String snapshot,String sha,Map<String,String> files,boolean readOnly){
         if(!BpmnGitHubExecutor.sha(sha)||!snapshot.matches("[a-f0-9]{64}")||files.isEmpty()||files.size()>32)throw ApiError.invalid("bpmn-sandbox-input");
         var request=mapper.createObjectNode().put("requestId",operation.toString()).put("runId",run.toString())
             .put("snapshotSha256",snapshot).put("profile","maven-verify");
         request.set("files",mapper.valueToTree(new TreeMap<>(files)));
         if(Input.utf8Bytes(request.toString())>Input.MAX_BYTES)throw ApiError.invalid("bpmn-sandbox-input");
-        JsonNode actual=readOnly?null:client.executeSandbox(settings.toolEndpoint(),request,token,125).body();
-        JsonNode confirmed=client.post(settings.toolEndpoint(),"/v1/tools/evidence",
-            mapper.createObjectNode().put("receiptId",operation.toString()).put("runId",run.toString()).put("snapshotSha256",snapshot),
-            settings.toolEvidenceToken(),30).body();
-        if(!readOnly&&!actual.equals(confirmed))throw ApiError.unavailable("bpmn-sandbox-readback");
+        JsonNode actual=null;
+        if(!readOnly){
+            try{actual=client.executeSandbox(settings.toolEndpoint(),request,token,125).body();}
+            catch(ApiError lost){if(Thread.currentThread().isInterrupted())throw lost;}
+        }
+        JsonNode confirmed=lookup(operation,run,snapshot);
+        if(actual!=null&&!actual.equals(confirmed))throw ApiError.unavailable("bpmn-sandbox-readback");
         JsonNode result=confirmed.path("result");String status=confirmed.path("status").asText("");
+        if("ERROR".equals(status))throw ApiError.unavailable("bpmn-sandbox-executor-error");
         if(!operation.toString().equals(confirmed.path("receiptId").asText())||!run.toString().equals(confirmed.path("runId").asText())
             ||!snapshot.equals(confirmed.path("snapshotSha256").asText())||!"maven-verify".equals(confirmed.path("profile").asText())
             ||!Set.of("PASS","FAIL","ERROR").contains(status)||!status.equals(result.path("status").asText())
             ||!confirmed.path("inputSha256").asText("").matches("[a-f0-9]{64}")||!confirmed.path("inputSha256").asText().equals(result.path("inputSha256").asText()))
             throw ApiError.unavailable("bpmn-sandbox-receipt");
         Map<String,String> expected=new TreeMap<>();files.forEach((path,value)->expected.put(path,Workflow.hash(value)));
-        if(readOnly&&!"PASS".equals(status))throw ApiError.unavailable("bpmn-sandbox-reconciliation-unconfirmed");
+        if(!mapper.valueToTree(expected).equals(result.path("fileSha256"))||!image.equals(result.path("imageId").asText()))
+            throw ApiError.unavailable("bpmn-sandbox-evidence");
+        if("FAIL".equals(status)&&(!result.path("exitCode").isIntegralNumber()||result.path("exitCode").intValue()==0))
+            throw ApiError.unavailable("bpmn-sandbox-receipt");
         if("PASS".equals(status)){
             if(!image.equals(result.path("imageId").asText())||!result.path("exitCode").isIntegralNumber()||result.path("exitCode").intValue()!=0
                 ||!mapper.valueToTree(expected).equals(result.path("fileSha256")))throw ApiError.unavailable("bpmn-sandbox-evidence");

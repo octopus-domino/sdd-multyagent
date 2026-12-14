@@ -165,6 +165,7 @@ class PlanTasksTest {
         UUID done=UUID.randomUUID();
         var result=tracker.updateStage(run,done,stage,"PR accepted",Workflow.hash("PR accepted"),false,false);
         assertEquals(result,tracker.updateStage(run,done,stage,"PR accepted",Workflow.hash("PR accepted"),false,true));
+        assertEquals(result,tracker.updateStage(run,done,stage,"PR accepted",Workflow.hash("PR accepted"),false,false));
         for(String card:stage.cards())assertEquals("done",tasks.get(card).path("status").asText());
         assertEquals(4,comments.size());
         assertEquals(3,tasks.size());

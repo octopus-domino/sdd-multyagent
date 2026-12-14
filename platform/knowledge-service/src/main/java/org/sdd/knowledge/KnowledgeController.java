@@ -171,7 +171,9 @@ public class KnowledgeController {
         String vector = vector(mode, query);
         int limit = Input.integer(input, "limit", 10, 1, 25);
         int maxChars = Input.integer(input, "maxChars", 12000, 1000, 40000);
-        return store.createPackage(identity, storyId, mode, query, Input.id(input, "service"), vector, embeddings.digest(), limit, maxChars);
+        String key=request.getHeader("Idempotency-Key");
+        if(key!=null&&!key.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))throw ApiError.invalid("invalid-operation-key");
+        return store.createPackage(identity, storyId, mode, query, Input.id(input, "service"), vector, embeddings.digest(), limit, maxChars,key);
     }
 
     /** Повторная выдача выполняется только после проверки действующих версий. */

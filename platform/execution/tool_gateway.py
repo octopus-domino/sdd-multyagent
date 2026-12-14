@@ -68,6 +68,15 @@ def main():
         raise RuntimeError("Distinct service credentials required")
     receipts = Receipts()
 
+    def reap():
+        import time
+        while True:
+            try:
+                receipts.expire_abandoned()
+            except psycopg.Error:
+                print("Receipt recovery deferred: PostgreSQL unavailable", flush=True)
+            time.sleep(30)
+
     class Api(Handler):
         """Запуск и проверка квитанций разделены полномочиями."""
 
@@ -83,27 +92,28 @@ def main():
                 payload = execution(self.read_body())
                 if payload["profile"] == "artifact-verify":
                     raise Rejected(403, "validation-profile-forbidden")
-                if receipts.start(payload):
+                def execute_files():
                     result = sandbox_call(payload, sandbox_token)
                     # Хеш каждого реально переданного файла вычисляется доверенным шлюзом, не кодом в Sandbox.
                     result["fileSha256"] = {name: hashlib.sha256(text.encode("utf-8")).hexdigest()
                                             for name, text in payload["files"].items()}
-                    receipts.finish(payload["requestId"], result)
-                return 200, receipts.get(payload["requestId"])
+                    return result
+                return 200, receipts.execute_once(payload, execute_files)
             if self.path == "/v1/tools/validate":
                 self.authorize(validation_token)
                 payload = execution(self.read_body())
                 if payload["profile"] != "artifact-verify":
                     raise Rejected(403, "execution-profile-forbidden")
-                if receipts.start(payload):
-                    receipts.finish(payload["requestId"], sandbox_call(payload, sandbox_token, policy_sha))
-                return 200, receipts.get(payload["requestId"])
+                return 200, receipts.execute_once(payload, lambda: sandbox_call(payload, sandbox_token, policy_sha))
             if self.path == "/v1/tools/evidence":
                 self.authorize(evidence_token)
                 return 200, receipts.evidence(self.read_body())
             raise Rejected(404, "not-found")
 
-    LocalServer(("127.0.0.1", 8089), Api).serve_forever()
+    import threading
+    server = LocalServer(("127.0.0.1", 8089), Api)
+    threading.Thread(target=reap, daemon=True).start()
+    server.serve_forever()
 
 
 if __name__ == "__main__":
