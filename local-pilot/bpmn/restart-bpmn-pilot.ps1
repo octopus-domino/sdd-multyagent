@@ -3,13 +3,15 @@
 param([string]$ProductManifest)
 $ErrorActionPreference='Stop'
 $remembered=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\last-product-manifest.txt'
-if(!$ProductManifest){
-    $prior=Get-Variable -Name manifest -ValueOnly -ErrorAction SilentlyContinue
-    if($prior -is [string] -and $prior){$ProductManifest=$prior}
-    elseif(Test-Path -LiteralPath $remembered){$ProductManifest=[IO.File]::ReadAllText($remembered).Trim()}
+# Never inherit a stale $manifest from the caller after a validator upgrade.
+if (!$PSBoundParameters.ContainsKey('ProductManifest') -and (Test-Path -LiteralPath $remembered -PathType Leaf)) {
+    $ProductManifest=[IO.File]::ReadAllText($remembered).Trim()
 }
-if(!$ProductManifest){
+if ([string]::IsNullOrWhiteSpace($ProductManifest)) {
     $ProductManifest=(Read-Host 'Full path to existing synthetic calculator product manifest JSON').Trim().Trim('"')
+}
+if ([string]::IsNullOrWhiteSpace($ProductManifest) -or !(Test-Path -LiteralPath $ProductManifest -PathType Leaf)) {
+    throw 'Manifest file not found. Specify an existing file with -ProductManifest.'
 }
 $path=(Resolve-Path -LiteralPath $ProductManifest).ProviderPath
 Write-Host "Updating existing synthetic CALC pilot with Codex Adapter. Manifest: $path"

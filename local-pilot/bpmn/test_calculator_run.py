@@ -52,7 +52,7 @@ class CalculatorRun(unittest.TestCase):
         state=c.read(self.folder/"run.json")
         draft=state["draft"]
         if path=="team/clone":
-            xml=(Path(c.__file__).resolve().parents[2]/"architecture/bpmn"/(c.TEMPLATE+".bpmn")).read_text(encoding="utf-8")
+            xml=(Path(c.__file__).resolve().parents[2]/"architecture/bpmn"/(body["templateId"]+".bpmn")).read_text(encoding="utf-8")
             return dict(body,version=1,xml=xml)
         if path=="team/drafts/"+draft:
             ElementTree.fromstring(body["xml"])
@@ -92,6 +92,31 @@ class CalculatorRun(unittest.TestCase):
             c.runtime(self.folder,True)
         self.assertEqual([len(x) for x in (self.projects,self.tasks,self.passports,self.instances)],[1,1,1,1])
         self.assertEqual(c.read(self.source),self.cfg)
+
+    def test_new_run_clones_catalog_v6_with_graph_policy(self):
+        self.prepare()
+        c.runtime(self.folder)
+        clone=next(body for _,path,body in self.calls if path=="team/clone")
+        self.assertEqual((clone["templateId"],clone["templateRevision"]),("SDD_Pilot_Context_Overview",6))
+        draft=next(body for _,path,body in self.calls if path.startswith("team/drafts/"))
+        self.assertEqual(draft["name"],"Calculator CALC3 · SDLC v6")
+        root=ElementTree.fromstring(draft["xml"])
+        pins=[n for n in root.iter() if "knowledge.pin" in n.attrib.values()]
+        self.assertEqual(len(pins),1)
+        settings=json.loads(next(v for k,v in pins[0].attrib.items() if k.endswith("}settings")))
+        self.assertEqual(settings["strategy"],"GRAPH")
+        self.assertEqual(settings["reuse"],"true")
+
+    def test_unversioned_preparation_keeps_its_v5_draft(self):
+        self.prepare()
+        journal=self.folder/"run.json"
+        state=c.read(journal)
+        state.pop("templateRevision")
+        c.save(journal,state)
+        self.prepare()
+        c.runtime(self.folder)
+        clone=next(body for _,path,body in self.calls if path=="team/clone")
+        self.assertEqual((clone["templateId"],clone["templateRevision"]),("SDD_Pilot_Decisions_Overview",5))
 
     def test_existing_name_blocks_adoption(self):
         self.projects.append(dict(name="Other",slug="CALC3"))

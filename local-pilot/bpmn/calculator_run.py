@@ -9,7 +9,8 @@ from urllib.error import HTTPError, URLError
 from uuid import uuid4
 from xml.sax.saxutils import quoteattr
 
-TEMPLATE = "SDD_Pilot_Decisions_Overview"
+TEMPLATE = "SDD_Pilot_Context_Overview"
+LEGACY_TEMPLATE = "SDD_Pilot_Decisions_Overview"
 REPO = "octopus-domino/sdd-calculator-pilot"
 READ, WRITE = "KANEO_API_KEY", "SDD_BPMN_KANEO_WRITE_TOKEN"
 GIT, OP = "SDD_BPMN_GITHUB_TOKEN", "SDD_BPMN_OPERATOR_TOKEN"
@@ -100,15 +101,15 @@ def prepare(folder,key,source,preview=False):
     if not state:
         require(not matches,"Project already exists. Choose a new key.")
         if preview:
-            print("Preview only. New board, one story, BPMN v5, COMPACT, new passport v1.")
+            print("Preview only. New board, one story, BPMN v6, COMPACT + GRAPH, new passport v1.")
             return
         state={k:str(uuid4()) for k in ("draft","publication","passport","run")}
-        state.update(source=str(source),team=team,key=key,original=config["projectId"])
+        state.update(source=str(source),team=team,key=key,original=config["projectId"],templateRevision=6)
         save(journal,state)
     require(state["source"]==str(source) and state["original"]==config["projectId"] and state["team"]==team
             and state["key"]==key,"Unexpected source or key")
     if preview:
-        print("Existing preparation. Run ID:",state["run"])
+        print("Existing preparation. BPMN v%d. Run ID:" % state.get("templateRevision",5),state["run"])
         return
     if not matches:
         require("project" not in state,"Existing project disappeared")
@@ -189,13 +190,16 @@ def runtime(folder,start=False):
             git["baseBranch"]==config["github"]["baseBranch"] and git["acceptance"]=="SINGLE_OPERATOR_PILOT",
             "Wrong live pilot. Prepare this key first.")
     draft,pub,passport,run=(ident(state[k]) for k in ("draft","publication","passport","run"))
+    revision=state.get("templateRevision",5)  # Existing v5 journals predate this field.
+    require(revision in (5,6),"Unsupported BPMN template revision")
+    template=TEMPLATE if revision==6 else LEGACY_TEMPLATE
     project=next((x for x in catalog["projects"] if x["id"]==passport),None)
     if not start and project is None:
-        row=call("/clone",dict(id=draft,templateId=TEMPLATE,templateRevision=5))
-        require(row["id"]==draft and row["templateId"]==TEMPLATE,"Wrong draft")
-        original=(Path(__file__).resolve().parents[2]/"architecture/bpmn"/(TEMPLATE+".bpmn")).read_text(encoding="utf-8")
-        xml=compact(original)
-        name="Calculator "+state["key"]+" · SDLC v5"
+        row=call("/clone",dict(id=draft,templateId=template,templateRevision=revision))
+        require(row["id"]==draft and row["templateId"]==template and row["templateRevision"]==revision,"Wrong draft")
+        original=(Path(__file__).resolve().parents[2]/"architecture/bpmn"/(template+".bpmn")).read_text(encoding="utf-8")
+        xml=original if revision==6 else compact(original)
+        name="Calculator "+state["key"]+" · SDLC v"+str(revision)
         if row["version"]==1:
             require(row["xml"].replace("\r\n","\n")==original,"Template differs from local source")
             row=call("/drafts/"+draft,dict(name=name,xml=xml,expectedVersion=1))
@@ -218,7 +222,7 @@ def runtime(folder,start=False):
     require(project and project["version"]==1 and project["id"]==passport and
             project["settings"]["publicationId"]==pub and project["settings"]["kaneo"]==default["kaneo"]
             and project["settings"]["github"]==git,"Missing or modified passport. Check the project.")
-    print("Passport v1:",passport,"Publication:",pub)
+    print("SDLC v%d. Passport v1:" % revision,passport,"Publication:",pub)
     if not start:
         return
     story=ident(state["story"])
