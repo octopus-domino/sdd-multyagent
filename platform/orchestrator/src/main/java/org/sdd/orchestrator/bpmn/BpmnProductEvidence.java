@@ -92,6 +92,51 @@ public final class BpmnProductEvidence {
         }
         throw blocked();
     }
+    private Work originalPlan(List<Work> history,String type,String material,String raw){
+        var round=BpmnCollectiveReview.round(mapper,this,history,type,material,BpmnCollectiveReview.policy(raw));
+        if(round.canIntegrate())throw ApiError.invalid("bpmn-collective-integration-required");
+        Work plan=history.stream().filter(w->done(w)&&"collective.plan".equals(w.operation())&&type.equals(type(w))&&
+            material.equals(w.inputs().get("artifact"))&&round.producer().taskId().equals(meta(w).path("producerTaskId").asText()))
+            .reduce((a,b)->b).orElseThrow(BpmnProductEvidence::blocked);
+        if(!"HUMAN".equals(plan.result().get("reviewAction"))||!raw.equals(meta(plan).path("collectivePolicy").asText())||
+            !mapper.valueToTree(round.reviews().stream().map(Work::taskId).toList()).equals(meta(plan).path("reviewTaskIds")))throw blocked();
+        return plan;
+    }
+    /** Bind the decision to both PASS receipts, the previous review and the same dependency revisions. */
+    Work signedPlan(List<Work> history,String type,String material,String raw){
+        int index=currentIndex(history,type,material);
+        Work owner=history.get(index);
+        var prior=history.subList(0,index);
+        var policy=BpmnCollectiveReview.policy(raw);
+        if(!StageHandoff.approved(owner)||!policy.owner().equals(meta(owner).path("role").asText())||
+            !Workflow.hash(material).equals(meta(owner).path("artifactSha256").asText())||
+            !revisions(dependencies(prior,type)).equals(revisions(dependencies(history,type))))throw blocked();
+        validation(prior,type,material);
+        validation(history,type,material);
+        Work plan=originalPlan(prior,type,material,raw);
+        var entries=StageHandoff.entries(meta(owner));
+        if(BpmnCollectiveReview.pending(this,prior,type,material)&&entries.isEmpty())throw blocked();
+        for(JsonNode finding:meta(plan).path("decisions")){
+            if(entries.stream().noneMatch(h->plan.taskId().equals(h.path("planTaskId").asText())&&
+                finding.path("sourceTaskId").equals(h.path("sourceTaskId"))&&finding.path("id").equals(h.path("issueId"))))throw blocked();
+        }
+        return plan;
+    }
+    void requireCollectiveFinal(List<Work> history,String type,String material,String raw){
+        int index=currentIndex(history,type,material);
+        var register=history.subList(index+1,history.size()).stream().filter(w->done(w)&&"stage.register".equals(w.operation())&&
+            type.equals(type(w))).reduce((a,b)->b);
+        if(register.isEmpty()||!"FINAL".equals(register.get().result().get("route"))){
+            originalPlan(history,type,material,raw);
+            return;
+        }
+        Work receipt=register.get(),owner=history.get(index);
+        JsonNode m=meta(receipt);
+        if(!owner.taskId().equals(m.path("producerTaskId").asText())||!material.equals(receipt.inputs().get("artifact"))||
+            !raw.equals(m.path("collectivePolicy").asText())||!validation(history,type,material).taskId().equals(m.path("validationTaskId").asText())||
+            !signedPlan(history,type,material,raw).taskId().equals(m.path("planTaskId").asText())||
+            !StageHandoff.entries(meta(owner)).equals(StageHandoff.entries(m)))throw blocked();
+    }
     /** Minimum required roles are non-bypassable; their sequence, assignments and optional reviewers remain in BPMN. */
     public static Set<String> requiredRoles(String type){return BpmnArtifactPolicy.current().rule(type).requiredRoles();}
     public void approved(List<Work> history,String type,String content){
@@ -110,12 +155,7 @@ public final class BpmnProductEvidence {
                 !validated.taskId().equals(meta(last).path("validationTaskId").asText()))throw blocked();
             if("REQUIRED".equals(meta(last).path("teamReview").asText()))BpmnPeerReview.requireBoth(mapper,this,history,content);
             String collective=meta(last).path("collectivePolicy").asText("");
-            if(!collective.isBlank()){
-                var round=BpmnCollectiveReview.round(mapper,this,history,type,content,BpmnCollectiveReview.policy(collective));
-                if(round.canIntegrate())throw blocked();
-                Work finalPlan=history.stream().filter(w->done(w)&&"collective.plan".equals(w.operation())&&type.equals(type(w))&&content.equals(w.inputs().get("artifact"))&&round.producer().taskId().equals(meta(w).path("producerTaskId").asText())).reduce((a,b)->b).orElseThrow(BpmnProductEvidence::blocked);
-                if(!"HUMAN".equals(finalPlan.result().get("reviewAction"))||!collective.equals(meta(finalPlan).path("collectivePolicy").asText())||!mapper.valueToTree(round.reviews().stream().map(Work::taskId).toList()).equals(meta(finalPlan).path("reviewTaskIds")))throw blocked();
-            }
+            if(!collective.isBlank())requireCollectiveFinal(history,type,content,collective);
             var scopes=BpmnReviewPlan.scopes(meta(last).path("roleScopes").asText(),type);
             var plan=new BpmnReviewPlan(mapper,this).plan(history,type,content,scopes,meta(last).path("legacyReviewTaskId").asText(""));
             if(!"COMPLETE".equals(plan.nextRole())||!mapper.valueToTree(plan).equals(meta(last).path("approvalPlan")))throw blocked();

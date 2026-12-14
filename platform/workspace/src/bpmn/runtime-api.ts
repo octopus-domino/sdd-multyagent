@@ -7,7 +7,7 @@ export type Instance={id:string;storyTitle?:string|null;publicationId:string;eng
 export type Work={taskId:string;activityId:string;operation:string;kind:string;assignee:string;state:string;inputs:Record<string,unknown>;inputSha256:string;result:Record<string,unknown>;actor:string|null;attempts?:number;failureCode?:string|null};
 export type ArtifactRevisionView={revision:{id:string;type:string;version:number;sha256:string;author:string;sourceTaskId:string;createdAt:string};status:string;controls:{kind:string;actor:string;sequence:number;evidence:Record<string,unknown>;dependencies:Record<string,{revisionId:string;sha256:string}>}[]};
 export type RouteStep={id:string;name:string;kind:string;role:string;operation:string;artifactType:string;assignee:string;collectivePolicy?:string};
-export type Route={steps:RouteStep[];edges:{from:string;to:string;condition:string}[]};
+export type Route={handoffTargets?:Record<string,Record<string,string>>;steps:RouteStep[];edges:{from:string;to:string;condition:string}[]};
 export type Migration={id:string;sourcePublicationId:string;targetPublicationId:string;oldTaskId:string;newTaskId:string;legacyReviewTaskId:string;validationTaskId:string;artifactSha256:string;actor:string;reason:string;createdAt:string};
 export type MigrationPreview={sourcePublicationId:string;targetPublicationId:string;oldActivityId:string;targetActivityId:string;oldTaskId:string;reviewTaskId:string;validationTaskId:string;artifactSha256:string;kaneoTaskId:string;completedCount:number;nextRole:string;initiator:string;token:string};
 export type Usage={role:string;stage:string;operation:string;model:string|null;input:number|null;output:number|null;cached:number|null;calls:number};
@@ -55,3 +55,5 @@ export const enableMemory=(c:AuthoringConnection,id:string,checkpoint:string,set
  api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/memory",{checkpoint,settings,confirm:true});
 export const publishDocument=(c:AuthoringConnection,id:string,revision:string)=>
  api<{url:string;sha256:string}>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/documents/"+encodeURIComponent(revision)+"/publish",{confirm:true});
+export const publicationSources=(c:AuthoringConnection,id:string)=>api<import("./authoring-api").ServerDraft[]>(c.token,base(c)+"/publications/"+encodeURIComponent(id)+"/sources");
+export const forkPublication=(c:AuthoringConnection,id:string,requestId:string)=>api<import("./authoring-api").ServerDraft>(c.token,base(c)+"/publications/"+encodeURIComponent(id)+"/fork",{id:requestId});
