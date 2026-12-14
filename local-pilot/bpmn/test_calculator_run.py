@@ -22,6 +22,8 @@ class CalculatorRun(unittest.TestCase):
         self.projects=[]
         self.tasks=[]
         self.passports=[]
+        self.root=None
+        self.child_version=0
         self.instances=[]
         self.tree=[]
         self.calls=[]
@@ -53,11 +55,15 @@ class CalculatorRun(unittest.TestCase):
         draft=state["draft"]
         if path=="team/clone":
             xml=(Path(c.__file__).resolve().parents[2]/"architecture/bpmn"/(body["templateId"]+".bpmn")).read_text(encoding="utf-8")
-            return dict(body,version=1,xml=xml)
+            if self.root is None:
+                self.root=dict(body,version=0,xml=xml.replace("\n","\r\n"))
+            return self.root.copy()
         if path=="team/drafts/"+draft:
             ElementTree.fromstring(body["xml"])
             self.assertIn("COMPACT",body["xml"])
-            return dict(body,version=2)
+            self.assertEqual(body["expectedVersion"],self.root["version"])
+            self.root.update(name=body["name"],xml=body["xml"],version=self.root["version"]+1)
+            return self.root.copy()
         route=path.removeprefix("team/runtime/")
         if route=="passports":
             default=dict(kaneo=c.read(self.folder/"product.json")["kaneo"],github=self.git,practice=dict(purpose="Calc",technology="Java",extras=[]),
@@ -66,8 +72,12 @@ class CalculatorRun(unittest.TestCase):
             self.assertEqual(body["settings"]["projectId"],"new")
             self.passports.append(dict(id=body["id"],version=1,settings=dict(default,publicationId=body["publicationId"])))
             return self.passports[-1]
-        if route=="drafts/"+draft+"/check":return dict(ready=True,versions={draft:2})
-        if route=="drafts/"+draft+"/publish":return dict(id=body["id"],profile="pilot",draftId=draft)
+        versions={draft:self.root["version"] if self.root else 0,"child":self.child_version}
+        if route=="drafts/"+draft+"/check":return dict(ready=True,versions=versions)
+        if route=="drafts/"+draft+"/publish":
+            self.assertEqual(body["expectedVersion"],1)
+            self.assertEqual(body["expectedVersions"],versions)
+            return dict(id=body["id"],profile="pilot",draftId=draft)
         if route=="projects/new/stories?page=1":return dict(rows=self.tasks)
         if route=="instances":
             if body is None:return self.instances
@@ -106,6 +116,24 @@ class CalculatorRun(unittest.TestCase):
         settings=json.loads(next(v for k,v in pins[0].attrib.items() if k.endswith("}settings")))
         self.assertEqual(settings["strategy"],"GRAPH")
         self.assertEqual(settings["reuse"],"true")
+
+    def test_resume_saved_root_without_overwriting_changes(self):
+        self.prepare()
+        self.child_version=1
+        with self.assertRaisesRegex(RuntimeError,"package changed"):
+            c.runtime(self.folder)
+        self.child_version=0
+        saved=self.root.copy()
+        for change in (dict(name="Manual"),dict(xml="<manual/>"),dict(version=2)):
+            with self.subTest(change=change):
+                self.root={**saved,**change}
+                with self.assertRaisesRegex(RuntimeError,"Review"):
+                    c.runtime(self.folder)
+        self.assertFalse(any(path.endswith("/publish") for _,path,_ in self.calls))
+        self.root=saved
+        c.runtime(self.folder)
+        self.assertEqual(sum(path.startswith("team/drafts/") for _,path,_ in self.calls),1)
+        self.assertEqual(len(self.passports),1)
 
     def test_unversioned_preparation_keeps_its_v5_draft(self):
         self.prepare()

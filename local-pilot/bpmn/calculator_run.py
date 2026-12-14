@@ -200,14 +200,21 @@ def runtime(folder,start=False):
         original=(Path(__file__).resolve().parents[2]/"architecture/bpmn"/(template+".bpmn")).read_text(encoding="utf-8")
         xml=original if revision==6 else compact(original)
         name="Calculator "+state["key"]+" · SDLC v"+str(revision)
-        if row["version"]==1:
+        # ProcessDraftStore clones every member at v0. Only the root is saved.
+        if row["version"]==0:
             require(row["xml"].replace("\r\n","\n")==original,"Template differs from local source")
-            row=call("/drafts/"+draft,dict(name=name,xml=xml,expectedVersion=1))
-        require(row["version"]==2 and row["xml"]==xml and row["name"]==name,"Draft changed. Review in UI.")
+            row=call("/drafts/"+draft,dict(name=name,xml=xml,expectedVersion=0))
+        # Resume after a successful save only if this is still the exact prepared root.
+        require(row["id"]==draft and row["version"]==1,
+                f"Expected prepared root v1, received v{row['version']}. Review draft in UI.")
+        require(row["name"]==name,"Draft name changed. Review in UI.")
+        require(row["xml"].replace("\r\n","\n")==xml,"Draft XML changed. Review in UI.")
         check=rt("/drafts/"+draft+"/check")
-        require(check["ready"] and check["versions"].get(draft)==2 and
-                all(v==1 for k,v in check["versions"].items() if k!=draft),"BPMN admission failed or child draft changed")
-        published=rt("/drafts/"+draft+"/publish",dict(id=pub,expectedVersion=2,expectedVersions=check["versions"]))
+        versions=check["versions"]
+        require(versions.get(draft)==1 and all(v==0 for k,v in versions.items() if k!=draft),
+                "BPMN package changed. Expected root v1 and child drafts v0. Review in UI.")
+        require(check["ready"],"BPMN admission failed. Review package in UI.")
+        published=rt("/drafts/"+draft+"/publish",dict(id=pub,expectedVersion=1,expectedVersions=versions))
         require(published["id"]==pub and published["profile"]==catalog["profile"] and
                 published["draftId"]==draft,"Incompatible publication")
         practice=default["practice"]
