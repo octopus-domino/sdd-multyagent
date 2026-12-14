@@ -12,3 +12,9 @@ dialog.process-preview[open]{display:flex;flex-direction:column;gap:12px}
 .process-zoom,.process-map>.notice{position:absolute;left:12px;bottom:12px}
 .process-zoom button{background:white}
 .template-library .template-tabs{flex-wrap:wrap}
+.process-preview>.role-diagram{flex:1;min-height:0}
+.process-preview>:is(.simple-flow,.role-diagram)+.process-map{position:absolute;inset:190px 18px 18px;pointer-events:none}
+.process-preview>.bpmn-view-tabs,.process-preview>.bpmn-diagram-legend{display:flex;flex-wrap:wrap;gap:10px;margin:0}
+.process-preview>.role-diagram .role-diagram-viewport{min-height:0;max-height:none}
+.role-diagram-viewport{background-color:#fbfdff;background-image:radial-gradient(#d7e3eb .8px,transparent 1px);background-size:18px 18px}
+.role-diagram-node:hover rect,.role-diagram-node:focus-visible rect{stroke:#1263a1;stroke-width:3}

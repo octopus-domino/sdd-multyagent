@@ -1,5 +1,5 @@
 import {ArchitectureModel} from "./ArchitectureModel";
-import {bindModel,modelFile,modelIssue,readModel} from "./architecture-model";
+import {bindModel,modelFile,modelIssue,readModel,repairDescriptions} from "./architecture-model";
 import {useId,useState,type ReactNode} from "react";
 import {Names,Readable,ChangePreview,useGraphRemark} from "./GraphReader";
 import {ArtifactDiff} from "./ArtifactReview";
@@ -51,6 +51,7 @@ export function ReviewWorkspace({targets,summary,dialog,pending,raw,previousAppr
  const hasRemarks=comments.length>0,readyRemarks=hasRemarks&&validFeedback(feedback,base)&&!remarks["FILE:"+modelFile]?.split("\n").some(line=>line.trimEnd().endsWith(" —"));
  const modelRaw=doc.stepId==="architecture-model"?doc.files[modelFile]:undefined;
  const bound=bindModel(doc);
+ const repair=repairDescriptions(doc);
  const model=modelRaw&&readModel(modelRaw);
  const issue=changed?(reviewEditIssue(doc,draft)||(modelRaw!==undefined?(model?modelIssue(model):"Проверьте структуру архитектурной модели."):"")):"";
  const fileTarget="FILE:"+modelFile;
@@ -118,7 +119,14 @@ export function ReviewWorkspace({targets,summary,dialog,pending,raw,previousAppr
   {dialog}
   <div className="review-heading"><div><span className="eyebrow">{owner?"Ревью владельца документа":"Согласование документа"}</span><h2>{doc.title}</h2><p className="muted tiny">Несохранённые правки видны только вам.</p></div><div className="review-counts"><strong>{changes.length} правок</strong><strong>{comments.length} замечаний</strong></div></div>
   {pending&&<p className="muted">Зафиксируйте итоговые решения выше или отправьте документ на доработку. Для ручной доработки или отклонения добавьте замечание к документу.</p>}
-  {canEdit&&bound!==doc&&<div className="notice">
+  {canEdit&&model&&model.relationships.some(e=>[...e.description].length>500)&&<div className="notice">
+   <strong>Описание длиннее 500 символов</strong>
+   <ul>{model.relationships.map((e,i)=>[...e.description].length>500&&<li key={i}>{e.from} → {e.to} · {[...e.description].length}</li>)}</ul>
+   {repair?<><p>Конец каждого длинного описания перейдёт в текст модели с указанием связи. Файл будет привязан. Проверьте изменения перед отправкой.</p>
+    <button type="button" disabled={busy} onClick={()=>change(repair)}>Перенести подробности в текст модели</button></>:
+    <p>Автоматический перенос невозможен. Откройте «Прикладная» и отредактируйте указанные связи.</p>}
+  </div>}
+  {canEdit&&!repair&&bound!==doc&&<div className="notice">
    Обнаружен файл модели без привязки к инженерным объектам. Содержимое файла сохранится.
    <button type="button" disabled={busy} onClick={()=>change(bound)}>Привязать architecture-model.json</button>
   </div>}

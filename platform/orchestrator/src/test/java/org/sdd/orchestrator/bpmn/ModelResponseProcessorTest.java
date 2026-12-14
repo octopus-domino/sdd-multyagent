@@ -103,4 +103,42 @@ class ModelResponseProcessorTest {
         assertTrue(changed.isEmpty());
         assertTrue(model.at("/nodes/0/file").isMissingNode());
     }
+    @Test void repairAllLongLinksBeforeReviewWithoutDroppingText() throws Exception {
+        String file="architecture-model.json",type="architecture-model";
+        var doc=mapper.createObjectNode().put("schemaVersion","1.0").put("stepId",type);
+        var node=doc.putArray("nodes").addObject().put("id","MOD").put("kind","ARCH_MODEL").put("statement","Обзор");
+        var model=mapper.createObjectNode().put("schemaVersion","1.0");
+        var links=model.putArray("relationships");
+        String prefix="😀".repeat(499)+".";
+        for(int i=0;i<4;i++)links.addObject().put("from","APP").put("to","API").put("description",prefix+(i==3?"":" Ошибка "+i+"."));
+        var files=doc.putObject("files").put(file,model.toString());
+        var empty=BpmnArtifactProtection.Locks.empty();
+        String result=ModelResponseProcessor.artifact(mapper,doc.toString(),type,empty);
+        assertEquals(result,ModelResponseProcessor.artifact(mapper,result,type,empty));
+        var after=mapper.readTree(result);
+        assertEquals(file,after.at("/nodes/0/file").asText());
+        var repaired=mapper.readTree(after.path("files").path(file).asText());
+        for(var link:repaired.path("relationships"))assertEquals(prefix,link.path("description").textValue());
+        assertEquals("Обзор\nСвязь 1 (APP → API): Ошибка 0.\nСвязь 2 (APP → API): Ошибка 1.\nСвязь 3 (APP → API): Ошибка 2.",after.at("/nodes/0/statement").asText());
+        node.put("file",file);
+        for(var lock:List.of(new BpmnArtifactProtection.Locks(Map.of("files",files),Map.of()),
+                            new BpmnArtifactProtection.Locks(Map.of(),Map.of("MOD",node))))
+            assertEquals(doc.toString(),ModelResponseProcessor.artifact(mapper,doc.toString(),type,lock));
+        var delta=mapper.createObjectNode();
+        delta.putObject("fields");delta.putArray("nodes");delta.set("files",files.deepCopy());
+        files.put(file,"{}");
+        String previous=doc.toString();
+        for(String target:List.of("DOCUMENT","FILE:"+file)){
+            var scope=new BpmnReviewFeedback.Scope(Workflow.hash(previous),"architect","reviewer",List.of(new BpmnReviewFeedback.Remark(target,"Исправить")),false);
+            var patched=ModelResponseProcessor.patch(mapper,delta.toString(),previous,scope,empty,type,null);
+            assertEquals(target.equals("DOCUMENT")?after.path("nodes"):doc.path("nodes"),mapper.readTree(patched.patch().content()).path("nodes"));
+        }
+        files.put(file,model.toString());
+        node.put("statement","Я".repeat(1500));
+        assertEquals(doc.toString(),ModelResponseProcessor.artifact(mapper,doc.toString(),type,empty));
+        node.put("statement","Обзор");
+        links.addObject().put("from","APP").put("to","API").put("description","Я".repeat(501));
+        files.put(file,model.toString());
+        assertEquals(doc.toString(),ModelResponseProcessor.artifact(mapper,doc.toString(),type,empty));
+    }
 }

@@ -9,7 +9,7 @@ export type DiagramLayout={nodes:LayoutNode[];lanes:Lane[];edges:LayoutEdge[];fa
 const roleOrder=["analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security","product"];
 const size=(n:RouteNode)=>/Event$/.test(n.type)?{width:38,height:38}:/Gateway$/.test(n.type)?{width:48,height:48}:
  /DataObjectReference$|DataStoreReference$/.test(n.type)?{width:70,height:70}:{width:174,height:88};
-function conditionLabel(e:RouteEdge){
+export function conditionLabel(e:RouteEdge){
  if(e.name)return e.name;
  if(e.isDefault)return "Иначе";
  try{

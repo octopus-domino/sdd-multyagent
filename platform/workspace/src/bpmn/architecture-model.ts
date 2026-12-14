@@ -61,3 +61,30 @@ export function flows(model:Model,view:View) {
   label:"name" in link?link.name:link.description
  })).filter(row=>view!=="conceptual"||row.from!==row.to);
 }
+
+// Explicit draft-only recovery for older runs. Match ArchitectureDescriptions on the server.
+export function repairDescriptions(doc:ArtifactDocument) {
+ const next=bindModel(doc);
+ const owners=next.nodes.filter(n=>n.kind==="ARCH_MODEL");
+ if(doc.stepId!=="architecture-model"||owners.length!==1||owners[0].file!==modelFile||Object.keys(next.files).length!==1)return null;
+ const model=readModel(next.files[modelFile]);
+ if(!model)return null;
+ let statement=owners[0].statement;
+ for(const [i,edge] of model.relationships.entries()){
+  const text=edge.description;
+  if([...text].length<=500)continue;
+  const limit=[...text].slice(0,500).join("").length;
+  let cut=0;
+  for(const match of text.matchAll(/[.!?](?=\s+\p{Lu})/gu)){
+   if(match.index>=limit)break;
+   cut=match.index+1;
+  }
+  if(!cut)return null;
+  edge.description=text.slice(0,cut);
+  statement+="\nСвязь "+(i+1)+" ("+edge.from+" → "+edge.to+"):"+text.slice(cut);
+ }
+ if(statement===owners[0].statement||[...statement].length>1500||modelIssue(model))return null;
+ const raw=JSON.stringify(model);
+ const result={...next,nodes:next.nodes.map(n=>n===owners[0]?{...n,statement}:n),files:{[modelFile]:raw}};
+ return raw.length<=12000&&JSON.stringify(result).length<=24000?result:null;
+}

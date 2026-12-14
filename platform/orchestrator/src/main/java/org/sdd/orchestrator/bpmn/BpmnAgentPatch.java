@@ -130,6 +130,8 @@ public final class BpmnAgentPatch {
         }
         if(nextFiles.size()>12)throw reject("capacity");
         ModelResponseProcessor.bindModelFile(next,locks,id->scope.whole()||allowed.contains(id)||seen.contains(id)&&changed.contains(id),changed);
+        if(changed.contains("FILE:architecture-model.json"))
+            ArchitectureDescriptions.repair(mapper,next,locks,id->scope.whole()||allowed.contains(id)||changed.contains(id),changed);
         try{BpmnArtifactProtection.verify(next,locks);}
         catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-agent-protected-human-content");}
         String content=next.toString();

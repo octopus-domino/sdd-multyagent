@@ -6,7 +6,8 @@ import {errorText} from "../api";
 import {getRevision,type AuthoringConnection,type ServerDraft} from "./authoring-api";
 import {forkPublication,publicationSources,type Publication} from "./runtime-api";
 import {packageIds,templateById} from "./template-library";
-import Designer,{type Draft} from "./ProcessDesigner";
+import {RoleDiagram} from "./RoleDiagram";
+import Designer,{type Draft,diagramData,colorRoles,DiagramModes} from "./ProcessDesigner";
 import "./process-preview.css";
 
 
@@ -14,6 +15,9 @@ export type PreviewSource={publication:Publication}|{template:string}|{draft:Dra
 type Canvas={zoom:(factor?:number|"fit-viewport")=>number;scrollToElement:(id:string)=>void};
 function Diagram({xml,openChild}:{xml:string;openChild:(id:string)=>void}){
  const host=useRef<HTMLDivElement>(null),canvas=useRef<Canvas|null>(null);
+ const [view,setView]=useState<"lanes"|"diagram"|"native">("diagram");
+ const [data,setData]=useState<ReturnType<typeof diagramData>>();
+ const [selected,select]=useState<string|null>(null);
  const [failed,setFailed]=useState(false);
  useEffect(()=>{
   let active=true;
@@ -23,6 +27,9 @@ function Diagram({xml,openChild}:{xml:string;openChild:(id:string)=>void}){
   });
   void viewer.importXML(xml).then(()=>{
    if(!active)return;
+   colorRoles(viewer);
+   const graph=diagramData(viewer);
+   if(graph.nodes.length)setData(graph);else setView("native");
    const c=viewer.get<Canvas>("canvas");canvas.current=c;
    c.zoom("fit-viewport");
    if(c.zoom()<0.65){
@@ -36,13 +43,19 @@ function Diagram({xml,openChild}:{xml:string;openChild:(id:string)=>void}){
  function zoom(scale:number){
   const c=canvas.current;if(c)c.zoom(Math.max(.05,Math.min(3,c.zoom()*scale)));
  }
- return <div className="process-map">
+ return <>
+  <div className="bpmn-view-tabs"><DiagramModes view={view} change={setView}/></div>
+  <div className="bpmn-diagram-legend"><span><i className="legend-agent"/> Цифровой двойник</span><span><i className="legend-human"/> Человек</span><span><i className="legend-service"/> Автоматически</span><span><i className="legend-stage"/> Подпроцесс</span></div>
+  {data&&view!=="native"&&<RoleDiagram key={view} {...data} withLanes={view==="lanes"} selected={selected} readOnly
+    onSelect={id=>{select(id);const child=data.nodes.find(n=>n.id===id)?.child;if(child)openChild(child);}}
+    onOpenChild={openChild} onNative={()=>setView("native")}/>}
+  <div className="process-map" style={{visibility:data&&view!=="native"?"hidden":"visible"}}>
   <div className="process-canvas" ref={host}/>
   {failed&&<p role="alert" className="notice error">Не удалось отобразить BPMN этой редакции.</p>}
   <div className="process-zoom"><button onClick={()=>zoom(.8)} aria-label="Уменьшить">−</button>
    <button onClick={()=>canvas.current?.zoom("fit-viewport")}>Вписать</button>
    <button onClick={()=>zoom(1.25)} aria-label="Увеличить">+</button></div>
- </div>;
+ </div></>;
 }
 
 export default function ProcessPreview({connection,source,onClose}:{connection?:AuthoringConnection;source:PreviewSource;onClose:(copied:boolean)=>void}){
