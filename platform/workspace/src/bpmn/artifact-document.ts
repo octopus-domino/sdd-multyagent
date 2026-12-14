@@ -131,8 +131,8 @@ export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
  for(const [name,text] of Object.entries(doc.files)){
   if(name.toLowerCase().endsWith(".json"))try{JSON.parse(text);}catch{return "Проверьте синтаксис JSON в файле "+name;}
  }
- if(raw.length>24000)
-  return "Новая редакция превышает транспортный предел текущего пилота (24 000 символов). Ничего не обрезано.";
+ if(raw.length>48000)
+  return "Новая редакция превышает транспортный предел текущего пилота (48 000 символов). Ничего не обрезано.";
  return "";
 }
 

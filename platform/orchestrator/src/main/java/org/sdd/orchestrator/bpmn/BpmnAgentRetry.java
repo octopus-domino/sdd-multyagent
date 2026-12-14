@@ -22,7 +22,7 @@ public final class BpmnAgentRetry {
     static int budget(Map<String,Object> facts,int ceiling){
         return facts.remove("retryOutputTokens") instanceof Integer limit?Math.min(limit,ceiling):ceiling;
     }
-    public record View(String status,int maxAttempts,boolean canRetry){}
+    public record View(String status,int maxAttempts,boolean canRetry,int filled,int total){}
     static View view(Work work,Policy policy){
         String status=switch(work.state()){
             case "COMPLETE" -> "COMPLETED";
@@ -30,14 +30,14 @@ public final class BpmnAgentRetry {
             case "UNKNOWN" -> blockedStatus(work,policy);
             default -> work.state();
         };
-        return new View(status,policy.attempts(),allowed(work,policy));
+        return new View(status,policy.attempts(),allowed(work,policy),0,0);
     }
     private static String blockedStatus(Work work,Policy policy){
         String code=Objects.toString(work.failureCode(),"");
         if(work.attempts()>=policy.attempts())return "RETRY_EXHAUSTED";
         if(Set.of("bpmn-agent-patch-source","bpmn-agent-protected-human-content","bpmn-collective-stored-opinion").contains(code))
             return "HUMAN_REQUIRED";
-        if(BpmnAgentOutputBudget.oversized(code)||!BpmnAgentPatch.correction(code).isEmpty()||code.startsWith("bpmn-collective-reply-")||
+        if("bpmn-assembly-invalid".equals(code)||BpmnAgentOutputBudget.oversized(code)||!BpmnAgentPatch.correction(code).isEmpty()||code.startsWith("bpmn-collective-reply-")||
             Set.of("bpmn-collective-resolution-unproven","bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit").contains(code))
             return "RESPONSE_REJECTED";
         return "UNKNOWN";
@@ -54,12 +54,17 @@ public final class BpmnAgentRetry {
         if(meta instanceof Map<?,?> m&&m.get("agentRetryHistory") instanceof List<?> rows)return new ArrayList<>(rows);
         return new ArrayList<>();
     }
+    static boolean splitRetry(Map<String,Object> result){
+        return previous(result).stream().anyMatch(entry->entry instanceof Map<?,?> row&&
+            BpmnAgentOutputBudget.oversized(Objects.toString(row.get("failureCode"),"")));
+    }
     static String correction(Map<String,Object> result){
         Set<String> hints=new LinkedHashSet<>();
         int oversized=0;
         for(Object entry:previous(result))if(entry instanceof Map<?,?> row){
             String code=Objects.toString(row.get("failureCode"),"");
             if(BpmnAgentOutputBudget.oversized(code)){oversized++;continue;}
+            if("bpmn-assembly-invalid".equals(code))hints.add("Для $part используй только statement или значение файла и строку задания до 300 символов.");
             hints.add(BpmnAgentPatch.correction(code));
             hints.add(BpmnCollectiveReview.correction(code));
         }

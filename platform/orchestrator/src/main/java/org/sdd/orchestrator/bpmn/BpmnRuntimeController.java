@@ -181,7 +181,7 @@ public class BpmnRuntimeController {
     @PostMapping("/instances/{id}/work/{taskId}/complete")
     public BpmnProcessRuntime.Detail complete(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","artifact","decision","feedback");
-        return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),optional(b,"artifact",24000),optional(b,"decision",32),optional(b,"feedback",24000));
+        return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),optional(b,"artifact",BpmnProductRuntimeSupport.ARTIFACT_LIMIT),optional(b,"decision",32),optional(b,"feedback",24000));
     }
     @GetMapping("/instances/{id}/work/{taskId}/consultations")
     public List<BpmnProcessRuntime.Consultation> consultations(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,

@@ -72,6 +72,23 @@ final class IncrementalReview {
             }
             changed.add(id);
         }
+        // File contents are atomic. An added/deleted/unbound file still requires a global review.
+        if(!before.path("files").equals(after.path("files"))){
+            if(!(copy.path("files") instanceof ObjectNode files)||!before.path("files").isObject()||
+                before.path("files").size()!=files.size())return full;
+            var names=new TreeSet<String>();
+            files.fieldNames().forEachRemaining(names::add);
+            for(String file:names){
+                var old=before.path("files").path(file);
+                if(!old.isTextual()||!files.path(file).isTextual())return full;
+                if(old.equals(files.get(file)))continue;
+                boolean linked=false;
+                for(var node:after.path("nodes"))if(file.equals(node.path("file").asText()))linked=true;
+                if(!linked)return full;
+                changed.add("FILE:"+file);
+                files.set(file,old);
+            }
+        }
         if(!copy.equals(before))return full;
         return List.copyOf(changed);
     }

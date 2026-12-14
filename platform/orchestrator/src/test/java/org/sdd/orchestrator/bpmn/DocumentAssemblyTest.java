@@ -1,0 +1,137 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
+import org.sdd.common.ApiError;
+import org.junit.jupiter.api.Test;
+
+class DocumentAssemblyTest {
+    private final ObjectMapper json=new ObjectMapper();
+    private static class Store implements DocumentAssembly.Store{
+        String raw;
+        public String load(){return raw;}
+        public void save(String s){raw=s;}
+    }
+    private static void check(boolean ok){if(!ok)throw new AssertionError();}
+    private ObjectNode request(){
+        var body=json.createObjectNode();
+        var rows=body.putArray("messages");
+        rows.addObject().put("role","system").put("content","root");
+        rows.addObject().put("role","user").put("content","{}");
+        return body;
+    }
+    private ObjectNode skeleton(String type,int count){
+        var doc=json.createObjectNode().put("stepId",type).put("schemaVersion","1.0").put("summary","summary");
+        doc.putObject("files");
+        var nodes=doc.putArray("nodes");
+        for(int i=0;i<count;i++){
+            var row=nodes.addObject().put("id","OBJ_"+i).put("kind","TASK").put("title","Title");
+            row.putArray("links").add("REQ_A");
+            row.putObject("statement").put("$part","Describe "+i);
+        }
+        return doc;
+    }
+    private ObjectNode source(){
+        var data=json.createObjectNode();
+        data.putObject("sharedStory").put("decision","pinned");
+        var nodes=data.putArray("acceptedDependencies").addObject().putArray("nodes");
+        for(String id:List.of("REQ_A","REQ_B","AC_A")){
+            var row=nodes.addObject().put("id",id).put("kind",id.startsWith("AC")?"CRITERION":"REQUIREMENT").put("statement",id);
+            var links=row.putArray("links");
+            if(id.startsWith("AC"))links.add("REQ_A");
+        }
+        return data;
+    }
+    private DocumentAssembly.Reply reply(String content){return new DocumentAssembly.Reply(content,"revision","a".repeat(64));}
+    private DocumentAssembly.Result run(DocumentAssembly engine,String type,String key){
+        return engine.run(request(),source(),key,type,false,BpmnArtifactProtection.Locks.empty(),"role","agent.execute",new HashMap<>());
+    }
+    @Test void allStagesResumeAtMissingBatch(){
+        check(BpmnProductOperations.artifactTypes().size()==16);
+        for(String type:BpmnProductOperations.artifactTypes()){
+            var store=new Store();
+            int[] calls={0};
+            var engine=new DocumentAssembly(json,store,(body,op)->{
+                calls[0]++;
+                if(calls[0]==1)return reply(skeleton(type,18).toString());
+                check("artifact.part".equals(op));
+                var packet=BpmnReviewFeedback.parse(json,body.at("/messages/1/content").asText());
+                check(packet.at("/sharedStory/decision").asText().equals("pinned"));
+                check(packet.at("/sources/REQ_A").isObject()&&packet.at("/sources/AC_A").isObject());
+                check(!packet.at("/sources/REQ_B").isObject());
+                if(calls[0]==3)throw new RunPassport.BudgetPause("stage-token-limit");
+                if(calls[0]==4)check(packet.path("targets").has("OBJ_8")&&!packet.path("targets").has("OBJ_0"));
+                var out=json.createObjectNode();
+                packet.path("targets").fieldNames().forEachRemaining(id->out.put(id,"я".repeat(1400)));
+                return reply(out.toString());
+            });
+            try{run(engine,type,"key");throw new AssertionError();}catch(RunPassport.BudgetPause expected){}
+            var done=run(engine,type,"key");
+            check(done.resumed()==8&&done.parts()==18&&done.calls()==3&&calls[0]==5);
+            check(done.content().length()>24000&&!done.content().contains("$part"));
+            ModelResponseProcessor.artifact(json,done.content(),type,BpmnArtifactProtection.Locks.empty());
+        }
+    }
+    @Test void badSlotsAreRejectedAndInputChangesDiscardOldWork(){
+        var store=new Store();
+        var engine=new DocumentAssembly(json,store,(body,op)->reply(op.equals("agent.execute")?
+            skeleton("code",1).toString():"{\"OTHER\":\"wrong\"}"));
+        try{run(engine,"code","old");throw new AssertionError();}catch(ApiError rejected){check("bpmn-assembly-invalid".equals(rejected.code()));}
+        check(store.raw!=null);
+        var single=new DocumentAssembly(json,store,(body,op)->{
+            check("agent.execute".equals(op));return reply(skeleton("code",0).toString());
+        });
+        check(run(single,"code","new").parts()==0&&store.raw==null);
+    }
+    @Test void filesAreAtomicAndPatchKeepsBindings(){
+        var doc=skeleton("code",0);
+        doc.remove(List.of("stepId","schemaVersion"));
+        doc.putObject("fields");
+        doc.withObject("/files").putObject("src/Main.java").put("$part","Java");
+        var engine=new DocumentAssembly(json,new Store(),(body,op)->reply(op.equals("agent.rework")?
+            doc.toString():"{\"FILE:src/Main.java\":\"class Main {}\"}"));
+        var result=engine.run(request(),source(),"key","code",true,BpmnArtifactProtection.Locks.empty(),"dev","agent.rework",new HashMap<>());
+        check(BpmnReviewFeedback.parse(json,result.content()).path("files").path("src/Main.java").asText().equals("class Main {}"));
+        var before=skeleton("code",1);
+        ((ObjectNode)before.at("/nodes/0")).put("file","src/Main.java");
+        before.withObject("/files").put("src/Main.java","old");
+        var after=before.deepCopy();
+        after.withObject("/files").put("src/Main.java","new");
+        check(IncrementalReview.delta(before,after).equals(List.of("FILE:src/Main.java")));
+        after.put("summary","global");
+        check(IncrementalReview.delta(before,after).equals(List.of("DOCUMENT")));
+    }
+    @Test void graphScopesOnlyExplicitAssignments(){
+        var data=source().put("artifactType","code");
+        var tasks=data.withArray("acceptedDependencies").addObject().putArray("nodes");
+        for(String stage:List.of("code","deployment")){
+            var task=tasks.addObject().put("id","TASK_"+stage.toUpperCase(Locale.ROOT)).put("kind","TASK").put("artifactType",stage).put("statement","x".repeat(1000));
+            task.putArray("links").add("REQ_A");
+        }
+        var original=data.deepCopy();
+        check(new TeamObjectMemory(data).projectTasks(data)==1);
+        check(tasks.get(0).has("statement")&&!tasks.get(1).has("statement"));
+        var request=json.createObjectNode();request.putArray("contextRequest").add("TASK_DEPLOYMENT");
+        check(ContextManager.expand(data,original,request).path("TASK_DEPLOYMENT").has("statement"));
+        original.withArray("acceptedDependencies").add(original.at("/acceptedDependencies/0").deepCopy());
+        check(new TeamObjectMemory(original).projectTasks(original)==0);
+    }
+    @Test void fieldEditsKeepLinksAndRespectLocks(){
+        for(String type:BpmnProductOperations.artifactTypes()){
+            var base=skeleton(type,2);
+            for(var node:base.path("nodes"))((ObjectNode)node).put("statement","old");
+            var previous=base.toString();
+            var scope=BpmnReviewFeedback.read(json,"Update",previous);
+            String delta="{\"fields\":{},\"files\":{},\"nodes\":[{\"id\":\"OBJ_0\",\"set\":{\"statement\":\"new\"}}]}";
+            var edited=ModelResponseProcessor.patch(json,delta,previous,scope,BpmnArtifactProtection.Locks.empty(),type,null);
+            check(edited.patch().changedTargets().equals(List.of("OBJ_0")));
+            var after=BpmnReviewFeedback.parse(json,edited.patch().content());
+            check(after.at("/nodes/0/links").equals(base.at("/nodes/0/links")));
+            check(after.at("/nodes/1").equals(base.at("/nodes/1")));
+            var locked=new BpmnArtifactProtection.Locks(Map.of(),Map.of("OBJ_0",base.at("/nodes/0")));
+            try{ModelResponseProcessor.patch(json,delta,previous,scope,locked,type,null);throw new AssertionError();}
+            catch(ModelResponseProcessor.Rejected failure){check(failure.error.code().equals("bpmn-agent-protected-human-content"));}
+        }
+    }
+}

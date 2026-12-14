@@ -361,7 +361,7 @@ public final class BpmnCollectiveReview {
     }
     public static Integrated apply(ObjectMapper mapper,String previous,String raw,BpmnReviewFeedback.Scope scope,
                                    BpmnArtifactProtection.Locks locks,String type,List<Issue> issues){
-        if(raw.length()>16000)throw invalid();
+        if(raw.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)throw invalid();
         var delta=(ObjectNode)BpmnAgentPatch.parseAnswer(mapper,raw);
         JsonNode dispositions=delta.remove("resolutions");
         if(dispositions==null||!dispositions.isArray()||dispositions.size()!=issues.size())throw rejected("count");

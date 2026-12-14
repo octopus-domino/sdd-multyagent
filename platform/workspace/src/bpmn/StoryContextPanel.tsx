@@ -19,10 +19,10 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
   {mode!=="LEGACY"&&<>
    <small>{mode==="COMPACT"?"При адресных правках команда получает связанные пункты и индекс остальных. Для общего ревью сохраняется полное ТЗ.":"Все доступные материалы передаются без сокращения зависимостей."}</small>
    {mode==="COMPACT"&&<label>Стратегия подготовки запроса<select value={String(settings.strategy??"ROLE")} onChange={e=>change("strategy",e.target.value)}>
-    <option value="ROLE">По роли</option><option value="SHADOW">Сравнить с графом без второго вызова</option><option value="GRAPH">По графу, если запрос меньше</option>
+    <option value="ROLE">По роли</option><option value="SHADOW">Сравнить с графом без второго вызова</option><option value="GRAPH">Объектная память по связям, если запрос меньше</option>
    </select></label>}
    {mode==="COMPACT"&&settings.strategy==="GRAPH"&&<label><input type="checkbox" checked={settings.expand==="true"}
-     onChange={e=>change("expand",String(e.target.checked))}/> Разрешить рецензенту запросить до 8 скрытых пунктов. Это один дополнительный вызов модели.</label>}
+     onChange={e=>change("expand",String(e.target.checked))}/> Разрешить автору и рецензенту запросить до 8 скрытых пунктов. Это один дополнительный вызов модели.</label>}
    {["stageBudget","storyBudget"].map(key=><label key={key}>{key==="stageBudget"?"Лимит на каждый этап":"Лимит на весь запуск"}, токенов
      <select value={String(settings[key]??"")} onChange={e=>{
        const next={...settings};if(e.target.value)next[key]=e.target.value;else delete next[key];onChange(next);
@@ -55,7 +55,7 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
    <label>Адресное ревью<select value={String(settings.targetedReview??defaults.targetedReview)} onChange={e=>change("targetedReview",e.target.value)}>
     <option value="true">По связям и замечаниям</option><option value="false">Все правки команды</option>
    </select></label>
-   {mode==="COMPACT"&&settings.targetedReview!=="false"&&<small>При локальных уточнениях плана автор замечания проверяет исправление. Для незатронутых ролей возможно повторное использование чистого заключения при включённом подтверждении.</small>}
+   {mode==="COMPACT"&&settings.targetedReview!=="false"&&<small>При локальной правке документа автор замечания проверяет исправление. Для незатронутых ролей возможно повторное использование чистого заключения при включённом подтверждении.</small>}
    <label>Подтверждение исправлений<select value={String(settings.verifyChanges??defaults.verifyChanges)} onChange={e=>change("verifyChanges",e.target.value)}>
     <option value="true">Требовать от автора замечания</option><option value="false">Обычное повторное ревью</option>
    </select></label>
@@ -75,9 +75,9 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  const totalsByStage=budgetTotals(detail.passport?.usage??[]);
- const extra=s.calls.filter(c=>c.expansionBytes).length;
+ const extra=s.calls.reduce((sum,c)=>sum+(c.expansionBytes?1:0)+(c.partCalls??0),0);
  const measured=s.calls.filter(c=>c.boardBytes!==undefined);
- const totals=measured.reduce((sum,c)=>({before:sum.before+c.originalBytes,after:sum.after+c.requestBytes+(c.expansionBytes??0),board:sum.board+(c.boardBytes??0)}),{before:0,after:0,board:0});
+ const totals=measured.reduce((sum,c)=>({before:sum.before+c.originalBytes,after:sum.after+c.requestBytes+(c.expansionBytes??0)+(c.partBytes??0),board:sum.board+(c.boardBytes??0)}),{before:0,after:0,board:0});
  const n=(v:number)=>v.toLocaleString("ru-RU");
  const compared=s.calls.filter(c=>c.candidateBytes!==undefined&&c.baselineBytes!==undefined);
  const base=compared.reduce((sum,c)=>sum+c.baselineBytes!,0),candidate=compared.reduce((sum,c)=>sum+c.candidateBytes!,0);
@@ -94,7 +94,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
   {extra>0&&<p>Дополнительных вызовов для получения пунктов · {extra}. Парное сравнение учитывает только первичные запросы.</p>}
   <p>Стратегия · {s.policy.contextMode==="FULL"?"Полный контекст":s.policy.strategy==="GRAPH"?"Граф зависимостей":s.policy.strategy==="SHADOW"?"Сравнение с графом":"По роли"}</p>
   {!usage&&<details><summary>Сравнение по этапам · с парными замерами {costs.filter(r=>r.paired).length} из {costs.length}</summary>
-   <p>Размеры в байтах сравниваются для одних и тех же заданий. Отправленный объём включает дозапросы. Токены и вызовы учитывают все доступные показания шлюза по этапу.</p>
+   <p>Размеры в байтах сравниваются для одних и тех же заданий. Отправленный объём включает дозапросы и сборку частей. Токены и вызовы учитывают все доступные показания шлюза по этапу.</p>
    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Пар</th><th>По роли</th><th>По графу</th><th>Отправлено</th><th>Вызовы</th><th>Повторы без модели</th><th>Токены</th></tr></thead>
     <tbody>{costs.map(r=><tr key={r.stage}><td>{artifactNames[r.stage]}</td><td>{r.paired}</td>
      <td>{r.paired?n(r.roleBytes):"—"}</td><td>{r.paired?n(r.graphBytes):"—"}</td><td>{r.paired?n(r.sentBytes):"—"}</td>
@@ -103,7 +103,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
    <button type="button" onClick={downloadCosts}>Скачать замеры без текстов документов</button>
   </details>}
   {s.policy.fullStages&&<p>Всегда полный контекст · {s.policy.fullStages.split(",").map(k=>artifactNames[k]??k).join(", ")}</p>}
-  {base>0&&<p className="notice">Сравнение на одних и тех же данных · вызовов {compared.length}<br/>По роли {n(base)} Б · по графу {n(candidate)} Б · разница {((candidate/base-1)*100).toFixed(1)}%. Выбран граф в {compared.filter(c=>c.graphApplied).length} случаях. Второго вызова модели не было.</p>}
+  {base>0&&<p className="notice">Сравнение на одних и тех же данных · вызовов {compared.length}<br/>По роли {n(base)} Б · по графу {n(candidate)} Б · разница {((candidate/base-1)*100).toFixed(1)}%. Выбран граф в {compared.filter(c=>c.graphApplied).length} случаях. Сравнение выполняется локально. Сборка частей и дозапросы учитываются отдельно.</p>}
   <p>{detail.artifacts.length} редакций · повторно использовано заключений {s.reused}</p>
   {s.reused===0&&s.calls.length>0&&<p>Готовых заключений без нового вызова не применялось. Для повторного использования проверяются редакция, роль, зависимости, обсуждение и настройки модели. Для локальных правок учитываются роли, связи пунктов и результаты предыдущей проверки.</p>}
   {measured.length>0&&<p><strong>С детализацией памяти · {measured.length} из {s.calls.length} заданий</strong><br/>
@@ -127,6 +127,8 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
     <summary>{artifactNames[c.type]??c.type} · {roles[c.role]??c.role} · {n(c.requestBytes)} Б {c.checks.length>0&&"· проверок "+c.checks.length}</summary>
     <p>{c.mode==="FULL"?"Полный":"Компактный"} · снимок {c.storyRevision.slice(0,12)} · исходный запрос {n(c.originalBytes)} Б · лимит ответа {c.outputBudget} токенов</p>
     <p>Пунктов в индексе · {c.indexedNodes} · решений из принятых этапов · {c.inheritedDecisions??0}{c.boardBytes!==undefined&&<> · общие данные {n(c.boardBytes)} Б</>}</p>
+    {c.objectCount!==undefined&&<p>Объекты команды · с полным текстом {c.objectCount-c.indexedNodes} из {c.objectCount}</p>}
+    {!!c.partCount&&<p>Собрано частей · {c.partCount} · из сохранённой работы {c.resumedParts??0} · дополнительных вызовов {c.partCalls} · {n(c.partBytes??0)} Б</p>}
     {c.delta&&<p>{c.delta.includes("DOCUMENT")?"Проверяется весь документ после изменения структуры, общих полей или файлов.":`Изменено пунктов · ${c.delta.length}. Осталось в индексе текущего документа · ${c.indexedLocal?.length??0}.`}</p>}
     {c.expansionBytes&&<p>Дополнительный вызов · {n(c.expansionBytes)} Б · {c.expandedIds?.join(", ")}</p>}
     {c.estimateExceeded&&<p className="notice">Оценка входа выше выбранного порога. Фактический расход см. в разделе «Расход токенов».</p>}

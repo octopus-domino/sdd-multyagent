@@ -42,7 +42,7 @@ final class ModelResponseProcessor {
         boolean patch=binding.containsKey("baseSha256");
         ObjectNode answer=null;
         try {
-            if(raw.length()>16000)throw ApiError.invalid(patch?"bpmn-agent-patch-format":"bpmn-collective-reply-format");
+            if(raw.length()>(patch?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:16000))throw ApiError.invalid(patch?"bpmn-agent-patch-format":"bpmn-collective-reply-format");
             answer=(ObjectNode)(patch?BpmnAgentPatch.parseAnswer(mapper,raw):BpmnReviewFeedback.parse(mapper,raw));
             for(var entry:binding.entrySet()) {
                 String key=entry.getKey(),value=entry.getValue();
@@ -52,7 +52,7 @@ final class ModelResponseProcessor {
                 answer.put(key,value);
             }
             String normalized=answer.toString();
-            if(normalized.length()>16000)
+            if(normalized.length()>(patch?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:16000))
                 throw ApiError.invalid(patch?"bpmn-agent-patch-format":"bpmn-collective-reply-format");
             return validate.apply(normalized);
         } catch(ApiError error) {

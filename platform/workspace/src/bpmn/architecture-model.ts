@@ -86,5 +86,5 @@ export function repairDescriptions(doc:ArtifactDocument) {
  if(statement===owners[0].statement||[...statement].length>1500||modelIssue(model))return null;
  const raw=JSON.stringify(model);
  const result={...next,nodes:next.nodes.map(n=>n===owners[0]?{...n,statement}:n),files:{[modelFile]:raw}};
- return raw.length<=12000&&JSON.stringify(result).length<=24000?result:null;
+ return raw.length<=12000&&JSON.stringify(result).length<=48000?result:null;
 }

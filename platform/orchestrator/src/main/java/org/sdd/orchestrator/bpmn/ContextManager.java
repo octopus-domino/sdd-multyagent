@@ -13,6 +13,9 @@ final class ContextManager {
     static Map<String,Object> prepare(SharedStoryContext story, ObjectNode body, ObjectNode data, String role, boolean review) {
         if(story==null) return Map.of();
         var policy=story.policy();
+        int objectCount=0;
+        for(var dep:data.path("acceptedDependencies"))objectCount+=dep.path("nodes").size();
+        for(String key:List.of("artifact","previousArtifact"))objectCount+=data.path(key).path("nodes").size();
         boolean compare=!"ROLE".equals(policy.strategy());
         var candidateBody=compare?body.deepCopy():null;
         var candidateData=compare?data.deepCopy():null;
@@ -30,6 +33,9 @@ final class ContextManager {
             }
         }
         metrics.put("strategy",policy.strategy());
+        if("GRAPH".equals(policy.strategy())){
+            metrics.put("objectCount",objectCount);
+        }
         int bytes=(int)metrics.get("requestBytes");
         // Heuristic only. Actual token usage comes from the model receipt.
         int estimate=(bytes+2)/3;
@@ -54,8 +60,11 @@ final class ContextManager {
         var policy=story.policy();
         int reduced=0;
         if("COMPACT".equals(policy.mode())) {
-            if(policy.targeted())reduced=focusedPlan(data,review);
-            if(graph&&policy.targeted()&&reduced==0)reduced=dependencySlice(data,role);
+            if(policy.targeted())reduced=focusedPlan(data,review,graph);
+            if(graph&&policy.targeted()&&reduced==0){
+                reduced=new TeamObjectMemory(data).projectTasks(data);
+                if(reduced==0)reduced=dependencySlice(data,role);
+            }
             if(graph){deduplicateKnowledge(data);data.remove("graphScope");}
             if(!graph)reduced+=project(data,role);
             compactMessages(data.path("conversation"));
@@ -130,8 +139,8 @@ final class ContextManager {
                 system.put("content",system.path("content").asText()+"\ncontentFromIndex — тот же текст knowledgeCandidates по индексу с нуля.");
                 break;
             }
-            if(review&&policy.expand()&&reduced>0&&!data.has("question"))
-                system.put("content",system.path("content").asText()+"\nЕсли для проверки нужен скрытый текст INDEX_ONLY, один раз вместо заключения верни только {\"contextRequest\":[\"ID\"]} с 1–8 ID из индекса.");
+            if(policy.expand()&&reduced>0&&!data.has("question"))
+                system.put("content",system.path("content").asText()+"\nЕсли нужен скрытый текст INDEX_ONLY, один раз вместо результата верни только {\"contextRequest\":[\"ID\"]} с 1–8 ID из индекса.");
             // Move volatile inputs after role, project and knowledge to allow prefix caching.
             for(String key:List.of("workOrder","conversation","executionEvidence","sharedStory","previousArtifact","artifact"))
                 if(data.has(key))data.set(key,data.remove(key));
@@ -150,7 +159,9 @@ final class ContextManager {
         var result=PEER_JSON.createObjectNode();
         var sources=new ArrayList<JsonNode>();
         var views=new ArrayList<JsonNode>();
-        sources.add(original.path("artifact"));views.add(projected.path("artifact"));
+        for(String field:List.of("artifact","previousArtifact")){
+            sources.add(original.path(field));views.add(projected.path(field));
+        }
         original.path("acceptedDependencies").forEach(sources::add);
         projected.path("acceptedDependencies").forEach(views::add);
         if(sources.size()!=views.size())throw ApiError.invalid("context-request-invalid");
@@ -325,6 +336,9 @@ final class ContextManager {
     }
     /** Scope a local patch or follow-up review. Global changes and consultations retain the full input. File bodies are never indexed away. */
     static int focusedPlan(ObjectNode data,boolean review){
+        return focusedPlan(data,review,false);
+    }
+    private static int focusedPlan(ObjectNode data,boolean review,boolean objectMemory){
         JsonNode plan=data.path(review?"artifact":"previousArtifact");
         if(!plan.path("stepId").isTextual()||!plan.path("files").isObject()
             ||data.has("question"))return 0;
@@ -403,9 +417,15 @@ final class ContextManager {
         boolean scoped=!linked.isEmpty();
         for(var e:deps.entrySet())if(Set.of("ADR","DECISION","CONSTRAINT","RISK","SECURITY").contains(e.getValue().path("kind").asText()))
             linked.add(e.getKey());
-        var queue=new ArrayDeque<>(linked);
-        while(!queue.isEmpty())for(String id:graph.getOrDefault(queue.removeFirst(),Set.of()))
-            if(linked.add(id))queue.add(id);
+        if(objectMemory&&scoped){
+            // A shared requirement is not by itself a reason to reload all tasks consuming it.
+            var addressed=new TeamObjectMemory(data).resolve(linked);
+            for(String id:addressed)if(deps.containsKey(id))linked.add(id);
+        }else{
+            var queue=new ArrayDeque<>(linked);
+            while(!queue.isEmpty())for(String id:graph.getOrDefault(queue.removeFirst(),Set.of()))
+                if(linked.add(id))queue.add(id);
+        }
         if(!deps.keySet().containsAll(linked))return 0;
         // Preserve the graph used to explain the projection only when content actually shrinks.
         int count=index(nodes,keep);

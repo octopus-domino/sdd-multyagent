@@ -52,10 +52,12 @@ public final class BpmnArtifactJournal {
                 if(author.isBlank()||meta.path("humanEditSourceTaskId").asText("").isBlank()||
                     !"EXACT_HUMAN_EDIT_NO_MODEL".equals(meta.path("executionMode").asText()))throw invalid();
             }
+            var indexed=new LinkedHashMap<>(evidence);
+            indexed.put("objectVersions",TeamObjectMemory.versions(BpmnReviewFeedback.parse(mapper,content)));
             jdbc.update("""
                 INSERT INTO orchestration.bpmn_artifact_revision(scope,team_id,instance_id,id,artifact_type,revision_no,source_task_id,content,sha256,author,metadata)
                 VALUES(?,?,?,?,?,?,?,?,?,?,CAST(? AS jsonb))
-                """,scope,team,run,BpmnProductRuntimeSupport.operationId(run,work.taskId()),type,version,work.taskId(),content,sha,author,json(evidence));
+                """,scope,team,run,BpmnProductRuntimeSupport.operationId(run,work.taskId()),type,version,work.taskId(),content,sha,author,json(indexed));
             return;
         }
         Revision latest=latest(scope,team,run,type);

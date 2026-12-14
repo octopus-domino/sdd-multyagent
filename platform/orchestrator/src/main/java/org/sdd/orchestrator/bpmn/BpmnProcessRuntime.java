@@ -102,8 +102,8 @@ public class BpmnProcessRuntime {
             AND c.relrowsecurity AND c.relforcerowsecurity AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)
             """,Integer.class);
         if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(13).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
-        Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no')",Integer.class);
-        if(!Integer.valueOf(6).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
+        Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no','assembly')",Integer.class);
+        if(!Integer.valueOf(7).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
     }
     private <T> T scoped(Access.Identity actor,String team,Supplier<T> operation){
         return tx.execute(status->{
@@ -245,6 +245,14 @@ public class BpmnProcessRuntime {
             var node=b.nodes().get(w.activityId());
             statuses.put(w.taskId(),BpmnAgentRetry.view(w,BpmnAgentRetry.Policy.read(node==null?Map.of():node.settings())));
         }
+        jdbc.query("""
+            SELECT task_id,(assembly->>'filled')::int,(assembly->>'total')::int
+            FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND assembly IS NOT NULL
+            """,rs->{
+                String task=rs.getString(1);
+                var v=statuses.get(task);
+                if(v!=null)statuses.put(task,new BpmnAgentRetry.View(v.status(),v.maxAttempts(),v.canRetry(),rs.getInt(2),rs.getInt(3)));
+            },actor.scope(),team,id);
         var project=projects.receipt(actor.scope(),team,id);
         var passport=productTeam(actor,team)&&!RuntimeAdmission.PROFILE.equals(publication.profile())
             ?RunPassport.view(platformCommit,row,items,product.matches(team,publication.profile())&&
@@ -376,11 +384,36 @@ public class BpmnProcessRuntime {
         });
     }
     private BpmnProductService execution(Access.Identity actor,String team,UUID id){
+        return execution(actor,team,id,null,null);
+    }
+    private BpmnProductService execution(Access.Identity actor,String team,UUID id,String task,UUID claim){
         var receipt=scoped(actor,team,()->projects.receipt(actor.scope(),team,id));
         if(receipt!=null&&!product.matches(team,receipt.snapshot().profile()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-project-profile-mismatch");
         var activation=scoped(actor,team,()->memory.read(actor.scope(),team,id));
         var settings=receipt==null?projects.defaults(null):product.runSettings(receipt.snapshot());
         return product.forRun(settings,activation,new RunPassport.Account(){
+            public DocumentAssembly.Store assembly(){
+                if(claim==null)return null;
+                return new DocumentAssembly.Store(){
+                    public String load(){
+                        return scoped(actor,team,()->jdbc.queryForObject("""
+                            SELECT assembly::text FROM orchestration.bpmn_work_order
+                            WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED'
+                            AND claim_token=? AND lease_until>now()
+                            """,String.class,actor.scope(),team,id,task,claim));
+                    }
+                    public void save(String value){
+                        scoped(actor,team,()->{
+                            if(jdbc.update("""
+                                UPDATE orchestration.bpmn_work_order SET assembly=CAST(? AS jsonb),lease_until=now()+interval '30 minutes'
+                                WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED'
+                                AND claim_token=? AND lease_until>now()
+                                """,value,actor.scope(),team,id,task,claim)!=1)throw conflict();
+                            return null;
+                        });
+                    }
+                };
+            }
             public List<RunPassport.Usage> totals(){
                 return scoped(actor,team,()->memory.usage(actor.scope(),team,id));
             }
@@ -464,7 +497,7 @@ public class BpmnProcessRuntime {
                 inputs.put(port,value);
             });
             String raw=encode(inputs);
-            if(Input.utf8Bytes(raw)>120000)throw new IllegalStateException("Work input too large");
+            if(Input.utf8Bytes(raw)>240000)throw new IllegalStateException("Work input too large");
             jdbc.update("""
                 INSERT INTO orchestration.bpmn_work_order(scope,team_id,instance_id,task_id,activity_id,operation,executor_kind,assignee,state,input_data,input_sha256)
                 VALUES(?,?,?,?,?,?,?,?,'PENDING',CAST(? AS jsonb),?) ON CONFLICT DO NOTHING
@@ -485,7 +518,7 @@ public class BpmnProcessRuntime {
         Map<String,Object> vars=new HashMap<>();
         node.outputs().forEach((port,variable)->{
             Object value=output.get(port);
-            if(!(value instanceof String s)||s.length()>24000)throw ApiError.invalid("bpmn-output-contract");
+            if(!(value instanceof String s)||s.length()>("artifact".equals(port)?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:24000))throw ApiError.invalid("bpmn-output-contract");
             vars.put(variable,value);
         });
         Map<String,Object> recordedEvidence=BpmnAgentRetry.preserve(work.result(),evidence);
@@ -494,7 +527,7 @@ public class BpmnProcessRuntime {
             Long.class,actor.scope(),team,row.id());
         if(sequence==null)throw conflict();
         int changed=jdbc.update("""
-            UPDATE orchestration.bpmn_work_order SET state='COMPLETE',result_data=CAST(? AS jsonb),actor=?,updated_at=clock_timestamp(),claim_token=NULL,lease_until=NULL,failure_code=NULL,completion_no=?
+            UPDATE orchestration.bpmn_work_order SET state='COMPLETE',assembly=NULL,result_data=CAST(? AS jsonb),actor=?,updated_at=clock_timestamp(),claim_token=NULL,lease_until=NULL,failure_code=NULL,completion_no=?
             WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state=?
             """,raw,actor.id(),sequence,actor.scope(),team,row.id(),work.taskId(),requiredState);
         if(changed!=1)throw conflict();
@@ -577,7 +610,7 @@ public class BpmnProcessRuntime {
         });
         try{
             var input=claim.context();
-            var result=claim.productMode()?execution(actor,team,id).dispatch(input):new BpmnProductService.Result(kaneo.execute(team,input.story(),input.input()),Map.of(),false);
+            var result=claim.productMode()?execution(actor,team,id,taskId,claim.token()).dispatch(input):new BpmnProductService.Result(kaneo.execute(team,input.story(),input.input()),Map.of(),false);
             return scoped(actor,team,()->{
                 lockTeam(actor,team);var row=instance(actor.scope(),team,id);var bound=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
                 if(!ownsClaim(actor,team,id,taskId,claim.token())||!w.inputSha256().equals(expectedHash))throw conflict();
@@ -621,9 +654,9 @@ public class BpmnProcessRuntime {
                 lockTeam(actor,team);
                 jdbc.update("""
                     UPDATE orchestration.bpmn_work_order SET state=?,updated_at=now(),claim_token=NULL,lease_until=NULL,
-                    failure_code=?,result_data=COALESCE(CAST(? AS jsonb),result_data),next_attempt_at=now()+make_interval(secs=>?)
+                    assembly=CASE WHEN ? THEN NULL ELSE assembly END,failure_code=?,result_data=COALESCE(CAST(? AS jsonb),result_data),next_attempt_at=now()+make_interval(secs=>?)
                     WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED' AND claim_token=?
-                    """,retry?"PENDING":"UNKNOWN",code,audit,BpmnDispatchPolicy.delaySeconds(claim.attempt()),
+                    """,retry?"PENDING":"UNKNOWN",failure instanceof ModelResponseProcessor.Rejected,code,audit,BpmnDispatchPolicy.delaySeconds(claim.attempt()),
                     actor.scope(),team,id,taskId,claim.token());return null;
             });
             throw ApiError.unavailable(retry?"bpmn-retry-scheduled":"bpmn-operation-unknown");

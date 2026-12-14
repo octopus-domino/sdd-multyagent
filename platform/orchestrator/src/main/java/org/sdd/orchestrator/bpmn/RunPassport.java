@@ -21,6 +21,7 @@ public final class RunPassport {
     }
     interface Account extends java.util.function.Consumer<Meter> {
         List<Usage> totals();
+        default DocumentAssembly.Store assembly(){return null;}
     }
     static boolean paused(Work w){
         return "AGENT".equals(w.kind())&&"PENDING".equals(w.state())&&

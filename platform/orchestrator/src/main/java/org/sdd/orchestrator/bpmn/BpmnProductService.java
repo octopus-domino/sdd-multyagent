@@ -295,7 +295,7 @@ public final class BpmnProductService {
             DraftProcessCompiler.variable("reqTitle"),"Подготовить ТЗ",DraftProcessCompiler.variable("planTitle"),"Декомпозиция согласованного ТЗ");
     }
     private static String value(Map<String,Object> input,String key){
-        Object v=input.get(key);if(!(v instanceof String s)||s.isBlank()||s.length()>24000)throw ApiError.invalid("bpmn-work-input");return s;
+        Object v=input.get(key);if(!(v instanceof String s)||s.isBlank()||s.length()>(Set.of("artifact","previousRevision","decomposition","inputs").contains(key)?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:24000))throw ApiError.invalid("bpmn-work-input");return s;
     }
     private JsonNode json(String text){try{return mapper.readTree(text);}catch(Exception invalid){throw ApiError.invalid("bpmn-work-json");}}
     private String encode(Object value){try{return mapper.writeValueAsString(value);}catch(Exception invalid){throw ApiError.invalid("bpmn-work-json");}}
@@ -537,6 +537,8 @@ public final class BpmnProductService {
             if(work.attempts()>1){
                 var extended=new LinkedHashMap<>(facts);
                 if(!hint.isBlank())extended.put("patchCorrection",hint);
+                if(BpmnAgentRetry.splitRetry(work.result())&&Set.of("agent.execute","agent.rework","collective.integrate","agent.integrate").contains(work.operation()))
+                    extended.put("splitRetry",true);
                 extended.put("retryOutputTokens",BpmnAgentRetry.Policy.read(x.node().settings()).tokens());
                 var diagnostic=new LinkedHashMap<>(BpmnAgentRetry.diagnostic(work.result()));
                 diagnostic.remove("responseSha256");

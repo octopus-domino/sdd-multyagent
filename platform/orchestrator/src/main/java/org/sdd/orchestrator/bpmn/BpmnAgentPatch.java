@@ -64,7 +64,8 @@ public final class BpmnAgentPatch {
             Каждый пункт nodes содержит id, kind, title, statement и массив links. Максимум 30 пунктов и 12 файлов после сборки.
             При wholeDocument=false оставь fields пустым. writableTargets перечисляет цели до применения protectedHumanContent.
             fields: только изменённые title/summary/apiChange, если разрешено областью замечаний.
-            nodes: только полные объекты добавляемых или изменяемых пунктов с исходными ID и kind; сохраняй неизвестные для тебя поля существующего пункта.
+            nodes: для изменения текста существующего пункта передай {"id":"ID","set":{"statement":"новый текст"}}.
+            В set допустимы только изменённые statement и title. Для новых пунктов и изменения связей передай полный объект со всеми свойствами.
             files: только изменённые или новые файлы, каждый целиком, не удаляй файлы. Сохрани корректность ссылок.
             Для адресного замечания изменяй только указанные пункты, связанные с ними критерии приёмки/ссылки, либо указанные файлы.
             Не затрагивай пункты, защищённые человеком. Для DOCUMENT исправляй только необходимое по замечаниям.
@@ -74,7 +75,7 @@ public final class BpmnAgentPatch {
     }
     public static Applied apply(ObjectMapper mapper,String previous,String patch,BpmnReviewFeedback.Scope scope,
                                 BpmnArtifactProtection.Locks locks,String type){
-        if(patch.length()>16000||!Workflow.hash(previous).equals(scope.baseSha256()))throw invalid();
+        if(patch.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT||!Workflow.hash(previous).equals(scope.baseSha256()))throw invalid();
         var base=BpmnReviewFeedback.parse(mapper,previous);
         var delta=parseAnswer(mapper,patch);
         if(!"1.0".equals(base.path("schemaVersion").asText())||!type.equals(base.path("stepId").asText())||
@@ -97,6 +98,21 @@ public final class BpmnAgentPatch {
         Set<String> seen=new HashSet<>();
         for(JsonNode node:delta.path("nodes")){
             String id=node.path("id").asText();
+            if(node.has("set")){
+                var fieldsToSet=node.path("set");
+                if(node.size()!=2||!fieldsToSet.isObject()||fieldsToSet.isEmpty()||
+                    !(oldNodes.get(id) instanceof ObjectNode original))throw reject("node");
+                var updated=original.deepCopy();
+                var entries=fieldsToSet.fields();
+                while(entries.hasNext()){
+                    var entry=entries.next();
+                    String key=entry.getKey(),text=entry.getValue().asText("");
+                    if(!Set.of("statement","title").contains(key)||!entry.getValue().isTextual()||text.isBlank()||
+                        text.codePointCount(0,text.length())>("title".equals(key)?200:1500))throw reject("node");
+                    updated.put(key,text);
+                }
+                node=updated;
+            }
             if(!node.isObject()||!id.matches("[A-Z][A-Z0-9_]{2,63}")||!seen.add(id)||
                 !node.path("kind").isTextual()||!node.path("title").isTextual()||
                 !node.path("statement").isTextual()||!node.path("links").isArray())throw reject("node");

@@ -72,3 +72,13 @@ test("stage comparisons separate projected bytes, billed volume and unknown cove
  assert.equal(api.paired,1);
  assert.equal(code.paired,0);
 });
+
+test("assembly bytes include completed batches only once after resume",()=>{
+ const context={originalBytes:4000,requestBytes:3100,indexedNodes:2,objectCount:4,partBytes:1200,
+  partCalls:2,partCount:10,resumedParts:8,expansionBytes:100,baselineBytes:3500,candidateBytes:3100};
+ const row={taskId:"a",operation:"agent.execute",state:"COMPLETE",result:{_sdd:{artifactType:"code",inference:{context}}}} as unknown as Work;
+ const result=contextSummary([row,row]);
+ assert.equal(result.bytes,4400);
+ assert.equal(result.calls[0].resumedParts,8);
+ assert.equal(stageCosts([row,row],[],["code"])[0].sentBytes,4400);
+});

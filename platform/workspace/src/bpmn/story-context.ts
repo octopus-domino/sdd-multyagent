@@ -25,7 +25,7 @@ export function budgetTotals(rows:Usage[]){
  }
  return {total,unknown,stages:[...stages]};
 }
-type Receipt={indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
+type Receipt={objectCount?:number;partCount?:number;resumedParts?:number;partCalls?:number;partBytes?:number;indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
 type Meta={objectDelta?:string[];reviewReason?:string;unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
  inference?:{context?:Receipt;checks?:Check[]}};
 export function contextSummary(work:Work[]){
@@ -44,7 +44,7 @@ export function contextSummary(work:Work[]){
   }
   const receipt=m?.inference?.context;
   if(!receipt)return [];
-  bytes+=receipt.requestBytes+(receipt.expansionBytes??0);
+  bytes+=receipt.requestBytes+(receipt.expansionBytes??0)+(receipt.partBytes??0);
   original+=receipt.originalBytes;
   indexed+=receipt.indexedNodes;
   return [{...receipt,delta:m?.objectDelta,reason:m?.reviewReason,task:w.taskId,type:m?.artifactType??"",checks:m?.inference?.checks??[]}];
@@ -87,7 +87,7 @@ export function stageCosts(work:Work[],usage:Usage[],stages:string[]){
    return meta?.artifactType===stage&&meta.reusedOpinionTaskId;
   }).length;
   return {stage,paired:selected.length,roleBytes:sum(c=>c.baselineBytes!),graphBytes:sum(c=>c.candidateBytes!),
-   sentBytes:sum(c=>c.requestBytes+(c.expansionBytes??0)),reused,calls:measured.reduce((a,r)=>a+r.calls,0),
+   sentBytes:sum(c=>c.requestBytes+(c.expansionBytes??0)+(c.partBytes??0)),reused,calls:measured.reduce((a,r)=>a+r.calls,0),
    unknown:totals.unknown,tokens:totals.total,expanded:measured.filter(r=>r.operation==="context.expand").reduce((n,r)=>n+r.calls,0)};
  });
 }
