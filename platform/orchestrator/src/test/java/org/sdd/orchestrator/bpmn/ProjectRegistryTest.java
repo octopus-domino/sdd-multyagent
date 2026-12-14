@@ -11,8 +11,11 @@ import static org.mockito.Mockito.*;
 class ProjectRegistryTest {
     private final ObjectMapper json=new ObjectMapper();
     private final UUID publication=UUID.randomUUID();
-    private BpmnProductService product()throws Exception{return product("a".repeat(64),null);}
+    BpmnProductService product()throws Exception{return product("a".repeat(64),null);}
     private BpmnProductService product(String policy,String previous)throws Exception{
+        return product(policy,previous,null);
+    }
+    private BpmnProductService product(String policy,String previous,String gatewaySha)throws Exception{
         var humans=new HashMap<String,String>();
         var clients=new ArrayList<Access.Client>();
         var profiles=new HashMap<String,String>();
@@ -26,8 +29,12 @@ class ProjectRegistryTest {
             false,endpoint,"e".repeat(32),"v".repeat(32),policy);
         var board=new KaneoTaskExecutor.Config("team","calc","todo","todo","done",humans);
         var git=new BpmnGitHubExecutor.Config("org/calc",11,"main","b".repeat(40),Set.of("reviewer"),BpmnGitHubExecutor.Acceptance.REVIEW);
-        var cfg=new BpmnProductService.Config("demo","team","calc","calculator","calculatorpilot","r1","a".repeat(64),"sha256:"+policy,
-            board,git,humans,policy,true,null);
+        var pins=new HashMap<String,BpmnProductService.ModelPin>();
+        if(gatewaySha!=null)RoleRegistry.passports().keySet().stream().filter(k->!k.equals("frontend"))
+            .forEach(k->pins.put(k,new BpmnProductService.ModelPin("reasoning","codex-cli-0.170.0-pilot1",gatewaySha)));
+        var cfg=new BpmnProductService.Config("demo","team","calc","calculator","calculatorpilot",
+            gatewaySha==null?"r1":null,gatewaySha==null?"a".repeat(64):null,"sha256:"+policy,
+            board,git,humans,policy,true,gatewaySha==null?null:pins);
         return new BpmnProductService(settings,new Access.Settings(clients),mock(LocalJsonClient.class),json,mock(KaneoStoryProvider.class),
             previous==null?json.writeValueAsString(cfg):((com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(cfg)).put("browserUpgradeFrom",previous).toString(),"K".repeat(32),"G".repeat(32),"S".repeat(32));
     }
@@ -69,6 +76,39 @@ class ProjectRegistryTest {
         pins.put("qa",new BpmnProductService.ModelPin("reasoning","changed","b".repeat(64)));
         var changed=new ProjectRegistry.Settings("Calc","calculator","calc",publication,root.defaults().kaneo(),root.defaults().github(),pins,Map.of());
         assertThrows(ApiError.class,()->root.forProject(changed));
+    }
+    @Test void browserProtocolTransitionPreservesReceiptAndUsesCurrentGateway()throws Exception{
+        String oldPolicy="81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77";
+        String policy="2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e";
+        String previous="e845ad268246607b97024dfa89acab40104589a8e46a8d65eaadd6071d58f4cf";
+        var old=product(oldPolicy,null,previous);
+        var original=new ProjectRegistry(null,json,old).defaults(publication);
+        var archived=new HashSet<>(List.of(old.dispatchProfiles().split(",")));
+        archived.remove(old.profile());
+        assertEquals(2,archived.size());
+        for(String current:List.of("1cd8aaf304382c296ce24d4cfc9c8072b64d9da14e99dbc3c305d73cdab36ceb",
+                                   "2b98e07a90ab0ac94daca6489973a3f072dba9bccc1f26cf61a3f98130cfb68c")){
+            String image=old.defaults().sandboxImageId();
+            var upgraded=product(policy,image,current);
+            var unverified=product(policy,null,current);
+            var different=product(policy,image,"f".repeat(64));
+            var changedImage=product(policy,"sha256:"+"c".repeat(64),current);
+            for(String profile:archived){
+                assertTrue(upgraded.matches("team",profile));
+                assertTrue(List.of(upgraded.dispatchProfiles().split(",")).contains(profile));
+                assertFalse(upgraded.matches("other",profile));
+                assertFalse(unverified.matches("team",profile));
+                assertFalse(different.matches("team",profile));
+                assertFalse(changedImage.matches("team",profile));
+                var snapshot=new ProjectRegistry.Snapshot(null,0,original,"commit",profile,"xml",image,oldPolicy,8192,Map.of(),Map.of());
+                var settings=upgraded.runSettings(snapshot);
+                assertEquals(upgraded.pins(),upgraded.forRun(settings,null,null).pins());
+                assertEquals(previous,snapshot.settings().models().get("lead").sha256());
+                assertThrows(ApiError.class,()->upgraded.forProject(original));
+                var wrong=new ProjectRegistry.Snapshot(null,0,settings,"commit",profile,"xml",image,oldPolicy,8192,Map.of(),Map.of());
+                assertThrows(ApiError.class,()->upgraded.runSettings(wrong));
+            }
+        }
     }
     @Test void browserUpgradeOnlyAdmitsExactPriorConfiguration()throws Exception{
         var old=product("81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77",null);
