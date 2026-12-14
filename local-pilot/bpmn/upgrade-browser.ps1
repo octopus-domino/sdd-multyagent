@@ -39,6 +39,9 @@ try {
     foreach($name in $names){Require-Token $name}
     Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe,wsl.exe -ErrorAction Stop|Out-Null
     Assert-RefreshIdle
+    $exportPolicy = & python.exe -B .\local-pilot\orchestrator\policy-hash.py --check-export
+    if($LASTEXITCODE -ne 0 -or $exportPolicy -cnotmatch '^[a-f0-9]{64}$'){throw 'Validator Git export check failed before build.'}
+    Write-Host "PASS: validator Git export matches committed policy $exportPolicy"
     $state=Join-Path $dir ("browser-"+$head.Substring(0,12))
     New-Item -ItemType Directory -Force -Path $state|Out-Null
     $admission=Join-Path $state 'admission.json'
