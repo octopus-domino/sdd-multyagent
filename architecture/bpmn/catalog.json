@@ -911,5 +911,309 @@
       "architect"
     ],
     "revision": 4
+  },
+  {
+    "id": "SDD_Pilot_Decisions_Overview",
+    "name": "CALC-PILOT · коллективная подготовка SDLC v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [
+      "SDD_C5_requirements",
+      "SDD_C5_implementation_plan",
+      "SDD_C5_Design",
+      "SDD_C5_Implementation",
+      "SDD_C5_Release"
+    ],
+    "tasks": 8,
+    "roles": [],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_requirements",
+    "name": "Требования / ТЗ · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 18,
+    "roles": [
+      "analyst",
+      "architect",
+      "qa",
+      "product"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_implementation_plan",
+    "name": "Декомпозиция · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 18,
+    "roles": [
+      "lead",
+      "analyst",
+      "architect",
+      "developer",
+      "qa"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_Design",
+    "name": "Проектирование · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [
+      "SDD_C5_architecture",
+      "SDD_C5_architecture_model",
+      "SDD_C5_api",
+      "SDD_C5_test_plan",
+      "SDD_C5_contract_tests"
+    ],
+    "tasks": 5,
+    "roles": [],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_architecture",
+    "name": "ADR · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 18,
+    "roles": [
+      "architect",
+      "lead",
+      "analyst",
+      "developer",
+      "devops"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_architecture_model",
+    "name": "Архитектурная модель · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "architect",
+      "lead",
+      "developer",
+      "devops"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_api",
+    "name": "API-контракт · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 21,
+    "roles": [
+      "architect",
+      "analyst",
+      "developer",
+      "qa",
+      "sdet"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_test_plan",
+    "name": "План тестирования · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 18,
+    "roles": [
+      "qa",
+      "analyst",
+      "architect",
+      "developer",
+      "sdet"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_contract_tests",
+    "name": "Контрактные тесты · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 17,
+    "roles": [
+      "sdet",
+      "qa",
+      "architect",
+      "developer"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_Implementation",
+    "name": "Разработка и PR · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [
+      "SDD_C5_quality_review",
+      "SDD_C5_developer_review",
+      "SDD_C5_architecture_review",
+      "SDD_C5_pr_review"
+    ],
+    "tasks": 43,
+    "roles": [
+      "developer",
+      "lead",
+      "peer",
+      "sdet",
+      "qa",
+      "architect"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_quality_review",
+    "name": "Ревью качества · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 17,
+    "roles": [
+      "qa",
+      "lead",
+      "sdet",
+      "developer"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_developer_review",
+    "name": "Ревью разработчика · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 18,
+    "roles": [
+      "developer",
+      "peer",
+      "lead",
+      "architect",
+      "qa"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_architecture_review",
+    "name": "Ревью архитектуры · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 17,
+    "roles": [
+      "architect",
+      "lead",
+      "developer",
+      "devops"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_pr_review",
+    "name": "Ревью PR · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 18,
+    "roles": [
+      "lead",
+      "peer",
+      "qa",
+      "developer",
+      "architect"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_Release",
+    "name": "Подготовка выпуска · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [
+      "SDD_C5_deployment",
+      "SDD_C5_runbook",
+      "SDD_C5_release_review"
+    ],
+    "tasks": 3,
+    "roles": [],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_deployment",
+    "name": "Комплект поставки · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 18,
+    "roles": [
+      "devops",
+      "lead",
+      "operations",
+      "architect",
+      "developer"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_runbook",
+    "name": "Runbook · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 17,
+    "roles": [
+      "operations",
+      "devops",
+      "architect",
+      "developer"
+    ],
+    "revision": 5
+  },
+  {
+    "id": "SDD_C5_release_review",
+    "name": "Ревью выпуска · CALC pilot · v5",
+    "description": "Итоговое решение по проверенной редакции завершает обсуждение. Замечания передаются на выбранные этапы.",
+    "category": "Пилот · решения владельца",
+    "status": "v5 · итоговые решения и передача замечаний",
+    "children": [],
+    "tasks": 20,
+    "roles": [
+      "lead",
+      "qa",
+      "devops",
+      "operations",
+      "architect"
+    ],
+    "revision": 5
   }
 ]

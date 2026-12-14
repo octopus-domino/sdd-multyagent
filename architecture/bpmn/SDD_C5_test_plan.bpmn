@@ -1,0 +1,324 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:sdd="urn:sdd:bpmn:authoring:1" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="SDD_C5_test_plan_definitions" targetNamespace="urn:sdd:authoring">
+<bpmn:process id="SDD_C5_test_plan" name="План тестирования · CALC pilot" isExecutable="false">
+<bpmn:startEvent id="start" name="Начало"/>
+<bpmn:endEvent id="success" name="Готово" sdd:endOutcome="SUCCESS"/>
+<bpmn:serviceTask id="taskPick" name="Получить задачу · План тестирования" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.pick" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;taskIds&quot;,&quot;source&quot;:&quot;taskIds&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;target&quot;:&quot;task&quot;}]" sdd:outputName="Получить задачу · План тестирования" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Получить задачу · План тестирования"/>
+<bpmn:serviceTask id="produce" name="Подготовить · План тестирования" sdd:executorKind="AGENT" sdd:roleKey="qa" sdd:operationKey="agent.execute" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;},{&quot;port&quot;:&quot;inputs&quot;,&quot;source&quot;:&quot;story&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;material&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;produceOutcome&quot;}]" sdd:outputName="Подготовить · План тестирования" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Подготовь артефакт test-plan. Используй закреплённый контекст, историю и принятые зависимости. Не выдавай проект за фактическое выполнение."/>
+<bpmn:userTask id="review" name="Ревью, правка и согласование · План тестирования" sdd:executorKind="HUMAN" sdd:roleKey="qa" sdd:operationKey="human.review" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;material&quot;},{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;decision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;feedback&quot;}]" sdd:outputName="Ревью, правка и согласование · План тестирования" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;approvalScope&quot;:&quot;ALL&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Проверить документ, при необходимости исправить и явно согласовать свою область. Решение считается действительным после успешной проверки сохранённой редакции."/>
+<bpmn:exclusiveGateway id="reviewGate" name="Решение ревью" default="f12"/>
+<bpmn:serviceTask id="validate" name="Валидировать редакцию" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.validate" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;receipt&quot;,&quot;target&quot;:&quot;receipt&quot;},{&quot;port&quot;:&quot;verdict&quot;,&quot;target&quot;:&quot;verdict&quot;}]" sdd:outputName="Валидировать редакцию" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Валидировать редакцию"/>
+<bpmn:exclusiveGateway id="validGate" name="Проверка" default="f14"/>
+<bpmn:serviceTask id="approvalPlan" name="Определить необходимые согласования" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="approval.plan" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;nextRole&quot;,&quot;target&quot;:&quot;nextApprovalRole&quot;}]" sdd:outputName="Следующий согласующий" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;roleScopes&quot;:&quot;qa=ALL;analyst=ALL&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Выбрать инициатора возврата либо следующую роль с неподтверждённой областью. Переносить решения только при точном совпадении области и зависимостей."/>
+<bpmn:exclusiveGateway id="approvalGate" name="Кто согласовывает?" default="plan_default"/>
+<bpmn:userTask id="approve_analyst" name="Согласовать · analyst" sdd:executorKind="HUMAN" sdd:roleKey="analyst" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;decision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;feedback&quot;}]" sdd:outputName="Согласовать · analyst" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;approvalScope&quot;:&quot;ALL&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Согласовать · analyst"/>
+<bpmn:exclusiveGateway id="gate_analyst" name="Решение · analyst" default="f18"/>
+<bpmn:serviceTask id="accept" name="Принять точную редакцию" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.accept" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifactRevision&quot;,&quot;target&quot;:&quot;accepted&quot;}]" sdd:outputName="Принять точную редакцию" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Принять точную редакцию"/>
+<bpmn:serviceTask id="publish" name="Сохранить итог в Kaneo" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.publish" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;accepted&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskRevision&quot;,&quot;target&quot;:&quot;taskRevision&quot;},{&quot;port&quot;:&quot;resultRef&quot;,&quot;target&quot;:&quot;resultRef&quot;}]" sdd:outputName="Сохранить итог в Kaneo" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Сохранить итог в Kaneo"/>
+<bpmn:serviceTask id="returnTask" name="Вернуть ту же задачу" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.rework" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;feedback&quot;},{&quot;port&quot;:&quot;revision&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskRevision&quot;,&quot;target&quot;:&quot;reworkRevision&quot;}]" sdd:outputName="Вернуть ту же задачу" sdd:settings="{}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Вернуть ту же задачу"/>
+<bpmn:serviceTask id="rework" name="Доработать · План тестирования" sdd:executorKind="AGENT" sdd:roleKey="qa" sdd:operationKey="agent.rework" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;task&quot;},{&quot;port&quot;:&quot;previousRevision&quot;,&quot;source&quot;:&quot;material&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;feedback&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;material&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;reworkOutcome&quot;}]" sdd:outputName="Доработать · План тестирования" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Доработать · План тестирования"/>
+<bpmn:endEvent id="stopped" name="Остановлено" sdd:endOutcome="STOPPED"/>
+<bpmn:serviceTask id="collective_analyst" name="Ревью · Аналитик" sdd:executorKind="AGENT" sdd:roleKey="analyst" sdd:operationKey="collective.review" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;opinion&quot;,&quot;target&quot;:&quot;opinion_analyst&quot;}]" sdd:outputName="Ревью · Аналитик" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Заключение по точной редакции с учётом сообщений коллег."/>
+<bpmn:serviceTask id="collective_architect" name="Ревью · Архитектор" sdd:executorKind="AGENT" sdd:roleKey="architect" sdd:operationKey="collective.review" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;opinion&quot;,&quot;target&quot;:&quot;opinion_architect&quot;}]" sdd:outputName="Ревью · Архитектор" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Заключение по точной редакции с учётом сообщений коллег."/>
+<bpmn:serviceTask id="collective_developer" name="Ревью · Разработчик" sdd:executorKind="AGENT" sdd:roleKey="developer" sdd:operationKey="collective.review" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;opinion&quot;,&quot;target&quot;:&quot;opinion_developer&quot;}]" sdd:outputName="Ревью · Разработчик" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Заключение по точной редакции с учётом сообщений коллег."/>
+<bpmn:serviceTask id="collective_sdet" name="Ревью · SDET" sdd:executorKind="AGENT" sdd:roleKey="sdet" sdd:operationKey="collective.review" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;opinion&quot;,&quot;target&quot;:&quot;opinion_sdet&quot;}]" sdd:outputName="Ревью · SDET" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Заключение по точной редакции с учётом сообщений коллег."/>
+<bpmn:serviceTask id="collectivePlan" name="Оценить замечания и предел раундов" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="collective.plan" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;reviewAction&quot;,&quot;target&quot;:&quot;collectiveAction&quot;}]" sdd:outputName="Оценить замечания и предел раундов" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Проверить заключения и предел автоматических раундов."/>
+<bpmn:exclusiveGateway id="collectiveGate" name="Нужен синтез?" default="collective_stop"/>
+<bpmn:serviceTask id="collectiveIntegrate" name="Итоговая редакция · QA" sdd:executorKind="AGENT" sdd:roleKey="qa" sdd:operationKey="collective.integrate" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;material&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;collectiveOutcome&quot;}]" sdd:outputName="Итоговая редакция · QA" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Консолидировать замечания: PATCH и ответ на каждое замечание."/>
+<bpmn:sequenceFlow id="f1" sourceRef="validGate" targetRef="stage0Register" sdd:condition="{&quot;field&quot;:&quot;verdict&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;PASS&quot;}"/>
+<bpmn:sequenceFlow id="f4" sourceRef="approve_analyst" targetRef="gate_analyst"/>
+<bpmn:sequenceFlow id="f5" sourceRef="gate_analyst" targetRef="approvalPlan" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="f6" sourceRef="accept" targetRef="publish"/>
+<bpmn:sequenceFlow id="f7" sourceRef="taskPick" targetRef="stage0Receive"/>
+<bpmn:sequenceFlow id="f8" sourceRef="produce" targetRef="validate"/>
+<bpmn:sequenceFlow id="f9" sourceRef="review" targetRef="reviewGate"/>
+<bpmn:sequenceFlow id="f10" sourceRef="reviewGate" targetRef="validate" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
+<bpmn:sequenceFlow id="f11" sourceRef="reviewGate" targetRef="returnTask" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="f12" sourceRef="reviewGate" targetRef="stopped"/>
+<bpmn:sequenceFlow id="f13" sourceRef="validate" targetRef="validGate"/>
+<bpmn:sequenceFlow id="f14" sourceRef="validGate" targetRef="review"/>
+<bpmn:sequenceFlow id="f17" sourceRef="gate_analyst" targetRef="returnTask" sdd:condition="{&quot;field&quot;:&quot;decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
+<bpmn:sequenceFlow id="f18" sourceRef="gate_analyst" targetRef="stopped"/>
+<bpmn:sequenceFlow id="f19" sourceRef="returnTask" targetRef="rework"/>
+<bpmn:sequenceFlow id="f20" sourceRef="rework" targetRef="validate"/>
+<bpmn:sequenceFlow id="f21" sourceRef="start" targetRef="taskPick"/>
+<bpmn:sequenceFlow id="f22" sourceRef="publish" targetRef="success"/>
+<bpmn:sequenceFlow id="plan_to_gate" sourceRef="approvalPlan" targetRef="approvalGate"/>
+<bpmn:sequenceFlow id="plan_to_qa" sourceRef="approvalGate" targetRef="review" sdd:condition="{&quot;field&quot;:&quot;nextApprovalRole&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;QA&quot;}"/>
+<bpmn:sequenceFlow id="plan_to_analyst" sourceRef="approvalGate" targetRef="approve_analyst" sdd:condition="{&quot;field&quot;:&quot;nextApprovalRole&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;ANALYST&quot;}"/>
+<bpmn:sequenceFlow id="plan_complete" sourceRef="approvalGate" targetRef="accept" sdd:condition="{&quot;field&quot;:&quot;nextApprovalRole&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;COMPLETE&quot;}"/>
+<bpmn:sequenceFlow id="plan_default" sourceRef="approvalGate" targetRef="stopped"/>
+<bpmn:sequenceFlow id="collective_link_0" sourceRef="collective_analyst" targetRef="collective_architect"/>
+<bpmn:sequenceFlow id="collective_link_1" sourceRef="collective_architect" targetRef="collective_developer"/>
+<bpmn:sequenceFlow id="collective_link_2" sourceRef="collective_developer" targetRef="collective_sdet"/>
+<bpmn:sequenceFlow id="collective_link_3" sourceRef="collective_sdet" targetRef="collectivePlan"/>
+<bpmn:sequenceFlow id="collective_plan_gate" sourceRef="collectivePlan" targetRef="collectiveGate"/>
+<bpmn:sequenceFlow id="collective_integrate" sourceRef="collectiveGate" targetRef="collectiveIntegrate" sdd:condition="{&quot;field&quot;:&quot;collectiveAction&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;INTEGRATE&quot;}"/>
+<bpmn:sequenceFlow id="collective_human" sourceRef="collectiveGate" targetRef="approvalPlan" sdd:condition="{&quot;field&quot;:&quot;collectiveAction&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;HUMAN&quot;}"/>
+<bpmn:sequenceFlow id="collective_stop" sourceRef="collectiveGate" targetRef="stopped"/>
+<bpmn:sequenceFlow id="collective_loop" sourceRef="collectiveIntegrate" targetRef="validate"/>
+<bpmn:serviceTask id="stage0Receive" name="Получить замечания предыдущих этапов" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="stage.receive" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;task&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;count&quot;,&quot;target&quot;:&quot;stage0Count&quot;}]" sdd:outputName="Получить замечания предыдущих этапов" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Получить замечания предыдущих этапов"/>
+<bpmn:sequenceFlow id="stage0ReceiveNext" sourceRef="stage0Receive" targetRef="produce"/>
+<bpmn:serviceTask id="stage0Register" name="Проверить решение и зарегистрировать поручения" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="stage.register" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;route&quot;,&quot;target&quot;:&quot;stage0Route&quot;}]" sdd:outputName="Проверить решение и зарегистрировать поручения" sdd:settings="{&quot;artifactType&quot;:&quot;test-plan&quot;,&quot;collectivePolicy&quot;:&quot;qa;analyst,architect,developer,sdet;2&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Проверить решение и зарегистрировать поручения"/>
+<bpmn:exclusiveGateway id="stage0Gate" name="Есть итоговое решение?" default="stage0GateStop"/>
+<bpmn:sequenceFlow id="stage0RegisterNext" sourceRef="stage0Register" targetRef="stage0Gate"/>
+<bpmn:sequenceFlow id="stage0GateFinal" sourceRef="stage0Gate" targetRef="approvalPlan" name="Да · без повторного ревью" sdd:condition="{&quot;field&quot;:&quot;stage0Route&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;FINAL&quot;}"/>
+<bpmn:sequenceFlow id="stage0GateReview" sourceRef="stage0Gate" targetRef="collective_analyst" name="Новая редакция" sdd:condition="{&quot;field&quot;:&quot;stage0Route&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REVIEW&quot;}"/>
+<bpmn:sequenceFlow id="stage0GateStop" sourceRef="stage0Gate" targetRef="stopped" name="Ошибка маршрута"/>
+</bpmn:process>
+<bpmndi:BPMNDiagram id="SDD_C5_test_plan_diagram">
+<bpmndi:BPMNPlane id="SDD_C5_test_plan_plane" bpmnElement="SDD_C5_test_plan">
+<bpmndi:BPMNShape id="di_start" bpmnElement="start">
+<dc:Bounds x="55" y="985" width="36" height="36"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_success" bpmnElement="success">
+<dc:Bounds x="4319" y="397" width="36" height="36"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_taskPick" bpmnElement="taskPick">
+<dc:Bounds x="177" y="955" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_produce" bpmnElement="produce">
+<dc:Bounds x="719" y="955" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_review" bpmnElement="review">
+<dc:Bounds x="3702" y="55" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_reviewGate" bpmnElement="reviewGate">
+<dc:Bounds x="4041" y="111" width="50" height="50"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_validate" bpmnElement="validate">
+<dc:Bounds x="990" y="955" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_validGate" bpmnElement="validGate">
+<dc:Bounds x="1261" y="775" width="50" height="50"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_approvalPlan" bpmnElement="approvalPlan">
+<dc:Bounds x="3295" y="613" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_approvalGate" bpmnElement="approvalGate">
+<dc:Bounds x="3566" y="389" width="50" height="50"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_approve_analyst" bpmnElement="approve_analyst">
+<dc:Bounds x="3702" y="211" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_gate_analyst" bpmnElement="gate_analyst">
+<dc:Bounds x="4041" y="255" width="50" height="50"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_accept" bpmnElement="accept">
+<dc:Bounds x="3702" y="367" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_publish" bpmnElement="publish">
+<dc:Bounds x="3973" y="367" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_returnTask" bpmnElement="returnTask">
+<dc:Bounds x="4244" y="233" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_rework" bpmnElement="rework">
+<dc:Bounds x="4515" y="695" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_stopped" bpmnElement="stopped">
+<dc:Bounds x="4319" y="537" width="36" height="36"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_collective_analyst" bpmnElement="collective_analyst">
+<dc:Bounds x="1804" y="893" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_collective_architect" bpmnElement="collective_architect">
+<dc:Bounds x="2075" y="893" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_collective_developer" bpmnElement="collective_developer">
+<dc:Bounds x="2346" y="893" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_collective_sdet" bpmnElement="collective_sdet">
+<dc:Bounds x="2617" y="893" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_collectivePlan" bpmnElement="collectivePlan">
+<dc:Bounds x="2888" y="893" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_collectiveGate" bpmnElement="collectiveGate">
+<dc:Bounds x="3159" y="907" width="50" height="50"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_collectiveIntegrate" bpmnElement="collectiveIntegrate">
+<dc:Bounds x="3295" y="1016" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_stage0Register" bpmnElement="stage0Register">
+<dc:Bounds x="1397" y="753" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_stage0Receive" bpmnElement="stage0Receive">
+<dc:Bounds x="448" y="955" width="185" height="95"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="di_stage0Gate" bpmnElement="stage0Gate">
+<dc:Bounds x="1668" y="775" width="50" height="50"/>
+</bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="di_f21" bpmnElement="f21">
+<di:waypoint x="91" y="1003"/>
+<di:waypoint x="177" y="1003"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f7" bpmnElement="f7">
+<di:waypoint x="362" y="1003"/>
+<di:waypoint x="448" y="1003"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f8" bpmnElement="f8">
+<di:waypoint x="904" y="1003"/>
+<di:waypoint x="990" y="1003"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f9" bpmnElement="f9">
+<di:waypoint x="3887" y="131"/>
+<di:waypoint x="4040" y="131"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f10" bpmnElement="f10">
+<di:waypoint x="4040" y="156"/>
+<di:waypoint x="1083" y="156"/>
+<di:waypoint x="1083" y="955"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f11" bpmnElement="f11">
+<di:waypoint x="4066" y="162"/>
+<di:waypoint x="4066" y="244"/>
+<di:waypoint x="4244" y="244"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f12" bpmnElement="f12">
+<di:waypoint x="4091" y="137"/>
+<di:waypoint x="4216" y="137"/>
+<di:waypoint x="4216" y="545"/>
+<di:waypoint x="4319" y="545"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f13" bpmnElement="f13">
+<di:waypoint x="1175" y="971"/>
+<di:waypoint x="1286" y="971"/>
+<di:waypoint x="1286" y="826"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f14" bpmnElement="f14">
+<di:waypoint x="1286" y="775"/>
+<di:waypoint x="1286" y="87"/>
+<di:waypoint x="3702" y="87"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f1" bpmnElement="f1">
+<di:waypoint x="1311" y="801"/>
+<di:waypoint x="1397" y="801"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_plan_to_gate" bpmnElement="plan_to_gate">
+<di:waypoint x="3480" y="640"/>
+<di:waypoint x="3583" y="640"/>
+<di:waypoint x="3583" y="440"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_plan_to_qa" bpmnElement="plan_to_qa">
+<di:waypoint x="3583" y="389"/>
+<di:waypoint x="3583" y="118"/>
+<di:waypoint x="3702" y="118"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_plan_to_analyst" bpmnElement="plan_to_analyst">
+<di:waypoint x="3600" y="389"/>
+<di:waypoint x="3600" y="259"/>
+<di:waypoint x="3702" y="259"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_plan_complete" bpmnElement="plan_complete">
+<di:waypoint x="3616" y="415"/>
+<di:waypoint x="3702" y="415"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_plan_default" bpmnElement="plan_default">
+<di:waypoint x="3600" y="440"/>
+<di:waypoint x="3600" y="563"/>
+<di:waypoint x="4318" y="563"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f4" bpmnElement="f4">
+<di:waypoint x="3887" y="272"/>
+<di:waypoint x="4040" y="272"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f5" bpmnElement="f5">
+<di:waypoint x="4040" y="289"/>
+<di:waypoint x="3930" y="289"/>
+<di:waypoint x="3930" y="668"/>
+<di:waypoint x="3480" y="668"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f17" bpmnElement="f17">
+<di:waypoint x="4091" y="272"/>
+<di:waypoint x="4244" y="272"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f18" bpmnElement="f18">
+<di:waypoint x="4091" y="289"/>
+<di:waypoint x="4187" y="289"/>
+<di:waypoint x="4187" y="555"/>
+<di:waypoint x="4319" y="555"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f6" bpmnElement="f6">
+<di:waypoint x="3887" y="415"/>
+<di:waypoint x="3973" y="415"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f22" bpmnElement="f22">
+<di:waypoint x="4158" y="415"/>
+<di:waypoint x="4318" y="415"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f19" bpmnElement="f19">
+<di:waypoint x="4392" y="328"/>
+<di:waypoint x="4392" y="701"/>
+<di:waypoint x="4515" y="701"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_f20" bpmnElement="f20">
+<di:waypoint x="4608" y="790"/>
+<di:waypoint x="4608" y="1002"/>
+<di:waypoint x="1175" y="1002"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_collective_link_0" bpmnElement="collective_link_0">
+<di:waypoint x="1989" y="941"/>
+<di:waypoint x="2075" y="941"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_collective_link_1" bpmnElement="collective_link_1">
+<di:waypoint x="2260" y="941"/>
+<di:waypoint x="2346" y="941"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_collective_link_2" bpmnElement="collective_link_2">
+<di:waypoint x="2531" y="941"/>
+<di:waypoint x="2617" y="941"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_collective_link_3" bpmnElement="collective_link_3">
+<di:waypoint x="2802" y="941"/>
+<di:waypoint x="2888" y="941"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_collective_plan_gate" bpmnElement="collective_plan_gate">
+<di:waypoint x="3073" y="931"/>
+<di:waypoint x="3159" y="931"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_collective_human" bpmnElement="collective_human">
+<di:waypoint x="3184" y="906"/>
+<di:waypoint x="3184" y="676"/>
+<di:waypoint x="3295" y="676"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_collective_stop" bpmnElement="collective_stop">
+<di:waypoint x="3209" y="931"/>
+<di:waypoint x="4343" y="931"/>
+<di:waypoint x="4343" y="573"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_collective_integrate" bpmnElement="collective_integrate">
+<di:waypoint x="3184" y="957"/>
+<di:waypoint x="3184" y="1027"/>
+<di:waypoint x="3295" y="1027"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_collective_loop" bpmnElement="collective_loop">
+<di:waypoint x="3295" y="1039"/>
+<di:waypoint x="1175" y="1039"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_stage0RegisterNext" bpmnElement="stage0RegisterNext">
+<di:waypoint x="1582" y="801"/>
+<di:waypoint x="1668" y="801"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_stage0ReceiveNext" bpmnElement="stage0ReceiveNext">
+<di:waypoint x="633" y="1003"/>
+<di:waypoint x="719" y="1003"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_stage0GateFinal" bpmnElement="stage0GateFinal">
+<di:waypoint x="1693" y="775"/>
+<di:waypoint x="1693" y="645"/>
+<di:waypoint x="3295" y="645"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_stage0GateStop" bpmnElement="stage0GateStop">
+<di:waypoint x="1718" y="783"/>
+<di:waypoint x="4331" y="783"/>
+<di:waypoint x="4331" y="573"/>
+</bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="di_stage0GateReview" bpmnElement="stage0GateReview">
+<di:waypoint x="1693" y="826"/>
+<di:waypoint x="1693" y="924"/>
+<di:waypoint x="1804" y="924"/>
+</bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane>
+</bpmndi:BPMNDiagram>
+</bpmn:definitions>
