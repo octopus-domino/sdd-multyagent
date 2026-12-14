@@ -1,15 +1,18 @@
-import {SafeMarkdown} from "../Artifacts";
+import {ArchitectureModel} from "./ArchitectureModel";
+import {modelFile} from "./architecture-model";
+import {Names,Readable} from "./GraphReader";
 import {parseArtifact,requirementGroups,changeNode,addRequirement,addCriterion,artifactIssue,type ArtifactDocument as Doc,type ArtifactNode} from "./artifact-document";
 const labels:Record<string,string>={REQUIREMENT:"Требование",CRITERION:"Критерий приёмки",ADR:"Архитектурное решение",ARCH_MODEL:"Архитектурная модель",INTERFACE:"Интерфейс",SCENARIO:"Тестовый сценарий",TASK:"Задача",IMPLEMENTATION:"Реализация",CONTRACT_TEST:"Контрактная проверка",AUTOTEST:"Автотест",REVIEW:"Ревью",DEPLOYMENT:"Поставка",RUNBOOK:"Инструкция"};
 function NodeView({node,number}:{node:ArtifactNode;number?:string}){
- return <div className="artifact-node"><div className="artifact-node-head"><strong>{number?number+". ":""}{node.title}</strong><small>{node.id}</small></div><SafeMarkdown content={node.statement}/>{node.links.length>0&&<small className="muted">Связи: {node.links.join(", ")}</small>}{node.operationId&&<p className="tiny">Операция API: {node.operationId}</p>}{node.file&&<p className="tiny mono wrap">{node.file}</p>}</div>;
+ return <div className="artifact-node"><div className="artifact-node-head"><strong title={node.id}>{number?number+". ":""}{node.title}</strong></div><Readable content={node.statement}/>{node.links.length>0&&<small className="muted">Связи: <Names ids={node.links}/></small>}{node.operationId&&<p className="tiny">Операция API: {node.operationId}</p>}{node.file&&<p className="tiny mono wrap">{node.file}</p>}</div>;
 }
 export function ArtifactDocument({raw,heading="Артефакт",status}:{raw:string;heading?:string;status?:string}){
  const doc=parseArtifact(raw);
  if(!doc)return <section className="artifact-document"><p className="notice error">Не удалось открыть структурированный документ. Это не подтверждённая спецификация.</p><details><summary>Исходный текст</summary><pre>{raw}</pre></details></section>;
  const {groups,remaining}=requirementGroups(doc);
- return <section className="artifact-document"><div className="artifact-doc-heading"><span className="eyebrow">{heading}{status?" · "+status:""}</span><h2>{doc.title}</h2><p className="muted tiny">{doc.nodes.length} инженерных объектов · схема {doc.schemaVersion}</p></div><SafeMarkdown content={doc.summary}/>
+ return <section className="artifact-document"><div className="artifact-doc-heading"><span className="eyebrow">{heading}{status?" · "+status:""}</span><h2>{doc.title}</h2><p className="muted tiny">{doc.nodes.length} инженерных объектов · схема {doc.schemaVersion}</p></div><Readable content={doc.summary}/>
  {doc.stepId==="requirements"?<><h3>Требования и критерии приёмки</h3>{groups.map(({requirement,criteria},i)=><article className="requirement-card" key={requirement.id}><NodeView node={requirement} number={String(i+1)}/><div className="requirement-criteria"><h4>Критерии приёмки ({criteria.length})</h4>{criteria.map((criterion,j)=><NodeView node={criterion} key={criterion.id} number={String(i+1)+"."+String(j+1)}/>)}{!criteria.length&&<p className="notice error">Критерий приёмки отсутствует.</p>}</div></article>)}{remaining.length>0&&<><h3>Несвязанные объекты</h3>{remaining.map(n=><NodeView key={n.id} node={n}/>)}</>}</>:<><h3>Инженерные объекты и связи</h3>{doc.nodes.map(n=><article className="requirement-card" key={n.id}><span className="eyebrow">{labels[n.kind]??n.kind}</span><NodeView node={n}/></article>)}</>}
+ {doc.stepId==="architecture-model"&&doc.files[modelFile]!==undefined&&<ArchitectureModel raw={doc.files[modelFile]}/>}
  {Object.entries(doc.files).map(([name,value])=><details className="source-item" key={name}><summary>{name}</summary><pre>{value}</pre></details>)}
  <details className="artifact-technical"><summary>Исходный JSON и идентификаторы</summary><pre>{JSON.stringify(doc,null,2)}</pre></details></section>;
 }

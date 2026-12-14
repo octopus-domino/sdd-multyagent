@@ -9,7 +9,7 @@ export function changePolicy(settings:Record<string,unknown>,key:string,value:st
  return next;
 }
 type Check={target:string;status:string;reason:string;id:string};
-type Receipt={inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
+type Receipt={boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
 type Meta={unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
  inference?:{context?:Receipt;checks?:Check[]}};
 export function contextSummary(work:Work[]){

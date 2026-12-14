@@ -4,7 +4,7 @@ import {parseArtifact} from "./artifact-document";
 import "./decisions.css";
 import {useEffect,useState} from "react";
 import {ApiFailure,errorText} from "../api";
-import {SafeMarkdown} from "../Artifacts";
+import {Names,Readable} from "./GraphReader";
 import type {AuthoringConnection} from "./authoring-api";
 import * as R from "./runtime-api";
 import {reviewRounds} from "./story-context";
@@ -28,10 +28,10 @@ function readOpinion(w:R.Work):Opinion|null{
 function OpinionCard({opinion,own=false}:{opinion:Opinion;own?:boolean}){
  return <article className={"team-opinion"+(own?" own":"")}>
   <header><span className="team-opinion-icon" aria-hidden>{opinion.role==="architect"?"⌘":"✓"}</span><div><strong>{roles[opinion.role]}</strong>{own&&<small>Ваш цифровой двойник</small>}</div><span className="team-opinion-count">{opinion.findings.length} замечаний</span></header>
-  <SafeMarkdown content={opinion.summary}/>
+  <Readable content={opinion.summary}/>
   {opinion.findings.length===0?<p className="muted tiny">Замечаний в заключении нет. Это не заменяет проверку человеком.</p>:opinion.findings.map((f,i)=><div className="team-finding" key={i}>
     <div><strong>{severities[f.severity]}</strong><small>{f.target==="DOCUMENT"?"Документ целиком":f.target}</small></div>
-    <SafeMarkdown content={f.observation}/><p className="muted tiny">Рекомендация</p><SafeMarkdown content={f.recommendation}/>
+    <Readable content={f.observation}/><p className="muted tiny">Рекомендация</p><Readable content={f.recommendation}/>
   </div>)}
   <details className="artifact-technical"><summary>Привязка к редакции</summary><code className="wrap">{opinion.artifactSha256}</code></details>
  </article>;
@@ -67,7 +67,7 @@ function Conversation({rows,teamRoles}:{rows:R.Consultation[];teamRoles:string[]
   const owner=team&&thread.length===teamRoles.length&&thread.at(-1)?.state==="COMPLETE"?thread.at(-1):undefined;
   const reply=(row:R.Consultation)=><article className={"reply"+(row===owner?" synthesis":"")} key={row.id}>
    <header>{row===owner?"Итог команды · ":""}{roles[row.role]??row.role}</header>
-   {row.state==="COMPLETE"?<SafeMarkdown content={readableAnswer(row.answer)}/>:<p>{row.state==="CLAIMED"?"Запрос отправлен, ожидаем ответ":diagnostic(row.evidence.failureCode)}</p>}
+   {row.state==="COMPLETE"?<Readable content={readableAnswer(row.answer)}/>:<p>{row.state==="CLAIMED"?"Запрос отправлен, ожидаем ответ":diagnostic(row.evidence.failureCode)}</p>}
   </article>;
   const body=<>
    <div className="thread-question"><strong>{team?"Вопрос команде":"Ваш вопрос"}</strong><p>{thread[0].question}</p></div>
@@ -251,19 +251,19 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
    const sources=proposals.flatMap(p=>p.sources);
    const observations=[...new Set(items.map(i=>i.observation))];
    return <article className="decision-card" key={key}>
-    <small>Вопрос {index+1} из {groups.length} · {target}</small><h3>{title}</h3>
+    <small>Вопрос {index+1} из {groups.length} · <Names ids={[target]}/></small><h3>{title}</h3>
     {previous&&<aside><strong>Вы уже отвечали по этой теме · {previous.actor}</strong>
      <small>Задание {previous.taskId} · это не согласование документа</small>
      <p style={{whiteSpace:"pre-wrap"}}>{previous.answer}</p>
      {onReturn&&reuse&&reuse.length<=6000&&<button type="button" disabled={disabled||!!answer} onClick={()=>choose(key,reuse)}>Подставить ответ для проверки</button>}
     </aside>}
-    <p>{observations[0]}</p>
+    <Readable content={observations[0]}/>
     {items.some(item=>item.severity==="BLOCKER")&&<strong className="pending-count">Есть препятствие для приёмки</strong>}
     {proposals.length>1&&<p className="muted">Различающихся предложений — {proposals.length}. Выберите одно или сформулируйте своё решение.</p>}
     {proposals.map(({text,points,sources:authors},i)=>{const diff=difference(options,i);return <div className="choice" key={text}>
      <div className="proposal">
       <strong>{proposals.length===1?"Предложение команды":"Вариант "+(i+1)}</strong>
-      {points.length?<ol>{points.map(point=><li key={point}>{point}</li>)}</ol>:<p>{diff.start} {diff.change&&<mark>{diff.change}</mark>} {diff.end}</p>}
+      {points.length?<ol>{points.map(point=><li key={point}><Readable content={point}/></li>)}</ol>:proposals.length===1?<Readable content={text}/>:<p>{diff.start} {diff.change&&<mark>{diff.change}</mark>} {diff.end}</p>}
       <small>Авторы формулировок — {[...new Set(authors.map(a=>roles[a.role]??a.role))].join(", ")}</small>
      </div>
      {onReturn&&<button type="button" disabled={disabled} aria-pressed={answer===text} onClick={()=>choose(key,text)}>{answer===text?"Выбрано":proposals.length===1?"Принять предложение":"Выбрать вариант "+(i+1)}</button>}
@@ -284,7 +284,7 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
   })}
   {technical.length>0&&<details><summary>Технические замечания команды ({technical.length})</summary>
    <p>Остались после последней проверки. При возврате владелец получит их вместе с вашими решениями.</p>
-   {technical.map(i=><article key={ref(i)}><strong>{i.target} · {severities[i.severity]}</strong><p>{i.observation}</p><p>{i.recommendation}</p>{disposition([i])}</article>)}
+   {technical.map(i=><article key={ref(i)}><strong>{i.target} · {severities[i.severity]}</strong><Readable content={i.observation}/><Readable content={i.recommendation}/>{disposition([i])}</article>)}
   </details>}
   {resolutions.length>0&&<details><summary>Как владелец обработал замечания ({resolutions.length})</summary>
    {resolutions.map(a=><article key={a.id}><p>{meta?.issues?.find(i=>i.id===a.id)?.observation}</p><strong>{resolutionLabels[a.status]}</strong><p>{a.rationale}</p></article>)}

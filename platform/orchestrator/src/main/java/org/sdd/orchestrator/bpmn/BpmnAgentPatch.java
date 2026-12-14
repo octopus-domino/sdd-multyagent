@@ -69,7 +69,7 @@ public final class BpmnAgentPatch {
             Для адресного замечания изменяй только указанные пункты, связанные с ними критерии приёмки/ссылки, либо указанные файлы.
             Не затрагивай пункты, защищённые человеком. Для DOCUMENT исправляй только необходимое по замечаниям.
             Исходная User Story и принятые зависимости обязательны. Все неуказанные поля, узлы и файлы сервер сохранит автоматически.
-            Не повторяй неизменённое содержимое. Не выдавай полную редакцию; не обрезай JSON. Максимум 16000 символов PATCH, цель до 12000.
+            Не повторяй неизменённое содержимое. Не выдавай полную редакцию; не обрезай JSON. Максимум 16000 символов PATCH.
             """;
     }
     public static Applied apply(ObjectMapper mapper,String previous,String patch,BpmnReviewFeedback.Scope scope,
@@ -129,6 +129,7 @@ public final class BpmnAgentPatch {
             nextFiles.set(path,val.deepCopy());changed.add("FILE:"+path);
         }
         if(nextFiles.size()>12)throw reject("capacity");
+        ModelResponseProcessor.bindModelFile(next,locks,id->scope.whole()||allowed.contains(id)||seen.contains(id)&&changed.contains(id),changed);
         try{BpmnArtifactProtection.verify(next,locks);}
         catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-agent-protected-human-content");}
         String content=next.toString();

@@ -1,5 +1,5 @@
 import {readableFeedback} from "./decision-model";
-import {SafeMarkdown} from "../Artifacts";
+import {Names,Readable as SafeMarkdown} from "./GraphReader";
 import {documentDiff,parseArtifact,parseRemarks,parseHumanEditRef,remarkFeedback,type Remark,type ArtifactNode} from "./artifact-document";
 
 export function FeedbackEditor({raw,feedback,onChange,disabled=false}:{raw:string;feedback:string;onChange:(raw:string)=>void;disabled?:boolean}){
@@ -24,7 +24,7 @@ function Value({value}:{value:unknown}){
  if(value===undefined)return <span className="muted">Отсутствовал</span>;
  if(typeof value==="string")return <pre className="diff-text">{value}</pre>;
  if(value&&typeof value==="object"&&"statement" in value){
-  const n=value as ArtifactNode;return <><strong>{n.title}</strong><SafeMarkdown content={n.statement}/><small>Связи: {n.links.join(", ")||"—"}</small>
+  const n=value as ArtifactNode;return <><strong>{n.title}</strong><SafeMarkdown content={n.statement}/><small>Связи: {n.links.length?<Names ids={n.links}/>:"—"}</small>
   {n.file&&<p className="tiny">Файл: {n.file}</p>}{n.operationId&&<p className="tiny">operationId: {n.operationId}</p>}
   {typeof n.role==="string"&&<p className="tiny">Роль: {n.role}</p>}{typeof n.artifactType==="string"&&<p className="tiny">Артефакт: {n.artifactType}</p>}</>;
  }
@@ -54,7 +54,7 @@ export function ApprovalPlanView({plan}:{plan:unknown}){
  <p>Следующее решение: <strong>{next==="COMPLETE"?"Все области подтверждены":names[next.toLowerCase()]??next}</strong></p>
  <div className="table-scroll"><table><thead><tr><th>Роль</th><th>Область</th><th>Решение</th></tr></thead><tbody>
  {rows.map(r=><tr key={r.role}><td>{names[r.role]??r.role}</td><td>{r.scope==="ALL"?"Весь документ":r.scope}</td><td>{states[r.state]??r.state}
- {r.retainedParts.length>0&&<details><summary>Сохранено пунктов: {r.retainedParts.length}</summary>{r.retainedParts.join(", ")}</details>}
- {r.pendingParts.length>0&&<details><summary>Требуют решения: {r.pendingParts.length}</summary>{r.pendingParts.join(", ")}</details>}</td></tr>)}</tbody></table></div>
+ {r.retainedParts.length>0&&<details><summary>Сохранено пунктов: {r.retainedParts.length}</summary><Names ids={r.retainedParts}/></details>}
+ {r.pendingParts.length>0&&<details><summary>Требуют решения: {r.pendingParts.length}</summary><Names ids={r.pendingParts}/></details>}</td></tr>)}</tbody></table></div>
  <p className="muted tiny">Переносится только подтверждение идентичной области и неизменных зависимостей. Это не новое решение от имени человека.</p></section>;
 }

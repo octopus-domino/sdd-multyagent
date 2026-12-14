@@ -90,12 +90,31 @@ final class ModelResponseProcessor {
         }
     }
 
+    /** The split model stage admits exactly one canonical file. Never guess a conflicting binding. */
+    static void bindModelFile(com.fasterxml.jackson.databind.JsonNode draft, BpmnArtifactProtection.Locks locks,
+                              java.util.function.Predicate<String> writable, Set<String> changed) {
+        String file="architecture-model.json";
+        var files=draft.path("files");
+        if(!"architecture-model".equals(draft.path("stepId").textValue()) || !files.isObject() ||
+            files.size()!=1 || !files.path(file).isTextual() || files.path(file).asText().isBlank()) return;
+        for(var node:draft.path("nodes")){
+            if(!(node instanceof ObjectNode row) || !"ARCH_MODEL".equals(row.path("kind").textValue())) continue;
+            String id=row.path("id").asText("");
+            if(id.isBlank() || locks.nodes().containsKey(id) || !writable.test(id)) continue;
+            if(!row.hasNonNull("file") || (row.path("file").isTextual() && row.path("file").asText().isBlank())){
+                row.put("file",file);
+                changed.add(id);
+            }
+        }
+    }
+
     static String artifact(ObjectMapper mapper,String raw,String type,BpmnArtifactProtection.Locks locks) {
         Input.rejectKeyMaterial(raw);
         try {
             var artifact=BpmnReviewFeedback.parse(mapper,raw);
             if(!type.equals(artifact.path("stepId").textValue()))throw ApiError.invalid("bpmn-agent-artifact-invalid");
             repairLength(artifact,locks);
+            bindModelFile(artifact,locks,id->true,new HashSet<>());
             BpmnArtifactProtection.verify(artifact,locks);
             return artifact.toString();
         } catch(ApiError|IllegalArgumentException invalid) {

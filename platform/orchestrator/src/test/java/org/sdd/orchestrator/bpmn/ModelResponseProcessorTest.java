@@ -81,4 +81,26 @@ class ModelResponseProcessorTest {
         assertTrue(facts.isEmpty());
         assertEquals(0,BpmnAgentRetry.Policy.read(Map.of("maxAttempts","1")).automatic());
     }
+
+    @Test void bindsOnlyUnambiguousWritableModelReferences() throws Exception {
+        var model=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree("""
+            {"stepId":"architecture-model","nodes":[{"id":"MOD","kind":"ARCH_MODEL"},
+             {"id":"ALT","kind":"ARCH_MODEL","file":"different.json"},{"id":"ADR","kind":"ADR"}],
+             "files":{"architecture-model.json":"{}"}}
+            """);
+        var empty=BpmnArtifactProtection.Locks.empty();
+        var result=mapper.readTree(ModelResponseProcessor.artifact(mapper,model.toString(),"architecture-model",empty));
+        assertEquals("architecture-model.json",result.at("/nodes/0/file").asText());
+        assertEquals("different.json",result.at("/nodes/1/file").asText());
+        assertTrue(result.at("/nodes/2/file").isMissingNode());
+        assertEquals(model.path("files"),result.path("files"));
+        var changed=new HashSet<String>();
+        ModelResponseProcessor.bindModelFile(model,empty,id->false,changed);
+        ModelResponseProcessor.bindModelFile(model,new BpmnArtifactProtection.Locks(Map.of(),Map.of("MOD",model.at("/nodes/0"))),id->true,changed);
+        assertTrue(changed.isEmpty());
+        ((com.fasterxml.jackson.databind.node.ObjectNode)model.get("files")).put("extra.json","{}");
+        ModelResponseProcessor.bindModelFile(model,empty,id->true,changed);
+        assertTrue(changed.isEmpty());
+        assertTrue(model.at("/nodes/0/file").isMissingNode());
+    }
 }
