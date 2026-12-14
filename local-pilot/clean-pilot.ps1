@@ -1,12 +1,15 @@
 # Windows PowerShell 5.1+; Windows Python 3.12+, Git and Ubuntu-24.04.
 # No admin rights needed. Run from the pilot repository while builds are idle.
 [CmdletBinding()]
-param([string]$Repo='C:\sandpr\sdd-multyagent', [switch]$Apply, [switch]$Images)
+param([string]$Repo='C:\sandpr\sdd-multyagent', [switch]$Apply, [switch]$Images, [switch]$WindowsOnly)
 $ErrorActionPreference='Stop'
+if ($WindowsOnly -and ($Apply -or $Images)) { throw '-WindowsOnly is a standalone read-only report.' }
 $program = @'
 import hashlib, json, os, re, shutil, stat, subprocess, sys, time, zipfile
 sys.stdout.reconfigure(errors="backslashreplace")
 from pathlib import Path
+import traceback
+sys.stderr=sys.stdout
 
 
 def size(n):
@@ -155,8 +158,21 @@ def main(cfg):
 
 def wsl(cfg):
     code=linux+"\nprint(json.dumps(main(json.loads("+repr(json.dumps(cfg))+"))))\n"
-    return json.loads(subprocess.check_output(['wsl.exe','-d','Ubuntu-24.04','-u','sddpilot','--cd','/','--exec',
-                                              '/usr/bin/python3','-I','-B','-'],input=code.encode(),timeout=180))
+    label = "WSL/" + cfg["op"]
+    print(label, flush=True)
+    proc = subprocess.run(['wsl.exe','-d','Ubuntu-24.04','-u','sddpilot','--cd','/','--exec',
+                           '/usr/bin/python3','-I','-B','-'],input=code.encode(),capture_output=True,timeout=180)
+    if proc.stderr:
+        print(proc.stderr.decode("utf-8", "replace").replace(chr(0),"").strip()[-2000:])
+    if proc.returncode:
+        if proc.stdout:
+            print(proc.stdout.decode("utf-8", "replace").replace(chr(0),"").strip()[-500:])
+        raise RuntimeError(f"{label} exited with code {proc.returncode}")
+    try:
+        return json.loads(proc.stdout)
+    except ValueError as exc:
+        raise RuntimeError(f"{label} returned invalid JSON ({len(proc.stdout)} bytes)") from exc
+
 
 def blobs(root,rev):
     cmd=['git','-C',str(root),'ls-tree','-r','-z',rev,'--','local-pilot/sandbox','platform/execution',
@@ -180,21 +196,25 @@ def show_sizes(root,home,local):
            local/'Temp',local/'ms-playwright',local/'pip/Cache',local/'Docker/wsl']
     for path in paths:
         if path.is_dir(): print(size(inventory(path)),path,flush=True)
-    if root.parent.name.lower()=='sandpr':
+    if root.parent.name.lower()=='sandpr' and root.parent.is_dir():
         print('Largest sibling projects (read only):')
         totals=[(inventory(path),path.name) for path in root.parent.iterdir() if path.is_dir() and directory(path)]
         for total,name in sorted(totals,reverse=True)[:8]: print(size(total), name)
 
 def main():
-    root=Path(sys.argv[1]).resolve(strict=True)
+    root=Path(sys.argv[1]).resolve(strict=False)
     approval=sys.argv[2]
     images=sys.argv[3]=='True'
-    if os.name!='nt' or not (root/'local-pilot/sandbox/build-java.ps1').is_file(): sys.exit('Run on Windows from the SDD pilot checkout')
+    if os.name!='nt': sys.exit('Run on Windows')
     cutoff=time.time()-86400
     local=Path(os.environ['LOCALAPPDATA'])
     home=Path.home()
     print('Free on C before:',size(shutil.disk_usage('C:/').free))
-    if approval=='preview': show_sizes(root,home,local)
+    if approval in ('preview','report'): show_sizes(root,home,local)
+    if approval=='report':
+        print('Windows report only. No WSL, Podman or cleanup.')
+        return
+    if not (root/'local-pilot/sandbox/build-java.ps1').is_file(): sys.exit('Pilot checkout missing. Check -Repo.')
     win=windows(root,cutoff)
     names=wsl({'op':'list'})
     trees={rev:blobs(root,rev) for rev in {name.split('-')[2] for name in names if re.fullmatch('sdd-src-[a-f0-9]{12}-[a-f0-9]{8}',name)}}
@@ -219,14 +239,22 @@ def main():
         if windows(root,cutoff).get(file)!=v: sys.exit('File changed; stopped.')
         Path(file).unlink()
     print('Done. Free on C after:',size(shutil.disk_usage('C:/').free))
-if __name__=='__main__': main()
+if __name__=='__main__':
+    try:
+        main()
+    except Exception:
+        traceback.print_exc(file=sys.stdout)
+        sys.exit(1)
 '@
 $imageFlag=$Images.IsPresent.ToString()
-Write-Host 'Checking sizes and Git copies. Please wait... (read-only preview)'
-$preview=@($program | & python.exe -I -B - $Repo preview $imageFlag)
-if ($LASTEXITCODE -ne 0) {throw 'Preview failed. No cleanup attempted.'}
-$preview | Where-Object {$_ -cnotmatch '^PLAN [a-f0-9]{64}$'} | Out-Host
-$plans=@($preview | Where-Object {$_ -cmatch '^PLAN [a-f0-9]{64}$'})
+$mode=if ($WindowsOnly) {'report'} else {'preview'}
+Write-Host 'Checking sizes (read only)...'
+$plans=@()
+$program | & python.exe -I -B -u - $Repo $mode $imageFlag | ForEach-Object {
+    if ($_ -cmatch '^PLAN [a-f0-9]{64}$') { $plans += $_ }
+    else { Write-Host $_ }
+}
+if ($LASTEXITCODE -ne 0) {throw 'Preview failed. No cleanup attempted. See details above.'}
 if ($Apply -and $plans.Count -eq 1) {
     $decision=Read-Host 'Only if builds are idle, type CLEAN to delete listed candidates'
     if ($decision -cne 'CLEAN') {Write-Host 'Cancelled';return}
