@@ -10,7 +10,7 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
  const stages=new Set(String(settings.fullStages??"").split(",").filter(Boolean));
  const change=(key:string,value:string)=>onChange(changePolicy(settings,key,value));
  return <fieldset className="story-config"><legend>Совместная работа · SDLC</legend>
-  <small>Для коллективной подготовки SDLC v4</small>
+  <small>Для коллективной подготовки SDLC v4 и v5</small>
   <label>Контекст всей истории<select value={mode} onChange={e=>change("contextMode",e.target.value)}>
    {!live&&<option value="LEGACY">Исходные настройки процесса</option>}
    <option value="COMPACT">Компактный по роли и связям</option>

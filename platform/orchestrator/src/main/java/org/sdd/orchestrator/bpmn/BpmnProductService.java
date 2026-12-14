@@ -331,6 +331,10 @@ public final class BpmnProductService {
             }
         }
         var handoffs=StageHandoff.accepted(evidence,history,type);
+        // v4 and stages already in progress at migration have no receive receipt.
+        var received=history.stream().filter(w->"COMPLETE".equals(w.state())&&"stage.receive".equals(w.operation())&&
+            type.equals(evidence.type(w))).reduce((a,b)->b);
+        if(received.isPresent()&&!mapper.valueToTree(handoffs).equals(evidence.meta(received.get()).path("incoming")))throw blocked();
         if(!handoffs.isEmpty())result.put("stageHandoffs",handoffs);
         return result;
     }
@@ -411,16 +415,6 @@ public final class BpmnProductService {
                 "issues",m.path("issues"),"resolutions",m.path("inference").path("resolutions"),"changedTargets",m.path("inference").path("changedTargets")));
         }
         return List.copyOf(messages);
-    }
-    private void requireCollectiveFinal(List<Work> history,String type,String material,String raw){
-        var p=BpmnCollectiveReview.policy(raw);
-        var round=BpmnCollectiveReview.round(mapper,evidence,history,type,material,p);
-        if(round.canIntegrate())throw ApiError.invalid("bpmn-collective-integration-required");
-        Work plan=history.stream().filter(w->"COMPLETE".equals(w.state())&&"collective.plan".equals(w.operation())&&
-            type.equals(evidence.type(w))&&material.equals(w.inputs().get("artifact"))&&
-            round.producer().taskId().equals(evidence.meta(w).path("producerTaskId").asText())).reduce((a,b)->b).orElseThrow(BpmnProductService::blocked);
-        if(!"HUMAN".equals(plan.result().get("reviewAction"))||!p.canonical().equals(evidence.meta(plan).path("collectivePolicy").asText())||
-            !mapper.valueToTree(round.reviews().stream().map(Work::taskId).toList()).equals(evidence.meta(plan).path("reviewTaskIds")))throw blocked();
     }
     private Work verifiedCommit(List<Work> history,String sha){
         Work commit=history.stream().filter(w->"COMPLETE".equals(w.state())&&"git.commit".equals(w.operation())).reduce((a,b)->b).orElseThrow(BpmnProductService::blocked);
@@ -532,7 +526,7 @@ public final class BpmnProductService {
     private Result execute(Context x,boolean reconcile){
         if(reconcile&&!Set.of("kaneo.story.read","kaneo.task.create","kaneo.task.createMany","kaneo.task.assign",
             "kaneo.task.publish","kaneo.task.rework","kaneo.task.completePr","kaneo.task.pick","git.checkout","git.commit",
-            "git.pr.upsert","git.pr.await","artifact.validate","approval.plan","review.plan","collective.plan","artifact.accept","sandbox.test","product.ready").contains(x.node().operationKey()))
+            "git.pr.upsert","git.pr.await","artifact.validate","approval.plan","review.plan","collective.plan","stage.register","stage.receive","artifact.accept","sandbox.test","product.ready").contains(x.node().operationKey()))
             throw ApiError.unavailable("bpmn-reconciliation-provider-not-supported");
         if(!config.teamId().equals(x.team())||x.node().kind()==Kind.HUMAN)throw ApiError.invalid("bpmn-product-dispatch");
         Node n=x.node();BpmnProductOperations.validateSettings(n);
@@ -644,6 +638,32 @@ public final class BpmnProductService {
                 meta.putAll(inferenceMeta(candidate,n.role()));meta.put("opinionSha256",candidate.sha256());
                 meta.put("receivedOpinionTaskIds",messages.stream().map(m->m.get("taskId")).toList());
                 return result(Map.of("opinion",candidate.content()),meta);
+            }
+            case "stage.receive":{
+                String task=value(in,"task");
+                if(history.stream().noneMatch(w->"COMPLETE".equals(w.state())&&type.equals(evidence.type(w))&&
+                    Set.of("kaneo.task.pick","kaneo.task.create").contains(w.operation())&&task.equals(w.result().get("taskId"))))throw blocked();
+                var entries=StageHandoff.accepted(evidence,history,type);
+                return result(Map.of("count",Integer.toString(entries.size())),Map.of("artifactType",type,"incoming",entries));
+            }
+            case "stage.register":{
+                String material=value(in,"artifact"),policy=BpmnCollectiveReview.policyOf(n);
+                var validation=evidence.validation(history,type,material);
+                int index=evidence.currentIndex(history,type,material);
+                var owner=history.get(index);
+                var m=new LinkedHashMap<>(artifactMeta(type,material,""));
+                m.put("producerTaskId",owner.taskId());
+                m.put("validationTaskId",validation.taskId());
+                m.put("collectivePolicy",policy);
+                if(!StageHandoff.approved(owner))return result(Map.of("route","REVIEW"),m);
+                var prior=history.subList(0,index);
+                // A failed validation can bring an unreviewed document to a human editor.
+                if(prior.stream().noneMatch(w->"COMPLETE".equals(w.state())&&"collective.plan".equals(w.operation())&&
+                    type.equals(evidence.type(w))&&material.equals(w.inputs().get("artifact"))))
+                    return result(Map.of("route","REVIEW"),m);
+                m.put("planTaskId",evidence.signedPlan(history,type,material,policy).taskId());
+                m.put("stageHandoffs",StageHandoff.entries(evidence.meta(owner)));
+                return result(Map.of("route","FINAL"),m);
             }
             case "collective.plan":{
                 String material=value(in,"artifact");
@@ -808,8 +828,13 @@ public final class BpmnProductService {
                 boolean teamReview="REQUIRED".equals(n.settings().get("teamReview"));
                 if(teamReview)BpmnPeerReview.requireBoth(mapper,evidence,history,material);
                 String collective=BpmnCollectiveReview.policyOf(n);
-                if(!collective.isBlank())requireCollectiveFinal(history,type,material,collective);
+                if(!collective.isBlank())evidence.requireCollectiveFinal(history,type,material,collective);
                 var plan=new BpmnReviewPlan(mapper,evidence).plan(history,type,material,scopes,x.legacyReviewTaskId());
+                var current=history.get(evidence.currentIndex(history,type,material));
+                if(StageHandoff.approved(current)&&plan.nextRole().equalsIgnoreCase(evidence.meta(current).path("role").asText())&&
+                    history.subList(history.indexOf(current)+1,history.size()).stream().anyMatch(w->"COMPLETE".equals(w.state())&&
+                        "stage.register".equals(w.operation())&&"FINAL".equals(w.result().get("route"))&&type.equals(evidence.type(w))))
+                    throw ApiError.invalid("bpmn-approved-review-mismatch");
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));
                 m.put("roleScopes",n.settings().get("roleScopes"));m.put("approvalPlan",plan);
                 if(teamReview)m.put("teamReview","REQUIRED");
@@ -821,7 +846,7 @@ public final class BpmnProductService {
             }
             case "artifact.accept":{
                 String material=value(in,"artifact");
-                if(!BpmnCollectiveReview.policyOf(n).isBlank())requireCollectiveFinal(history,type,material,BpmnCollectiveReview.policyOf(n));
+                if(!BpmnCollectiveReview.policyOf(n).isBlank())evidence.requireCollectiveFinal(history,type,material,BpmnCollectiveReview.policyOf(n));
                 evidence.approved(history,type,material);
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));m.put("dependencies",evidence.hashes(evidence.dependencies(history,type)));
                 return result(Map.of("artifactRevision",material),m);
@@ -948,7 +973,7 @@ public final class BpmnProductService {
             String policy=BpmnCollectiveReview.policyOf(n);
             if(!"human.review".equals(n.operationKey())||!before.equals(artifact)||policy.isBlank()||
                 !n.role().equals(BpmnCollectiveReview.policy(policy).owner()))throw StageHandoff.invalid();
-            requireCollectiveFinal(history,type,before,policy);
+            evidence.requireCollectiveFinal(history,type,before,policy);
             Work plan=history.stream().filter(w->"COMPLETE".equals(w.state())&&"collective.plan".equals(w.operation())&&
                 type.equals(evidence.type(w))).reduce((a,b)->b).orElseThrow(StageHandoff::invalid);
             handoffs=StageHandoff.resolve(mapper,plan,before,feedback,targets,actor.id());

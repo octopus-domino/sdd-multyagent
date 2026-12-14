@@ -24,7 +24,7 @@ final class StageHandoff {
         var producers=steps.stream().filter(s->"agent.execute".equals(s.operation())&&
             !s.role().isBlank()&&BpmnProductOperations.artifactType(s.artifactType())).toList();
         var busy=new HashSet<String>();
-        for(var s:producers)if(started.contains(s.id()))busy.add(s.artifactType());
+        for(var s:steps)if(started.contains(s.id())&&Set.of("agent.execute","stage.receive").contains(s.operation()))busy.add(s.artifactType());
         Map<String,Map<String,String>> result=new LinkedHashMap<>();
         for(var source:steps){
             if(!"artifact.accept".equals(source.operation())||!BpmnProductOperations.artifactType(source.artifactType()))continue;

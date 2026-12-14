@@ -1,3 +1,4 @@
+import ProcessPreview from "./ProcessPreview";
 import {IntegrationChecks} from "./IntegrationChecks";
 import {ProjectSummary} from "./ProjectSummary";
 import {RunDocuments} from "./RunDocuments";
@@ -23,6 +24,7 @@ import {activeConsultation,splitWork,uniqueWork} from "./runtime-work";
 const states:Record<string,string>={ACTIVE:"Выполняется",ENDED:"Завершён (не равно выпуску)",CANCELLED:"Отменён",PENDING:"Ожидает",CLAIMED:"Вызов начат",COMPLETE:"Завершено",UNKNOWN:"Исход неизвестен"};
 const opName=opLabel;
 export default function RuntimePanel({connection,onClose,passport}:{passport?:Revision;connection:AuthoringConnection;onClose:()=>void}){
+ const [diagram,setDiagram]=useState<R.Publication|null>(null);
  const [identity,setIdentity]=useState<R.Identity|null>(null),[drafts,setDrafts]=useState<ServerDraft[]>([]),[pubs,setPubs]=useState<R.Publication[]>([]),[runs,setRuns]=useState<R.Instance[]>([]);
  const [projects,setProjects]=useState<R.Project[]>([]),[project,setProject]=useState(passport?.settings.kaneo.projectId??""),[page,setPage]=useState(1),[stories,setStories]=useState<R.StoryPage|null>(null),[story,setStory]=useState(""),[publication,setPublication]=useState(passport?.settings.publicationId??"");
  const [active,setActive]=useState<R.Detail|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[notes,setNotes]=useState<Record<string,{artifact:string;decision:string;feedback:string}>>({});
@@ -88,7 +90,9 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     <span aria-hidden="true">/</span><strong>{projectName}</strong>
    </>}
   </nav>
-  <div className="actions"><button disabled={busy||consultBusy} onClick={()=>void refresh()}>Обновить</button></div>
+  {diagram&&<ProcessPreview connection={connection} source={{publication:diagram}} onClose={()=>setDiagram(null)}/>}
+  <div className="actions">{!listing&&active&&<button onClick={()=>setDiagram(active.publication)}>Схема BPMN</button>}
+  <button disabled={busy||consultBusy} onClick={()=>void refresh()}>Обновить</button></div>
  </header>
  {error&&<p role="alert" className="notice error">{error}</p>}
  {listing&&<>
