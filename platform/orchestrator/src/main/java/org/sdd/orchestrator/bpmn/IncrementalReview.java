@@ -1,0 +1,119 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
+import org.sdd.orchestrator.Workflow;
+import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
+import org.sdd.orchestrator.bpmn.BpmnCollectiveReview.Issue;
+
+/** Deterministic routing. Never extrapolate an approval, verification or a finding to new text. */
+final class IncrementalReview {
+    private IncrementalReview(){}
+    record Subject(String target,String topic,String severity,String fallback){}
+    private static Subject subject(Issue i){
+        return new Subject(i.target(),i.topic(),i.severity(),i.topic().isBlank()?i.observation().strip()+"\n"+i.recommendation().strip():"");
+    }
+    static boolean stalled(ObjectMapper mapper,JsonNode previous,List<Issue> current){
+        if(!previous.isArray()||previous.isEmpty()||current.isEmpty())return false;
+        var earlier=new HashMap<Subject,Integer>();
+        for(JsonNode row:previous)earlier.merge(subject(mapper.convertValue(row,Issue.class)),1,Integer::sum);
+        var now=new HashMap<Subject,Integer>();
+        for(Issue f:current)now.merge(subject(f),1,Integer::sum);
+        return now.equals(earlier);
+    }
+
+    /** Only task statements may differ. Routing, identifiers, links, metadata and files must match. */
+    static Set<String> localChanges(JsonNode before,JsonNode after,String role){
+        if(!"implementation-plan".equals(after.path("stepId").asText())||!after.path("files").isObject()||
+            !after.path("files").isEmpty()||!after.path("nodes").isArray()||!before.path("nodes").isArray()||
+            before.path("nodes").size()!=after.path("nodes").size())return Set.of();
+        var copy=after.deepCopy();
+        var changed=new TreeSet<String>();
+        var affected=new HashSet<String>();
+        var ids=new HashSet<String>();
+        for(int i=0;i<after.path("nodes").size();i++){
+            var old=before.path("nodes").get(i);
+            var n=copy.path("nodes").get(i);
+            String id=n.path("id").asText();
+            if(!(n instanceof ObjectNode item)||id.isBlank()||!ids.add(id)||!"TASK".equals(n.path("kind").asText())||
+                n.path("role").asText().isBlank()||!n.path("links").isArray()||!old.path("statement").isTextual()||
+                !n.path("statement").isTextual())return Set.of();
+            if(!old.path("statement").equals(n.path("statement"))){
+                changed.add(id);
+                item.set("statement",old.path("statement"));
+            }
+            if(role.equals(n.path("role").asText()))affected.add(id);
+        }
+        if(changed.isEmpty()||!copy.equals(before))return Set.of();
+        // Connected tasks may be affected even when their own text is unchanged.
+        boolean grew;
+        do{
+            grew=false;
+            for(JsonNode n:after.path("nodes")){
+                String id=n.path("id").asText();
+                for(JsonNode l:n.path("links")){
+                    if(!ids.contains(l.asText()))continue;
+                    if(affected.contains(id))grew|=affected.add(l.asText());
+                    if(affected.contains(l.asText()))grew|=affected.add(id);
+                }
+            }
+        }while(grew);
+        return Collections.disjoint(changed,affected)?changed:Set.of();
+    }
+
+    /** An unedited human approval re-enters validation in the published BPMN.
+     * Replay only its immediately preceding ordered review set, never another human cycle. */
+    static String approvedSource(BpmnProductEvidence evidence,List<Work> history,Work producer,List<Work> peers,String material){
+        if(!"human.review".equals(producer.operation())||!"APPROVE".equals(producer.result().get("decision"))||
+            !material.equals(producer.inputs().get("artifact"))||!material.equals(producer.result().get("artifact"))||
+            producer.actor()==null||!producer.actor().equals(producer.assignee()))return "";
+        String type=evidence.type(producer);
+        for(int i=history.indexOf(producer)-1;i>=0;i--){
+            Work w=history.get(i);
+            if(!"COMPLETE".equals(w.state())||!type.equals(evidence.type(w)))continue;
+            if(Set.of("agent.execute","agent.rework","collective.integrate","human.review","human.decide").contains(w.operation()))break;
+            if(!"collective.plan".equals(w.operation()))continue;
+            var ids=evidence.meta(w).path("reviewTaskIds");
+            if(!"HUMAN".equals(w.result().get("reviewAction"))||!material.equals(w.inputs().get("artifact"))||
+                !ids.isArray()||ids.size()<=peers.size())return "";
+            for(int j=0;j<peers.size();j++)
+                if(!ids.get(j).asText().equals(evidence.meta(peers.get(j)).path("reusedOpinionTaskId").asText()))return "";
+            return ids.get(peers.size()).asText();
+        }
+        return "";
+    }
+
+    static Set<String> carry(ObjectMapper mapper,BpmnProductEvidence evidence,Work producer,Work prior,
+            List<Work> peers,String material,String role){
+        if(!"collective.integrate".equals(producer.operation())||!"implementation-plan".equals(evidence.type(producer))
+            ||!(producer.inputs().get("artifact") instanceof String base)||!base.equals(prior.inputs().get("artifact")))return Set.of();
+        JsonNode owner=evidence.meta(producer),m=evidence.meta(prior);
+        if(!Workflow.hash(base).equals(owner.path("collectiveBaseSha256").asText())||
+            !owner.path("producerTaskId").asText().equals(m.path("producerTaskId").asText())||
+            !owner.path("peerReviewTaskIds").isArray()||!mapper.convertValue(owner.path("peerReviewTaskIds"),List.class).contains(prior.taskId())||
+            !m.path("inference").path("checks").isEmpty()||m.has("reusedOpinionTaskId")||
+            !owner.path("issues").isArray()||owner.path("issues").isEmpty())return Set.of();
+        String raw=Objects.toString(prior.result().get("opinion"),"");
+        if(!Workflow.hash(raw).equals(m.path("opinionSha256").asText())||
+            !BpmnCollectiveReview.parse(mapper,raw,base,"implementation-plan",role).findings().isEmpty())return Set.of();
+        var changed=localChanges(BpmnReviewFeedback.parse(mapper,base),BpmnReviewFeedback.parse(mapper,material),role);
+        if(changed.isEmpty())return Set.of();
+        var targets=new HashSet<String>();
+        var applied=new HashSet<String>();
+        for(var r:owner.path("inference").path("resolutions"))if("APPLIED".equals(r.path("status").asText()))applied.add(r.path("id").asText());
+        for(var i:owner.path("issues")){
+            if(!"MINOR".equals(i.path("severity").asText())||role.equals(i.path("from").asText())||
+                !applied.contains(i.path("id").asText()))return Set.of();
+            targets.add(i.path("target").asText());
+        }
+        if(!targets.equals(changed))return Set.of();
+        for(Work peer:peers){
+            var meta=evidence.meta(peer);
+            if(!BpmnCollectiveReview.parse(mapper,(String)peer.result().get("opinion"),material,"implementation-plan",meta.path("role").asText()).findings().isEmpty())return Set.of();
+            for(var c:meta.path("inference").path("checks"))if(!"VERIFIED".equals(c.path("status").asText()))return Set.of();
+        }
+        return changed;
+    }
+}

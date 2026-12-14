@@ -62,11 +62,27 @@ def graph(bundle, policy, report):
                        or (split and step == "api" and path == "openapi.json")
                        or step == "code" and path.startswith("src/main/java/") and path.endswith(".java")
                        or step == "automated-tests" and path.startswith("src/test/java/") and path.endswith(".java")
+                       or flexible and step == "code" and path.startswith("src/main/resources/static/") and path.endswith((".html", ".css", ".js"))
+                       or flexible and step == "automated-tests" and path == "src/test/browser/ui.json"
                        or step == "deployment" and path.startswith("deploy/") and path.endswith(".sh"))
             if not safe_path(path) or not allowed or path.casefold() in {p.casefold() for p in files}:
                 report.add("FILE-POLICY", "sdd", "FAIL", step, "Недопустимый или повторный путь файла.")
             else:
                 files[path] = content
+        if flexible and step in ("code", "automated-tests"):
+            ui = any(p.startswith("src/main/resources/static/") for p in files)
+            if ui and "src/main/resources/static/index.html" not in files:
+                report.add("UI-ENTRY", "sdd", "FAIL", step, "Для UI требуется index.html.")
+            if step == "automated-tests" and ui != ("src/test/browser/ui.json" in files):
+                report.add("UI-TEST", "sdd", "FAIL", step, "Для UI требуется src/test/browser/ui.json вместе с тестами Java.")
+            if step == "automated-tests" and "src/test/browser/ui.json" in files:
+                from protocol import browser_cases, Rejected
+                try:
+                    browser_cases(files["src/test/browser/ui.json"])
+                except Rejected:
+                    report.add("UI-SUITE", "sdd", "FAIL", step, "Проверь cases, действия и ожидаемый результат каждого сценария UI.")
+            if not any(p.endswith(".java") for p in artifact["files"]):
+                report.add("JAVA-REQUIRED", "sdd", "FAIL", step, "Сохрани Java-код и тесты JUnit на соответствующих этапах.")
         for node in artifact["nodes"]:
             if flexible and step == "implementation-plan" and node["kind"] == "TASK":
                 if not node.get("role") or not node.get("artifactType") or node["artifactType"] in ("requirements", "implementation-plan"):

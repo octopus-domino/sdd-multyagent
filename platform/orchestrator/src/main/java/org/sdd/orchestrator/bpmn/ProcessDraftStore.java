@@ -92,6 +92,45 @@ public class ProcessDraftStore {
         jdbc.update("INSERT INTO orchestration.bpmn_draft_revision(scope,team_id,id,version,name,xml,sha256,author) VALUES(?,?,?,?,?,?,?,?)",
             actor.scope(),team,id,version,name,xml,sha,actor.id());
     }
+    /** Only the immutable revisions named in this team's publication, even after draft archival. */
+    List<Draft> published(Access.Identity actor,String team,BpmnProcessRuntime.Publication publication){
+        return scoped(actor,team,()->{
+            var result=new ArrayList<Draft>();
+            for(var member:publication.sourceMembers()){
+                var rows=jdbc.query("""
+                    SELECT d.id,d.group_id,r.name,d.template_id,d.template_revision,r.version,r.sha256,r.xml,r.created_at AS updated_at
+                    FROM orchestration.bpmn_draft d JOIN orchestration.bpmn_draft_revision r
+                      ON r.scope=d.scope AND r.team_id=d.team_id AND r.id=d.id
+                    WHERE d.scope=? AND d.team_id=? AND d.group_id=? AND d.id=? AND r.version=?
+                    """,(rs,i)->row(rs,true),actor.scope(),team,publication.draftId(),member.draftId(),member.version());
+                if(rows.size()!=1||!member.sha256().equals(rows.getFirst().sha256())||
+                    !member.sha256().equals(Workflow.hash(rows.getFirst().xml())))
+                    throw new ApiError(HttpStatus.CONFLICT,"bpmn-publication-source-mismatch");
+                result.add(rows.getFirst());
+            }
+            if(result.stream().noneMatch(d->d.id().equals(publication.draftId())&&d.version()==publication.draftVersion()&&
+                publication.sourceSha256().equals(d.sha256())))throw new ApiError(HttpStatus.CONFLICT,"bpmn-publication-source-mismatch");
+            return List.copyOf(result);
+        });
+    }
+    Draft fork(Access.Identity actor,String team,BpmnProcessRuntime.Publication publication,UUID requestId){
+        actor.require("process:edit");
+        return scoped(actor,team,()->{
+            lockTeam(actor.scope(),team);
+            UUID group=UUID.nameUUIDFromBytes((publication.id()+"|fork|"+actor.id()+"|"+requestId).getBytes(StandardCharsets.UTF_8));
+            var existing=jdbc.query("SELECT "+META+",xml FROM orchestration.bpmn_draft WHERE scope=? AND team_id=? AND id=?",
+                (rs,i)->row(rs,true),actor.scope(),team,group);
+            if(!existing.isEmpty())return getCurrent(actor.scope(),team,group);
+            var pack=published(actor,team,publication);
+            capacity(actor.scope(),team,pack.size());
+            for(var source:pack){
+                boolean root=source.id().equals(publication.draftId());
+                UUID id=root?group:UUID.nameUUIDFromBytes((group+"|"+source.id()).getBytes(StandardCharsets.UTF_8));
+                insert(actor,team,id,group,source.templateId(),source.templateRevision(),source.name(),source.xml());
+            }
+            return getCurrent(actor.scope(),team,group);
+        });
+    }
     public Draft clonePackage(Access.Identity actor,String team,UUID group,String template,int templateRevision){
         var source=templates.get(template);
         if(source.revision()!=templateRevision)throw new ApiError(HttpStatus.CONFLICT,"bpmn-template-changed");

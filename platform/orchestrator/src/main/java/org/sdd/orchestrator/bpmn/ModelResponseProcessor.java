@@ -79,11 +79,23 @@ final class ModelResponseProcessor {
                 BpmnCollectiveReview.apply(mapper,previous,bound,scope,locks,type,issues));
     }
 
+    /** Only remove accidental outer whitespace when that alone repairs an oversized field. */
+    static void repairLength(com.fasterxml.jackson.databind.JsonNode draft,BpmnArtifactProtection.Locks locks){
+        for(var node:draft.path("nodes")){
+            if(!(node instanceof ObjectNode row)||!row.path("statement").isTextual()||
+                locks.nodes().containsKey(row.path("id").asText()))continue;
+            String value=row.path("statement").textValue(),trimmed=value.strip();
+            if(value.codePointCount(0,value.length())>1500&&!trimmed.isEmpty()&&trimmed.codePointCount(0,trimmed.length())<=1500)
+                row.put("statement",trimmed);
+        }
+    }
+
     static String artifact(ObjectMapper mapper,String raw,String type,BpmnArtifactProtection.Locks locks) {
         Input.rejectKeyMaterial(raw);
         try {
             var artifact=BpmnReviewFeedback.parse(mapper,raw);
             if(!type.equals(artifact.path("stepId").textValue()))throw ApiError.invalid("bpmn-agent-artifact-invalid");
+            repairLength(artifact,locks);
             BpmnArtifactProtection.verify(artifact,locks);
             return artifact.toString();
         } catch(ApiError|IllegalArgumentException invalid) {

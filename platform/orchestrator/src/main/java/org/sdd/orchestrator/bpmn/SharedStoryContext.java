@@ -9,6 +9,17 @@ import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
 
 /** A run-local read model. The ordered work ledger and the original artifacts remain authoritative. */
 record SharedStoryContext(Policy policy, String revision, Map<String,Object> board) {
+    Map<String,Object> modelBoard(){
+        if(!"COMPACT".equals(policy.mode()))return board;
+        var copy=new TreeMap<>(board);
+        copy.remove("currentProducer");
+        return copy;
+    }
+    // Preserve the full audit revision. Reuse additionally requires exact content, conversation,
+    // policy, dependency revisions, execution facts, context package, role and model pins.
+    String opinionKey(ObjectMapper mapper){
+        return "COMPACT".equals(policy.mode())?Workflow.hash("compact-v2|"+policy+"|"+mapper.valueToTree(modelBoard())):revision;
+    }
     record Policy(String mode, int inputBytes, int reviewTokens, boolean verify, boolean targeted) {
         static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages");
         static Policy read(Map<String,String> s) {
@@ -42,9 +53,15 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
     }
     static SharedStoryContext snapshot(ObjectMapper mapper, BpmnProductEvidence evidence, List<Work> history,
                                        UUID context, String type) {
+        return snapshot(mapper,evidence,history,context,type,null);
+    }
+    static SharedStoryContext snapshot(ObjectMapper mapper,BpmnProductEvidence evidence,List<Work> history,
+                                       UUID context,String type,RunPassport.Activation activation){
         Work pin=history.stream().filter(w -> "COMPLETE".equals(w.state()) && "knowledge.pin".equals(w.operation())
             && context.toString().equals(w.result().get("contextPackage"))).reduce((a,b)->b).orElseThrow(()->ApiError.invalid("bpmn-story-context-not-pinned"));
         JsonNode config=evidence.meta(pin).path("storySettings");
+        if(activation!=null&&activation.contextId().equals(context)&&"LEGACY".equals(config.path("contextMode").asText("LEGACY")))
+            config=mapper.valueToTree(activation.policy());
         if(config.isMissingNode()) return null; // Existing publications retain the previous wire contract.
         Map<String,String> settings=new TreeMap<>();
         config.fields().forEachRemaining(e -> settings.put(e.getKey(),e.getValue().asText()));
@@ -55,6 +72,8 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         }
         var board=new TreeMap<String,Object>();
         var dependencies=evidence.dependencies(history,type);
+        var inherited=HumanDecisionLedger.inherited(history,dependencies);
+        if(!inherited.isEmpty())board.put("priorDecisions",inherited);
         board.put("stage",type);
         board.put("acceptedRevisions",new TreeMap<>(evidence.revisions(dependencies)));
         var decisions=new TreeMap<String,String>();

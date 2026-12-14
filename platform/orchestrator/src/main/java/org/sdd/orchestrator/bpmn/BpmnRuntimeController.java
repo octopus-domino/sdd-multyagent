@@ -23,6 +23,25 @@ public class BpmnRuntimeController {
         if(!settings.scope().equals(a.scope()))throw new ApiError(HttpStatus.FORBIDDEN,"scope-not-served");
         teams.require(a,team,write);return a;
     }
+    @PostMapping("/integrations/{kind}")
+    public Map<String,Object> integration(@PathVariable String teamId,@PathVariable String kind,HttpServletRequest request){
+        var identity=actor(request,teamId,true);
+        identity.require("projects:manage");
+        var body=Input.read(request,mapper);
+        Input.only(body,"projectId","version","runId","credential","expected","confirm");
+        UUID project=body.has("projectId")?uuid(Input.text(body,"projectId",36)):null;
+        UUID run=body.has("runId")?uuid(Input.text(body,"runId",36)):null;
+        if(project!=null&&run!=null||body.has("version")!=(project!=null))throw ApiError.invalid("integration-target");
+        int version=project==null?0:Input.integer(body,"version",0,1,Integer.MAX_VALUE);
+        String credential=null,expected=null;
+        if(body.has("credential")||body.has("expected")||body.has("confirm")){
+            if(!body.path("confirm").isBoolean()||!body.path("confirm").booleanValue()||
+                !Set.of("github","kaneo").contains(kind))throw ApiError.invalid("integration-confirm");
+            credential=Input.text(body,"credential",1024);
+            expected=Input.text(body,"expected",12);
+        }
+        return runtime.integration(identity,teamId,kind,project,version,run,credential,expected);
+    }
     @GetMapping("/passports")
     public Map<String,Object> catalog(@PathVariable String teamId,HttpServletRequest request){
         return runtime.catalog(actor(request,teamId,true),teamId);
@@ -48,6 +67,33 @@ public class BpmnRuntimeController {
         actor(request,teamId,false);Input.identifier(projectId);if(page<1||page>10000)throw ApiError.invalid("bpmn-page");
         return kaneo.stories(teamId,projectId,page);
     }
+    @GetMapping("/instances/{id}/knowledge")
+    public List<RunPassport.Knowledge> knowledge(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        return runtime.knowledge(actor(request,teamId,false),teamId,id);
+    }
+    @PostMapping("/instances/{id}/documents/{revision}/publish")
+    public Map<String,String> publishDocument(@PathVariable String teamId,@PathVariable UUID id,
+            @PathVariable UUID revision,HttpServletRequest request){
+        var identity=actor(request,teamId,true);
+        var body=Input.read(request,mapper);
+        Input.only(body,"confirm");
+        if(!body.path("confirm").isBoolean()||!body.path("confirm").booleanValue())throw ApiError.invalid("bpmn-document-confirm");
+        return runtime.publishDocument(identity,teamId,id,revision);
+    }
+    @PostMapping("/instances/{id}/memory")
+    public BpmnProcessRuntime.Detail memory(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var identity=actor(request,teamId,true);var body=Input.read(request,mapper);
+        Input.only(body,"checkpoint","settings","confirm");
+        var config=body.path("settings");
+        if(!body.path("confirm").isBoolean()||!body.path("confirm").booleanValue()||!config.isObject())
+            throw ApiError.invalid("bpmn-memory-policy");
+        var settings=new TreeMap<String,String>();
+        config.fields().forEachRemaining(e->{
+            if(!e.getValue().isTextual())throw ApiError.invalid("bpmn-memory-policy");
+            settings.put(e.getKey(),e.getValue().textValue());
+        });
+        return runtime.enableMemory(identity,teamId,id,hash(Input.text(body,"checkpoint",64)),settings);
+    }
     @PostMapping("/instances/{id}/work/{taskId}/retry-agent")
     public BpmnProcessRuntime.Detail retryAgent(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256","reason","confirm");
@@ -61,12 +107,22 @@ public class BpmnRuntimeController {
     }
     @PostMapping("/instances/{id}/work/{taskId}/reconcile")
     public BpmnProcessRuntime.Detail reconcile(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
-        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256");
-        return runtime.reconcile(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)));
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256","publishDocument");
+        return runtime.reconcile(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),
+            b.path("publishDocument").isBoolean()&&b.path("publishDocument").booleanValue());
     }
     @GetMapping("/drafts/{id}/check")
     public BpmnPackageAdmission.Check check(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         return runtime.check(actor(request,teamId,false),teamId,id);
+    }
+    @GetMapping("/publications/{publicationId}/sources")
+    public List<ProcessDraftStore.Draft> sources(@PathVariable String teamId,@PathVariable UUID publicationId,HttpServletRequest request){
+        return runtime.sources(actor(request,teamId,false),teamId,publicationId);
+    }
+    @PostMapping("/publications/{publicationId}/fork")
+    public ProcessDraftStore.Draft fork(@PathVariable String teamId,@PathVariable UUID publicationId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var body=Input.read(request,mapper);Input.only(body,"id");
+        return runtime.fork(a,teamId,publicationId,uuid(Input.text(body,"id",36)));
     }
     @GetMapping("/publications")
     public List<BpmnProcessRuntime.Publication> publications(@PathVariable String teamId,HttpServletRequest request){

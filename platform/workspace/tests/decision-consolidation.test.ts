@@ -55,3 +55,18 @@ test("legacy delivery questions with different wording stay together, unrelated 
  assert.deepEqual(groups.map(g=>g.items.length),[6,1]);
  assert.equal(decisionFeedback(groups,{[groups[0].key]:"Согласовано"}),"");
 });
+
+test("revision 11 retains provenance and conditional request in one delivery proposal",()=>{
+ const decisions=[
+  "Человеку подтвердить первый этап с сервером, REST API и проектом UI, а работающий UI реализовать после допуска форматов. Сослаться на запись решения в REQ_UI. Для приёмки полного продукта сохранить проверку AC_UI в браузере.",
+  "Подтвердить сервер, REST API и проект UI на первом этапе и работающий UI после допуска форматов. Сохранить AC_UI в браузере для приёмки полного продукта.",
+  "Привязать этапность к точной записи решения человека. Если записи нет, вынести на решение сервер, REST API и проект UI на первом этапе и работающий UI после допуска форматов. Сохранить браузерную проверку для приёмки полного продукта."
+ ].map((recommendation,i)=>({...items[i],recommendation}));
+ const proposals=consolidate(decisions,[],[],"analyst");
+ assert.equal(proposals.length,1);
+ assert.equal(proposals[0].sources.length,3);
+ assert.match(proposals[0].text,/REQ_UI/);
+ assert.match(proposals[0].text,/Если записи нет/);
+ assert.match(proposals[0].text,/AC_UI/);
+ assert.equal(consolidate([...decisions,{...decisions[0],recommendation:decisions[0].recommendation.replace("после допуска","до допуска")}],[],[],"analyst").length,2);
+});

@@ -24,7 +24,10 @@ podman image inspect --format '{{.Id}}' sdd-sandbox-pilot
 Записать полученный неизменяемый ID в SDD_SANDBOX_IMAGE_ID в форме sha256:64-hex. Плавающий тег не используется при исполнении. Сверить ID и хеш поставки с реестром допуска. Не считать пример команд разрешением загрузки образов. Поддержка конкретных параметров Podman и работоспособность образа подлежат проверке.
 
 ## 3. Запустить сервисы
-Три различных случайных токена длиной не менее 32 символов: SDD_SANDBOX_TOKEN, SDD_TOOL_EXEC_TOKEN, SDD_TOOL_EVIDENCE_TOKEN. Sandbox получает только первый; Gateway — три; оркестратор — только токен чтения квитанций. Не хранить значения в Git или логах. Подготовить закрытый каталог для SDD_TOOL_RECEIPTS_DB (права 0700, отдельный пользователь Gateway); например /approved-local-workdir/receipts/receipts.db. В отдельных терминалах соответствующих учётных записей:
+Tool Gateway использует PostgreSQL. [Инструкция для действующего стенда и первой установки](../../local-pilot/execution/POSTGRES.md). Перед запуском проверьте доступность драйвера Psycopg 3 и отметку о завершении переноса. Ключ БД хранит только пользователь шлюза в закрытом каталоге `~/receipts`.
+
+Шлюзу нужны четыре различных токена длиной не менее 32 символов (`SDD_SANDBOX_TOKEN`, `SDD_TOOL_EXEC_TOKEN`, `SDD_TOOL_EVIDENCE_TOKEN`, `SDD_ARTIFACT_VALIDATE_TOKEN`) и закреплённый `SDD_VALIDATION_POLICY_SHA256`. Sandbox получает только первый токен. Не храните значения в Git или логах. В отдельных терминалах соответствующих учётных записей:
+
 ```sh
 python3 platform/execution/sandbox.py
 python3 platform/execution/tool_gateway.py
@@ -35,6 +38,8 @@ python3 platform/execution/tool_gateway.py
 ```sh
 cd platform/execution
 python3 -m unittest -v test_execution
+# PostgreSQL 16, initdb и pg_ctl в PATH, запуск непривилегированным пользователем
+SDD_TEST_POSTGRES=1 python3 -m unittest -v test_receipts_postgres
 python3 smoke.py
 ```
 Модульные проверки не запускают Podman. smoke.py запускает реальный синтетический Java-код, проверяет положительный и отрицательный исход, ограничения интерфейса, повтор ID, несовпадение снимка и простую проверку сетевых интерфейсов/read-only ФС. Это не полный аудит изоляции. После этого проверить лимиты CPU, памяти, PID, вывода, таймаут, аварийное завершение, отсутствие доступа к хосту, восстановление, отсутствие внешних соединений и фактическую работу Maven.

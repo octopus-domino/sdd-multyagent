@@ -89,8 +89,7 @@ def main():
         return
     print("Review exact documents and digests above. This is a local single-operator simulation.")
     if input("Type ACTIVATE CALCULATOR to publish: ").strip() != "ACTIVATE CALCULATOR":
-        print("NOT ACTIVATED")
-        return
+        raise SystemExit("NOT ACTIVATED")
     for doc, payload, sha in material:
         path = "/v1/documents/" + doc
         status, active = call(path, "READ", accepted=(200, 404))

@@ -45,4 +45,32 @@ class BpmnOpenSpecTest {
         String raw=document("requirements").replace("REQ_SUM\"]","REQ_BAD\"]");
         assertThrows(RuntimeException.class,()->exporter.specification(raw));
     }
+
+    @Test void incrementalChangeDoesNotClaimFutureWork() throws Exception{
+        var run=UUID.randomUUID();
+        String root=BpmnOpenSpec.root(run);
+        var completed=new TreeMap<String,String>();
+        completed.put("requirements",document("requirements"));
+        var first=exporter.stages(run,completed);
+        assertEquals(Set.of("openspec/config.yaml",root+"proposal.md",root+"specs/calculator/spec.md",root+"evidence/requirements.json"),first.keySet());
+        completed.put("implementation-plan",document("implementation-plan"));
+        assertFalse(exporter.stages(run,completed).get(root+"tasks.md").contains("[x]"));
+        completed.put("architecture",document("architecture"));
+        var files=exporter.stages(run,completed);
+        assertTrue(files.get(root+"tasks.md").contains("[x] 1.1 TASK_ARCHITECTURE "));
+        assertTrue(files.get(root+"design.md").contains("Решение"));
+        assertEquals(first.get(root+"specs/calculator/spec.md"),files.get(root+"specs/calculator/spec.md"));
+    }
+
+    @Test void linkedCriteriaPreserveTraceabilityWithoutRelaxingCoverage() throws Exception{
+        var doc=mapper.readTree(document("requirements"));
+        var links=((com.fasterxml.jackson.databind.node.ArrayNode)doc.path("nodes")).addObject().put("id","AC_UI").put("kind","CRITERION")
+            .put("title","UI").put("statement","Проверить экран").putArray("links");
+        links.add("REQ_SUM").add("AC_SUM");
+        assertTrue(exporter.specification(doc.toString()).contains("`AC_SUM`"));
+        links.remove(0);
+        assertThrows(RuntimeException.class,()->exporter.specification(doc.toString()));
+        links.add("REQ_SUM").add("AC_UNKNOWN");
+        assertThrows(RuntimeException.class,()->exporter.specification(doc.toString()));
+    }
 }

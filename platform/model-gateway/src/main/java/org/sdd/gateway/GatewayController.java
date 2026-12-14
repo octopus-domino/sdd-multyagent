@@ -49,6 +49,25 @@ public class GatewayController {
         return Map.of("object", "list", "data", registry.list(access.authenticate(request)));
     }
 
+    /** Проверяет только локальный адаптер пилота без запроса к модели. */
+    @PostMapping("/v1/models/status")
+    public Map<String,Boolean> status(HttpServletRequest request){
+        var identity=access.authenticate(request);
+        var body=Input.read(request,mapper);
+        Input.only(body,"model");
+        var model=registry.resolve(identity,Input.id(body,"model"),GatewaySettings.Capability.CHAT);
+        if(!"http://127.0.0.1:8090".equals(model.endpoint())||!model.revision().startsWith("codex-cli-"))
+            throw ApiError.invalid("not-codex-adapter");
+        // Same empty, non-inferable envelope as Assert-AdapterIdentity in the Windows pilot.
+        try{
+            client.post(model.endpoint(),"/v1/chat/completions",mapper.createObjectNode(),model.upstreamToken(),5);
+        }catch(ApiError response){
+            if("codex-adapter-http-400-unsupported-profile".equals(response.code()))return Map.of("available",true);
+            throw response;
+        }
+        throw ApiError.unavailable("codex-probe-unexpected");
+    }
+
     /** Выполняет один ограниченный текстовый запрос, без инструментов и потоковой выдачи. */
     @PostMapping("/v1/chat/completions")
     public ResponseEntity<JsonNode> chat(HttpServletRequest request) {
@@ -121,6 +140,9 @@ public class GatewayController {
             HttpResponse<JsonNode> response = client.post(model.endpoint(), path, outbound, model.upstreamToken(), model.timeoutSeconds());
             ObjectNode body = count == 0 ? chatResult(response.body(), alias, requestId)
                     : embeddingResult(response.body(), alias, count, model.embeddingDimensions());
+            String configured=System.getenv("SDD_CODEX_MODEL");
+            if(count==0&&"codex-chatgpt-pilot".equals(model.upstreamModel())&&configured!=null&&configured.matches("[A-Za-z0-9._-]{1,100}"))
+                body.put("configuredModel",configured);
             result = "ok";
             return ResponseEntity.ok().header("X-Request-Id", requestId)
                     .header("X-Model-Revision", model.revision()).header("X-Model-Sha256", model.sha256()).body(body);
@@ -141,8 +163,21 @@ public class GatewayController {
         String reason = choice.path("finish_reason").asText("unknown");
         output.put("finish_reason", List.of("stop", "length", "content_filter").contains(reason) ? reason : "unknown");
         output.putObject("message").put("role", "assistant").set("content", content);
+        copyUsage(response.path("usage"),body);
         return body;
     }
+
+    /** Transport only measured counters, never provider-specific payloads. Cached input is a subset. */
+    static void copyUsage(JsonNode source,ObjectNode body){
+        JsonNode in=source.path("input_tokens"),out=source.path("output_tokens"),cache=source.path("cached_input_tokens");
+        if(in.isMissingNode())in=source.path("prompt_tokens");
+        if(out.isMissingNode())out=source.path("completion_tokens");
+        if(cache.isMissingNode())cache=source.path("prompt_tokens_details").path("cached_tokens");
+        if(!counter(in)||!counter(out))return;
+        var usage=body.putObject("usage").put("input_tokens",in.longValue()).put("output_tokens",out.longValue());
+        if(counter(cache)&&cache.longValue()<=in.longValue())usage.put("cached_input_tokens",cache.longValue());
+    }
+    private static boolean counter(JsonNode n){return n.isIntegralNumber()&&n.canConvertToInt()&&n.intValue()>=0;}
 
     /** Сверяет число, порядок, размерность и конечность компонент векторов. */
     private ObjectNode embeddingResult(JsonNode response, String alias, int count, int dimensions) {

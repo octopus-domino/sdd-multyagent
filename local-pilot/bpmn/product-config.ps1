@@ -93,6 +93,10 @@ function Get-BpmnProductConfig {
         sandboxImageId=[string]$manifest.sandboxImageId;kaneo=$manifest.kaneo;github=$manifest.github;humans=$humans
         admissionPolicySha256=$policy;automaticDispatch=$true;modelPins=$pins
     }
+    if($manifest.browserUpgradeFrom){
+        if($manifest.browserUpgradeFrom -cnotmatch '^sha256:[a-f0-9]{64}$'){throw 'Invalid browser upgrade fingerprint.'}
+        $product.browserUpgradeFrom=[string]$manifest.browserUpgradeFrom
+    }
     return (@{
         orchestrator=@{
             scope='demo';'knowledge-endpoint'='http://127.0.0.1:8087';'knowledge-token'=$knowledge
