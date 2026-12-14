@@ -51,6 +51,15 @@ try {
     if (@(Get-ChildItem Env: | Where-Object {$_.Name -match '^(SPRING_|FLOWABLE_|SERVER_|MANAGEMENT_|PILOT_|ORCHESTRATOR_|JAVA_TOOL_OPTIONS$|JDK_JAVA_OPTIONS$|_JAVA_OPTIONS$)'}).Count){throw 'Unexpected application configuration overrides.'}
     if (-not $BuildOnly -and -not $RefreshStack -and (Get-NetTCPConnection -LocalPort 5180,5181 -State Listen -ErrorAction SilentlyContinue)){throw 'BPMN runtime port already occupied. Do not stop unknown processes.'}
     Write-Host ('Candidate: '+(git rev-parse HEAD).Trim())
+    # Build tools and package scripts do not need credentials for the live pilot.
+    $buildSecrets=@{}
+    foreach($item in Get-ChildItem Env:){
+        if($item.Name -match '^(KANEO_API_KEY|SDD_.*_(TOKEN|PASSWORD))$'){
+            $buildSecrets[$item.Name]=$item.Value
+            [Environment]::SetEnvironmentVariable($item.Name,$null,'Process')
+        }
+    }
+    try {
     cmd.exe /d /c 'python.exe -B local-pilot/bpmn/check-templates.py 2>&1'
     if($LASTEXITCODE -ne 0){throw 'Template checks failed.'}
     Push-Location (Join-Path $root 'platform\workspace')
@@ -72,6 +81,9 @@ try {
         cmd.exe /d /c 'mvn.cmd -o -f platform/pom.xml -pl orchestrator -am -P bpmn-pilot package 2>&1'
     }
     if($LASTEXITCODE -ne 0){throw 'BPMN candidate build/tests failed. Old runtime unchanged.'}
+    } finally {
+        foreach($key in $buildSecrets.Keys){[Environment]::SetEnvironmentVariable($key,$buildSecrets[$key],'Process')}
+    }
     $jar=Join-Path $root 'platform\orchestrator\target-bpmn\orchestrator-0.1.0-SNAPSHOT.jar'
     $builtJar=Join-Path $root "platform\orchestrator\$buildOutput\orchestrator-0.1.0-SNAPSHOT.jar"
     if(-not (Test-Path -LiteralPath $builtJar -PathType Leaf)){throw 'Isolated candidate JAR missing.'}
@@ -122,7 +134,11 @@ try {
     else{& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py}
     if($LASTEXITCODE -ne 0){throw 'BPMN schema verification failed. Do not reset the existing database.'}
     $db=@{}
-    foreach($line in (Get-Content -LiteralPath (Join-Path $root 'local-pilot\database\.env.orchestrator'))){
+    $dbFile=Join-Path $root 'local-pilot\database\.env.orchestrator'
+    if(Test-Path (Join-Path $root 'local-pilot\database\.env.fresh')){
+        $dbFile=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\install\orchestrator.env'
+    }
+    foreach($line in (Get-Content -LiteralPath $dbFile)){
         if($line -notmatch '^(SDD_ORCHESTRATOR_DB_PASSWORD|SDD_FLOWABLE_BOOTSTRAP_DB_PASSWORD)=([a-f0-9]{64})$'){throw 'Malformed local DB credential file.'}
         $db[$Matches[1]]=$Matches[2]
     }
