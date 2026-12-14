@@ -57,3 +57,5 @@
 .kg-stage small{padding-left:10px}
 .kg-stage button:disabled{opacity:.82}
 .kg .kg-stage select{box-sizing:border-box}
+.kg-task-name{color:#145c70;font-weight:550;cursor:help;border-bottom:1px dotted currentColor;overflow-wrap:anywhere}
+.kg-task-name:focus-visible{outline:2px solid #127594;outline-offset:2px}

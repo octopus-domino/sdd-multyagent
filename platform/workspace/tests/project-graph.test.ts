@@ -58,3 +58,18 @@ test("role-specific changed plan only",()=>{
  assert.equal(reviewTargets(plan,"developer"),undefined);
  assert.equal(reviewTargets({roles:[{role:"qa",state:"REQUIRED"}]},"qa"),undefined);
 });
+import {taskNames,namedText} from "../src/bpmn/project-graph.ts";
+import type {Detail} from "../src/bpmn/runtime-api.ts";
+test("legacy UUIDs resolve to the exact source task, revision or decision without changing source text",()=>{
+ const source="ddda8564-f5fe-11f1-b962-540a40baa012",decision="58e76abe-f600-11f1-b962-540a40baa012";
+ const rev="11111111-2222-3333-4444-555555555555",unknown="00000000-2222-3333-4444-555555555555";
+ const artifact=JSON.stringify({schemaVersion:"1.0",stepId:"requirements",title:"Веб-калькулятор",summary:"ТЗ",files:{},apiChange:"NONE",nodes:[]});
+ const d={work:[{taskId:source,state:"COMPLETE",result:{artifact}},{taskId:decision,state:"COMPLETE",operation:"human.review",result:{}}],
+ artifacts:[{revision:{id:rev,type:"requirements",version:15,sourceTaskId:source},controls:[]}],
+ passport:{replies:[{taskId:decision,type:"requirements",role:"analyst",answer:"Принято"}]}} as unknown as Detail;
+ const before=JSON.stringify(d);
+ const names=taskNames(d,projectGraph(d),{requirements:"ТЗ"},{analyst:"Аналитик"},k=>k);
+ assert.equal(namedText(source+" и "+rev.toUpperCase()+" · "+decision+" "+unknown,names),
+  "Веб-калькулятор · ред. 15 и Веб-калькулятор · ред. 15 · Решение · Аналитик · ТЗ "+unknown);
+ assert.equal(JSON.stringify(d),before);
+});

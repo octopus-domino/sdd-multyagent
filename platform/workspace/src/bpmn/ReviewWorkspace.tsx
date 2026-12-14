@@ -1,6 +1,6 @@
 import {ArchitectureModel} from "./ArchitectureModel";
 import {bindModel,modelFile,modelIssue,readModel,repairDescriptions} from "./architecture-model";
-import {useId,useState,type ReactNode} from "react";
+import {useId,useLayoutEffect,useState,type ReactNode} from "react";
 import {Names,Readable,ChangePreview,useGraphRemark} from "./GraphReader";
 import {ArtifactDiff} from "./ArtifactReview";
 import {oversizedStatements,parseArtifact,requirementGroups,addCriterion,addTypedNode,editNodeFields,documentDiff,reviewEditIssue,
@@ -27,15 +27,19 @@ export function ReviewWorkspace({targets,summary,dialog,pending,raw,previousAppr
  const editorId=useId();
  const [showAll,setShowAll]=useState(false);
  const [draft,setDraft]=useState(raw),[expanded,setExpanded]=useState<string[]>([]),[remarks,setRemarks]=useState<Record<string,string>>({}),[note,setNote]=useState("");
+ const [focusRemark,setFocusRemark]=useState("");
  useGraphRemark(raw,id=>{
   setShowAll(true);
   setRemarks(old=>Object.hasOwn(old,id)?old:{...old,[id]:""});
-  requestAnimationFrame(()=>{
-   const row=document.getElementById(editorId+"-"+id);
-   row?.scrollIntoView({block:"center"});
-   row?.querySelector<HTMLTextAreaElement>(".review-remark textarea")?.focus({preventScroll:true});
-  });
+  setFocusRemark(id);
  });
+ useLayoutEffect(()=>{
+  if(!focusRemark)return;
+  const row=document.getElementById(editorId+"-"+focusRemark);
+  row?.scrollIntoView({block:"center"});
+  row?.querySelector<HTMLTextAreaElement>(".review-remark textarea")?.focus({preventScroll:true});
+  setFocusRemark("");
+ },[editorId,focusRemark]);
  const base=parseArtifact(raw),doc=parseArtifact(draft);
  if(!base||!doc)return <p className="notice error">Не удалось открыть документ для структурированного ревью.</p>;
  const over=oversizedStatements(doc);
