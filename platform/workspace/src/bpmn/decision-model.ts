@@ -140,3 +140,16 @@ export function failureMessage(code:string){
  if(code==="kaneo-upstream-http-429")return "Kaneo временно ограничил запросы.";
  return "Операция не завершена.";
 }
+
+// Keep all source keys for the server and audit. Generic advice needs matching facts too.
+export function technicalGroups(issues:Issue[]):Issue[][]{
+ const groups=new Map<string,Issue[]>();
+ for(const i of issues){
+  const action=i.recommendation.normalize("NFC").trim().replace(/\s+/gu," ");
+  const key=JSON.stringify([i.target,i.to,i.severity,action,action.length<35?i.observation:""]);
+  const items=groups.get(key)??[];
+  items.push(i);
+  groups.set(key,items);
+ }
+ return [...groups.values()];
+}

@@ -9,11 +9,11 @@ import org.sdd.orchestrator.Workflow;
 
 /** Continuations may fill server-selected text slots only. Never concatenate model JSON or execute a fragment. */
 final class DocumentAssembly {
-    interface Store { String load(); void save(String value); }
+    interface Store { String load(); void save(String value); default void issue(String path,String type,int length){} }
     interface Inference { Reply call(ObjectNode body,String operation); }
     record Reply(String text,String revision,String sha){}
     record Result(String content,String revision,String sha,int parts,int resumed,int bytes,int calls,String requestHash){}
-    private record Slot(String key,ObjectNode parent,String field,int limit){}
+    private record Slot(String key,ObjectNode parent,String field,int limit,String path){}
     private static final String MARKER="$part";
     // The old protocol text is part of the persisted binding. Keep existing in-flight drafts resumable.
     static final String CHECKPOINT_PROTOCOL="""
@@ -47,34 +47,42 @@ final class DocumentAssembly {
     }
     private static ApiError invalid(){return failure("structure");}
     private static ApiError failure(String reason){return ApiError.invalid("bpmn-assembly-"+reason);}
-    private static void collect(List<Slot> slots,String key,ObjectNode parent,String field,int max){
+    private ApiError problem(String reason,String path,JsonNode value){
+        if(store!=null)store.issue(path,value.getNodeType().name(),value.isTextual()?
+            value.textValue().codePointCount(0,value.textValue().length()):value.size());
+        return failure(reason);
+    }
+    private void collect(List<Slot> slots,String key,ObjectNode parent,String field,int max,String path){
         var value=parent.path(field);
         if(value.isTextual())return;
-        if(!value.isObject()||value.size()!=1||!value.has(MARKER))throw failure("placeholder-shape");
+        if(!value.isObject()||value.size()!=1||!value.has(MARKER))throw problem("placeholder-shape",path,value);
         var marker=value.get(MARKER);
         // Keep legacy hints intact. A hint is never silently accepted as the finished text.
         if(marker.isTextual()){
-            if(marker.textValue().isBlank())throw failure("placeholder-empty");
-            if(marker.textValue().codePointCount(0,marker.textValue().length())>max)throw failure("placeholder-length");
-        }else if(!marker.isBoolean()||!marker.booleanValue())throw failure("placeholder-shape");
-        slots.add(new Slot(key,parent,field,max));
+            if(marker.textValue().isBlank())throw problem("placeholder-empty",path+".$part",marker);
+            if(marker.textValue().codePointCount(0,marker.textValue().length())>max)throw problem("placeholder-length",path+".$part",marker);
+        }else if(!marker.isBoolean()||!marker.booleanValue())throw problem("placeholder-shape",path+".$part",marker);
+        slots.add(new Slot(key,parent,field,max,path));
     }
-    private static List<Slot> slots(ObjectNode draft,String type,boolean patch,BpmnArtifactProtection.Locks locks){
+    private List<Slot> slots(ObjectNode draft,String type,boolean patch,BpmnArtifactProtection.Locks locks){
         if(!draft.path("nodes").isArray()||draft.path("nodes").size()>30||
             !(draft.path("files") instanceof ObjectNode files)||files.size()>12||
             (!patch&&(!type.equals(draft.path("stepId").asText())||!"1.0".equals(draft.path("schemaVersion").asText()))))throw invalid();
         var result=new ArrayList<Slot>();
         var ids=new HashSet<String>();
+        int index=-1;
         for(var row:draft.path("nodes")){
+            index++;
             String id=row.path("id").asText();
-            if(!(row instanceof ObjectNode node)||!id.matches("[A-Z][A-Z0-9_]{2,63}")||!ids.add(id))throw failure("node-id");
+            if(!(row instanceof ObjectNode node)||!id.matches("[A-Z][A-Z0-9_]{2,63}")||!ids.add(id))throw problem("node-id","nodes["+index+"].id",row.path("id"));
             if(patch&&node.has("set"))continue;
             if(!node.path("links").isArray()||node.path("statement").isObject()&&locks.nodes().containsKey(id))throw invalid();
-            collect(result,id,node,"statement",1500);
+            collect(result,id,node,"statement",1500,"nodes["+index+"].statement");
         }
+        int[] fileIndex={0};
         files.fieldNames().forEachRemaining(path->{
             if(path.isBlank()||path.length()>160||files.path(path).isObject()&&locks.fields().containsKey("files"))throw invalid();
-            collect(result,"FILE:"+path,files,path,12000);
+            collect(result,"FILE:"+path,files,path,12000,"files["+(fileIndex[0]++)+"]");
         });
         return result;
     }
@@ -97,14 +105,14 @@ final class DocumentAssembly {
                 for(var item:result.path("nodes")){
                     String id=item.path("id").asText();
                     if(item.size()!=2||!item.path("id").isTextual()||!item.path("statement").isTextual()||
-                        id.startsWith("FILE:")||mapped.has(id))throw failure("part-keys");
+                        id.startsWith("FILE:")||mapped.has(id))throw problem("part-keys","parts.nodes["+mapped.size()+"]",item);
                     mapped.set(id,item.get("statement"));
                 }
                 result=mapped;
             }
         }
-        if(result.isEmpty())throw failure("part-keys");
-        for(var it=result.fieldNames();it.hasNext();)if(!keys.contains(it.next()))throw failure("part-keys");
+        if(result.isEmpty())throw problem("part-keys","parts",result);
+        for(var it=result.fieldNames();it.hasNext();)if(!keys.contains(it.next()))throw problem("part-keys","parts",result);
         for(String key:keys){
             var v=result.path(key);
             if(!key.startsWith("FILE:")&&v.size()==1&&v.has("statement"))result.set(key,v.get("statement"));
@@ -192,7 +200,10 @@ final class DocumentAssembly {
                 slot.parent().put(slot.field(),text);
                 completed.add(slot.key());
             }
-            if(completed.isEmpty())throw failure(error);
+            if(completed.isEmpty()){
+                var first=pending.get(0);
+                throw problem(error,first.path(),values.path(first.key()));
+            }
             pending.removeIf(slot->completed.contains(slot.key()));
             calls++;filled+=completed.size();bytes+=Input.utf8Bytes(next.toString());
             if(draft.toString().length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT){

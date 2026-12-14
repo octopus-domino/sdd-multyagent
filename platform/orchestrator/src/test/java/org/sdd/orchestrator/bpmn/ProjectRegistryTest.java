@@ -18,6 +18,9 @@ class ProjectRegistryTest {
         return product(policy,previous,null);
     }
     private BpmnProductService product(String policy,String previous,String gatewaySha)throws Exception{
+        return product(policy,previous,gatewaySha,mock(LocalJsonClient.class));
+    }
+    BpmnProductService product(String policy,String previous,String gatewaySha,LocalJsonClient client)throws Exception{
         var humans=new HashMap<String,String>();
         var clients=new ArrayList<Access.Client>();
         var profiles=new HashMap<String,String>();
@@ -37,7 +40,7 @@ class ProjectRegistryTest {
         var cfg=new BpmnProductService.Config("demo","team","calc","calculator","calculatorpilot",
             gatewaySha==null?"r1":null,gatewaySha==null?"a".repeat(64):null,"sha256:"+(policy.equals(SPECTRAL)?BROWSER:policy),
             board,git,humans,policy,true,gatewaySha==null?null:pins);
-        return new BpmnProductService(settings,new Access.Settings(clients),mock(LocalJsonClient.class),json,mock(KaneoStoryProvider.class),
+        return new BpmnProductService(settings,new Access.Settings(clients),client,json,mock(KaneoStoryProvider.class),
             previous==null?json.writeValueAsString(cfg):((com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(cfg)).put("browserUpgradeFrom",previous).toString(),"K".repeat(32),"G".repeat(32),"S".repeat(32));
     }
     @Test void launchUsesImmutableProjectRolesAndNoServiceSecrets()throws Exception{

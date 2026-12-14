@@ -147,6 +147,7 @@ public final class LocalJsonClient {
         if (token != null && !token.isBlank()) request.header("Authorization", "Bearer " + token);
         HttpRequest built=request.build();
         boolean kaneo="127.0.0.1".equals(built.uri().getHost())&&built.uri().getPort()==8095;
+        boolean tool=java.util.Set.of("/v1/tools/validate","/v1/tools/evidence").contains(built.uri().getPath());
         boolean gateway="127.0.0.1".equals(built.uri().getHost())&&built.uri().getPort()==8088&&"/v1/chat/completions".equals(built.uri().getPath());
         boolean codex="127.0.0.1".equals(built.uri().getHost())&&built.uri().getPort()==8090&&"/v1/chat/completions".equals(built.uri().getPath());
         CompletableFuture<HttpResponse<JsonNode>> pending = client.sendAsync(built,
@@ -173,6 +174,8 @@ public final class LocalJsonClient {
                 }));
         try {
             HttpResponse<JsonNode> response = pending.get(seconds, TimeUnit.SECONDS);
+            if(tool&&(response.statusCode()<200||response.statusCode()>=300))
+                throw new ApiError(HttpStatus.BAD_GATEWAY,"tool-http-"+response.statusCode());
             if(codex&&(response.statusCode()<200||response.statusCode()>=300)){
                 String safe=response.body().path("code").asText("");
                 HttpStatus status=response.statusCode()==503?HttpStatus.SERVICE_UNAVAILABLE:response.statusCode()==504?HttpStatus.GATEWAY_TIMEOUT:HttpStatus.BAD_GATEWAY;
@@ -203,7 +206,7 @@ public final class LocalJsonClient {
             Thread.currentThread().interrupt();
             throw ApiError.unavailable("request-interrupted");
         } catch (java.util.concurrent.ExecutionException failure) {
-            throw new ApiError(HttpStatus.BAD_GATEWAY, kaneo?kaneoFailureCode(failure):"runtime-unavailable-or-invalid");
+            throw new ApiError(HttpStatus.BAD_GATEWAY, kaneo?kaneoFailureCode(failure):tool?kaneoFailureCode(failure).replace("kaneo-","tool-"):"runtime-unavailable-or-invalid");
         }
     }
 

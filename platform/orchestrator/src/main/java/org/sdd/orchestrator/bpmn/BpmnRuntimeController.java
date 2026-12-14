@@ -135,6 +135,19 @@ public class BpmnRuntimeController {
         var a=actor(request,teamId,true);Input.only(Input.read(request,mapper));
         return runtime.recover(a,teamId,id,Input.identifier(taskId));
     }
+    @PostMapping("/instances/{id}/work/{taskId}/recover-service")
+    public BpmnProcessRuntime.Detail recoverService(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);
+        Input.only(b,"inputSha256","confirm","action","attempt");
+        if(!b.path("confirm").isBoolean()||!b.path("confirm").booleanValue()||!b.path("attempt").isInt()||b.path("attempt").intValue()<1)
+            throw ApiError.invalid("bpmn-service-confirmation-required");
+        var mode=switch(Input.text(b,"action",16)){
+            case "VALIDATE" -> BpmnProcessRuntime.Repair.VALIDATE;
+            case "CARDS" -> BpmnProcessRuntime.Repair.CARDS;
+            default -> throw ApiError.invalid("bpmn-service-recovery-operation");
+        };
+        return runtime.recoverService(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),false,mode,b.path("attempt").intValue());
+    }
     @PostMapping("/instances/{id}/work/{taskId}/reconcile")
     public BpmnProcessRuntime.Detail reconcile(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256","publishDocument");

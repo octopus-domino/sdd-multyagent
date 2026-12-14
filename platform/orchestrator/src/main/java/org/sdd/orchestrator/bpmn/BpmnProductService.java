@@ -37,6 +37,7 @@ public final class BpmnProductService {
         public Result{outputs=Map.copyOf(outputs);evidence=Map.copyOf(evidence);}
     }
     private final Config config;private final ObjectMapper mapper;private final BpmnAgentExecutor agents;
+    private EffectJournal effects=EffectJournal.NONE;
     private final BpmnArtifactVerifier verifier;private final KaneoTaskExecutor tracker;
     private final BpmnGitHubExecutor git;private final BpmnSandboxExecutor sandbox;private final KaneoStoryProvider story;
     private final BpmnProductEvidence evidence;private final String admissionDigest;
@@ -167,6 +168,7 @@ public final class BpmnProductService {
     private BpmnProductService(BpmnProductService base,ProjectRegistry.Settings p,RunPassport.Activation memory,
                                java.util.function.Consumer<RunPassport.Meter> meter){
         activation=memory;projectMemory=p.memory();
+        if(meter instanceof RunPassport.Account account)effects=account.effects();
         mapper=base.mapper;story=base.story;client=base.client;settings=base.settings;
         integrations=base.integrations;
         gitToken=integrations.github(p.github().repository());
@@ -502,9 +504,46 @@ public final class BpmnProductService {
             !evidence.revisions(deps).equals(evidence.revisions(evidence.dependencies(history.subList(0,history.indexOf(validation)),type))))throw blocked();
         var operation=BpmnProductRuntimeSupport.operationId(x.run(),"retry-validation|"+x.operation()+"|"+previous);
         return verifier.verify(operation,x.run(),Workflow.hash(operation+"|"+Workflow.hash(material)+"|"+encode(evidence.revisions(deps))),
-            x.story(),config.service(),type,deps.values().stream().map(BpmnProductEvidence.Accepted::content).toList(),material);
+            x.story(),config.service(),type,VerifiedDependencies.read(mapper,x.run(),settings.validationPolicySha256(),type,deps,history).documents(),material);
     }
     public Result dispatch(Context x){return execute(x,false);}
+    Result revalidate(Context x){
+        if(!"artifact.validate".equals(x.node().operationKey())||!config.teamId().equals(x.team())||x.node().kind()!=Kind.SERVICE)throw blocked();
+        BpmnProductOperations.validateSettings(x.node());
+        return validateArtifact(x,false,true);
+    }
+
+    private Result validateArtifact(Context x,boolean readOnly,boolean fresh){
+        var history=x.history();var in=x.input();
+        String type=x.node().settings().get("artifactType"),material=value(in,"artifact");
+        if(!type.equals(evidence.artifactType(material)))throw blocked();
+        var producer=history.get(evidence.currentIndex(history,type,material));
+        var deps=evidence.dependencies(history,type);
+        String snapshot=Workflow.hash(encode(new TreeMap<>(in))+"|"+producer.taskId()+"|"+encode(evidence.hashes(deps))+"|"+encode(evidence.revisions(deps)));
+        String latest=effects.last(x.operation(),"VALIDATION_ID");
+        UUID id=latest.isEmpty()?x.operation():UUID.fromString(latest);
+        if(fresh){
+            // A missing reservation can only be resent under the same idempotency key.
+            // A completed run can get a new ID, even if its report was malformed.
+            try{
+                verifier.lookup(id,x.run(),snapshot,effects);
+                id=BpmnProductRuntimeSupport.operationId(x.operation(),"validate-again|"+id);
+            }catch(ApiError e){if(!"bpmn-validation-missing".equals(e.code()))throw e;}
+        }
+        boolean projected=readOnly?effects.seen(id,"GRAPH_V1"):!deps.isEmpty();
+        var selected=projected?VerifiedDependencies.read(mapper,x.run(),settings.validationPolicySha256(),type,deps,history)
+            :new VerifiedDependencies(deps.values().stream().map(BpmnProductEvidence.Accepted::content).toList(),Map.of());
+        String pins=Workflow.hash(encode(selected.receipts()));
+        if(readOnly&&projected&&!pins.equals(effects.last(id,"GRAPH_V1")))throw ApiError.invalid("bpmn-validation-dependency-changed");
+        if(!readOnly){
+            if(projected)effects.append(id,"GRAPH_V1",pins);
+            effects.append(x.operation(),"VALIDATION_ID",id.toString());
+        }
+        var checked=verifier.verify(id,x.run(),snapshot,x.story(),config.service(),type,selected.documents(),material,readOnly,effects);
+        Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));
+        m.put("receipt",checked);m.put("dependencies",evidence.hashes(deps));m.put("verifiedPredecessors",selected.receipts());
+        return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),m);
+    }
     /** Only independent readback or side-effect-free computation; never issues a second mutation. */
     private Map<String,String> stage(UUID id,List<Work> history,String type,String material){
         var completed=new TreeMap<String,String>();
@@ -578,7 +617,12 @@ public final class BpmnProductService {
         tracker.verifyStage(x.run(),stage);
     }
 
-    private Result execute(Context x,boolean reconcile){
+    Result resumeCards(Context x){
+        if(x.node().kind()!=Kind.SERVICE||!Set.of("kaneo.task.create","kaneo.task.createMany").contains(x.node().operationKey()))throw blocked();
+        return execute(x,false,true);
+    }
+    private Result execute(Context x,boolean reconcile){return execute(x,reconcile,false);}
+    private Result execute(Context x,boolean reconcile,boolean resume){
         if(reconcile&&!Set.of("kaneo.story.read","kaneo.task.create","kaneo.task.createMany","kaneo.task.assign",
             "kaneo.task.publish","kaneo.task.rework","kaneo.task.completePr","kaneo.task.pick","git.checkout","git.commit",
             "git.pr.upsert","git.pr.await","artifact.validate","approval.plan","review.plan","collective.plan","stage.register","stage.receive","artifact.accept","sandbox.test","product.ready").contains(x.node().operationKey()))
@@ -603,12 +647,12 @@ public final class BpmnProductService {
                     evidence.requireAccepted(history,"requirements",accepted.content());
                     if(!evidence.published(history,accepted))throw blocked();
                 }
-                var ref=reconcile?tracker.reconcileCreate(x.run(),x.operation(),x.team(),x.story(),value(in,"title"),n.instruction(),role,type):tracker.create(x.run(),x.operation(),x.team(),x.story(),value(in,"title"),n.instruction(),role,type);
+                var ref=reconcile?tracker.reconcileCreate(x.run(),x.operation(),x.team(),x.story(),value(in,"title"),n.instruction(),role,type):tracker.create(x.run(),x.operation(),x.team(),x.story(),value(in,"title"),n.instruction(),role,type,effects,resume);
                 return result(Map.of("taskId",ref.id()),Map.of("artifactType",type,"task",ref));
             }
             case "kaneo.task.createMany":{
                 String plan=value(in,"decomposition");evidence.requireAccepted(history,"implementation-plan",plan);
-                var refs=reconcile?tracker.reconcileMany(x.run(),x.operation(),x.team(),x.story(),json(plan)):tracker.createMany(x.run(),x.operation(),x.team(),x.story(),json(plan));
+                var refs=reconcile?tracker.reconcileMany(x.run(),x.operation(),x.team(),x.story(),json(plan)):tracker.createMany(x.run(),x.operation(),x.team(),x.story(),json(plan),false,effects,resume);
                 return result(Map.of("taskIds",encode(refs)),Map.of("tasks",refs));
             }
             case "kaneo.task.pick":{
@@ -765,7 +809,7 @@ public final class BpmnProductService {
                 meta.put("issues",round.issues());meta.put("integrationRounds",round.integrations());meta.put("maxRounds",policy.rounds());
                 meta.put("adaptiveDepth",round.limit());meta.put("decisionReturn",round.decisionReturn());
                 meta.put("routingReason",BpmnCollectiveReview.reason(round));
-                meta.put("progressChecked",true);
+                meta.put("progressChecked",true);meta.put("actionRepeatChecked",true);
                 if(!round.canIntegrate()){
                     var pending=BpmnCollectiveReview.decisions(mapper,evidence,history,round);
                     var remaining=pending.stream().filter(issue->!StageHandoff.covered(evidence,round,issue)).toList();
@@ -890,7 +934,7 @@ public final class BpmnProductService {
                                 var packet=DecisionConsolidation.prepare(
                                     List.of(mapper.convertValue(plan.path("decisions"),BpmnCollectiveReview.Issue[].class)),
                                     List.of(mapper.convertValue(plan.path("issues"),BpmnCollectiveReview.Issue[].class)));
-                                facts.put("remainingTeamIssues",packet.technical());
+                                facts.put("remainingTeamIssues",IncrementalReview.forAuthor(packet.technical()));
                                 facts.put("decisionContext",packet.questions());
                             }else facts.put("remainingTeamIssues",plan.path("issues"));
                         }
@@ -901,18 +945,7 @@ public final class BpmnProductService {
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
                 return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
             }
-            case "artifact.validate":{
-                String material=value(in,"artifact");
-                if(!type.equals(evidence.artifactType(material)))throw blocked();
-                evidence.currentIndex(history,type,material);
-                var deps=evidence.dependencies(history,type);
-                String snapshot=Workflow.hash(encode(new TreeMap<>(in))+"|"+history.get(evidence.currentIndex(history,type,material)).taskId()+"|"+encode(evidence.hashes(deps))+"|"+encode(evidence.revisions(deps)));
-                List<String> documents=deps.values().stream().map(BpmnProductEvidence.Accepted::content).toList();
-                var checked=reconcile?verifier.reconcile(x.operation(),x.run(),snapshot,x.story(),config.service(),type,documents,material)
-                    :verifier.verify(x.operation(),x.run(),snapshot,x.story(),config.service(),type,documents,material);
-                Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));m.put("receipt",checked);m.put("dependencies",evidence.hashes(deps));
-                return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),m);
-            }
+            case "artifact.validate":return validateArtifact(x,reconcile,false);
             case "approval.plan":{
                 String material=value(in,"artifact");
                 var scopes=BpmnReviewPlan.scopes(n.settings().get("roleScopes"),type);

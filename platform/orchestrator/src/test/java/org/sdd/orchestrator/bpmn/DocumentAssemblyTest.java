@@ -9,7 +9,8 @@ import org.junit.jupiter.api.Test;
 class DocumentAssemblyTest {
     private final ObjectMapper json=new ObjectMapper();
     private static class Store implements DocumentAssembly.Store{
-        String raw;
+        String raw,problem;
+        public void issue(String path,String type,int length){problem=path+" "+type+" "+length;}
         public String load(){return raw;}
         public void save(String s){raw=s;}
     }
@@ -156,6 +157,14 @@ class DocumentAssemblyTest {
         var packet=new TeamObjectMemory(data).slice(data,skeleton("code",1),Set.of("OBJ_0"));
         check(!packet.at("/documents/0/files").has("other"));
         check(packet.at("/documents/0/files/global").asText().equals("unknown"));
+    }
+    @Test void invalidSlotReportsOnlyPathTypeAndSize(){
+        var store=new Store();
+        var doc=skeleton("code",1);
+        ((ObjectNode)doc.at("/nodes/0/statement")).put("$part","x".repeat(1501));
+        var engine=new DocumentAssembly(json,store,(body,op)->reply(doc.toString()));
+        try{run(engine,"code","same");throw new AssertionError();}
+        catch(ApiError expected){check("nodes[0].statement.$part STRING 1501".equals(store.problem));}
     }
     @Test void extraAndDuplicateValuesDoNotAdvanceCheckpoint(){
         for(String bad:List.of("{\"OBJ_0\":\"yes\",\"OTHER\":\"wrong\"}","{\"OBJ_0\":\"one\",\"OBJ_0\":\"two\"}","{\"OBJ_0\":{\"statement\":\"X\",\"extra\":true}}")){

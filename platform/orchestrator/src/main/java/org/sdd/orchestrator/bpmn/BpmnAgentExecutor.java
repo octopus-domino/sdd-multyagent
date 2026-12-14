@@ -298,7 +298,7 @@ public final class BpmnAgentExecutor {
         Object correction=execution.remove("patchCorrection");
         boolean splitRetry=Boolean.TRUE.equals(execution.remove("splitRetry"));
         int ceiling=BpmnAgentRetry.budget(execution,settings.maxOutputTokens());
-        if(collectiveIssues!=null)execution.put("collectiveIssues",collectiveIssues);
+        if(collectiveIssues!=null)execution.put("collectiveIssues",IncrementalReview.forAuthor(collectiveIssues));
         data.set("executionEvidence",mapper.valueToTree(execution));
         int tokenBudget=settings.maxOutputTokens();
         String configured=node.settings().get("maxOutputTokens");

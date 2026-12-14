@@ -419,6 +419,17 @@ public class BpmnProcessRuntime {
             return projects.save(id,version,actor.id(),prepared);
         });
     }
+    static void appendEffects(JdbcTemplate jdbc,Access.Identity actor,String team,UUID id,String task,UUID claim,String entry){
+        if(jdbc.update("""
+            UPDATE orchestration.bpmn_work_order SET
+              result_data=coalesce(result_data,'{}'::jsonb) || jsonb_build_object('_sdd',
+                coalesce(result_data->'_sdd','{}'::jsonb) || jsonb_build_object('effects',
+                coalesce(result_data#>'{_sdd,effects}','[]'::jsonb) || CAST(? AS jsonb))),
+              lease_until=now()+interval '30 minutes'
+            WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED'
+            AND claim_token=? AND lease_until>now()
+            """,entry,actor.scope(),team,id,task,claim)!=1)throw conflict();
+    }
     private BpmnProductService execution(Access.Identity actor,String team,UUID id){
         return execution(actor,team,id,null,null);
     }
@@ -433,9 +444,29 @@ public class BpmnProcessRuntime {
         });
         return product.forRun(settings,activation,new RunPassport.Account(){
             public TeamPractice.Revision practice(){return guidance;}
+            public EffectJournal effects(){
+                if(claim==null)return EffectJournal.NONE;
+                return new EffectJournal(){
+                    public List<Event> events(){
+                        return scoped(actor,team,()->mapper.convertValue(EffectJournal.rows(work(actor.scope(),team,id,task).result()),
+                            new com.fasterxml.jackson.core.type.TypeReference<List<Event>>(){}));
+                    }
+                    public void append(UUID operation,String phase,String reference){
+                        scoped(actor,team,()->{
+                            String entry=encode(List.of(EffectJournal.event(operation,phase,reference,actor.id())));
+                            appendEffects(jdbc,actor,team,id,task,claim,entry);
+                            return null;
+                        });
+                    }
+                };
+            }
             public DocumentAssembly.Store assembly(){
                 if(claim==null)return null;
                 return new DocumentAssembly.Store(){
+                    public void issue(String path,String type,int length){
+                        effects().append(BpmnProductRuntimeSupport.operationId(id,task),"ASSEMBLY",
+                            path+" · "+type+" · размер "+length);
+                    }
                     public String load(){
                         return scoped(actor,team,()->jdbc.queryForObject("""
                             SELECT assembly::text FROM orchestration.bpmn_work_order
@@ -566,7 +597,7 @@ public class BpmnProcessRuntime {
             if(!(value instanceof String s)||s.length()>(Set.of("artifact","artifactRevision","resultRef").contains(port)?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:24000))throw ApiError.invalid("bpmn-output-contract");
             vars.put(variable,value);
         });
-        Map<String,Object> recordedEvidence=BpmnAgentRetry.preserve(work.result(),evidence);
+        Map<String,Object> recordedEvidence=EffectJournal.preserve(work.result(),BpmnAgentRetry.preserve(work.result(),evidence));
         String raw=encode(recordedEvidence.isEmpty()?output:BpmnProductRuntimeSupport.storedResult(output,recordedEvidence));
         Long sequence=jdbc.queryForObject("SELECT coalesce(max(completion_no),0)+1 FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=?",
             Long.class,actor.scope(),team,row.id());
@@ -704,7 +735,7 @@ public class BpmnProcessRuntime {
                 audit=encode(BpmnAgentRetry.rejection(current.result(),claim.attempt(),code,expectedHash,rejected.diagnostic,retry));
             }else{
                 retry=BpmnDispatchPolicy.readOnly(claim.operation())&&BpmnDispatchPolicy.retry(claim.operation(),claim.attempt(),failure);
-                code=BpmnDispatchPolicy.failureCode(failure);
+                code=validationFailure(claim,failure);
                 audit=null;
             }
             scoped(actor,team,()->{
@@ -718,6 +749,11 @@ public class BpmnProcessRuntime {
             });
             throw ApiError.unavailable(retry?"bpmn-retry-scheduled":"bpmn-operation-unknown");
         }
+    }
+    private String validationFailure(Claim claim,RuntimeException failure){
+        if("artifact.validate".equals(claim.operation())&&failure instanceof org.springframework.dao.DataAccessException)
+            return "bpmn-validation-storage";
+        return BpmnDispatchPolicy.failureCode(failure);
     }
     private boolean ownsClaim(Access.Identity actor,String team,UUID id,String task,UUID token){
         Integer count=jdbc.queryForObject("""
@@ -762,11 +798,25 @@ public class BpmnProcessRuntime {
             catch(ApiError expected){/* Stable state and safe error code are persisted by dispatchInternal. */}
         }
     }
+    enum Repair { READ, VALIDATE, CARDS }
     public Detail reconcile(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,boolean publishDocument){
+        return recoverService(actor,team,id,taskId,expectedHash,publishDocument,Repair.READ,-1);
+    }
+    Detail recoverService(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,boolean publishDocument,Repair mode,int expectedAttempt){
         actor.require("process:edit");
         var claim=scoped(actor,team,()->{
             lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
             if(!productProfile(actor,team,b.publication())||!"UNKNOWN".equals(w.state())||!w.inputSha256().equals(expectedHash)||"HUMAN".equals(w.kind()))throw conflict();
+            if(mode!=Repair.READ){
+                if(!"SERVICE".equals(w.kind())||w.attempts()!=expectedAttempt||
+                    !(mode==Repair.VALIDATE?"artifact.validate".equals(w.operation()):
+                        Set.of("kaneo.task.create","kaneo.task.createMany").contains(w.operation())))throw conflict();
+                noConsultation(actor,team,id);
+                if(!Integer.valueOf(0).equals(jdbc.queryForObject("""
+                    SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=?
+                    AND task_id<>? AND state IN ('CLAIMED','UNKNOWN')
+                    """,Integer.class,actor.scope(),team,id,taskId)))throw conflict();
+            }
             if(Set.of("kaneo.task.publish","kaneo.task.completePr").contains(w.operation())!=publishDocument)
                 throw ApiError.invalid("bpmn-document-confirm");
             activeTask(row,w,b);
@@ -777,10 +827,20 @@ public class BpmnProcessRuntime {
                 WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='UNKNOWN'
                 """,actor.id(),token,actor.scope(),team,id,taskId);
             if(changed!=1)throw conflict();
-            return new Claim(context(actor,team,row,b,w),token,w.attempts()+1,w.operation(),true);
+            var ctx=context(actor,team,row,b,w);
+            if(Set.of("artifact.validate","kaneo.task.create","kaneo.task.createMany").contains(w.operation())){
+                var old=EffectJournal.event(ctx.operation(),"BEFORE_"+mode,Objects.toString(w.failureCode(),"unknown"),actor.id());
+                appendEffects(jdbc,actor,team,id,taskId,token,encode(List.of(old)));
+            }
+            return new Claim(ctx,token,w.attempts()+1,w.operation(),true);
         });
         try{
-            var result=execution(actor,team,id).reconcile(claim.context());
+            var service=execution(actor,team,id,taskId,claim.token());
+            var result=switch(mode){
+                case READ -> service.reconcile(claim.context());
+                case VALIDATE -> service.revalidate(claim.context());
+                case CARDS -> service.resumeCards(claim.context());
+            };
             return scoped(actor,team,()->{
                 lockTeam(actor,team);var row=instance(actor.scope(),team,id);var b=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
                 if(!ownsClaim(actor,team,id,taskId,claim.token())||!expectedHash.equals(w.inputSha256())||result.waiting())throw conflict();
@@ -790,7 +850,7 @@ public class BpmnProcessRuntime {
             scoped(actor,team,()->{lockTeam(actor,team);jdbc.update("""
                 UPDATE orchestration.bpmn_work_order SET state='UNKNOWN',claim_token=NULL,lease_until=NULL,updated_at=now(),failure_code=?
                 WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED' AND claim_token=?
-                """,BpmnDispatchPolicy.failureCode(failure),actor.scope(),team,id,taskId,claim.token());return null;});
+                """,validationFailure(claim,failure),actor.scope(),team,id,taskId,claim.token());return null;});
             throw ApiError.unavailable("bpmn-reconciliation-unconfirmed");
         }
     }

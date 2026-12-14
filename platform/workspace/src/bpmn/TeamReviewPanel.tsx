@@ -1,4 +1,4 @@
-import {priorAnswer,decisionModel,decisionFeedback,failureMessage,readableAnswer,nextTurn,type Issue} from "./decision-model";
+import {technicalGroups,priorAnswer,decisionModel,decisionFeedback,failureMessage,readableAnswer,nextTurn,type Issue} from "./decision-model";
 import {consolidate,difference,type Resolution} from "./decision-consolidation";
 import {parseArtifact} from "./artifact-document";
 import "./decisions.css";
@@ -193,8 +193,12 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
  const [routes,setRoutes]=useState<Record<string,string>>({});
  const [reasons,setReasons]=useState<Record<string,string>>({});
  const ref=(i:Issue)=>JSON.stringify([planId,i.sourceTaskId,i.id]);
+ const [split,setSplit]=useState(false);
+ const combined=technicalGroups(technical);
+ const shown=split?technical.map(i=>[i]):combined;
  const required=groups.flatMap(g=>g.items);
  const selected=[...required,...technical].filter(i=>routes[ref(i)]);
+ const visible=[...required,...shown.map(g=>g[0])].filter(i=>routes[ref(i)]);
  const unresolved=required.filter(i=>!routes[ref(i)]).length;
  const batch=selected.map(i=>{
   const key=ref(i),stage=routes[key];
@@ -223,7 +227,7 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
  }
  async function transfer(){
   if(!valid||!planId||!onHandoff||sending||disabled)return;
-  const summary=selected.map(i=>i.target+" → "+(artifactNames[routes[ref(i)]]??"закрыть с обоснованием")).join("\n");
+  const summary=visible.map(i=>i.target+" → "+(artifactNames[routes[ref(i)]]??"закрыть с обоснованием")).join("\n");
   if(!window.confirm("Согласовать текущую редакцию без изменения текста? Ваше задание завершится. Остальные обязательные согласования сохранятся.\n"+summary))return;
   setSending(true);setSendError("");
   try{await onHandoff(message);}
@@ -282,9 +286,20 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
     {answer!==undefined&&!options.includes(answer)&&<label>Ваше решение<textarea rows={3} disabled={disabled} maxLength={6000} value={answer} onChange={e=>choose(key,e.target.value)}/></label>}</>}
    </article>;
   })}
-  {technical.length>0&&<details><summary>Технические замечания команды ({technical.length})</summary>
+  {technical.length>0&&<details><summary>Технические замечания команды ({shown.length})</summary>
    <p>Остались после последней проверки. При возврате владелец получит их вместе с вашими решениями.</p>
-   {technical.map(i=><article key={ref(i)}><strong>{i.target} · {severities[i.severity]}</strong><Readable content={i.observation}/><Readable content={i.recommendation}/>{disposition([i])}</article>)}
+   {combined.length<technical.length&&<label><input type="checkbox" checked={split} disabled={sending||technical.some(i=>routes[ref(i)])}
+     onChange={e=>setSplit(e.target.checked)}/> Принимать решения отдельно по каждому отзыву</label>}
+   {shown.map(items=>{
+    const i=items[0];
+    const title=doc?.nodes.find(n=>n.id===i.target)?.title??(i.target==="DOCUMENT"?"Документ целиком":i.target);
+    return <article key={ref(i)}><strong>{title} · {severities[i.severity]}</strong>
+     <Readable content={i.observation}/><Readable content={i.recommendation}/>
+     {items.length>1&&<details><summary>Общее предложение · все отзывы ({items.length}) · {[...new Set(items.map(x=>roleNames[x.from]??x.from))].join(", ")}</summary>
+      {items.map(x=><div key={ref(x)}><strong>{roleNames[x.from]??x.from}</strong><Readable content={x.observation}/></div>)}
+     </details>}
+     {disposition(items)}</article>;
+   })}
   </details>}
   {resolutions.length>0&&<details><summary>Как владелец обработал замечания ({resolutions.length})</summary>
    {resolutions.map(a=><article key={a.id}><p>{meta?.issues?.find(i=>i.id===a.id)?.observation}</p><strong>{resolutionLabels[a.status]}</strong><p>{a.rationale}</p></article>)}
@@ -292,7 +307,7 @@ export function CollectiveResults({replies=[],work,raw,type,policy,disabled,onRe
   {onReturn&&(groups.length>0||technical.length>0)&&<>
    {selected.length>0?<aside className="handoff-confirm">
     <strong>Итоговое согласование без изменения документа</strong>
-    <p>Передать на следующие этапы — {batch.filter(r=>r.stage).length}. Закрыть — {batch.filter(r=>!r.stage).length}. Передача произойдёт после принятия документа.</p>
+    <p>Передать на следующие этапы — {visible.filter(i=>routes[ref(i)]!=="CLOSE").length}. Закрыть — {visible.filter(i=>routes[ref(i)]==="CLOSE").length}. Передача произойдёт после принятия документа.</p>
     {unresolved>0&&<p>Осталось принять решений — {unresolved}.</p>}
     {message.length>23000&&<p>Сократите обоснования.</p>}
     {Object.values(answers).some(v=>v.trim())&&<p>Текст для доработки не входит в итоговое согласование. <button type="button" onClick={()=>setAnswers({})}>Очистить ответы для доработки</button></p>}

@@ -35,6 +35,8 @@ export const complete=(c:AuthoringConnection,id:string,task:string,inputSha256:s
 export const recover=(c:AuthoringConnection,id:string,task:string)=>api<Detail>(c.token,workPath(c,id,task)+"/recover",{});
 export const cancel=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/cancel",{});
 
+export const recoverService=(c:AuthoringConnection,id:string,w:Work,action:"VALIDATE"|"CARDS")=>
+ api<Detail>(c.token,workPath(c,id,w.taskId)+"/recover-service",{inputSha256:w.inputSha256,attempt:w.attempts,action,confirm:true});
 export const reconcile=(c:AuthoringConnection,id:string,task:string,inputSha256:string,publishDocument=false)=>api<Detail>(c.token,workPath(c,id,task)+"/reconcile",{inputSha256,publishDocument});
 
 export const retryValidation=(c:AuthoringConnection,id:string,task:string,inputSha256:string,receiptId:string)=>

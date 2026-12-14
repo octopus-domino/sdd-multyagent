@@ -114,6 +114,19 @@ class IncrementalReviewTest{
         var linked=doc.replace("\"links\":[]", "\"links\":[\"TASK_DEV\"]");
         assertTrue(IncrementalReview.localChanges(json.readTree(linked),json.readTree(linked.replace("Manual check","New")),"developer").isEmpty());
     }
+    @Test void changingReviewerCountAndWordingDoNotRestartTheSameCorrection(){
+        String fix="Проверить серверный комплект до готовности браузера.";
+        var a=new Issue("a","first","qa","lead","TASK_TEST","MAJOR","Первый риск",fix);
+        var b=new Issue("b","next","architect","lead","TASK_TEST","MAJOR","Другие слова",fix+" ");
+        var c=new Issue("c","next","qa","lead","TASK_TEST","MAJOR","Иное","Новая проверка");
+        var packet=IncrementalReview.forAuthor(List.of(a,b));
+        assertEquals(a,packet.get(0));
+        assertEquals(b.observation(),packet.get(1).observation());
+        assertEquals(b.id(),packet.get(1).id());
+        assertTrue(packet.get(1).recommendation().length()<fix.length());
+        assertTrue(IncrementalReview.stalled(json,json.valueToTree(List.of(a,c)),List.of(b)));
+        assertFalse(IncrementalReview.stalled(json,json.valueToTree(List.of(a)),List.of(b,c)));
+    }
     @Test void repeatedTopicsStopButNewRiskDoesNotDisappear(){
         var prior=json.valueToTree(List.of(item));
         var restated=new Issue("qa-2","next","qa","lead","TASK_TEST","BLOCKER","Changed wording","Do it","FOCUS");

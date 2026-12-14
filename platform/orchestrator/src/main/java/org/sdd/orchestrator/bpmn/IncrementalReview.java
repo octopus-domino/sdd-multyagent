@@ -38,6 +38,28 @@ final class IncrementalReview {
         }
         return false;
     }
+    record Action(String target,String owner,String severity,String recommendation,String detail){}
+    static Action action(Issue i){
+        var text=java.text.Normalizer.normalize(i.recommendation(),java.text.Normalizer.Form.NFC)
+            .replaceAll("(?U)\\s+"," ").strip();
+        return new Action(i.target(),i.to(),i.severity(),text,text.length()<35?i.observation():"");
+    }
+    /** Compact only the model packet. The original findings and every resolution ID stay in the journal. */
+    static List<Issue> forAuthor(List<Issue> findings){
+        Map<Action,String> first=new HashMap<>();
+        List<Issue> packet=new ArrayList<>();
+        for(var f:findings){
+            String id=first.putIfAbsent(action(f),f.id());
+            String reference="То же действие, что в "+id;
+            if(id==null||!Set.of("MAJOR","MINOR").contains(f.severity())||reference.length()>=f.recommendation().length()){
+                packet.add(f);
+            }else{
+                packet.add(new Issue(f.id(),f.sourceTaskId(),f.from(),f.to(),f.target(),f.severity(),
+                    f.observation(),reference,f.topic()));
+            }
+        }
+        return List.copyOf(packet);
+    }
     record Subject(String target,String topic,String severity,String fallback){}
     private static Subject subject(Issue i){
         return new Subject(i.target(),i.topic(),i.severity(),i.topic().isBlank()?i.observation().strip()+"\n"+i.recommendation().strip():"");
@@ -48,7 +70,11 @@ final class IncrementalReview {
         for(JsonNode row:previous)earlier.merge(subject(mapper.convertValue(row,Issue.class)),1,Integer::sum);
         var now=new HashMap<Subject,Integer>();
         for(Issue f:current)now.merge(subject(f),1,Integer::sum);
-        return now.equals(earlier);
+        if(now.equals(earlier))return true;
+        // A resolved item or a different number of authors must not restart the same work.
+        var attempted=new HashSet<Action>();
+        for(JsonNode row:previous)attempted.add(action(mapper.convertValue(row,Issue.class)));
+        return current.stream().allMatch(i->Set.of("MAJOR","MINOR").contains(i.severity())&&attempted.contains(action(i)));
     }
 
     /** Compare persisted producer input with the validated result. A new topology needs a full review. */

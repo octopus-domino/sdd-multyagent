@@ -22,6 +22,7 @@ public final class RunPassport {
     interface Account extends java.util.function.Consumer<Meter> {
         List<Usage> totals();
         default TeamPractice.Revision practice(){return TeamPractice.BASE;}
+        default EffectJournal effects(){return EffectJournal.NONE;}
         default DocumentAssembly.Store assembly(){return null;}
     }
     static boolean rejected(Work w){

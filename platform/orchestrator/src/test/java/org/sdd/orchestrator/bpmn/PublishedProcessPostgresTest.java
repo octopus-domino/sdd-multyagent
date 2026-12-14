@@ -16,6 +16,36 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Use an isolated authoring database with migration 005 and the restricted app role. */
 @EnabledIfEnvironmentVariable(named="SDD_BPMN_TEST_JDBC",matches="jdbc:postgresql:.*")
 class PublishedProcessPostgresTest {
+    @Test void onlyCurrentClaimCanAppendExternalEvidence()throws Exception{
+        var ds=new DriverManagerDataSource(System.getenv("SDD_BPMN_TEST_JDBC"),System.getenv("SDD_BPMN_TEST_USER"),System.getenv("SDD_BPMN_TEST_PASSWORD"));
+        var tx=new DataSourceTransactionManager(ds);
+        var db=new JdbcTemplate(ds);
+        var store=new ProcessDraftStore(db,tx,new TemplateCatalog(new ObjectMapper()));
+        var actor=new Access.Identity("operator","demo",Set.of("read","process:edit"));
+        String team=UUID.randomUUID().toString();
+        new TransactionTemplate(tx).executeWithoutResult(status->{
+            status.setRollbackOnly();
+            var root=store.clonePackage(actor,team,UUID.randomUUID(),"SDD_Pilot_Decisions_Overview",5);
+            UUID pub=UUID.randomUUID(),id=UUID.randomUUID(),token=UUID.randomUUID();
+            db.update("""
+                INSERT INTO orchestration.bpmn_publication(scope,team_id,id,draft_id,draft_version,source_sha256,definition_id,compiled_sha256,contract,profile,author)
+                VALUES ('demo',?,?,?,0,?,'def','hash','{}','test','operator')
+                """,team,pub,root.id(),root.sha256());
+            db.update("""
+                INSERT INTO orchestration.bpmn_instance(scope,team_id,id,publication_id,engine_id,story_id,creator,state)
+                VALUES ('demo',?,?,?,?,'story','operator','ACTIVE')
+                """,team,id,pub,id.toString());
+            db.update("""
+                INSERT INTO orchestration.bpmn_work_order(scope,team_id,instance_id,task_id,activity_id,operation,executor_kind,assignee,state,input_data,input_sha256,claim_token,lease_until)
+                VALUES ('demo',?,?,'t','a','artifact.validate','SERVICE','worker','CLAIMED','{}','hash',?,now()+interval '1 minute')
+                """,team,id,token);
+            String event="[{\"phase\":\"READ\"}]";
+            BpmnProcessRuntime.appendEffects(db,actor,team,id,"t",token,event);
+            assertThrows(ApiError.class,()->BpmnProcessRuntime.appendEffects(db,actor,team,id,"t",UUID.randomUUID(),event));
+            BpmnProcessRuntime.appendEffects(db,actor,team,id,"t",token,event);
+            assertEquals(2,db.queryForObject("SELECT jsonb_array_length(result_data#>'{_sdd,effects}') FROM orchestration.bpmn_work_order WHERE instance_id=?",Integer.class,id));
+        });
+    }
     @Test void archivedPublicationRemainsReadableAndOnlyAnEditorCanForkItsExactPackage()throws Exception{
         var ds=new DriverManagerDataSource(System.getenv("SDD_BPMN_TEST_JDBC"),System.getenv("SDD_BPMN_TEST_USER"),System.getenv("SDD_BPMN_TEST_PASSWORD"));
         var tx=new DataSourceTransactionManager(ds);

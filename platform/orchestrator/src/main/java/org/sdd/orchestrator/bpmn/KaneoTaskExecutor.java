@@ -90,38 +90,94 @@ public final class KaneoTaskExecutor {
         if(matches.size()!=1||confirmed==null)throw unconfirmed();
         return new TaskRef(matches.iterator().next(),role,type,revision(confirmed));
     }
-    private TaskRef createOne(UUID run,UUID operation,String story,String title,String description,String role,String type){
+    /** Lost create response: search for positive evidence only. Absence never permits a duplicate POST. */
+    private String findCreated(String marker,String title){
+        Set<String> matches=new HashSet<>();
+        int pages=1;
+        for(int page=1;page<=pages;page++){
+            var response=client.kaneoBoard(config.projectId(),page,token);
+            var project=response.path("data");var pagination=response.path("pagination");
+            int total=pagination.path("totalPages").asInt(-1);
+            if(!config.projectId().equals(project.path("id").asText())||!config.teamId().equals(project.path("workspaceId").asText())
+                ||pagination.path("page").asInt(-1)!=page||total<page||total>100||(page>1&&total!=pages)
+                ||!project.path("columns").isArray())throw unconfirmed();
+            pages=total;
+            var buckets=new ArrayList<JsonNode>();buckets.add(project.path("plannedTasks"));
+            for(var column:project.path("columns"))buckets.add(column.path("tasks"));
+            for(var rows:buckets){
+                if(!rows.isArray())throw unconfirmed();
+                for(var row:rows)if(title.equals(row.path("title").asText())){
+                    String id=Input.id(row,"id");
+                    if(task(id).path("description").asText().startsWith(marker))matches.add(id);
+                }
+            }
+        }
+        if(matches.size()!=1)throw unconfirmed();
+        return matches.iterator().next();
+    }
+    private boolean linked(String story,String id){
+        var rows=client.kaneoRelated("task-relation",id,token);
+        if(!rows.isArray()||rows.size()>1000)throw unconfirmed();
+        int count=0;
+        for(var link:rows)if(id.equals(link.path("targetTaskId").asText())&&"subtask".equals(link.path("relationType").asText())){
+            if(!story.equals(link.path("sourceTaskId").asText())||++count>1)throw unconfirmed();
+        }
+        return count==1;
+    }
+    private TaskRef createOne(UUID run,UUID operation,String story,String title,String description,String role,String type,
+                              EffectJournal log,boolean resume){
         String user=assignee(role);
         if(title.isBlank()||title.length()>300||description.length()>8000||!BpmnProductOperations.artifactType(type))throw ApiError.invalid("bpmn-kaneo-task-contract");
         Input.rejectKeyMaterial(title);Input.rejectKeyMaterial(description);
         String exact=tag(run,operation,type)+"\nSDD-ROLE:"+role+"\nИстория Kaneo: "+story+"\n\n"+description;
-        var body=mapper.createObjectNode().put("title",title).put("description",exact).put("priority","no-priority").put("status",config.openStatus()).put("userId",user);
-        JsonNode created=client.kaneoWrite("create",config.projectId(),body,token);
-        String id=Input.identifier(created.path("id").asText());
+        String id=log.last(operation,"CREATED");
+        boolean attempted=log.seen(operation,"CREATE_SENT");
+        if(attempted){
+            if(!resume)throw unconfirmed();
+            if(id.isEmpty()){
+                id=findCreated(tag(run,operation,type)+"\n",title);
+                log.append(operation,"CREATED",id);
+            }
+        }else{
+            var body=mapper.createObjectNode().put("title",title).put("description",exact).put("priority","no-priority").put("status",config.openStatus()).put("userId",user);
+            log.append(operation,"CREATE_SENT",type);
+            id=Input.identifier(client.kaneoWrite("create",config.projectId(),body,token).path("id").asText());
+            log.append(operation,"CREATED",id);
+        }
         JsonNode confirmed=owned(run,id);
-        if(!exact.equals(confirmed.path("description").asText())||!title.equals(confirmed.path("title").asText())||
+        if(id.equals(story)||!exact.equals(confirmed.path("description").asText())||!title.equals(confirmed.path("title").asText())||
                 !user.equals(confirmed.path("userId").asText())||!config.openStatus().equals(confirmed.path("status").asText()))
             throw ApiError.unavailable("bpmn-kaneo-create-readback");
-        client.kaneoWrite("relation",story,mapper.createObjectNode().put("sourceTaskId",story).put("targetTaskId",id).put("relationType","subtask"),token);
-        JsonNode links=client.kaneoRelated("task-relation",id,token);
-        boolean linked=false;for(var link:links)if(story.equals(link.path("sourceTaskId").asText())&&id.equals(link.path("targetTaskId").asText())&&"subtask".equals(link.path("relationType").asText()))linked=true;
-        if(!linked)throw ApiError.unavailable("bpmn-kaneo-relation-readback");
+        if(!attempted||!linked(story,id)){
+            if(log.seen(operation,"LINK_SENT")||log.seen(operation,"LINKED"))throw ApiError.unavailable("bpmn-kaneo-link-unknown");
+            log.append(operation,"LINK_SENT",id);
+            client.kaneoWrite("relation",story,mapper.createObjectNode().put("sourceTaskId",story).put("targetTaskId",id).put("relationType","subtask"),token);
+            if(!linked(story,id))throw ApiError.unavailable("bpmn-kaneo-relation-readback");
+        }
+        if(!log.seen(operation,"LINKED"))log.append(operation,"LINKED",id);
         return new TaskRef(id,role,type,revision(confirmed));
     }
+    TaskRef create(UUID run,UUID operation,String team,String story,String title,String description,String role,String type,EffectJournal log,boolean resume){
+        if(resume&&!log.seen(operation,"START"))throw unconfirmed();
+        if(!resume)log.append(operation,"START",type);
+        verifyProject(team,story);return createOne(run,operation,story,title,description,role,type,log,resume);
+    }
     public TaskRef create(UUID run,UUID operation,String team,String story,String title,String description,String role,String type){
-        verifyProject(team,story);return createOne(run,operation,story,title,description,role,type);
+        return create(run,operation,team,story,title,description,role,type,EffectJournal.NONE,false);
     }
     public TaskRef reconcileCreate(UUID run,UUID operation,String team,String story,String title,String description,String role,String type){
         verifyProject(team,story);return readCreated(run,operation,story,title,description,role,type);
     }
     /** A single approved decomposition may contain several tasks per role. One deliverable type per task in this pilot. */
     public Map<String,TaskRef> createMany(UUID run,UUID operation,String team,String story,JsonNode plan){
-        return createMany(run,operation,team,story,plan,false);
+        return createMany(run,operation,team,story,plan,false,EffectJournal.NONE,false);
     }
     public Map<String,TaskRef> reconcileMany(UUID run,UUID operation,String team,String story,JsonNode plan){
-        return createMany(run,operation,team,story,plan,true);
+        return createMany(run,operation,team,story,plan,true,EffectJournal.NONE,false);
     }
-    private Map<String,TaskRef> createMany(UUID run,UUID operation,String team,String story,JsonNode plan,boolean reconcile){
+    Map<String,TaskRef> createMany(UUID run,UUID operation,String team,String story,JsonNode plan,boolean reconcile,EffectJournal log,boolean resume){
+        if(resume&&!log.seen(operation,"START"))throw unconfirmed();
+        if(!reconcile&&!resume)log.append(operation,"START","implementation-plan");
         verifyProject(team,story);
         var items=PlanTasks.read(plan);
         for(var item:items){
@@ -134,7 +190,7 @@ public final class KaneoTaskExecutor {
         for(var item:items){
             UUID sub=PlanTasks.operation(operation,counts.get(item.type())==1?item.type():item.id());
             tasks.put(item.id(),reconcile?readCreated(run,sub,story,item.title(),item.statement(),item.role(),item.type())
-                :createOne(run,sub,story,item.title(),item.statement(),item.role(),item.type()));
+                :createOne(run,sub,story,item.title(),item.statement(),item.role(),item.type(),log,resume));
         }
         return Collections.unmodifiableMap(tasks);
     }

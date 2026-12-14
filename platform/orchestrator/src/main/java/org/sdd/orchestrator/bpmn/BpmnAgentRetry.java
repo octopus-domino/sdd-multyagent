@@ -47,7 +47,7 @@ public final class BpmnAgentRetry {
         var history=previous(w.result());
         history.add(Map.of("previousAttempt",w.attempts(),"failureCode",w.failureCode(),"actor",actor,"time",Instant.now().toString(),
             "inputSha256",w.inputSha256(),"decision",REBUILD,"diagnostic",diagnostic(w.result())));
-        return Map.of("_sdd",Map.of("agentRetryHistory",List.copyOf(history)));
+        return Map.of("_sdd",EffectJournal.preserve(w.result(),Map.of("agentRetryHistory",List.copyOf(history))));
     }
     private static int limit(Work w,Policy policy){
         return rebuilt(w.result())?policy.attempts()*2:policy.attempts();
@@ -127,7 +127,7 @@ public final class BpmnAgentRetry {
         if(automatic)history.add(Map.of("previousAttempt",attempt,"failureCode",failure,"responseSha256",shape.getOrDefault("responseSha256",""),
             "actor",RuntimeAdmission.WORKER,"time",Instant.now().toString(),"inputSha256",inputHash,
             "decision",failure.startsWith("bpmn-collective-")?"CORRECT_COLLECTIVE_RESPONSE":"CORRECT_REJECTED_PATCH","diagnostic",shape));
-        return Map.of("_sdd",Map.of("agentRetryHistory",List.copyOf(history),"rejection",shape));
+        return Map.of("_sdd",EffectJournal.preserve(prior,Map.of("agentRetryHistory",List.copyOf(history),"rejection",shape)));
     }
     public static Map<String,Object> record(Work work,String actor,String reason){
         return record(work,actor,reason,Policy.read(Map.of()));
@@ -140,7 +140,7 @@ public final class BpmnAgentRetry {
         history.add(Map.of("previousAttempt",work.attempts(),"failureCode",Objects.toString(work.failureCode(),"unknown"),
             "diagnostic",diagnostic(work.result()),"actor",actor,"reason",reason,"time",Instant.now().toString(),"inputSha256",work.inputSha256(),"decision",!BpmnAgentPatch.correction(work.failureCode()).isEmpty()?"CORRECT_REJECTED_PATCH":
             !BpmnCollectiveReview.correction(work.failureCode()).isEmpty()?"RETRY_COLLECTIVE_RESPONSE":"DISCARD_UNKNOWN_RESULT_AND_RETRY_INFERENCE"));
-        return Map.of("_sdd",Map.of("agentRetryHistory",List.copyOf(history),"rejection",diagnostic(work.result())));
+        return Map.of("_sdd",EffectJournal.preserve(work.result(),Map.of("agentRetryHistory",List.copyOf(history),"rejection",diagnostic(work.result()))));
     }
     public static Map<String,Object> preserve(Map<String,Object> prior,Map<String,Object> evidence){
         List<Object> history=previous(prior);

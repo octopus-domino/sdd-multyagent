@@ -26,6 +26,37 @@ public final class BpmnArtifactVerifier {
         return verify(operationId,runId,snapshot,storyId,service,type,dependencies,candidate,true);
     }
     private Evidence verify(UUID operationId,UUID runId,String snapshot,String storyId,String service,String type,List<String> dependencies,String candidate,boolean readOnly){
+        return verify(operationId,runId,snapshot,storyId,service,type,dependencies,candidate,readOnly,EffectJournal.NONE);
+    }
+    private static String fault(ApiError e){
+        return e.code().matches("(tool|runtime)-[a-z0-9-]{1,60}")?e.code():"transport";
+    }
+    JsonNode lookup(UUID id,UUID run,String snapshot,EffectJournal log){
+        var query=mapper.createObjectNode().put("receiptId",id.toString()).put("runId",run.toString()).put("snapshotSha256",snapshot);
+        for(int i=0;i<3;i++){
+            JsonNode row;
+            try{row=client.post(settings.toolEndpoint(),"/v1/tools/evidence",query,settings.toolEvidenceToken(),30).body();}
+            catch(ApiError e){
+                String code=fault(e);
+                log.append(id,"READ_FAILED",code);
+                if("tool-http-404".equals(code))throw ApiError.unavailable("bpmn-validation-missing");
+                if(i==2||code.matches("tool-http-4[0-9][0-9]")||Thread.currentThread().isInterrupted())
+                    throw ApiError.unavailable("bpmn-validation-read-"+code);
+                continue;
+            }
+            if(!id.toString().equals(row.path("receiptId").asText())||!run.toString().equals(row.path("runId").asText())
+                ||!snapshot.equals(row.path("snapshotSha256").asText())||!"artifact-verify".equals(row.path("profile").asText()))
+                throw ApiError.unavailable("bpmn-receipt-invalid");
+            String status=row.path("status").asText();
+            if("RUNNING".equals(status))throw ApiError.unavailable("bpmn-validation-running");
+            if(!Set.of("PASS","FAIL","ERROR").contains(status))throw ApiError.unavailable("bpmn-receipt-invalid");
+            log.append(id,"READ",status);
+            return row;
+        }
+        throw ApiError.unavailable("bpmn-validation-read-transport");
+    }
+
+    Evidence verify(UUID operationId,UUID runId,String snapshot,String storyId,String service,String type,List<String> dependencies,String candidate,boolean readOnly,EffectJournal log){
         if(!snapshot.matches("[a-f0-9]{64}")||!BpmnProductOperations.artifactType(type))throw ApiError.invalid("bpmn-artifact-contract");
         try{
             ObjectNode bundle=mapper.createObjectNode().put("schemaVersion","3.0").put("storyId",storyId).put("service",service).put("expectedStep",type).put("architectureReviewRequired",true);
@@ -39,11 +70,28 @@ public final class BpmnArtifactVerifier {
             ObjectNode request=mapper.createObjectNode().put("requestId",operationId.toString()).put("runId",runId.toString()).put("snapshotSha256",snapshot).put("profile","artifact-verify");
             request.putObject("files").put("bundle.json",raw);
             if(Input.utf8Bytes(request.toString())>Input.MAX_BYTES)throw ApiError.invalid("bpmn-artifact-size");
-            JsonNode response=readOnly?null:client.post(settings.toolEndpoint(),"/v1/tools/validate",request,settings.artifactValidateToken(),235).body();
-            var evidence=client.post(settings.toolEndpoint(),"/v1/tools/evidence",mapper.createObjectNode().put("receiptId",operationId.toString()).put("runId",runId.toString()).put("snapshotSha256",snapshot),settings.toolEvidenceToken(),30).body();
-            if(!readOnly&&!response.equals(evidence))throw ApiError.unavailable("bpmn-receipt-readback");
+            JsonNode response=null;
+            String submitFailure="";
+            if(!readOnly){
+                log.append(operationId,"SUBMIT",bundleHash);
+                try{response=client.post(settings.toolEndpoint(),"/v1/tools/validate",request,settings.artifactValidateToken(),235).body();}
+                catch(ApiError e){
+                    submitFailure=fault(e);
+                    log.append(operationId,"SUBMIT_FAILED",submitFailure);
+                    if(Thread.currentThread().isInterrupted())throw e;
+                }
+            }
+            JsonNode evidence;
+            try{evidence=lookup(operationId,runId,snapshot,log);}
+            catch(ApiError err){
+                if("bpmn-validation-missing".equals(err.code())&&!submitFailure.isEmpty())
+                    throw ApiError.unavailable("bpmn-validation-submit-"+submitFailure);
+                throw err;
+            }
+            if(response!=null&&!"RUNNING".equals(response.path("status").asText())&&!response.equals(evidence))throw ApiError.unavailable("bpmn-receipt-readback");
             JsonNode result=evidence.path("result"),report=result.path("validationReport");
             String status=evidence.path("status").asText();
+            if("ERROR".equals(status)&&!report.isObject())throw ApiError.unavailable("bpmn-validation-executor-error");
             if(!operationId.toString().equals(evidence.path("receiptId").asText())||!runId.toString().equals(evidence.path("runId").asText())
                 ||!snapshot.equals(evidence.path("snapshotSha256").asText())||!"artifact-verify".equals(evidence.path("profile").asText())
                 ||!Set.of("PASS","FAIL","ERROR").contains(status)||!status.equals(result.path("status").asText())||!status.equals(report.path("status").asText())
@@ -56,6 +104,7 @@ public final class BpmnArtifactVerifier {
             for(var item:report.path("checks"))checks.add(new Workflow.ValidationCheck(item.path("ruleId").asText(),item.path("validator").asText(),item.path("status").asText(),item.path("location").asText(),item.path("message").asText()));
             if("PASS".equals(status)&&(checks.stream().anyMatch(x->Set.of("FAIL","ERROR","NOT_RUN").contains(x.status()))||!ArtifactValidation.requiredChecks(type,checks)))
                 throw ApiError.unavailable("bpmn-receipt-incomplete");
+            log.append(operationId,"VERIFIED",status);
             return new Evidence(operationId.toString(),runId.toString(),snapshot,Workflow.hash(candidate),bundleHash,settings.validationPolicySha256(),status,List.copyOf(checks));
         }catch(java.io.IOException invalid){throw ApiError.invalid("bpmn-artifact-json");}
     }

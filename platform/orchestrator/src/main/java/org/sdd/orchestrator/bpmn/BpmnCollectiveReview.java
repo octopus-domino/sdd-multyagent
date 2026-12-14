@@ -231,8 +231,10 @@ public final class BpmnCollectiveReview {
         var findings=issues(mapper,evidence,reviews,type,material,p);
         int limit=depth(type,p,findings);
         // The owner has already incorporated the answers. Escalate unresolved decisions immediately.
-        // Allow one technical correction for a major defect, always followed by the full review.
-        if(decisionReturn)limit=findings.stream().anyMatch(f->"MAJOR".equals(f.severity()))?1:0;
+        if(decisionReturn)limit=0;
+        if(findings.size()>1&&findings.stream().allMatch(f->Set.of("MAJOR","MINOR").contains(f.severity()))
+                &&findings.stream().map(IncrementalReview::action).distinct().count()==1)
+            limit=Math.min(limit,1);
         boolean stalled=count>0&&IncrementalReview.recurring(mapper,evidence,history,current,type,material,findings);
         if(stalled)limit=0;
         boolean can=modelCycle&&findings.size()<=16&&count<limit;
@@ -245,7 +247,7 @@ public final class BpmnCollectiveReview {
                 .reduce((first,last)->last).orElse(null);
             if(prior!=null&&"INTEGRATE".equals(prior.result().get("reviewAction"))&&material.equals(prior.inputs().get("artifact"))){
                 var m=evidence.meta(prior);
-                can=!m.has("progressChecked")&&producer.taskId().equals(m.path("producerTaskId").asText())
+                can=!m.has("actionRepeatChecked")&&producer.taskId().equals(m.path("producerTaskId").asText())
                     &&p.canonical().equals(m.path("collectivePolicy").asText())
                     &&mapper.valueToTree(reviews.stream().map(Work::taskId).toList()).equals(m.path("reviewTaskIds"));
             }

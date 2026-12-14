@@ -1,3 +1,5 @@
+import {effectsOf} from "./service-recovery";
+import {ServiceRecovery} from "./ServiceRecovery";
 import {DecisionHistory} from "./DecisionHistory";
 import {ValidationFailures} from "./ValidationFailures";
 import {reviewTargets} from "./project-graph";
@@ -220,6 +222,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const oldRaw=typeof lastPatch?.inputs.previousRevision==="string"?lastPatch.inputs.previousRevision:typeof lastPatch?.inputs.artifact==="string"?lastPatch.inputs.artifact:undefined;
     const planRow=active.work.slice(0,index<0?active.work.length:index+1).filter(row=>row.operation==="approval.plan"&&row.state==="COMPLETE"&&active.route?.steps.find(s=>s.id===row.activityId)?.artifactType===step?.artifactType).at(-1);
     const planMeta=planRow?.result._sdd as Record<string,unknown>|undefined;
+    const slotIssue=effectsOf(w).filter(e=>e.phase==="ASSEMBLY").at(-1)?.reference;
     const status=active.agentStatus?.[w.taskId];
     const limit=status?.maxAttempts??3;
     const exhausted=status?.status==="RETRY_EXHAUSTED";
@@ -240,6 +243,9 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
       <strong>{w.failureCode==="missing-token-usage"?"Нет полных показаний шлюза":w.failureCode==="stage-token-limit"?"Достигнут лимит токенов этапа":"Достигнут лимит токенов запуска"}</strong>
       <p>Автоматический вызов приостановлен. Оператор может увеличить или отключить лимит. При неполных показаниях снимите соответствующий лимит.</p>
       <button onClick={()=>{go("passport");requestAnimationFrame(()=>document.getElementById("run-memory")?.scrollIntoView({block:"start"}));}}>Открыть настройки в паспорте</button></div>}
+     {w.state==="UNKNOWN"&&w.failureCode?.startsWith("bpmn-assembly-")&&<div className="notice error">
+      {!status?.total&&"Структура ещё не сохранена. "}{slotIssue&&<>Ошибка сборки · {slotIssue}</>}
+     </div>}
      {!!status?.total&&<div className="notice" role="status"><strong>Сборка документа · сохранено {status.filled} из {status.total}</strong>
       <p>При тех же исходных данных работа продолжится с недостающих частей. На проверку поступит только целый документ.</p></div>}
      {status&&labels[status.status]&&<p>{labels[status.status]}</p>}
@@ -275,7 +281,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   </>}
   {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id!==w.assignee&&<p className="muted">Войдите под назначенным исполнителем. Оператор не может подменить его решение.</p>}
   {w.state==="CLAIMED"&&edit&&<details><summary>Задание выполняется слишком долго?</summary><button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button></details>}
-  {w.failureCode&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
+  {w.failureCode&&!(w.state==="UNKNOWN"&&w.operation==="artifact.validate")&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
   {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"?<>
    {status?.canRebuild?<div className="notice">
     Попытки исчерпаны. Принятые документы, задачи Kaneo и история сохранятся. Можно один раз продолжить это задание с обновлёнными правилами сборки.
@@ -294,7 +300,11 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      window.prompt("Подтвердите завершение прошлого вызова и укажите причину повтора. "+attempt);
     if(reason?.trim())void action(()=>R.retryAgent(connection,active.instance.id,w.taskId,w.inputSha256,reason.trim()));
    }}>{legacyContract||rejected?"Повторить с подсказкой":"Повторить только вызов цифрового двойника"}</button>}
-  </>:<><p className="notice error">Продолжение заблокировано. Автоматического повтора записи нет; требуется сверка внешнего результата.</p>{edit&&active.instance.state==="ACTIVE"&&active.publication.profile.startsWith("PRODUCT_")&&<button disabled={busy} onClick={()=>void action(()=>R.reconcile(connection,active.instance.id,w.taskId,w.inputSha256,["kaneo.task.publish","kaneo.task.completePr"].includes(w.operation)))}>{["kaneo.task.publish","kaneo.task.completePr"].includes(w.operation)?"Сверить Kaneo и завершить публикацию в GitHub":"Сверить фактический результат (без записи)"}</button>}</>}</>}
+  </>:<ServiceRecovery w={w} editable={edit&&active.instance.state==="ACTIVE"&&active.publication.profile.startsWith("PRODUCT_")} busy={busy} run={mode=>void action(async()=>{
+     try{return mode==="READ"?await R.reconcile(connection,active.instance.id,w.taskId,w.inputSha256,["kaneo.task.publish","kaneo.task.completePr"].includes(w.operation)):
+         await R.recoverService(connection,active.instance.id,w,mode);}
+     catch(error){setActive(await R.detail(connection,active.instance.id));throw error;}
+   })}/>}</>}
   </article></GraphRevision.Provider>;})}
  <footer hidden={section!=="work"} className="run-footer">
   {latest&&<button onClick={()=>focusWork(latest.taskId)}>✓ Последний шаг · {workLabel(active.route?.steps.find(s=>s.id===latest.activityId),latest)} →</button>}

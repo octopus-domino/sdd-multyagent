@@ -77,14 +77,28 @@ class PlanTasksTest {
         return new KaneoTaskExecutor(client,json,new KaneoTaskExecutor.Config("team","project","todo","progress","done",
             Map.of("developer","dev")),"t".repeat(32));
     }
-    @Test void twoItemsOneGateWithReadbackAndIndependentIdentities()throws Exception{
+    @Test void twoItemsOneGateWithReadbackAndIndependentIdentities()throws Exception{batchScenario("");}
+    @Test void resumeAfterCreationBeforeLinkAndAfterFirstLink()throws Exception{
+        batchScenario("CREATED");
+        batchScenario("LINKED");
+        batchScenario("LOST_CREATE");
+        batchScenario("LOST_LINK");
+        batchScenario("CREATE_SENT");
+        batchScenario("LINK_SENT");
+    }
+    private void batchScenario(String stop)throws Exception{
         var client=mock(LocalJsonClient.class);
         var tracker=tracker(client);
         var project=json.createObjectNode().put("id","project").put("workspaceId","team").putNull("archivedAt");
         var columns=project.putArray("columns");
         for(String slug:List.of("todo","progress","done"))columns.addObject().put("slug",slug).put("isFinal","done".equals(slug));
         when(client.kaneoRead(eq("project"),eq("project"),anyString())).thenReturn(project);
-        when(client.kaneoBoard(eq("project"),eq(1),anyString())).thenReturn(json.createObjectNode().set("data",project));
+        var board=json.createObjectNode();
+        board.set("data",project);
+        board.putObject("pagination").put("page",1).put("totalPages",1);
+        for(var column:columns)((ObjectNode)column).putArray("tasks");
+        var planned=project.putArray("plannedTasks");
+        when(client.kaneoBoard(eq("project"),eq(1),anyString())).thenReturn(board);
         var tasks=new LinkedHashMap<String,ObjectNode>();
         tasks.put("story",json.createObjectNode().put("id","story").put("projectId","project").put("workspaceId","team"));
         when(client.kaneoRead(eq("task"),anyString(),anyString())).thenAnswer(call->tasks.get((String)call.getArgument(1)));
@@ -98,8 +112,13 @@ class PlanTasksTest {
                 case "create" -> {
                     String key="card-"+tasks.size();
                     tasks.put(key,body.put("id",key).put("projectId","project").put("workspaceId","team"));
+                    planned.add(body);
+                    if(stop.equals("LOST_CREATE")&&planned.size()==1)throw new IllegalStateException("lost create response");
                 }
-                case "relation" -> links.add(body);
+                case "relation" -> {
+                    links.add(body);
+                    if(stop.equals("LOST_LINK")&&links.size()==1)throw new IllegalStateException("lost link response");
+                }
                 case "comment" -> comments.add(body.put("taskId",id).put("id","c"+comments.size()));
                 case "assignee" -> tasks.get(id).set("userId",body.path("userId"));
                 case "status" -> tasks.get(id).set("status",body.path("status"));
@@ -111,7 +130,24 @@ class PlanTasksTest {
         assertThrows(ApiError.class,()->tracker.createMany(run,batch,"team","story",bad));
         assertEquals(1,tasks.size());
         var doc=plan(2);
-        var refs=tracker.createMany(run,batch,"team","story",doc);
+        var journal=new EffectJournal(){
+            final List<Event> rows=new ArrayList<>();
+            boolean crashed;
+            public List<Event> events(){return rows;}
+            public void append(UUID id,String phase,String reference){
+                rows.add(EffectJournal.event(id,phase,reference,"worker"));
+                if(stop.equals(phase)&&!crashed){crashed=true;throw new IllegalStateException("lost worker");}
+            }
+        };
+        if(!stop.isEmpty())assertThrows(IllegalStateException.class,()->
+            tracker.createMany(run,batch,"team","story",doc,false,journal,false));
+        if(stop.endsWith("_SENT")){
+            assertThrows(ApiError.class,()->tracker.createMany(run,batch,"team","story",doc,false,journal,true));
+            assertEquals(stop.equals("LINK_SENT")?2:1,tasks.size());
+            assertEquals(0,links.size());
+            return;
+        }
+        var refs=tracker.createMany(run,batch,"team","story",doc,false,journal,!stop.isEmpty());
         assertEquals(Set.of("WORK_1","WORK_2"),refs.keySet());
         assertEquals(2,links.size());
         assertEquals(refs,tracker.reconcileMany(run,batch,"team","story",doc));
