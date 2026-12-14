@@ -1,13 +1,13 @@
 import {createContext,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {SafeMarkdown} from "../Artifacts";
-import {artifactNames} from "./RuntimeRoute";
+import {artifactNames,roles,opLabel} from "./RuntimeRoute";
 import {artifactStates} from "./StoryContextPanel";
-import {affected,glossary,projectGraph,type Graph,type Vertex} from "./project-graph";
+import {taskNames,uuidPattern,namedText,affected,glossary,projectGraph,type Graph,type Vertex} from "./project-graph";
 import type {Detail} from "./runtime-api";
 import {ProjectMap} from "./ProjectMap";
 import "./project-map.css";
 
-type Reader={terms:ReturnType<typeof glossary>;graph:Graph;canComment:(v:Vertex)=>boolean;comment:(v:Vertex)=>void;request?:{key:string};open:(v:Vertex)=>void;locate:(v:Vertex)=>void};
+type Reader={names:ReturnType<typeof taskNames>;terms:ReturnType<typeof glossary>;graph:Graph;canComment:(v:Vertex)=>boolean;comment:(v:Vertex)=>void;request?:{key:string};open:(v:Vertex)=>void;locate:(v:Vertex)=>void};
 const Context=createContext<Reader|null>(null);
 export function useGraphRemark(raw:string,begin:(id:string)=>void){
  const reader=useContext(Context);
@@ -27,6 +27,7 @@ export const status=(v:Vertex)=>artifactStates[v.view.status]??v.view.status;
 
 export function GraphProvider({detail,show,go,actor,review,children}:{detail:Detail;actor?:string;review?:()=>void;show:boolean;go:()=>void;children:ReactNode}){
  const graph=useMemo(()=>projectGraph(detail),[detail]);
+ const names=useMemo(()=>taskNames(detail,graph,artifactNames,roles,opLabel),[detail,graph]);
  const terms=useMemo(()=>glossary(graph),[graph]);
  const [stack,setStack]=useState<string[]>([]),[focus,setFocus]=useState<string>();
  const [request,requestRemark]=useState<{key:string}>();
@@ -42,7 +43,7 @@ export function GraphProvider({detail,show,go,actor,review,children}:{detail:Det
  },[item]);
  const open=(v:Vertex)=>setStack(old=>old.at(-1)===v.key?old:[...old,v.key]);
  const locate=(v:Vertex)=>{setStack([]);setFocus(v.key);go()};
- return <Context.Provider value={{terms,graph,open,locate,canComment,comment,request}}>
+ return <Context.Provider value={{names,terms,graph,open,locate,canComment,comment,request}}>
   {show&&<ProjectMap graph={graph} detail={detail} focus={focus} setFocus={setFocus}/>}
   {children}
   <dialog className="kg-dialog" ref={dialog} onCancel={()=>setStack([])}>
@@ -79,9 +80,10 @@ export function ObjectCard({item}:{item:Vertex}){
 
 export function Reference({item}:{item:Vertex}){
  const reader=useContext(Context);
+ const preview=reader?namedText(item.node.statement,reader.names):item.node.statement;
  return <span className="kg-anchor"><button type="button" className="kg-ref" onClick={()=>reader?.open(item)}>{item.node.title}</button>
   <span className="kg-tip" role="tooltip"><strong>{stage(item)} · v{item.view.revision.version} · {status(item)}</strong>
-   <span>{item.node.statement.slice(0,210)}{item.node.statement.length>210?"…":""}</span><small>{item.node.id}</small></span></span>;
+   <span>{preview.slice(0,210)}{preview.length>210?"…":""}</span><small>{item.node.id}</small></span></span>;
 }
 export function Names({ids}:{ids:string[]}){
  const reader=useContext(Context),rev=useContext(Revision);
@@ -94,7 +96,7 @@ export function Names({ids}:{ids:string[]}){
 }
 export function Readable({content}:{content:string}){
  const reader=useContext(Context),rev=useContext(Revision);
- const render=(text:string)=>text.split(/(?<![\p{L}\p{N}_])([A-ZА-ЯЁ][A-ZА-ЯЁ_0-9]{1,63})(?![\p{L}\p{N}_])/gu).map((token,i)=>{
+ const renderTerms=(text:string)=>text.split(/(?<![\p{L}\p{N}_])([A-ZА-ЯЁ][A-ZА-ЯЁ_0-9]{1,63})(?![\p{L}\p{N}_])/gu).map((token,i)=>{
   if(i%2===0)return token;
   const item=reader?.graph.resolve(token,rev);
   if(item)return <Reference item={item} key={i}/>;
@@ -102,6 +104,14 @@ export function Readable({content}:{content:string}){
   if(term?.definitions.size===1&&(!rev||reader&&reader.graph.latest.get(reader.graph.snapshots.get(rev)?.view.revision.type??"")?.view.revision.id===rev))
    return <abbr key={i} title={[...term.definitions][0]}>{token}</abbr>;
   return token;
+ });
+ const render=(text:string)=>text.split(uuidPattern).map((part,i)=>{
+  if(i%2===0)return <span key={i}>{renderTerms(part)}</span>;
+  const ref=reader?.names.get(part.toLowerCase());
+  if(!ref)return part;
+  return <span key={i} className="kg-anchor"><span className="kg-task-name" tabIndex={0} title={part}>{ref.label}</span>
+   <span className="kg-tip" role="tooltip"><strong>{ref.label}</strong>
+    {ref.description&&<span>{namedText(ref.description,reader!.names).slice(0,280)}</span>}<small>{part}</small></span></span>;
  });
  return <SafeMarkdown content={content} renderText={reader?render:undefined}/>;
 }

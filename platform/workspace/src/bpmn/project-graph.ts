@@ -114,3 +114,33 @@ export function glossary(graph:Graph){
  for(const [key,value] of result)if(!value.definitions.size&&Object.hasOwn(terms,key))value.definitions.add(terms[key]);
  return result;
 }
+
+// Resolve only IDs present in this run. Saved JSON, hashes and edit buffers stay untouched.
+export const uuidPattern=/((?<![\p{L}\p{N}_])[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}(?![\p{L}\p{N}_]))/gu;
+export type TaskName={label:string;description:string};
+export function taskNames(detail:Detail,graph:Graph,stages:Record<string,string>,roles:Record<string,string>,operation:(key:string)=>string){
+ const names=new Map<string,TaskName>();
+ const steps=new Map(detail.route?.steps.map(s=>[s.id,s]));
+ const stage=(key:string)=>stages[key]??key;
+ for(const w of detail.work){
+  const step=steps.get(w.activityId);
+  const title=step?.name&&step.name!==step.operation?step.name:operation(w.operation);
+  if(!title)continue;
+  const label=[step?.artifactType&&stage(step.artifactType),title].filter(Boolean).join(" · ");
+  names.set(w.taskId.toLowerCase(),{label,description:step?.role?roles[step.role]??step.role:""});
+ }
+ for(const {view,doc} of graph.snapshots.values()){
+  const r=view.revision;
+  const entry={label:(doc?.title||stage(r.type))+" · ред. "+r.version,description:stage(r.type)};
+  names.set(r.id.toLowerCase(),entry);
+  names.set(r.sourceTaskId.toLowerCase(),entry);
+ }
+ for(const reply of detail.passport?.replies??[]){
+  const role=roles[reply.role]??reply.role;
+  names.set(reply.taskId.toLowerCase(),{label:"Решение · "+role+" · "+stage(reply.type),description:reply.answer});
+ }
+ return names;
+}
+export function namedText(text:string,names:Map<string,TaskName>){
+ return text.replace(uuidPattern,id=>names.get(id.toLowerCase())?.label??id);
+}

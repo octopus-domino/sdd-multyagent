@@ -16,7 +16,7 @@ export function SafeMarkdown({content,renderText}:{content:string;renderText?:(s
       p:({children})=><p>{inline(children)}</p>,li:({children})=><li>{inline(children)}</li>,
       td:({children})=><td>{inline(children)}</td>,strong:({children})=><strong>{inline(children)}</strong>,
       em:({children})=><em>{inline(children)}</em>,
-      code:({children,className})=><code className={className}>{typeof children==="string"&&/^[A-Z][A-Z_0-9]{2,63}$/.test(children)?inline(children):children}</code>
+      code:({children,className})=><code className={className}>{typeof children==="string"&&/^(?:[A-Z][A-Z_0-9]{2,63}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.test(children)?inline(children):children}</code>
     }:{}),
     a:({children})=><span>{inline(children)}</span>,
     img:({alt})=><span>[Изображение: {alt||"не отображается"}]</span>

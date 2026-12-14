@@ -1,0 +1,132 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from xml.etree import ElementTree
+import calculator_run as c
+
+
+class CalculatorRun(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder=Path(tmp.name)
+        self.source=self.folder/"prior.json"
+        self.cfg=c.read(Path(__file__).with_name("product-manifest.example.json"))
+        self.cfg.update(teamId="team",projectId="prior")
+        self.cfg["kaneo"].update(teamId="team",projectId="prior",assignees={"analyst":"user"})
+        self.git=self.cfg["github"]
+        self.git.update(repository=c.REPO,repositoryId=1492867049,baseSha="a"*40,acceptance="SINGLE_OPERATOR_PILOT",allowPublicSynthetic=True)
+        c.save(self.source,self.cfg)
+        self.projects=[]
+        self.tasks=[]
+        self.passports=[]
+        self.instances=[]
+        self.tree=[]
+        self.calls=[]
+        self.api=patch.object(c,"api",self.request)
+        self.api.start()
+        self.addCleanup(self.api.stop)
+
+    def request(self,key,path,body=None):
+        self.calls.append((key,path,body))
+        if key==c.GIT:
+            self.assertIsNone(body)
+            if path=="":return dict(id=1492867049,full_name=c.REPO,archived=False,permissions={"push":True})
+            if path=="/git/ref/heads/main":return {"object":{"sha":"a"*40}}
+            if path.startswith("/git/trees/"):return dict(truncated=False,tree=self.tree)
+        if path=="project/prior":return dict(id="prior",workspaceId="team")
+        if path=="project?workspaceId=team":return self.projects
+        if key==c.WRITE and path=="project":
+            self.projects.append(dict(body,id="new"))
+            return self.projects[-1]
+        if path=="task/tasks/new?page=1&limit=30":
+            cols=[dict(slug=s,isFinal=s=="done",tasks=self.tasks if s=="to-do" else []) for s in ["to-do","in-progress","done"]]
+            return dict(data=dict(columns=cols,plannedTasks=[],id="new",workspaceId="team"),pagination=dict(totalPages=1))
+        if key==c.WRITE and path=="task/new":
+            self.tasks.append(dict(body,id="story",workspaceId="team",projectId="new"))
+            return self.tasks[0]
+        if path=="task/story":return self.tasks[0]
+        self.assertEqual(key,c.OP)
+        state=c.read(self.folder/"run.json")
+        draft=state["draft"]
+        if path=="team/clone":
+            xml=(Path(c.__file__).resolve().parents[2]/"architecture/bpmn"/(c.TEMPLATE+".bpmn")).read_text(encoding="utf-8")
+            return dict(body,version=1,xml=xml)
+        if path=="team/drafts/"+draft:
+            ElementTree.fromstring(body["xml"])
+            self.assertIn("COMPACT",body["xml"])
+            return dict(body,version=2)
+        route=path.removeprefix("team/runtime/")
+        if route=="passports":
+            default=dict(kaneo=c.read(self.folder/"product.json")["kaneo"],github=self.git,practice=dict(purpose="Calc",technology="Java",extras=[]),
+                         query="calculatorpilot",models={},focus={})
+            if body is None:return dict(projects=self.passports,defaults=default,profile="pilot")
+            self.assertEqual(body["settings"]["projectId"],"new")
+            self.passports.append(dict(id=body["id"],version=1,settings=dict(default,publicationId=body["publicationId"])))
+            return self.passports[-1]
+        if route=="drafts/"+draft+"/check":return dict(ready=True,versions={draft:2})
+        if route=="drafts/"+draft+"/publish":return dict(id=body["id"],profile="pilot",draftId=draft)
+        if route=="projects/new/stories?page=1":return dict(rows=self.tasks)
+        if route=="instances":
+            if body is None:return self.instances
+            self.instances.append(dict(body,state="ACTIVE"))
+        elif route!="instances/"+state["run"]:self.fail(path)
+        return dict(instance=self.instances[0],automaticDispatch=True,project=dict(snapshot=dict(projectId=state["passport"])))
+
+    def prepare(self,preview=False):
+        c.prepare(self.folder,"CALC3",self.source,preview)
+
+    def test_preview_has_no_writes(self):
+        self.prepare(True)
+        self.assertFalse(any(body for _,_,body in self.calls))
+        self.assertEqual(list(self.folder.iterdir()),[self.source])
+
+    def test_resume_and_repeat_start(self):
+        for _ in range(2):
+            self.prepare()
+            c.runtime(self.folder)
+        self.assertFalse(self.instances)
+        for _ in range(2):
+            c.runtime(self.folder,True)
+        self.assertEqual([len(x) for x in (self.projects,self.tasks,self.passports,self.instances)],[1,1,1,1])
+        self.assertEqual(c.read(self.source),self.cfg)
+
+    def test_existing_name_blocks_adoption(self):
+        self.projects.append(dict(name="Other",slug="CALC3"))
+        with self.assertRaises(RuntimeError):self.prepare()
+        self.assertFalse(self.tasks)
+
+    def test_no_retry_after_unknown_create(self):
+        self.prepare()
+        self.tasks.clear()
+        state=c.read(self.folder/"run.json")
+        state.pop("story")
+        state["posting"]=True
+        c.save(self.folder/"run.json",state)
+        with self.assertRaises(RuntimeError):self.prepare()
+        self.assertFalse(self.tasks)
+
+    def test_existing_sources_block_creation(self):
+        self.tree.append(dict(path="openspec/changes"))
+        with self.assertRaises(RuntimeError):self.prepare()
+        self.assertFalse(self.projects)
+
+    def test_changed_passport_blocks_start(self):
+        self.prepare()
+        c.runtime(self.folder)
+        self.passports[0]["version"]=2
+        with self.assertRaises(RuntimeError):c.runtime(self.folder,True)
+        self.assertFalse(self.instances)
+
+    def test_denied_story_creation_can_resume_without_second_board(self):
+        def deny(key,path,body=None):
+            if key==c.WRITE and path=="task/new":
+                raise c.Rejected("HTTP 403")
+            return self.request(key,path,body)
+        with patch.object(c,"api",deny),self.assertRaises(c.Rejected):
+            self.prepare()
+        self.prepare()
+        self.assertEqual(len(self.projects),1)
+        self.assertEqual(len(self.tasks),1)
