@@ -17,7 +17,7 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
    <option value="FULL">Полный с общей памятью</option>
   </select></label>
   {mode!=="LEGACY"&&<>
-   <small>{mode==="COMPACT"?"Для дальних связей остаётся индекс. Задача, требования, решения и прямые зависимости сохраняются.":"Все доступные материалы передаются без сокращения зависимостей."}</small>
+   <small>{mode==="COMPACT"?"При адресных правках команда получает связанные пункты и индекс остальных. Для общего ревью сохраняется полное ТЗ.":"Все доступные материалы передаются без сокращения зависимостей."}</small>
    {mode==="COMPACT"&&<details><summary>Всегда полный контекст · {stages.size} из {Object.keys(artifactNames).length}</summary>
     {Object.entries(artifactNames).map(([id,title])=><label key={id} className="story-stage">
      <input type="checkbox" checked={stages.has(id)} onChange={e=>{
@@ -34,9 +34,10 @@ export function StorySettings({settings,onChange,live=false}:{live?:boolean;sett
    <label>Ответ на ревью или консультацию, токенов<select value={String(settings.reviewTokens??defaults.reviewTokens)} onChange={e=>change("reviewTokens",e.target.value)}>
     {[512,1024,2048,4096,8192].map(n=><option key={n}>{n}</option>)}
    </select></label>
-   <label>История правок для рецензента<select value={String(settings.targetedReview??defaults.targetedReview)} onChange={e=>change("targetedReview",e.target.value)}>
-    <option value="true">Свои правки и общие вопросы</option><option value="false">Все правки команды</option>
+   <label>Адресное ревью<select value={String(settings.targetedReview??defaults.targetedReview)} onChange={e=>change("targetedReview",e.target.value)}>
+    <option value="true">По связям и замечаниям</option><option value="false">Все правки команды</option>
    </select></label>
+   {mode==="COMPACT"&&settings.targetedReview!=="false"&&<small>При локальных уточнениях плана автор замечания проверяет исправление. Для незатронутых ролей возможно повторное использование чистого заключения при включённом подтверждении.</small>}
    <label>Подтверждение исправлений<select value={String(settings.verifyChanges??defaults.verifyChanges)} onChange={e=>change("verifyChanges",e.target.value)}>
     <option value="true">Требовать от автора замечания</option><option value="false">Обычное повторное ревью</option>
    </select></label>
@@ -53,6 +54,9 @@ export function StoryContextPanel({detail}:{detail:Detail}){
   <summary>Общая память · {s.policy.contextMode==="COMPACT"?"по ролям":"полная"} · {s.calls.length} вызовов · {n(s.bytes)} Б · повторно использовано заключений {s.reused}
     {s.original>0&&<> · объём запросов {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
   <p>{detail.artifacts.length} редакций · повторно использовано заключений {s.reused}</p>
+  {s.carried.length>0&&<details><summary>Пропущено вызовов по незатронутым задачам · {s.carried.length}</summary>
+   {s.carried.map(c=><p key={c.task}>{roles[c.role]??c.role} · правки в других задачах · {c.changes.join(", ")}</p>)}
+  </details>}
   <details><summary>Редакции и зависимости</summary>
    {detail.artifacts.length===0&&<p>Пока нет редакций.</p>}
    {detail.artifacts.slice().reverse().map(({revision:r,controls,status})=>{
@@ -68,6 +72,7 @@ export function StoryContextPanel({detail}:{detail:Detail}){
   {s.calls.slice().reverse().map(c=><details key={c.task}>
     <summary>{artifactNames[c.type]??c.type} · {roles[c.role]??c.role} · {n(c.requestBytes)} Б {c.checks.length>0&&"· проверок "+c.checks.length}</summary>
     <p>{c.mode==="FULL"?"Полный":"Компактный"} · снимок {c.storyRevision.slice(0,12)} · исходный запрос {n(c.originalBytes)} Б · лимит ответа {c.outputBudget} токенов</p>
+    <p>Пунктов в индексе · {c.indexedNodes} · решений из принятых этапов · {c.inheritedDecisions??0}</p>
     {c.checks.map(v=><p key={v.id}><strong>{v.target} · {v.status==="VERIFIED"?"Подтверждено":"Открыто"}</strong> — {v.reason}</p>)}
   </details>)}
  </details>;

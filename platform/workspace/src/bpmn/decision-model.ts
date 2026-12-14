@@ -1,9 +1,18 @@
 import {gitError} from "../git-errors.ts";
 import {subject} from "./decision-consolidation.ts";
-import type {Work,Consultation} from "./runtime-api.ts";
+import type {Reply,Work,Consultation} from "./runtime-api.ts";
 
 export type Issue={id:string;sourceTaskId:string;from:string;to:string;target:string;severity:string;observation:string;recommendation:string;topic?:string};
 export type Group={key:string;target:string;items:Issue[]};
+export function priorAnswer(replies:Reply[],type:string,target:string,topic?:string){
+ if(!topic)return;
+ for(let i=replies.length-1;i>=0;i--){
+  const r=replies[i];
+  if(r.type!==type)continue;
+  const match=r.decisions?.find(d=>d.target===target&&d.topic===topic);
+  if(match)return {actor:r.actor,taskId:r.taskId,answer:match.answer};
+ }
+}
 export function decisionModel(work:Work[],raw:string,type:string,policy:string){
  const meta=(w:Work)=>w.result._sdd as Record<string,unknown>|undefined;
  const plan=work.filter(w=>w.operation==="collective.plan"&&w.state==="COMPLETE"&&w.inputs.artifact===raw&&
@@ -19,7 +28,7 @@ export function decisionModel(work:Work[],raw:string,type:string,policy:string){
   groups.get(key)!.items.push(i);
  }
  const technical=issues.filter(i=>!decisions.some(d=>d.id===i.id&&d.sourceTaskId===i.sourceTaskId));
- return {groups:[...groups.values()],technical,ready:!!data,producer:data?.producerTaskId};
+ return {planId:plan?.taskId,reason:typeof data?.routingReason==="string"?data.routingReason:"",groups:[...groups.values()],technical,ready:!!data,producer:data?.producerTaskId};
 }
 export function decisionFeedback(groups:Group[],answers:Record<string,string>){
  if(groups.some(g=>!answers[g.key]?.trim()))return "";

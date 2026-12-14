@@ -12,7 +12,7 @@ export type Migration={id:string;sourcePublicationId:string;targetPublicationId:
 export type MigrationPreview={sourcePublicationId:string;targetPublicationId:string;oldActivityId:string;targetActivityId:string;oldTaskId:string;reviewTaskId:string;validationTaskId:string;artifactSha256:string;kaneoTaskId:string;completedCount:number;nextRole:string;initiator:string;token:string};
 export type Usage={role:string;stage:string;operation:string;model:string|null;input:number|null;output:number|null;cached:number|null;calls:number};
 export type Knowledge={documentId:string;revision:string;approvalRef:string;sha256:string};
-export type Reply={type:string;taskId:string;role:string;actor:string;artifactSha256:string;answer:string};
+export type Reply={decisions?:{target:string;topic:string;answer:string}[];type:string;taskId:string;role:string;actor:string;artifactSha256:string;answer:string};
 export type Passport={replies?:Reply[];currentCommit:string;contracts:Record<string,import("./project-api").Contract>;contextId:string|null;policy:Record<string,string>;
  activation:{actor:string;createdAt:string;contextId:string;checkpoint:string}|null;checkpoint:string;availability:string;collective:boolean;usage:Usage[]};
 export type Detail={passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};

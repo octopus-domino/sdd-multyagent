@@ -23,7 +23,7 @@ class BpmnDecisionTest {
         var risk=new BpmnCollectiveReview.Issue("qa-3","t1","qa","analyst","DOC","BLOCKER","Risk","After tests","RISK");
         var tech=new BpmnCollectiveReview.Issue("qa-4","t1","qa","analyst","DOC","MINOR","Typo","Correct","TEXT");
         var issues=List.of(qa,peer,other,risk,tech);
-        var round=new BpmnCollectiveReview.Round(row("owner","agent.execute",Map.of()),List.of(),issues,0,false,0,false);
+        var round=new BpmnCollectiveReview.Round(row("owner","agent.execute",Map.of()),List.of(),issues,0,false,0,false,false);
         var decisions=BpmnCollectiveReview.decisions(mapper,evidence,List.of(),round);
         assertEquals(4,decisions.size());
         var packet=DecisionConsolidation.prepare(decisions,issues);
@@ -39,7 +39,7 @@ class BpmnDecisionTest {
         var fixed=new BpmnCollectiveReview.Issue("qa-2","t","qa","analyst","REQ_NUM","MAJOR","Limit","21","SIZE");
         var owner=row("owner","collective.integrate",Map.of("artifactType","requirements","issues",List.of(open,fixed),
             "inference",Map.of("resolutions",List.of(Map.of("id","qa-1","status","OPEN"),Map.of("id","qa-2","status","APPLIED")))));
-        var round=new BpmnCollectiveReview.Round(owner,List.of(),List.of(),1,false,1,false);
+        var round=new BpmnCollectiveReview.Round(owner,List.of(),List.of(),1,false,1,false,false);
         var decisions=BpmnCollectiveReview.decisions(mapper,evidence,List.of(owner),round);
         assertEquals(List.of(open),decisions);
         var plan=row("plan","collective.plan",Map.of("producerTaskId","owner","artifactType","requirements","decisions",decisions));

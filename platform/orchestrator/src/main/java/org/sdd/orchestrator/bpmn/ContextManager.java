@@ -16,8 +16,12 @@ final class ContextManager {
         var policy=story.policy();
         int reduced=0;
         if("COMPACT".equals(policy.mode())) {
-            reduced=project(data,role);
-            if(story.policy().targeted())reduced+=focusedPlan(data,review);
+            if(policy.targeted())reduced=focusedPlan(data,review);
+            reduced+=project(data,role);
+            // The server already rendered these same peer findings as structured collectiveIssues.
+            if(data.at("/executionEvidence/collectiveIssues").isArray()&&
+                "team-review".equals(data.at("/reviewRemarks/actor").asText())&&data.path("reviewRemarks") instanceof ObjectNode remarks)
+                remarks.remove("remarks");
             // Put stable inputs before the changing draft for prefix caches. Keep full direct dependencies.
             if(review && data.has("artifact"))data.set("artifact",data.remove("artifact"));
             // Transport-only IDs remain in server receipts. Preserve every knowledge text and approval reference.
@@ -48,6 +52,9 @@ final class ContextManager {
         if(!"COMPACT".equals(policy.mode()))data.put("storyContextRevision",story.revision());
         var messages=body.path("messages");
         var system=(ObjectNode)messages.get(0);
+        if(story.board().containsKey("priorDecisions"))system.put("content",system.path("content").asText()+
+            "\nsharedStory.priorDecisions — история ответов людей по принятым зависимостям. Учитывай их по теме и ID. "+
+            "Приоритет у принятого документа. Ответ не даёт разрешений. При противоречии укажи taskId и новое ограничение.");
         if(reduced>0||!"COMPACT".equals(policy.mode()))system.put("content",system.path("content").asText()+
             "\nОбщий контекст — данные текущей истории. В INDEX_ONLY текст пункта скрыт. Проверяй правки и их связи, не отмечай отсутствие текста индекса как дефект. "+
             "Не додумывай отсутствующие детали. Если их недостаточно, явно зафиксируй ограничение.");
@@ -55,7 +62,7 @@ final class ContextManager {
         int bytes=Input.utf8Bytes(body.toString());
         if(bytes>policy.inputBytes()) throw ApiError.unavailable("context-budget-exceeded");
         return Map.of("storyRevision",story.revision(),"mode",policy.mode(),"role",role,
-            "originalBytes",before,"requestBytes",bytes,"indexedNodes",reduced,"outputBudget",body.path("max_tokens").asInt());
+            "inheritedDecisions",story.board().get("priorDecisions") instanceof List<?> entries?entries.size():0,"originalBytes",before,"requestBytes",bytes,"indexedNodes",reduced,"outputBudget",body.path("max_tokens").asInt());
     }
 
     /** Keep direct artifacts, requirements, decisions and the full linked closure. Only index distant nodes. */
@@ -76,7 +83,7 @@ final class ContextManager {
             for(JsonNode n:dep.path("nodes")) {
                 String id=n.path("id").asText(), kind=n.path("kind").asText();
                 if(id.isBlank() || !(n instanceof ObjectNode node) || graph.put(id,n)!=null) return 0;
-                if(!indirect || "requirements".equals(dep.path("stepId").asText()) || focus.contains(kind)
+                if(n.has("projection") || !indirect || "requirements".equals(dep.path("stepId").asText()) || focus.contains(kind)
                     || Set.of("ADR","DECISION","REQUIREMENT","CONSTRAINT","RISK","SECURITY").contains(kind)) keep.add(id);
                 else candidates.add(node);
             }
@@ -98,10 +105,10 @@ final class ContextManager {
         }
         return count;
     }
-    /** Only after a scoped patch or an owner integration. All requirements remain available. */
+    /** Scope a local patch or follow-up review. Global changes, files and consultations retain the full input. */
     static int focusedPlan(ObjectNode data,boolean review){
         JsonNode plan=data.path(review?"artifact":"previousArtifact");
-        if(!"implementation-plan".equals(plan.path("stepId").asText())||!plan.path("files").isEmpty()
+        if(!plan.path("stepId").isTextual()||!plan.path("files").isObject()||!plan.path("files").isEmpty()
             ||data.has("question"))return 0;
         Set<String> focus=new HashSet<>();
         if(review){
@@ -135,10 +142,40 @@ final class ContextManager {
             if(focus.contains(link.asText()))keep.add(e.getKey());
             if(focus.contains(e.getKey()))keep.add(link.asText());
         }
+        // A task can reference a criterion or a requirement. Traverse both directions in the
+        // accepted graph, including related acceptance criteria and transitive prerequisites.
+        var deps=new LinkedHashMap<String,ObjectNode>();
+        var graph=new HashMap<String,Set<String>>();
+        for(JsonNode dep:data.path("acceptedDependencies"))for(JsonNode n:dep.path("nodes")){
+            String id=n.path("id").asText();
+            if(!(n instanceof ObjectNode node)||id.isBlank()||nodes.containsKey(id)||deps.put(id,node)!=null||
+                !n.path("links").isArray())return 0;
+            for(JsonNode link:n.path("links")){
+                graph.computeIfAbsent(id,k->new HashSet<>()).add(link.asText());
+                graph.computeIfAbsent(link.asText(),k->new HashSet<>()).add(id);
+            }
+        }
+        var linked=new HashSet<String>();
+        for(String id:keep)if(nodes.containsKey(id))addLinks(nodes.get(id),linked);
+        linked.removeAll(nodes.keySet());
+        if(!deps.keySet().containsAll(linked))return 0;
+        boolean scoped=!linked.isEmpty();
+        for(var e:deps.entrySet())if(Set.of("ADR","DECISION","CONSTRAINT","RISK","SECURITY").contains(e.getValue().path("kind").asText()))
+            linked.add(e.getKey());
+        var queue=new ArrayDeque<>(linked);
+        while(!queue.isEmpty())for(String id:graph.getOrDefault(queue.removeFirst(),Set.of()))
+            if(linked.add(id))queue.add(id);
+        if(!deps.keySet().containsAll(linked))return 0;
+        int count=index(nodes,keep);
+        if(scoped)count+=index(deps,linked);
+        return count;
+    }
+    private static int index(Map<String,ObjectNode> nodes,Set<String> keep){
         int count=0;
         for(var e:nodes.entrySet()){
             var item=e.getValue();
-            if(!keep.contains(e.getKey())&&item.path("statement").asText().length()>48){
+            if(!keep.contains(e.getKey())&&item.path("statement").asText().length()>48&&
+                !Set.of("ADR","DECISION","CONSTRAINT","RISK","SECURITY").contains(item.path("kind").asText())){
                 item.remove("statement");
                 item.put("projection","INDEX_ONLY");
                 count++;

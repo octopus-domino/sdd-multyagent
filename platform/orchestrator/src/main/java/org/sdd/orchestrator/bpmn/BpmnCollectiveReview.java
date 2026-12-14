@@ -45,7 +45,7 @@ public final class BpmnCollectiveReview {
     }
     public record Resolution(String id,String status,String rationale){}
     public record Integrated(BpmnAgentPatch.Applied patch,List<Resolution> resolutions){}
-    public record Round(Work producer,List<Work> reviews,List<Issue> issues,int integrations,boolean canIntegrate,int limit,boolean decisionReturn){}
+    public record Round(Work producer,List<Work> reviews,List<Issue> issues,int integrations,boolean canIntegrate,int limit,boolean decisionReturn,boolean stalled){}
     private static ApiError invalid(){return ApiError.invalid("bpmn-collective-contract");}
     private static boolean done(Work w){return "COMPLETE".equals(w.state());}
     public static Policy policy(String raw){
@@ -224,7 +224,7 @@ public final class BpmnCollectiveReview {
                 count++;continue;
             }
             modelCycle=Set.of("agent.execute","agent.integrate").contains(w.operation())||"agent.rework".equals(w.operation())&&!evidence.meta(w).path("humanEditApplied").asBoolean(false);
-            if(modelCycle && "agent.rework".equals(w.operation()) && Set.of("requirements","implementation-plan").contains(type))
+            if(modelCycle && "agent.rework".equals(w.operation()))
                 decisionReturn=answered(history.subList(0,i),type,w);
             break;
         }
@@ -233,6 +233,8 @@ public final class BpmnCollectiveReview {
         // The owner has already incorporated the answers. Escalate unresolved decisions immediately.
         // Allow one technical correction for a major defect, always followed by the full review.
         if(decisionReturn)limit=findings.stream().anyMatch(f->"MAJOR".equals(f.severity()))?1:0;
+        boolean stalled=count>0&&IncrementalReview.stalled(mapper,evidence.meta(producer).path("issues"),findings);
+        if(stalled)limit=0;
         boolean can=modelCycle&&findings.size()<=16&&count<limit;
         // Repeating the same patch on unchanged input cannot demonstrate resolution.
         if(count>0&&material.equals(producer.inputs().get("artifact")))can=false;
@@ -243,12 +245,12 @@ public final class BpmnCollectiveReview {
                 .reduce((first,last)->last).orElse(null);
             if(prior!=null&&"INTEGRATE".equals(prior.result().get("reviewAction"))&&material.equals(prior.inputs().get("artifact"))){
                 var m=evidence.meta(prior);
-                can=(!m.has("adaptiveDepth")||decisionReturn&&!m.has("decisionReturn"))&&producer.taskId().equals(m.path("producerTaskId").asText())
+                can=!m.has("progressChecked")&&producer.taskId().equals(m.path("producerTaskId").asText())
                     &&p.canonical().equals(m.path("collectivePolicy").asText())
                     &&mapper.valueToTree(reviews.stream().map(Work::taskId).toList()).equals(m.path("reviewTaskIds"));
             }
         }
-        return new Round(producer,reviews,findings,count,can,limit,decisionReturn);
+        return new Round(producer,reviews,findings,count,can,limit,decisionReturn,stalled);
     }
     static boolean answered(List<Work> before,String type,Work rework){
         if(!(rework.inputs().get("previousRevision") instanceof String previous))return false;
@@ -272,6 +274,8 @@ public final class BpmnCollectiveReview {
     }
     static String reason(Round round){
         if(round.issues().isEmpty())return "Замечаний нет. Повторная сборка не нужна.";
+        if(round.stalled()&&!round.canIntegrate())
+            return "После правки остались те же темы замечаний по тем же пунктам. Повтор остановлен. Проверьте нерешённые замечания.";
         if(round.decisionReturn()&&!round.canIntegrate())
             return "После вашего решения команда проверила правки. Автоматические правки завершены. Оставшиеся замечания переданы вам.";
         if(round.issues().stream().allMatch(i->"QUESTION".equals(i.severity())))
