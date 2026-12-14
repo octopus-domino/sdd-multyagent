@@ -69,7 +69,64 @@ public final class BpmnDataflowAdmission {
                 if(!match.matches()||!out.get(flow.getAttribute("sourceRef")).contains(match.group(1)))
                     problems.add(new Problem(flow.getAttribute("id"),"Gateway condition reads a value not produced on every incoming path"));
             }
+            if(compiled.nodes().values().stream().anyMatch(n->Set.of("stage.register","stage.receive").contains(n.operationKey())))
+                verifyDecisionRoutes(compiled.nodes(),activities,flows,incoming,problems);
             return List.copyOf(problems);
         }catch(Exception invalid){return List.of(new Problem("","Invalid executable dataflow"));}
+    }
+
+    /** Reject disconnected receipts and a FINAL edge accidentally wired back to an agent. */
+    private static void verifyDecisionRoutes(Map<String,Node> nodes,Map<String,Element> activities,List<Element> flows,
+                                              Map<String,List<String>> incoming,List<Problem> problems){
+        Map<String,List<Element>> out=new HashMap<>();
+        for(Element f:flows)out.computeIfAbsent(f.getAttribute("sourceRef"),k->new ArrayList<>()).add(f);
+        for(String type:BpmnProductOperations.artifactTypes()){
+            var stage=nodes.values().stream().filter(n->type.equals(n.settings().get("artifactType"))).toList();
+            Map<String,Node> steps=new HashMap<>();
+            for(String key:List.of("stage.receive","stage.register","agent.execute","approval.plan","artifact.validate")){
+                var matches=stage.stream().filter(n->key.equals(n.operationKey())).toList();
+                if(matches.size()==1)steps.put(key,matches.getFirst());
+            }
+            if(steps.size()!=5){
+                problems.add(new Problem(type,"Этапу нужны получение замечаний, подготовка, проверка, регистрация решения и план согласования"));
+                continue;
+            }
+            Node register=steps.get("stage.register"),receive=steps.get("stage.receive"),produce=steps.get("agent.execute"),plan=steps.get("approval.plan");
+            if(!List.of(receive.activityId()).equals(incoming.get(produce.activityId()))||
+                !receive.inputs().get("task").equals(produce.inputs().get("task")))
+                problems.add(new Problem(receive.activityId(),"Перед созданием документа необходимо получить поручения по этой задаче"));
+            var validate=steps.get("artifact.validate");
+            var validOut=out.getOrDefault(validate.activityId(),List.of());
+            String validGate=validOut.size()==1?validOut.getFirst().getAttribute("targetRef"):"";
+            var pass=out.getOrDefault(validGate,List.of()).stream().filter(f->register.activityId().equals(f.getAttribute("targetRef"))&&
+                ("$"+"{"+validate.outputs().get("verdict")+" == 'PASS'}").equals(f.getTextContent().strip())).count();
+            if(pass!=1||!List.of(validGate).equals(incoming.get(register.activityId()))||!validate.inputs().equals(plan.inputs()))
+                problems.add(new Problem(register.activityId(),"Регистрация решения допускается только после PASS этой редакции"));
+            String policy=BpmnCollectiveReview.policyOf(plan);
+            if(policy.isBlank()||!policy.equals(BpmnCollectiveReview.policyOf(register))||!register.inputs().equals(plan.inputs())){
+                problems.add(new Problem(register.activityId(),"Регистрация и согласование должны использовать один документ и одну команду"));
+                continue;
+            }
+            String reviewer=BpmnCollectiveReview.policy(policy).reviewers().getFirst();
+            var routes=out.getOrDefault(register.activityId(),List.of());
+            if(routes.size()!=1){problems.add(new Problem(register.activityId(),"После регистрации нужен шлюз решения"));continue;}
+            String gate=routes.getFirst().getAttribute("targetRef");
+            var branch=activities.get(gate);
+            Set<String> valid=new HashSet<>();
+            for(Element edge:out.getOrDefault(gate,List.of())){
+                String target=edge.getAttribute("targetRef");
+                if(edge.getAttribute("id").equals(branch.getAttribute("default"))&&"endEvent".equals(activities.get(target).getLocalName()))valid.add("STOP");
+                var condition=edge.getElementsByTagNameNS(B,"conditionExpression");
+                if(condition.getLength()!=1)continue;
+                String expr=condition.item(0).getTextContent();
+                String prefix="$"+"{"+register.outputs().get("route")+" == '";
+                if(expr.equals(prefix+"FINAL'}")&&plan.activityId().equals(target))valid.add("FINAL");
+                if(expr.equals(prefix+"REVIEW'}")&&stage.stream().anyMatch(n->n.activityId().equals(target)&&
+                    "collective.review".equals(n.operationKey())&&reviewer.equals(n.role())))valid.add("REVIEW");
+            }
+            if(!"exclusiveGateway".equals(branch.getLocalName())||!List.of(register.activityId()).equals(incoming.get(gate))||
+                valid.size()!=3||out.get(gate).size()!=3)
+                problems.add(new Problem(gate,"FINAL должен вести к согласованиям, REVIEW к первому рецензенту, прочие исходы к остановке"));
+        }
     }
 }

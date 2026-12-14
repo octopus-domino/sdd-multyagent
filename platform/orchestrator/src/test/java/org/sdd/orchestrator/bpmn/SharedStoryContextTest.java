@@ -174,4 +174,26 @@ class SharedStoryContextTest {
         }
         verify(client,times(16)).post(isNull(),any(),any(),isNull(),eq(0));
     }
+
+    @Test void scopedPlanReviewKeepsChangesAndBothDirectionsOfLinks(){
+        var data=mapper.createObjectNode();
+        var plan=data.putObject("artifact").put("stepId","implementation-plan");
+        plan.putObject("files");
+        var nodes=plan.putArray("nodes");
+        for(String id:List.of("TASK_A","TASK_B","TASK_C","TASK_D")){
+            var links=nodes.addObject().put("id",id).put("statement","text".repeat(100)).put("role","developer").putArray("links");
+            if(id.equals("TASK_A"))links.add("TASK_B");
+            if(id.equals("TASK_C"))links.add("TASK_A");
+        }
+        assertEquals(0,ContextManager.focusedPlan(data,true));
+        var owner=data.putArray("conversation").addObject().put("kind","OWNER_INTEGRATION");
+        owner.putArray("changedTargets").add("TASK_A");
+        owner.putArray("issues").addObject().put("target","DOCUMENT");
+        assertEquals(0,ContextManager.focusedPlan(data,true));
+        owner.putArray("issues");
+        assertEquals(1,ContextManager.focusedPlan(data,true));
+        for(int i=0;i<3;i++)assertTrue(nodes.get(i).has("statement"));
+        assertFalse(nodes.get(3).has("statement"));
+        assertEquals("developer",nodes.get(3).path("role").asText());
+    }
 }

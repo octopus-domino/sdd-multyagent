@@ -1,3 +1,4 @@
+import { ReadOnlyLibrary } from "./TemplateLibrary";
 import Integrations from "./Integrations";
 import ProjectWorkspace from "./ProjectWorkspace";
 import { useEffect, useState } from "react";
@@ -65,8 +66,10 @@ export default function ProcessWorkspace({
         }}
       />
     );
-  if (chosen && (!chosen.editable || mode === "runtime"))
+  if (chosen && mode === "runtime")
     return <RuntimePanel connection={{ token, team: chosen }} onClose={() => setChosen(null)} />;
+  if (chosen && !chosen.editable)
+    return <ReadOnlyLibrary connection={{token,team:chosen}} onClose={()=>setChosen(null)} />;
   if (chosen)
     return (
       <ProcessDesigner
@@ -109,13 +112,11 @@ export default function ProcessWorkspace({
           {teams.map((t) => (
             <article className="template-card" key={t.id}>
               <h2>{t.name}</h2>
-              <p>{t.editable ? "Настройка процесса команды" : "Нет полномочий редактирования"}</p>
+              <p>{t.editable ? "Настройка процесса команды" : "Просмотр процессов"}</p>
               <button className="primary" onClick={() => setChosen(t)}>
                 {mode === "integrations" ? "Открыть подключения →" : mode === "projects"
                   ? "Открыть проекты →"
-                  : t.editable
-                    ? "Открыть процессы →"
-                    : "Открыть задания →"}
+                  : mode === "runtime" ? "Открыть задания →" : "Открыть процессы →"}
               </button>
             </article>
           ))}

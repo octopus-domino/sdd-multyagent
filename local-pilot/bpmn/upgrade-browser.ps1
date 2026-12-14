@@ -1,6 +1,6 @@
 # Synthetic pilot. Rebuild and verify before stopping any service. Keep the original passport intact.
 [CmdletBinding()]
-param([string]$ProductManifest='', [switch]$RebuildValidatorBase)
+param([string]$ProductManifest='', [switch]$RebuildValidatorBase, [switch]$ReuseJavaBase)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
@@ -39,11 +39,14 @@ try {
     foreach($name in $names){Require-Token $name}
     Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe,wsl.exe -ErrorAction Stop|Out-Null
     Assert-RefreshIdle
+    $exportPolicy = & python.exe -B .\local-pilot\orchestrator\policy-hash.py --check-export
+    if($LASTEXITCODE -ne 0 -or $exportPolicy -cnotmatch '^[a-f0-9]{64}$'){throw 'Validator Git export check failed before build.'}
+    Write-Host "PASS: validator Git export matches committed policy $exportPolicy"
     $state=Join-Path $dir ("browser-"+$head.Substring(0,12))
     New-Item -ItemType Directory -Force -Path $state|Out-Null
     $admission=Join-Path $state 'admission.json'
     if(!(Test-Path -LiteralPath $admission)){
-        & .\local-pilot\sandbox\build-java.ps1 | Tee-Object -Variable build
+        & .\local-pilot\sandbox\build-java.ps1 -ReuseBase:$ReuseJavaBase | Tee-Object -Variable build
         $ids=@($build|Where-Object {$_ -cmatch '^SDD_SANDBOX_IMAGE_ID=sha256:[a-f0-9]{64}$'})
         if($ids.Count -ne 1){throw 'Browser acceptance missing.'}
         & .\local-pilot\sandbox\build-validation.ps1 -ReuseBase:(!$RebuildValidatorBase) -AdmissionManifest $admission -JavaImageId ($ids[0].Split('=')[1])

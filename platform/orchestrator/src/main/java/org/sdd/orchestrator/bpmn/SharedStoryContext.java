@@ -72,6 +72,8 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         }
         var board=new TreeMap<String,Object>();
         var dependencies=evidence.dependencies(history,type);
+        var inherited=HumanDecisionLedger.inherited(history,dependencies);
+        if(!inherited.isEmpty())board.put("priorDecisions",inherited);
         board.put("stage",type);
         board.put("acceptedRevisions",new TreeMap<>(evidence.revisions(dependencies)));
         var decisions=new TreeMap<String,String>();
