@@ -64,4 +64,30 @@ class BpmnAgentPatchTest {
             assertFalse(BpmnDispatchPolicy.retry("git.commit",1,failure));
         });
     }
+
+    @Test void assembledDocumentCanExceedOneResponseButMustFitKaneo()throws Exception{
+        for(int size:java.util.List.of(16001,24000,24001)){
+            var doc=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(base);
+            var nodes=doc.withArray("nodes");
+            for(int i=0;i<20;i++){
+                var node=nodes.addObject().put("id","REQ_FILL_"+i).put("kind","REQUIREMENT").put("title","Title").put("statement","");
+                node.putArray("links");
+            }
+            int padding=size-doc.toString().length();
+            for(int i=0;i<20;i++)((com.fasterxml.jackson.databind.node.ObjectNode)nodes.get(i+4)).put("statement","я".repeat(padding/20+(i<padding%20?1:0)));
+            String previous=doc.toString();
+            var scope=BpmnReviewFeedback.read(mapper,"Update",previous);
+            String delta=patch("["+nodes.get(0)+"]").replace(Workflow.hash(base),Workflow.hash(previous)).replace("Add numbers","Sum numbers");
+            if(size>24000){
+                var err=assertThrows(ApiError.class,()->BpmnAgentPatch.apply(mapper,previous,delta,scope,BpmnArtifactProtection.Locks.empty(),"requirements"));
+                assertEquals("bpmn-agent-assembled-artifact-limit",err.code());
+                assertFalse(BpmnDispatchPolicy.retry("collective.integrate",1,err));
+                assertFalse(BpmnAgentPatch.correction(err.code()).isEmpty());
+            }else{
+                var result=BpmnAgentPatch.apply(mapper,previous,delta,scope,BpmnArtifactProtection.Locks.empty(),"requirements");
+                assertEquals(previous.replace("Add numbers","Sum numbers"),result.content());
+                assertTrue(KaneoTaskExecutor.comments(java.util.UUID.randomUUID(),java.util.UUID.randomUUID(),"Result",result.content()).size()>1);
+            }
+        }
+    }
 }

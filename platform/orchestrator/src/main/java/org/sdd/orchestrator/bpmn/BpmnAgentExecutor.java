@@ -229,6 +229,7 @@ public final class BpmnAgentExecutor {
             template.putObject("fields");template.putArray("nodes");template.putObject("files");
             if(collectiveIssues!=null)BpmnCollectiveReview.resolutionTemplate(template,collectiveIssues);
             data.put("wholeDocument",scope.whole());
+            data.put("remainingArtifactChars",BpmnProductRuntimeSupport.ARTIFACT_LIMIT-previous.length());
             data.set("writableTargets",mapper.valueToTree(BpmnAgentPatch.writable(data.get("previousArtifact"),scope,type)));
             data.set("reviewRemarks",mapper.valueToTree(scope));
         }else if(originalStory.equals(order.get("inputs")))order.remove("inputs"); // Deduplicate only the exact story.
@@ -261,7 +262,8 @@ public final class BpmnAgentExecutor {
         // Transport formatting only: keep the exact pinned semantic contract, evidence and model.
         var systemMessage=(ObjectNode)messages.get(0);
         systemMessage.put("content",systemMessage.path("content").asText()+"\n"+
-            (rework?HumanDecisionLedger.RULE+BpmnAgentPatch.instruction():BpmnAgentOutputBudget.instruction(type))+
+            (rework?HumanDecisionLedger.RULE+BpmnAgentPatch.instruction()+
+                "\nremainingArtifactChars — допустимый прирост длины документа после применения PATCH. Замени текст кратко, не дублируй обоснования.":BpmnAgentOutputBudget.instruction(type))+
             (rework&&"team-review".equals(scope.actor())?"\nЕсли не требуется ни одной обоснованной правки, допустим пустой PATCH; не придумывай изменение.":""));
         if(rework&&correction instanceof String hint){
             systemMessage.put("content",systemMessage.path("content").asText()+"\nИсправь ошибку прошлой попытки. "+hint);

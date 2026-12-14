@@ -50,7 +50,8 @@ export function StoryContextPanel({detail}:{detail:Detail}){
  if(!s.policy||s.policy.contextMode==="LEGACY")return null;
  const n=(v:number)=>v.toLocaleString("ru-RU");
  return <details className="story-board">
-  <summary>Общая память · {s.policy.contextMode==="COMPACT"?"по ролям":"полная"} · {s.calls.length} вызовов · {n(s.bytes)} Б</summary>
+  <summary>Общая память · {s.policy.contextMode==="COMPACT"?"по ролям":"полная"} · {s.calls.length} вызовов · {n(s.bytes)} Б · повторно использовано заключений {s.reused}
+    {s.original>0&&<> · объём запросов {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
   <p>{detail.artifacts.length} редакций · повторно использовано заключений {s.reused}</p>
   <details><summary>Редакции и зависимости</summary>
    {detail.artifacts.length===0&&<p>Пока нет редакций.</p>}

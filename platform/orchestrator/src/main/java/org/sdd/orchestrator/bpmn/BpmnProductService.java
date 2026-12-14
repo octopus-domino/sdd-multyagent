@@ -621,7 +621,7 @@ public final class BpmnProductService {
                 var meta=collectiveMeta(type,material,policy.owner(),policy,history);
                 meta.put("reviewTaskIds",round.reviews().stream().map(Work::taskId).toList());
                 meta.put("issues",round.issues());meta.put("integrationRounds",round.integrations());meta.put("maxRounds",policy.rounds());
-                meta.put("adaptiveDepth",BpmnCollectiveReview.depth(type,policy,round.issues()));
+                meta.put("adaptiveDepth",round.limit());meta.put("decisionReturn",round.decisionReturn());
                 meta.put("routingReason",BpmnCollectiveReview.reason(round));
                 if(!round.canIntegrate())meta.put("decisions",BpmnCollectiveReview.decisions(mapper,evidence,history,round));
                 meta.put("actionable",round.issues().stream().filter(f->!"QUESTION".equals(f.severity())).count());
