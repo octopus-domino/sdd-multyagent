@@ -29,10 +29,27 @@ public final class BpmnAgentOutputBudget {
             " Лимиты — только технический максимум. Полнота важнее краткости. nodes[].statement до 1500 символов.";
     }
 
+    static boolean oversized(String code){
+        return code!=null && (code.equals("codex-answer-too-long")||code.endsWith("-codex-answer-too-long"));
+    }
+
+    static String sizeCorrection(int failures){
+        if(failures==0)return "";
+        return "Предыдущий ответ превысил 16000 символов. Сначала распредели место между всеми обязательными элементами. "+
+            "Ориентир на весь JSON с ключами и экранированием — "+(failures==1?11000:9000)+" символов. "+
+            "Убери пересказ входов, вводные и повторы. Не удаляй обязательные элементы, условия, связи, защищённый текст и содержимое файлов. "+
+            "Верни законченный ответ в запрошенном формате без обрезки.";
+    }
+
     public static String instruction(String type){
         String common="До 16000 символов на весь ответ. Верни одну строку JSON без форматирующих пробелов и Markdown-ограждений. "+
             "Сохрани все обязательные поля, трассировку, согласованные ID и содержание защищённых человеком пунктов. "+
             "Не обрезай JSON, исходники или утверждённые требования. Без пояснений вне JSON.";
+
+        if("implementation-plan".equals(type))return common+
+            " Для всех 14 TASK заранее оставь место под id, title, role, artifactType, links и остальные поля. "+
+            "В links укажи ID связанных требований. В statement дай действие, результат и проверку готовности в 1–3 фразах. "+
+            "Ориентир — 350 символов на statement. Общие условия укажи один раз в summary. Не пересказывай требования и сценарии тестов.";
         if("requirements".equals(type))return common+
             " У каждого REQUIREMENT должен быть CRITERION. Можно объединить примеры одного правила без потери условий. files={}, apiChange=NONE.";
         return common;

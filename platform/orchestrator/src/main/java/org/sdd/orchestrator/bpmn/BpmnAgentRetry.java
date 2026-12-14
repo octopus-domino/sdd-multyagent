@@ -37,7 +37,7 @@ public final class BpmnAgentRetry {
         if(work.attempts()>=policy.attempts())return "RETRY_EXHAUSTED";
         if(Set.of("bpmn-agent-patch-source","bpmn-agent-protected-human-content","bpmn-collective-stored-opinion").contains(code))
             return "HUMAN_REQUIRED";
-        if(!BpmnAgentPatch.correction(code).isEmpty()||code.startsWith("bpmn-collective-reply-")||
+        if(BpmnAgentOutputBudget.oversized(code)||!BpmnAgentPatch.correction(code).isEmpty()||code.startsWith("bpmn-collective-reply-")||
             Set.of("bpmn-collective-resolution-unproven","bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit").contains(code))
             return "RESPONSE_REJECTED";
         return "UNKNOWN";
@@ -56,11 +56,14 @@ public final class BpmnAgentRetry {
     }
     static String correction(Map<String,Object> result){
         Set<String> hints=new LinkedHashSet<>();
+        int oversized=0;
         for(Object entry:previous(result))if(entry instanceof Map<?,?> row){
             String code=Objects.toString(row.get("failureCode"),"");
+            if(BpmnAgentOutputBudget.oversized(code)){oversized++;continue;}
             hints.add(BpmnAgentPatch.correction(code));
             hints.add(BpmnCollectiveReview.correction(code));
         }
+        hints.add(BpmnAgentOutputBudget.sizeCorrection(oversized));
         hints.remove("");
         return String.join(" ",hints);
     }

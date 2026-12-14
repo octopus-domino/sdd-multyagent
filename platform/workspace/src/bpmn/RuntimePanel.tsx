@@ -275,7 +275,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {w.failureCode&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
   {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"?<>
    <p className="notice error">
-    {legacyContract?"Проверьте завершение прошлого вызова. Можно продолжить эту историю.":rejected?"Ответ отклонён. Документ сохранён без изменений.":"Перед повтором проверьте, что предыдущий вызов завершился."}
+    {legacyContract?"Проверьте завершение прошлого вызова. Можно продолжить эту историю.":rejected?"Ответ отклонён. Новая редакция не сохранена.":"Перед повтором проверьте, что предыдущий вызов завершился."}
     {" "}Задачи Kaneo и остальные шаги не повторяются. Использовано попыток — {w.attempts??0} из {limit}.
     {!retryAllowed?" Повтор недоступен.":!edit?" Повтор доступен оператору.":""}
    </p>
