@@ -115,6 +115,7 @@ final class ModelResponseProcessor {
             if(!type.equals(artifact.path("stepId").textValue()))throw ApiError.invalid("bpmn-agent-artifact-invalid");
             repairLength(artifact,locks);
             bindModelFile(artifact,locks,id->true,new HashSet<>());
+            ArchitectureDescriptions.repair(mapper,artifact,locks,id->true,new HashSet<>());
             BpmnArtifactProtection.verify(artifact,locks);
             return artifact.toString();
         } catch(ApiError|IllegalArgumentException invalid) {

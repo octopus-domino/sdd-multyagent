@@ -1,3 +1,4 @@
+import {SimpleFlow} from "./SimpleFlow";
 import {useId,useMemo,useRef,useState} from "react";
 import {projectDiagram,type LayoutNode} from "./lane-layout";
 import {kindColors,kindLabels,roleVisual} from "./role-visuals";
@@ -29,15 +30,19 @@ function Shape({node,selected,onSelect,onOpen}:{node:LayoutNode;selected:boolean
   {wrapWords(node.name||(event?(node.type==="bpmn:StartEvent"?"Начало":"Конец"):node.id),task?24:17).map((line,i)=><text key={i} x={node.width/2} y={task?38+i*15:node.height+14+i*12} fontSize={task?12:10} textAnchor="middle" fill="#24394a">{line}</text>)}
  </g>;
 }
-export function RoleDiagram({nodes,edges,withLanes,selected,onSelect,onOpenChild,onNative}:{nodes:RouteNode[];edges:RouteEdge[];withLanes:boolean;selected:string|null;onSelect:(id:string)=>void;onOpenChild:(id:string)=>void;onNative:()=>void}){
+export function RoleDiagram({nodes,edges,withLanes,selected,onSelect,onOpenChild,onNative,readOnly=false}:{readOnly?:boolean;nodes:RouteNode[];edges:RouteEdge[];withLanes:boolean;selected:string|null;onSelect:(id:string)=>void;onOpenChild:(id:string)=>void;onNative:()=>void}){
+ if(!withLanes)return <SimpleFlow {...{nodes,edges,selected,onSelect,onOpenChild,onNative,readOnly}}/>;
+ return <LaneDiagram {...{nodes,edges,selected,onSelect,onOpenChild,onNative,readOnly,withLanes}}/>;
+}
+function LaneDiagram({nodes,edges,selected,onSelect,onOpenChild,onNative,readOnly,withLanes}:Parameters<typeof RoleDiagram>[0]){
  const id=useId().replace(/:/g,""),viewport=useRef<HTMLDivElement>(null),[zoom,setZoom]=useState(1);
  const diagram=useMemo(()=>projectDiagram(nodes,edges,withLanes),[nodes,edges,withLanes]);
- function fit(){const w=viewport.current?.clientWidth??800;setZoom(Math.max(.2,Math.min(1,(w-24)/diagram.width)));}
+ function fit(){const w=viewport.current?.clientWidth??800;setZoom(Math.min(1,Math.max(1,w-24)/diagram.width,Math.max(1,(viewport.current?.clientHeight??600)-24)/diagram.height));}
  return <section className="role-diagram">
   <div className="role-diagram-toolbar"><strong>{withLanes?"Дорожки ответственности":"Компактная схема"}</strong><div className="actions">
-   <button onClick={()=>setZoom(z=>Math.max(.2,z/1.2))}>−</button><button onClick={fit}>Вписать</button><button onClick={()=>setZoom(z=>Math.min(2,z*1.2))}>+</button><button onClick={()=>setZoom(1)}>100%</button>
+   <button onClick={()=>setZoom(z=>Math.min(z,Math.max(.01,z/1.2)))}>−</button><button onClick={fit}>Вписать</button><button onClick={()=>setZoom(z=>Math.min(2,z*1.2))}>+</button><button onClick={()=>setZoom(1)}>100%</button>
    <small>{Math.round(zoom*100)}%</small></div></div>
-  <p className="muted tiny">Автоматическая визуальная раскладка. Выберите блок или стрелку для изменения свойств; для свободного перетаскивания откройте исходную раскладку.</p>
+  <p className="muted tiny">{readOnly?"Выберите подпроцесс, чтобы открыть его схему.":"Выберите блок или стрелку для изменения свойств. Для перемещения блоков нажмите «Редактировать на холсте»."}</p>
   {diagram.failed.length>0&&<p className="notice error">Не удалось безопасно проложить {diagram.failed.length} соединений. Они не удалены из BPMN. <button onClick={onNative}>Открыть исходную схему</button></p>}
   <div className="role-diagram-viewport" ref={viewport}>
    <svg width={diagram.width*zoom} height={diagram.height*zoom} viewBox={"0 0 "+diagram.width+" "+diagram.height} xmlns="http://www.w3.org/2000/svg" aria-label="BPMN: визуальная раскладка">

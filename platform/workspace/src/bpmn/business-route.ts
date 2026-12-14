@@ -1,6 +1,6 @@
 /** Projection of the SAME BPMN graph, never a separate workflow engine. */
 export type RouteNode={id:string;type:string;name:string;kind:string;role:string;operation:string;output:string;child?:string};
-export type RouteEdge={id:string;from:string;to:string;name:string;condition?:string;isDefault?:boolean};
+export type RouteEdge={id:string;type?:string;from:string;to:string;name:string;condition?:string;isDefault?:boolean};
 export type RouteLink={target:string;label:string;edgeIds:string[];automatic:string[]};
 export type RouteStep=RouteNode&{links:RouteLink[];reachable:boolean};
 export const importantAutomation=new Set(["stage.receive","stage.register","kaneo.task.create","kaneo.task.createMany","kaneo.task.publish","git.pr.upsert","git.pr.await","sandbox.test","build.run","scan.run"]);
@@ -35,4 +35,20 @@ export function businessRoute(nodes:RouteNode[],edges:RouteEdge[],showAutomation
   return result;
  };
  return order.map(id=>({...byId.get(id)!,links:links(id),reachable:reached.has(id)}));
+}
+
+// A drawn vertical arrow always corresponds to a real sequence flow. Branches
+// and cycles use named destinations instead of drawing across unrelated steps.
+export function simpleFlow(nodes:RouteNode[],edges:RouteEdge[]){
+ const steps=nodes.filter(n=>/Task$|Event$|Gateway$|SubProcess$|CallActivity$/.test(n.type));
+ const ids=new Set(steps.map(n=>n.id));
+ const flows=edges.filter(e=>(!e.type||e.type==="bpmn:SequenceFlow")&&ids.has(e.from)&&ids.has(e.to));
+ const ordered=businessRoute(steps,flows,true);
+ const numbers=new Map(ordered.map((n,i)=>[n.id,i]));
+ return ordered.map((node,i)=>{
+  const outgoing=flows.filter(e=>e.from===node.id);
+  const next=outgoing.find(e=>numbers.get(e.to)===i+1);
+  return {node,next,branches:outgoing.filter(e=>e!==next).map(edge=>({edge,index:numbers.get(edge.to)!})),
+   incoming:flows.filter(e=>e.to===node.id&&numbers.get(e.from)!==i-1).map(e=>numbers.get(e.from)!)};
+ });
 }

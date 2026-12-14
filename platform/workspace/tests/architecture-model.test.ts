@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {bindModel,flows,modelFile,modelIssue,readModel} from "../src/bpmn/architecture-model.ts";
+import {repairDescriptions,bindModel,flows,modelFile,modelIssue,readModel} from "../src/bpmn/architecture-model.ts";
 import {documentDiff,parseArtifact} from "../src/bpmn/artifact-document.ts";
 const model={schemaVersion:"1.0",views:["conceptual","system_interfaces","application"],
  systems:[{id:"CLI",name:"Клиент"},{id:"APP",name:"Приложение"}],services:[{id:"SVC",system:"APP",name:"Сервис"}],
@@ -31,4 +31,19 @@ test("old revision repair is explicit and preserves the exact file and other bin
  assert.equal(bindModel(next),next);
  const ambiguous={...doc,files:{...doc.files,"other.json":"{}"}};
  assert.equal(bindModel(ambiguous),ambiguous);
+});
+test("recover a stopped review with missing binding and multiple oversized links atomically",()=>{
+ const prefix="😀".repeat(499)+".";
+ const make=(tail:string)=>parseArtifact(JSON.stringify({stepId:"architecture-model",schemaVersion:"1.0",apiChange:"NONE",title:"A",summary:"B",
+ nodes:[{kind:"ARCH_MODEL",id:"MOD",title:"M",statement:"Состав",links:[]}],files:{[modelFile]:JSON.stringify({...model,
+ relationships:model.relationships.map(r=>({...r,description:prefix+tail}))})}}))!;
+ const before=make(" Ошибка 413.");
+ const after=repairDescriptions(before)!;
+ assert.equal(after.nodes[0].file,modelFile);
+ assert.equal(after.nodes[0].statement,"Состав\nСвязь 1 (APP → SVC): Ошибка 413.\nСвязь 2 (SVC → CLI): Ошибка 413.");
+ assert.equal(modelIssue(readModel(after.files[modelFile])!),"");
+ assert.equal(before.nodes[0].file,undefined);
+ assert.equal(repairDescriptions(after),null);
+ assert.equal(repairDescriptions(make("слово")),null);
+ assert.equal(repairDescriptions(make(" Текст".repeat(200))),null);
 });

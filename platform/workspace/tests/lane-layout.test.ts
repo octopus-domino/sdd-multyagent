@@ -26,3 +26,12 @@ test("both visual layouts preserve graph and avoid node intersections",()=>{
  }
  assert.equal(JSON.stringify({nodes,edges}),original);
 });
+import {simpleFlow} from "../src/bpmn/business-route.ts";
+test("simplified view keeps control flow, separates returns and never connects disconnected steps",()=>{
+ const input=[...nodes,node("obj","bpmn:DataObjectReference","",""),node("extra","bpmn:Task","SERVICE","")];
+ const rows=simpleFlow(input,[...edges,{id:"data",from:"draft",to:"obj",name:""}]);
+ assert.equal(rows.length,nodes.length+1);
+ assert.equal(rows.find(r=>r.node.id==="end")?.next,undefined);
+ assert.equal(rows.find(r=>r.node.id==="gate")?.branches[0].index,1);
+ assert.deepEqual(rows.flatMap(r=>[r.next?.id,...r.branches.map(b=>b.edge.id)]).filter(Boolean).sort(),edges.map(e=>e.id));
+});

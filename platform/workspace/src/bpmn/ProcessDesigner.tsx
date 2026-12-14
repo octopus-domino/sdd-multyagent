@@ -29,7 +29,7 @@ type Canvas={zoom(value?:number|"fit-viewport"):number;resized():void;scrollToEl
 type Modeling={updateProperties(e:Element,props:Record<string,unknown>):void;removeElements(e:Element[]):void;reconnectEnd(e:Element,target:Element,docking:{x:number;y:number}):void;updateWaypoints(e:Element,points:Point[],hints?:Record<string,unknown>):void;moveShape(e:Element,delta:Point,parent?:Element):void};
 type Factory={createShape(props:Record<string,unknown>):Element;createParticipantShape():Element};
 type Services={canvas:Canvas;modeling:Modeling;elementFactory:Factory;create:{start(event:Event,shape:Element):void};autoPlace:{append(source:Element,shape:Element):Element};selection:{select(element:Element|null):void;get():Element[]};elementRegistry:{get(id:string):Element|undefined;getAll():Element[];getGraphics(e:Element|string):SVGElement|undefined};commandStack:{undo():void;redo():void;canUndo():boolean;canRedo():boolean;registerHandler(command:string,handler:new()=>object):void;execute(command:string,context:unknown):void};bpmnReplace:{replaceElement(e:Element,target:{type:string}):Element};globalConnect:{start(event:Event):void};rules:{allowed(action:string,context:Record<string,unknown>):unknown}};
-const service=<K extends keyof Services>(modeler:Modeler,key:K)=>modeler.get(key) as Services[K];
+const service=<K extends keyof Services>(modeler:Pick<Modeler,"get">,key:K)=>modeler.get(key) as Services[K];
 const text=(bo:BO,key:string)=>String(bo.get(key)??"");
 function outputReferences(e:Element):string[]{try{const raw=text(e.businessObject,"sdd:outputMappings");if(raw){const rows=JSON.parse(raw);if(Array.isArray(rows))return rows.map(x=>String(x.target??"")).filter(Boolean);}}catch{/* malformed input is shown in properties */}return (getOperation(text(e.businessObject,"sdd:operationKey"))?.outputs??[]).map(port=>e.id+"."+port);}
 const isTask=(e:Element)=>/Task$/.test(e.type);
@@ -39,7 +39,7 @@ type RouteChange={edge:Element;points:Point[];label?:Element;labelAt?:Point};
 type RouteBatch={changes:RouteChange[]};
 const roleMarkers=["sdd-role-agent","sdd-role-human","sdd-role-service","sdd-role-stage"] as const;
 const containers=new Set(["bpmn:Lane","bpmn:Participant","bpmn:Group","bpmn:Process","bpmn:Collaboration"]);
-function visibleElements(m:Modeler):Element[]{
+function visibleElements(m:Pick<Modeler,"get">):Element[]{
  const root=service(m,"canvas").getRootElement();
  return service(m,"elementRegistry").getAll().filter(e=>{
   if(e.hidden||e===root)return false;
@@ -79,7 +79,21 @@ function registerRouting(m:Modeler){
  }
  service(m,"commandStack").registerHandler("sdd.routeArrows",RoutingBatchHandler);
 }
-function colorRoles(m:Modeler){
+export function DiagramModes({view,change,edit=false}:{view:string;change:(mode:"diagram"|"lanes"|"native")=>void;edit?:boolean}){
+ return <>{(["diagram","lanes","native"] as const).map(mode=><button key={mode} type="button" className={view===mode?"active":""} aria-pressed={view===mode} onClick={()=>change(mode)}>
+  {mode==="lanes"?"С дорожками":mode==="diagram"?"Упрощённая схема":edit?"Редактировать на холсте":"Исходная схема"}
+ </button>)}</>;
+}
+export function diagramData(m:Pick<Modeler,"get">){
+ return diagramElements(visibleElements(m).filter(e=>!e.labelTarget));
+}
+function diagramElements(elements:Element[]){
+ const projectionNodes:RouteNode[]=elements.filter(e=>!e.waypoints&&!containers.has(e.type)&&/Task$|Event$|Gateway$|SubProcess$|CallActivity$|DataObjectReference$|DataStoreReference$|TextAnnotation$/.test(e.type))
+  .map(e=>({id:e.id,type:e.type,name:e.businessObject.name??"",kind:isTask(e)?kindOf(e):"",role:text(e.businessObject,"sdd:roleKey"),operation:text(e.businessObject,"sdd:operationKey"),output:text(e.businessObject,"sdd:outputName"),child:e.type==="bpmn:CallActivity"?text(e.businessObject,"calledElement"):undefined}));
+ const projectionEdges:RouteEdge[]=elements.filter(e=>e.source&&e.target&&e.waypoints).map(e=>({id:e.id,from:e.source!.id,to:e.target!.id,type:e.type,name:e.businessObject.name??"",condition:text(e.businessObject,"sdd:condition"),isDefault:e.source?.businessObject.default?.id===e.id}));
+ return {nodes:projectionNodes,edges:projectionEdges};
+}
+export function colorRoles(m:Pick<Modeler,"get">){
  const canvas=service(m,"canvas"),registry=service(m,"elementRegistry");
  const svg="http://www.w3.org/2000/svg";
  // Color every rendered task, including inactive root planes. The editor may be
@@ -168,7 +182,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
  const cloneRequest=useRef<{template:string;revision:number;id:string}|null>(null);
  const connection=useRef(server);connection.current=server;
  useEffect(()=>{if(!server)return;let alive=true;setDirectoryLoading(true);void listDrafts(server).then(rows=>{if(alive){savedRef.current=rows;setSaved(rows);}}).catch(e=>{if(alive)setError(errorText(e));}).finally(()=>{if(alive)setDirectoryLoading(false);});return()=>{alive=false;};},[server?.token,server?.team.id]);
- const [view,setView]=useState<"route"|"diagram"|"lanes">("diagram"),[technical,setTechnical]=useState(false);
+ const [view,setView]=useState<"route"|"diagram"|"lanes"|"native">("diagram"),[technical,setTechnical]=useState(false);
  const [dirty,setDirty]=useState(false);
  useEffect(()=>{setTechnical(false);},[selected?.id]);
  const dirtyRef=useRef(false),importing=useRef(false),saveTimer=useRef<ReturnType<typeof setTimeout>|null>(null),alive=useRef(true),generation=useRef(0),savedGeneration=useRef(-1);
@@ -351,7 +365,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
  openChildRef.current=key=>void openChildByKey(key);
  async function openChild(){if(selected?.type==="bpmn:CallActivity")await openChildByKey(text(selected.businessObject,"calledElement"));}
  async function backToParent(){const parent=(connection.current?savedRef.current:readLocal()).find(x=>x.id===trail.at(-1));if(parent&&await openSaved(parent))setTrail(old=>old.slice(0,-1));}
- function focus(id:string){execute(m=>{const e=service(m,"elementRegistry").get(id);if(e){if(view==="diagram")service(m,"canvas").scrollToElement(e);service(m,"selection").select(e);setSelected(e);setProperties(true);}});}
+ function focus(id:string){execute(m=>{const e=service(m,"elementRegistry").get(id);if(e){if(view==="native")service(m,"canvas").scrollToElement(e);service(m,"selection").select(e);setSelected(e);setProperties(true);}});}
  useEffect(()=>{
   if(!initialTarget||!ready||directoryLoading||busy||initialOpened.current)return;
   initialOpened.current=true;
@@ -366,8 +380,8 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
   });});
  },[ready,directoryLoading,busy,initialTarget]);
  async function goApprovals(){if(dirtyRef.current&&!await saveDraft())return;onApprovals?.();}
- function showDiagramMode(mode:"diagram"|"lanes"){setView(mode);requestAnimationFrame(()=>{const m=model.current;if(m){service(m,"canvas").resized();colorRoles(m);readableFit(m);if(selected)service(m,"canvas").scrollToElement(selected);}});}
- function showDiagram(){showDiagramMode("diagram");}
+ function showDiagramMode(mode:"diagram"|"lanes"|"native"){setView(mode);requestAnimationFrame(()=>{const m=model.current;if(m){service(m,"canvas").resized();colorRoles(m);readableFit(m);if(selected)service(m,"canvas").scrollToElement(selected);}});}
+ function showDiagram(){showDiagramMode("native");}
  function showRoute(){setView("route");setTechnical(false);}
  async function removeLocal(id:string){
   if(dirtyRef.current){setError("Сначала сохраните или откройте другой черновик.");return;}
@@ -408,15 +422,11 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
  const groupRows=draft.groupId?saved.filter(x=>x.groupId===draft.groupId):[];
  const sourceMeta=draft.templateId?templates.find(x=>x.id===draft.templateId):undefined;
  const elements=engine&&ready?visibleElements(engine).filter(e=>!e.labelTarget):[];
- const nativeHasLanes=elements.some(e=>e.type==="bpmn:Lane");
- const projection=view!=="route"&&(view==="lanes"?!nativeHasLanes:nativeHasLanes);
- const nativeDiagram=view!=="route"&&!projection;
- const nativeMode=nativeHasLanes?"lanes":"diagram";
+ const projection=view==="lanes"||view==="diagram";
+ const nativeDiagram=view==="native";
  const routeNodes:RouteNode[]=elements.filter(e=>/Task$|Event$|Gateway$|SubProcess$|CallActivity$/.test(e.type)).map(e=>({id:e.id,type:e.type,name:e.businessObject.name??"",kind:isTask(e)?kindOf(e):"",role:text(e.businessObject,"sdd:roleKey"),operation:text(e.businessObject,"sdd:operationKey"),output:text(e.businessObject,"sdd:outputName"),child:e.type==="bpmn:CallActivity"?text(e.businessObject,"calledElement"):undefined}));
- const routeEdges:RouteEdge[]=elements.filter(e=>e.type==="bpmn:SequenceFlow"&&e.source&&e.target).map(e=>({id:e.id,from:e.source!.id,to:e.target!.id,name:e.businessObject.name??"",condition:text(e.businessObject,"sdd:condition"),isDefault:e.source?.businessObject.default?.id===e.id}));
- const projectionNodes:RouteNode[]=elements.filter(e=>!e.waypoints&&!containers.has(e.type)&&/Task$|Event$|Gateway$|SubProcess$|CallActivity$|DataObjectReference$|DataStoreReference$|TextAnnotation$/.test(e.type))
-  .map(e=>({id:e.id,type:e.type,name:e.businessObject.name??"",kind:isTask(e)?kindOf(e):"",role:text(e.businessObject,"sdd:roleKey"),operation:text(e.businessObject,"sdd:operationKey"),output:text(e.businessObject,"sdd:outputName"),child:e.type==="bpmn:CallActivity"?text(e.businessObject,"calledElement"):undefined}));
- const projectionEdges:RouteEdge[]=elements.filter(e=>e.source&&e.target&&e.waypoints).map(e=>({id:e.id,from:e.source!.id,to:e.target!.id,name:e.businessObject.name??"",condition:text(e.businessObject,"sdd:condition"),isDefault:e.source?.businessObject.default?.id===e.id}));
+ const routeEdges:RouteEdge[]=elements.filter(e=>e.type==="bpmn:SequenceFlow"&&e.source&&e.target).map(e=>({id:e.id,from:e.source!.id,to:e.target!.id,type:e.type,name:e.businessObject.name??"",condition:text(e.businessObject,"sdd:condition"),isDefault:e.source?.businessObject.default?.id===e.id}));
+ const {nodes:projectionNodes,edges:projectionEdges}=diagramElements(elements);
  const usedRoleIcons=[...new Set(projectionNodes.filter(n=>n.kind==="AGENT"||n.kind==="HUMAN").map(n=>n.role||"unassigned"))];
  return <><section hidden={runtimeOpen} className={"sdd-modeler "+(wide&&!library?"bpmn-wide":"")} data-revision={tick}>
   <header className="bpmn-heading"><div><span className="eyebrow">Инженерные процессы · BPMN 2.0</span><h1>{library?"Библиотека процессов":draft.name}</h1><p>{library?"Выберите готовый маршрут, затем настройте его для команды.":"Изменения относятся только к этой копии процесса."}</p></div><div className="bpmn-actions">{server&&onApprovals&&<button disabled={busy||libraryBusy} onClick={()=>void goApprovals()}>Настройки согласований</button>}{server&&<button disabled={busy||libraryBusy} onClick={()=>void openRuntime()}>Исполнение</button>}{library&&onChangeTeam&&<button onClick={onChangeTeam}>← Команды</button>}{!library&&<button disabled={busy} onClick={()=>void backToLibrary()}>← Библиотека</button>}<button disabled={busy||!ready||libraryBusy} onClick={()=>void newBlank()}>+ Пустая схема</button><button disabled={busy||!ready} onClick={()=>file.current?.click()}>Импорт BPMN</button><input ref={file} type="file" accept=".bpmn,.xml,application/xml" hidden onChange={importFile}/></div></header>
@@ -424,7 +434,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
   {library&&<TemplateLibrary connection={server} onCopied={()=>{if(server)void listDrafts(server).then(rows=>{savedRef.current=rows;setSaved(rows);}).catch(e=>setError(errorText(e)));}} templates={templates} saved={saved} busy={!ready||busy||libraryBusy||directoryLoading} onClone={t=>void cloneTemplate(t)} onOpen={row=>{setTrail([]);void openSaved(row);}} onDelete={id=>void removeLocal(id)}/>}
   <div hidden={library} className="bpmn-edit-screen">
   <div className="bpmn-breadcrumb"><button onClick={()=>void backToLibrary()}>Все процессы</button>{trail.length>0&&<button onClick={()=>void backToParent()}>← Родительский процесс</button>}<span>{sourceMeta?"Копия шаблона · "+sourceMeta.name:"Пользовательская схема"}</span>{groupRows.length>1&&<label>Подпроцесс<select value={draft.id} onChange={e=>{const row=groupRows.find(x=>x.id===e.target.value);if(row){setTrail([]);void openSaved(row);}}}>{groupRows.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}</div>
-  <div className="bpmn-view-tabs"><button className={view==="diagram"?"active":""} aria-pressed={view==="diagram"} onClick={showDiagram}>Без дорожек</button><button className={view==="lanes"?"active":""} aria-pressed={view==="lanes"} onClick={()=>showDiagramMode("lanes")}>С дорожками</button><button className={view==="route"?"active":""} onClick={showRoute}>Маршрут по шагам</button><small>Одна модель · переключение не меняет BPMN</small></div>
+  <div className="bpmn-view-tabs"><DiagramModes view={view} change={showDiagramMode} edit/><button className={view==="route"?"active":""} onClick={showRoute}>Маршрут по шагам</button><small>Одна модель · переключение не меняет BPMN</small></div>
   <div className="bpmn-toolbar">
    <input aria-label="Название процесса" disabled={busy} value={draft.name} maxLength={150} onChange={e=>changeName(e.target.value)}/>
    <button title="Отменить" disabled={!ready||busy||!engine||!service(engine,"commandStack").canUndo()} onClick={()=>execute(m=>service(m,"commandStack").undo())}>↶</button>
@@ -449,7 +459,7 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
   <datalist id="bpmn-input-sources">{Array.from(new Set(["story","task","context","feedback","previousRevision",...(ready&&engine?service(engine,"elementRegistry").getAll().filter(x=>isTask(x)).flatMap(x=>[text(x.businessObject,"sdd:outputName"),...outputReferences(x)]).filter(Boolean):[])])).map(value=><option key={value} value={value}/>)}</datalist>
   <div className={"bpmn-editor "+(!properties?"without-properties ":"")+(view==="route"?"route-mode":projection?"projection-mode":"")}>
    {view==="route"&&<BusinessRoute nodes={routeNodes} edges={routeEdges} selected={selected?.id??null} onSelect={focus} onOpenChild={id=>void openChildByKey(id)} onShowDiagram={showDiagram} disabled={busy}/>}
-   {projection&&<RoleDiagram key={draft.id+"|"+view} nodes={projectionNodes} edges={projectionEdges} withLanes={view==="lanes"} selected={selected?.id??null} onSelect={focus} onOpenChild={id=>void openChildByKey(id)} onNative={()=>showDiagramMode(nativeMode)}/>}
+   {projection&&<RoleDiagram key={draft.id+"|"+view} nodes={projectionNodes} edges={projectionEdges} withLanes={view==="lanes"} selected={selected?.id??null} onSelect={focus} onOpenChild={id=>void openChildByKey(id)} onNative={showDiagram}/>}
    <aside className="bpmn-palette" hidden={!nativeDiagram}><strong>Элементы</strong><small>Потяните на схему или нажмите и разместите.</small>{[...blocks,...(advanced?extraBlocks:[])].map((b,i)=><button key={i} draggable disabled={!ready||busy} onDragStart={e=>place(e,b)} onClick={e=>place(e,b)}><span aria-hidden>{b.icon}</span>{b.label}</button>)}<button disabled={!ready||busy} onClick={e=>execute(m=>service(m,"globalConnect").start(e.nativeEvent))}>↗ Соединить</button><label className="bpmn-switch"><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/> Все элементы BPMN</label><small>Контекстные значки у блока: связи, тип, удаление. Дорожки — через пул и контекстную панель.</small></aside>
    <div className={"bpmn-canvas-wrap "+(advanced?"show-native":"")}><div ref={host} className="bpmn-canvas" aria-label="Редактор BPMN"/>{!ready&&<p className="bpmn-loading">Подготовка редактора…</p>}</div>
    <aside className="bpmn-properties" hidden={!properties}>
