@@ -29,3 +29,13 @@ test("resume only an exact completed team prefix",()=>{
  assert.equal(nextTurn([row],["architect","qa"],"other"),0);
  assert.equal(nextTurn([{...row,state:"UNKNOWN"}],["architect","qa"],"q"),0);
 });
+
+import {priorAnswer} from "../src/bpmn/decision-model.ts";
+test("never offer an unrelated answer for DOCUMENT or a different stage",()=>{
+ const replies=[{type:"requirements",taskId:"a",actor:"human",role:"lead",answer:"raw",artifactSha256:"hash",
+  decisions:[{target:"DOCUMENT",topic:"UI",answer:"first\nsecond"}]}];
+ assert.equal(priorAnswer(replies,"requirements","DOCUMENT","UI")?.answer,"first\nsecond");
+ assert.equal(priorAnswer(replies,"requirements","DOCUMENT","COST"),undefined);
+ assert.equal(priorAnswer(replies,"implementation-plan","DOCUMENT","UI"),undefined);
+ assert.equal(priorAnswer(replies,"requirements","DOCUMENT"),undefined);
+});

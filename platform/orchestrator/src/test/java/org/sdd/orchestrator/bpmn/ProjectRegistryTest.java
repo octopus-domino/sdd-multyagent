@@ -11,7 +11,7 @@ import static org.mockito.Mockito.*;
 class ProjectRegistryTest {
     private final ObjectMapper json=new ObjectMapper();
     private final UUID publication=UUID.randomUUID();
-    private BpmnProductService product()throws Exception{return product("a".repeat(64),null);}
+    BpmnProductService product()throws Exception{return product("a".repeat(64),null);}
     private BpmnProductService product(String policy,String previous)throws Exception{
         return product(policy,previous,null);
     }

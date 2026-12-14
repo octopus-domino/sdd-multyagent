@@ -182,4 +182,25 @@ class BpmnCollectiveReviewTest {
         files.remove(root+"index.html");
         assertThrows(ApiError.class,()->BpmnGitHubExecutor.validateBuild(files));
     }
+
+    @Test void signedAnswerBoundsReviewButDoesNotResolveOrOverrideCommittedTransitions(){
+        String feedback=HumanDecisionLedger.HEADER+"DOCUMENT [qa-1] — Keep UI.";
+        var answer=new Work("answer","review","human.review","HUMAN","lead","COMPLETE",Map.of("artifact",base),"input",
+            BpmnProductRuntimeSupport.storedResult(Map.of("decision","REWORK","feedback",feedback,"artifact",base),meta(base,"lead")),"lead");
+        var rework=row("revision","agent.rework",Map.of("previousRevision",base,"feedback",feedback),Map.of("artifact",base),meta(base,"analyst"));
+        var h=new ArrayList<>(List.of(answer,rework,validation("valid",base),
+            review("ar","revision","architect",base,List.of(new BpmnCollectiveReview.Finding("DOCUMENT","BLOCKER","UI","Clarify"))),
+            review("qa","revision","qa",base,List.of())));
+        var result=BpmnCollectiveReview.round(mapper,evidence,h,"requirements",base,policy);
+        assertTrue(result.decisionReturn());
+        assertFalse(result.canIntegrate());
+        assertEquals(1,BpmnCollectiveReview.decisions(mapper,evidence,h,result).size());
+        var m=meta(base,"analyst");
+        m.put("adaptiveDepth",1);m.put("collectivePolicy",policy.canonical());
+        m.put("producerTaskId","revision");m.put("reviewTaskIds",List.of("ar","qa"));
+        h.add(row("plan","collective.plan",Map.of("artifact",base),Map.of("reviewAction","INTEGRATE"),m));
+        assertTrue(BpmnCollectiveReview.round(mapper,evidence,h,"requirements",base,policy).canIntegrate());
+        h.removeLast();h.removeFirst();
+        assertTrue(BpmnCollectiveReview.round(mapper,evidence,h,"requirements",base,policy).canIntegrate());
+    }
 }
