@@ -666,6 +666,15 @@ public class BpmnProcessRuntime {
     }
     private void finish(Access.Identity actor,String team,Instance row,Bound bound,Work work,Map<String,Object> output,Map<String,Object> evidence,String requiredState){
         activeTask(row,work,bound);
+        if(protectedDecision(row.id(),work)){
+            if(!evidence.containsKey("ciAttestation") &&
+                !Set.of("REWORK","REJECT").contains(Objects.toString(output.get("decision"),"")))
+                throw ApiError.invalid("handoff-required");
+            if(work.result().containsKey("handoff")){
+                evidence=new LinkedHashMap<>(evidence);
+                evidence.put("handoff",work.result().get("handoff"));
+            }
+        }
         Node node=bound.nodes().get(work.activityId());
         if(node==null||!node.outputs().keySet().equals(output.keySet()))throw ApiError.invalid("bpmn-output-contract");
         Map<String,Object> recordedEvidence=EffectJournal.preserve(work.result(),BpmnAgentRetry.preserve(work.result(),evidence));
@@ -757,10 +766,76 @@ public class BpmnProcessRuntime {
         return human(actor,team,id,taskId,expectedHash,artifact,"","");
     }
     public Detail human(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,String artifact,String decision,String feedback){
+        return human(actor,team,id,taskId,expectedHash,artifact,decision,feedback,null);
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${sdd.handoff.public-key:}")
+    private String handoffKey = "";
+
+    @org.springframework.beans.factory.annotation.Value("${sdd.handoff.required-runs:}")
+    private String requiredRuns = "";
+
+    private boolean protectedDecision(UUID run, Work work) {
+        return Set.of("human.review","human.decide").contains(work.operation())
+            && (work.result().containsKey("handoff") || Arrays.stream(requiredRuns.split(","))
+                .map(String::trim).anyMatch(value -> value.equals("*") || run.toString().equalsIgnoreCase(value)));
+    }
+
+    /** Use the existing pending work row and team lock. A retry returns the same ticket. */
+    public Detail takeOver(Access.Identity actor, String team, UUID id, String task, String input) {
+        return scoped(actor,team,()->{
+            lockTeam(actor,team);
+            var row=instance(actor.scope(),team,id);
+            var binding=bound(actor.scope(),team,row.publicationId());
+            var item=work(actor.scope(),team,id,task);
+            checkHumanWork(item,actor.id(),input);
+            activeTask(row,item,binding);
+            noClaim(actor,team,id);
+            if(handoffKey.isBlank())throw ApiError.invalid("handoff-key-missing");
+            if(!productProfile(actor,team,binding.publication())
+                || !Set.of("human.review","human.decide").contains(item.operation())
+                || !(item.inputs().get("artifact") instanceof String))throw conflict();
+            var node=binding.nodes().get(item.activityId());
+            actor.require("approve:"+node.role());
+            if(!item.result().containsKey("handoff")){
+                String stage=node.settings().getOrDefault("artifactType","");
+                String challenge=HandoffProof.challenge(actor.scope(),team,id,task,input,stage,
+                    actor.id(),UUID.randomUUID().toString());
+                var ticket=Map.of("challenge",challenge,"stage",stage,"actor",actor.id(),
+                    "openedAt",java.time.Instant.now().toString());
+                int updated=jdbc.update("""
+                    UPDATE orchestration.bpmn_work_order
+                       SET result_data=coalesce(result_data,'{}'::jsonb) || CAST(? AS jsonb),
+                           updated_at=clock_timestamp()
+                     WHERE scope=? AND team_id=? AND instance_id=? AND task_id=?
+                       AND state='PENDING' AND input_sha256=?
+                    """,encode(Map.of("handoff",ticket)),actor.scope(),team,id,task,input);
+                if(updated!=1)throw conflict();
+            }
+            return detailIn(actor,team,id);
+        });
+    }
+
+    public record SignedReturn(String base,String head,long issued,String signature) {}
+
+    public Detail human(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,
+                        String artifact,String decision,String feedback,SignedReturn proof){
         Input.rejectKeyMaterial(artifact);Input.rejectKeyMaterial(feedback);
         return scoped(actor,team,()->{
             lockTeam(actor,team);var row=instance(actor.scope(),team,id);var bound=bound(actor.scope(),team,row.publicationId());var w=work(actor.scope(),team,id,taskId);
             checkHumanWork(w, actor.id(), expectedHash);
+            if(proof!=null){
+                if(!"APPROVE".equals(decision)||artifact.isBlank()
+                    || !(w.result().get("handoff") instanceof Map<?,?> ticket)
+                    || !actor.id().equals(ticket.get("actor"))
+                    || !HandoffProof.verify(handoffKey,String.valueOf(ticket.get("challenge")),
+                        proof.base(),proof.head(),artifact,proof.issued(),proof.signature(),
+                        java.time.Instant.now().getEpochSecond()))throw ApiError.invalid("handoff-invalid-proof");
+            }else if(protectedDecision(id,w) && !"REJECT".equals(decision) && !"REWORK".equals(decision)){
+                throw ApiError.invalid("handoff-required");
+            }else if(protectedDecision(id,w) && !artifact.isBlank() && !artifact.equals(w.inputs().get("artifact"))){
+                throw ApiError.invalid("handoff-required");
+            }
             if(productProfile(actor,team,bound.publication())){
                 noClaim(actor,team,id);
                 if("REPAIR".equals(decision)){
@@ -780,7 +855,10 @@ public class BpmnProcessRuntime {
                         .withTargets(ctx.history(),bound.nodes()).handoffTargets().getOrDefault(ctx.node().settings().getOrDefault("artifactType",""),Map.of())
                     :Map.<String,String>of();
                 var result=execution(actor,team,id).human(ctx,actor,artifact,decision,feedback,targets);
-                finish(actor,team,row,bound,w,result.outputs(),result.evidence(),"PENDING");
+                var evidence=new LinkedHashMap<String,Object>(result.evidence());
+                if(proof!=null)evidence.put("ciAttestation",Map.of("proof",proof,
+                    "artifactSha256",HandoffProof.digest(artifact),"keySha256",HandoffProof.digest(handoffKey)));
+                finish(actor,team,row,bound,w,result.outputs(),evidence,"PENDING");
             }else{
                 actor.require("approve:analyst");
                 if(!"human.work".equals(w.operation())||artifact.isBlank()||!decision.isEmpty()||!feedback.isEmpty())throw conflict();
