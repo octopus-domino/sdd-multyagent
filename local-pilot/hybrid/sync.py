@@ -5,10 +5,10 @@ from pathlib import Path
 import re
 import sys
 import tempfile
-from bridge import branch, changed, git, impact, read, require
+from bridge import blob, branch, changed, git, impact, read, require
 
 
-def collect(config):
+def collect(config, sources=None):
     paths, heads = [], {}
     repos = config["repositories"]
     require(isinstance(repos, dict) and 0 < len(repos) <= 32, "invalid repository count")
@@ -27,6 +27,10 @@ def collect(config):
             base = item["base"]
             if head != base:
                 paths.extend(alias+"/"+p for p in changed(tmp,base,head))
+            if sources is not None:
+                for key in sources:
+                    if key.startswith(alias + "/"):
+                        sources[key] = blob(tmp,head,key[len(alias)+1:])
             heads[alias] = head
     return dict(impact(sorted(paths), config["graph"]), heads=heads,
                 status="REVIEW_REQUIRED" if paths else "UNCHANGED")

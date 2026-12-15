@@ -54,9 +54,17 @@ def changed(repo, base, head):
     return sorted(p.decode() for p in paths.split(b"\0") if p)
 
 
+def file_path(path):
+    require(isinstance(path, str) and re.fullmatch(r"[a-zA-Z0-9_./@+-]+", path)
+            and all(part and not part.endswith(".") and part.casefold() not in
+                    (".git", ".gitattributes", ".gitmodules", ".github", ".gitlab-ci.yml")
+                    and not re.fullmatch(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9]|git~[0-9]+)([.].*)?",part)
+                    for part in path.split("/")), "bad file")
+
+
 def blob(repo, head, path):
-    require(COMMIT.fullmatch(head) and re.fullmatch(r"[a-zA-Z0-9_./@+-]+", path)
-            and all(part not in ("", ".", "..", ".git") for part in path.split("/")), "bad file")
+    file_path(path)
+    require(COMMIT.fullmatch(head), "bad commit")
     item = git(repo, "ls-tree", "-z", head, "--", path)
     require(item.startswith((b"100644 blob ", b"100755 blob ")), "regular files only")
     ref = head + ":" + path
@@ -98,19 +106,41 @@ def prepare(t, repo, target):
 def candidate(t, pin, repo, work, document):
     require(pin == prepare(t, repo, pin["target"]), "target moved or different ticket")
     head = branch(repo, work)
+    return inspect_commit(t, pin, repo, head, document, work)
+
+
+def inspect_commit(t, pin, repo, head, document, work=None):
+    require(pin == prepare(t, repo, pin["target"]), "target moved or different ticket")
     paths = changed(repo, pin["base"], head)
     raw = blob(repo, head, document)
     doc = parse(raw)
     require(doc["stepId"] == t["stage"], "different stage")
     # Include actual tracked source files when this stage contains code.
     files = doc.get("files", {})
-    require(isinstance(files, dict), "bad files")
+    original = parse(t["artifact"]).get("files", {})
+    require(isinstance(files, dict) and isinstance(original, dict) and len(files)<=4096
+            and files.keys() == original.keys(), "file scope changed")
+    allowed = [document, *files]
+    require(len({p.casefold() for p in allowed}) == len(allowed), "path collision")
+    require(set(paths) <= set(allowed), "unrelated changes")
+    raw_delta = git(repo, "diff", "--no-ext-diff", "--no-renames", "--raw", "-z", pin["base"], head)
+    for header in raw_delta.split(b"\0")[:-1:2]:
+        previous, current = header.split()[:2]
+        require(current in (b"100644",b"100755") and
+                (previous[1:] == current or (previous == b":000000" and current == b"100644")),
+                "unsupported file mode change")
+    total = 0
+    modified = False
     for path in files:
-        files[path] = blob(repo, head, path)
-    if files:
+        content = blob(repo, head, path)
+        modified |= content != files[path]
+        total += len(content.encode("utf-16-le"))
+        require(total <= 32 << 20, "oversize files")
+        files[path] = content
+    if modified:
         raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     require(len(raw.encode("utf-16-le")) <= 2 * (16 << 20), "oversize artifact")
-    require(branch(repo, work) == head and branch(repo, pin["target"]) == pin["base"], "refs changed")
+    require((not work or branch(repo, work) == head) and branch(repo, pin["target"]) == pin["base"], "refs changed")
     return dict(challenge=t["challenge"], inputSha256=t["inputSha256"], base=pin["base"],
                 head=head, artifact=raw, artifactSha256=digest(raw), paths=paths)
 
@@ -157,6 +187,9 @@ def main():
                          "sign":"ticket pin repo work document evidence key",
                          "impact":"repo base head graph", "compare":"reference candidate"}.items():
         cmd = sub.add_parser(name)
+        cmd.add_argument("--out",help="new UTF-8 output file")
+        if name=="sign":
+            cmd.add_argument("--approval",help="external decision receipt")
         for field in fields.split():
             cmd.add_argument(field)
     a = parser.parse_args()
@@ -169,9 +202,19 @@ def main():
     else:
         result = candidate(ticket(a.ticket), read(a.pin), a.repo, a.work, a.document)
         if a.command == "sign":
+            if a.approval:
+                from external import attach
+                result=attach(result,read(a.approval))
+            elif ticket(a.ticket).get("externalApproval"):
+                raise ValueError("external decision required")
             result = attest(result, read(a.evidence), a.key)
     import sys
-    sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False).encode("utf-8"))
+    raw=json.dumps(result, ensure_ascii=False).encode("utf-8")
+    if a.out:
+        with open(a.out,"xb") as file:
+            file.write(raw)
+    else:
+        sys.stdout.buffer.write(raw)
 
 
 if __name__ == "__main__":

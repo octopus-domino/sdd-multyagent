@@ -63,6 +63,25 @@ class Controls(unittest.TestCase):
                         base64.b64encode(public).decode(), *(str(signed[k]) for k in
                         ("challenge","base","head","artifact","issued","signature"))], check=True)
 
+    def test_external_approval(self):
+        import external
+        row=self.inspect()
+        keys=[]
+        for name in ("ci","external"):
+            key=self.root/name
+            subprocess.run(["openssl","genpkey","-algorithm","Ed25519","-out",str(key)],check=True)
+            der=subprocess.check_output(["openssl","pkey","-in",str(key),"-pubout","-outform","DER"])
+            keys.append(base64.b64encode(der).decode())
+        decision=external.endorse(row,"ARCH-123",row["artifactSha256"],key)
+        with self.assertRaises(ValueError):
+            external.attach(dict(row,head="a"*40),decision)
+        data=external.attach(row,decision)
+        subprocess.run(["java","-m","jdk.compiler/com.sun.tools.javac.Main","-encoding","UTF-8",
+                        "-d",str(self.root),str(PROOF),str(HERE/"ExternalProbe.java")],check=True)
+        subprocess.run(["java","-cp",str(self.root),"org.sdd.orchestrator.bpmn.ExternalProbe",
+                        *keys,*(str(data[k]) for k in ("challenge","base","head","artifact","externalRef",
+                        "externalIssued","externalSignature"))],check=True)
+
     def test_target_changed(self):
         self.git("checkout","-q","main")
         self.commit("external")

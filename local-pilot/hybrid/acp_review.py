@@ -10,12 +10,18 @@ import threading
 from bridge import require, ticket
 
 
-def review(command, task, timeout=120):
+def review(command, task, timeout=120, *, session_dir=None, container_client=False):
     require(command and Path(command[0]).is_absolute(), "use absolute executable path")
     require(0 < timeout <= 600, "invalid deadline")
     clean = {k: os.environ[k] for k in ("PATH", "SystemRoot", "LANG") if k in os.environ}
     with tempfile.TemporaryDirectory() as root:
         clean.update(HOME=root, USERPROFILE=root, TMPDIR=root, TEMP=root, TMP=root)
+        if container_client:
+            # The host Podman client must see the same rootless store as the preflight.
+            # None of these variables are forwarded to the reviewer by the run command.
+            for key in ("HOME","XDG_RUNTIME_DIR","XDG_CONFIG_HOME","XDG_DATA_HOME"):
+                if key in os.environ:
+                    clean[key]=os.environ[key]
         with subprocess.Popen(command, cwd=root, env=clean, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
             timer = threading.Timer(timeout, child.kill)
@@ -53,7 +59,7 @@ def review(command, task, timeout=120):
             try:
                 init = request(1, "initialize", {"protocolVersion":1, "clientCapabilities":{}})
                 require(init["protocolVersion"] == 1, "unsupported ACP")
-                session = request(2, "session/new", {"cwd":root, "mcpServers":[]})["sessionId"]
+                session = request(2, "session/new", {"cwd":session_dir or root, "mcpServers":[]})["sessionId"]
                 prompt = "Review this document for unresolved engineering decisions. Return comments only.\n"
                 result = request(3, "session/prompt", {"sessionId":session,
                                  "prompt":[{"type":"text", "text":prompt + task["artifact"]}]})
