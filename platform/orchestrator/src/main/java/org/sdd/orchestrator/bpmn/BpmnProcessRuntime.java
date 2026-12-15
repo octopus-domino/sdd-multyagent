@@ -405,7 +405,7 @@ public class BpmnProcessRuntime {
                 var receipt=projects.receipt(actor.scope(),team,run);
                 if(receipt!=null){
                     if(!product.matches(team,receipt.snapshot().profile()))throw conflict();
-                    return receipt.snapshot().settings();
+                    return product.integrationSettings(kind,receipt.snapshot());
                 }
             }
             return project==null?projects.defaults(null):projects.current(project,version).settings();

@@ -87,6 +87,8 @@ class ProjectRegistryTest {
             assertFalse(upgraded.matches("other",old.profile()));
             assertFalse(upgraded.matches("team",product(SPECTRAL,null,"a".repeat(64)).profile()));
             assertEquals(upgraded.pins(),upgraded.forRun(upgraded.runSettings(snapshot),null,null).pins());
+            assertEquals(upgraded.pins(),upgraded.integrationSettings("models",snapshot).models());
+            assertSame(original,upgraded.integrationSettings("kaneo",snapshot));
             assertEquals(old.pins(),snapshot.settings().models());
         }
     }

@@ -152,6 +152,10 @@ public final class BpmnProductService {
         return new ProjectRegistry.Settings(p.name(),p.service(),p.query(),p.publicationId(),p.kaneo(),
             p.github(),modelPins,p.focus(),p.practice(),p.memory());
     }
+    // A run probe must check the same admitted adapter as execution. Keep other checks independent.
+    ProjectRegistry.Settings integrationSettings(String kind,ProjectRegistry.Snapshot snapshot){
+        return "models".equals(kind)?runSettings(snapshot):snapshot.settings();
+    }
     BpmnProductService forRun(ProjectRegistry.Settings p,RunPassport.Activation memory,java.util.function.Consumer<RunPassport.Meter> meter){
         return new BpmnProductService(this,p,memory,meter);
     }

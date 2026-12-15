@@ -7,6 +7,11 @@ import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Repair;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RecoveryPolicyTest {
+    @Test void wrappedSizeRejectionIsNotADisconnection(){
+        assertEquals("OUTPUT_SIZE",RecoveryPolicy.category("model-gateway-http-502-codex-adapter-http-502-codex-answer-too-long"));
+        assertEquals("OUTPUT_SIZE",RecoveryPolicy.category("codex-answer-too-long"));
+        assertEquals("TRANSPORT",RecoveryPolicy.category("model-gateway-http-502"));
+    }
     @Test @SuppressWarnings("unchecked")
     void sandboxReadsBeforeReplayAndOnlyReplacesConfirmedErrors(){
         var mapper=new ObjectMapper();

@@ -3,7 +3,7 @@ import type {AuthoringConnection} from "./authoring-api";
 import {attempts,checkService,type Attempt,type Recovery,type Work} from "./runtime-api";
 
 const labels:Record<string,string>={CLAIMED:"Начато",COMPLETE:"Завершено",PENDING:"В очереди",UNKNOWN:"Остановлено",CANCELLED:"Отменено"};
-const categories:Record<string,string>={INTERRUPTED:"Исполнение прервано",STORAGE:"Не удалось сохранить результат",ACCESS:"Нет доступа",ACTIVE:"Проверка ещё выполняется",TIMEOUT:"Ответ не получен вовремя",LIMIT:"Достигнут лимит",TRANSPORT:"Не подтверждён ответ сервиса",UNCERTAIN:"Нужна сверка результата",CONFLICT:"Данные изменились",CONTENT:"Нужно проверить содержимое",UNCLASSIFIED:"Причину установить не удалось"};
+const categories:Record<string,string>={OUTPUT_SIZE:"Ответ получен, но превышает лимит длины",INTERRUPTED:"Исполнение прервано",STORAGE:"Не удалось сохранить результат",ACCESS:"Нет доступа",ACTIVE:"Проверка ещё выполняется",TIMEOUT:"Ответ не получен вовремя",LIMIT:"Достигнут лимит",TRANSPORT:"Не подтверждён ответ сервиса",UNCERTAIN:"Нужна сверка результата",CONFLICT:"Данные изменились",CONTENT:"Нужно проверить содержимое",UNCLASSIFIED:"Причину установить не удалось"};
 export function AttemptHistory({connection,id,w,info,canCheck}:{connection:AuthoringConnection;id:string;w:Work;info?:Recovery;canCheck:boolean}){
  const [rows,setRows]=useState<Attempt[]>(),[more,setMore]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[health,setHealth]=useState("");
  const kind=info?.component==="PostgreSQL"?"postgres":info?.component==="GitHub"?"github":info?.component==="Kaneo"?"kaneo":w.kind==="AGENT"?"models":w.operation==="knowledge.pin"?"knowledge":["artifact.validate","sandbox.test"].includes(w.operation)?"tools":"postgres";
@@ -17,7 +17,9 @@ export function AttemptHistory({connection,id,w,info,canCheck}:{connection:Autho
  async function check(){
   setBusy(true);setHealth("");
   try{const r=await checkService(connection,id,kind);
-   setHealth(r.ok?(kind==="tools"?"Tool Gateway отвечает. Sandbox не запускался.":"Подключение доступно."):"Ошибка подключения · "+r.error);
+   setHealth(r.ok?(kind==="tools"?"Tool Gateway отвечает. Sandbox не запускался.":kind==="models"?"Профиль запуска совместим, адаптер доступен. Генерация не запускалась.":"Подключение доступно."):
+    r.error==="project-model-changed"?"Профиль запуска не совпадает с каталогом Model Gateway. Сверьте версию и SHA профиля. Проверка не расходует попытки.":
+    "Проверка подключения · "+r.error);
   }catch{setHealth("Нет ответа от сервиса проверки.");}finally{setBusy(false);}
  }
  return <>
