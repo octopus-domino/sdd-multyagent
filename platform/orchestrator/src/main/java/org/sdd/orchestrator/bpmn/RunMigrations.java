@@ -24,6 +24,9 @@ record RunMigrations(RunStore runStore, RunTransitions transitions, MigrationPro
                                   List<Work> history,MigrationPreview preview){}
     private BpmnMigrationCheckpoint.Proof sourceProof(Access.Identity actor,String team,Instance row,Bound source,List<Work> history){
         runStore.noClaim(actor,team,row.id());
+        if(source.nodes().values().stream().anyMatch(RunHumanActions::external) ||
+            history.stream().anyMatch(w->"PENDING".equals(w.state())&&w.result().containsKey("handoff")))
+            throw BpmnMigrationCheckpoint.blocked("protected-review");
         int version=provenance.migrationVersion(source);boolean upgrade=version>2;
         var migrations=runStore.migrationHistory(actor,team,row.id());
         if(!"ACTIVE".equals(row.state())||!transitions.productProfile(actor,team,source.publication())||

@@ -13,10 +13,13 @@ import static org.sdd.orchestrator.bpmn.RunStore.missing;
 /** Authorize pending decisions and bind a signed handoff to the exact task and revision. */
 record RunHumanActions(RunStore runStore, RunTransitions transitions, RunExecutionFactory executions,
                        RunRepairs repairs, BpmnProductService product, RepositoryService repository,
-                       JdbcTemplate jdbc, String handoffKey, String requiredRuns) {
-    boolean protectedDecision(UUID run, Work work) {
+                       JdbcTemplate jdbc, String handoffKey, String requiredRuns, String externalKey) {
+    static boolean external(Node node){
+        return node!=null && "REQUIRED".equals(node.settings().get("externalApproval"));
+    }
+    boolean protectedDecision(UUID run, Work work, Bound bound) {
         return Set.of("human.review","human.decide").contains(work.operation())
-            && (work.result().containsKey("handoff") || Arrays.stream(requiredRuns.split(","))
+            && (external(bound.nodes().get(work.activityId())) || work.result().containsKey("handoff") || Arrays.stream(requiredRuns.split(","))
                 .map(String::trim).anyMatch(value -> value.equals("*") || run.toString().equalsIgnoreCase(value)));
     }
 
@@ -36,6 +39,8 @@ record RunHumanActions(RunStore runStore, RunTransitions transitions, RunExecuti
                 || !(item.inputs().get("artifact") instanceof String))throw conflict();
             var node=binding.nodes().get(item.activityId());
             actor.require("approve:"+node.role());
+            if(external(node)&&!HandoffProof.independent(handoffKey,externalKey))
+                throw ApiError.invalid("external-keys-required");
             if(!item.result().containsKey("handoff")){
                 String stage=node.settings().getOrDefault("artifactType","");
                 String challenge=HandoffProof.challenge(actor.scope(),team,id,task,input,stage,
@@ -61,6 +66,7 @@ record RunHumanActions(RunStore runStore, RunTransitions transitions, RunExecuti
         return runStore.scoped(actor,team,()->{
             runStore.lockTeam(actor,team);var row=runStore.instance(actor.scope(),team,id);var bound=runStore.bound(actor.scope(),team,row.publicationId());var w=runStore.work(actor.scope(),team,id,taskId);
             checkHumanWork(w, actor.id(), expectedHash);
+            boolean external=external(bound.nodes().get(w.activityId()));
             if(proof!=null){
                 if(!"APPROVE".equals(decision)||artifact.isBlank()
                     || !(w.result().get("handoff") instanceof Map<?,?> ticket)
@@ -68,9 +74,15 @@ record RunHumanActions(RunStore runStore, RunTransitions transitions, RunExecuti
                     || !HandoffProof.verify(handoffKey,String.valueOf(ticket.get("challenge")),
                         proof.base(),proof.head(),artifact,proof.issued(),proof.signature(),
                         java.time.Instant.now().getEpochSecond()))throw ApiError.invalid("handoff-invalid-proof");
-            }else if(protectedDecision(id,w) && !"REJECT".equals(decision) && !"REWORK".equals(decision)){
+                if(external&&!HandoffProof.verifyExternal(handoffKey,externalKey,String.valueOf(ticket.get("challenge")),
+                    proof.base(),proof.head(),artifact,proof.externalRef(),proof.externalIssued(),
+                    proof.externalSignature(),java.time.Instant.now().getEpochSecond()))
+                    throw ApiError.invalid("external-approval-required");
+                if(!external&&(!proof.externalRef().isEmpty()||!proof.externalSignature().isEmpty()||proof.externalIssued()!=0))
+                    throw ApiError.invalid("external-unexpected");
+            }else if(protectedDecision(id,w,bound) && !"REJECT".equals(decision) && !"REWORK".equals(decision)){
                 throw ApiError.invalid("handoff-required");
-            }else if(protectedDecision(id,w) && !artifact.isBlank() && !artifact.equals(w.inputs().get("artifact"))){
+            }else if(protectedDecision(id,w,bound) && !artifact.isBlank() && !artifact.equals(w.inputs().get("artifact"))){
                 throw ApiError.invalid("handoff-required");
             }
             if(transitions.productProfile(actor,team,bound.publication())){
@@ -93,6 +105,8 @@ record RunHumanActions(RunStore runStore, RunTransitions transitions, RunExecuti
                     :Map.<String,String>of();
                 var result=executions.execution(actor,team,id,null,null).human(ctx,actor,artifact,decision,feedback,targets);
                 var evidence=new LinkedHashMap<String,Object>(result.evidence());
+                if(proof!=null&&external)evidence.put("externalApproval",Map.of(
+                    "reference",proof.externalRef(),"issued",proof.externalIssued(),"keySha256",HandoffProof.digest(externalKey)));
                 if(proof!=null)evidence.put("ciAttestation",Map.of("proof",proof,
                     "artifactSha256",HandoffProof.digest(artifact),"keySha256",HandoffProof.digest(handoffKey)));
                 transitions.finish(actor,team,row,bound,w,result.outputs(),evidence,"PENDING");

@@ -12,14 +12,18 @@ import static org.sdd.orchestrator.bpmn.RunStore.conflict;
 /** Start and cancel a pinned process. Read external story data before acquiring the team lock. */
 record RunLifecycle(RunStore runStore, RunTransitions transitions, JdbcTemplate jdbc, RuntimeService runtime,
                     ProjectRegistry projects, BpmnProductService product, KaneoStoryProvider kaneo,
-                    String platformCommit, java.util.function.BiConsumer<Access.Identity,String> requireProjects) {
+                    String platformCommit, boolean independentApprovalKeys,
+                    java.util.function.BiConsumer<Access.Identity,String> requireProjects) {
     public Detail start(Access.Identity actor,String team,UUID publicationId,UUID id,String storyId){
         return start(actor,team,publicationId,id,storyId,null,0);
     }
     Detail start(Access.Identity actor,String team,UUID publicationId,UUID id,String storyId,UUID projectId,int version){
         actor.require("process:edit");
         // Verify current team/project membership BEFORE any engine or database write.
-        var selected=runStore.scoped(actor,team,()->runStore.bound(actor.scope(),team,publicationId).publication());
+        var binding=runStore.scoped(actor,team,()->runStore.bound(actor.scope(),team,publicationId));
+        if(!independentApprovalKeys&&binding.nodes().values().stream().anyMatch(RunHumanActions::external))
+            throw ApiError.invalid("external-keys-required");
+        var selected=binding.publication();
         boolean productMode=transitions.productProfile(actor,team,selected);
         if(projectId!=null){
             requireProjects.accept(actor,team);

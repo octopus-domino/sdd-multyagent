@@ -4,6 +4,9 @@ export class ApiFailure extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
 }
 const labels: Record<string,string> = {
+  "external-keys-required":"Для публикации нужны два разных открытых ключа Ed25519 для CI и внешнего согласующего.",
+  "external-approval-required":"Нет действительной внешней подписи для этой редакции. Проверьте номер решения и срок действия.",
+  "external-unexpected":"В этом шаге внешнее согласование не предусмотрено. Загрузите квитанцию CI без внешней подписи.",
   "handoff-key-missing":"Для передачи в Git администратор должен настроить открытый ключ CI.",
   "handoff-required":"Для этого решения требуется подписанный результат CI. Откройте раздел передачи в Git.",
   "handoff-invalid-proof":"Сервер отклонил квитанцию. Проверьте редакцию и запросите в CI новую подпись для этого задания.",

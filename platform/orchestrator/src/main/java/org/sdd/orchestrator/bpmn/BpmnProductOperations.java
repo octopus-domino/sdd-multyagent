@@ -60,7 +60,7 @@ public final class BpmnProductOperations {
             case "stage.receive"->Set.of("artifactType");
             case "stage.register"->Set.of("artifactType","collectivePolicy","destinations");
             case "collective.plan"->Set.of("artifactType","collectivePolicy");
-            case "human.review","human.decide"->Set.of("artifactType","profile","approvalScope","collectivePolicy");
+            case "human.review","human.decide"->Set.of("artifactType","profile","approvalScope","collectivePolicy","externalApproval");
             case "approval.plan"->Set.of("artifactType","roleScopes","teamReview","collectivePolicy");
             case "artifact.accept"->Set.of("artifactType","profile","collectivePolicy");
             case "human.produce","human.rework","artifact.validate","kaneo.task.publish"->Set.of("artifactType","profile");
@@ -81,7 +81,7 @@ public final class BpmnProductOperations {
         if(node.settings().containsKey("teamReview")&&
             (!"requirements".equals(node.settings().get("artifactType"))||!"REQUIRED".equals(node.settings().get("teamReview"))))
             throw new IllegalArgumentException("team review setting");
-        for(String flag:List.of("commitFirst","checkedCommit"))if(node.settings().containsKey(flag)&&!"REQUIRED".equals(node.settings().get(flag)))throw new IllegalArgumentException("PR evidence flag");
+        for(String flag:List.of("commitFirst","checkedCommit","externalApproval"))if(node.settings().containsKey(flag)&&!"REQUIRED".equals(node.settings().get(flag)))throw new IllegalArgumentException("PR evidence flag");
         String collective=BpmnCollectiveReview.policyOf(node);
         if("stage.register".equals(node.operationKey())||BpmnCollectiveReview.OPERATIONS.contains(node.operationKey())||!collective.isBlank()){
             var policy=BpmnCollectiveReview.policy(collective);

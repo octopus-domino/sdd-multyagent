@@ -1,4 +1,4 @@
-import {GitHandoff} from "./GitHandoff";
+import {GitHandoff,type SignedPacket} from "./GitHandoff";
 import {AttemptHistory} from "./AttemptHistory";
 import {effectsOf} from "./service-recovery";
 import {ServiceRecovery} from "./ServiceRecovery";
@@ -51,6 +51,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   requestAnimationFrame(()=>top.current?.scrollIntoView({block:"start"}));
  }
  const workGroups=splitWork(active?.work??[]);
+ const [signed,setSigned]=useState<{key:string;packet:SignedPacket}>();
  const [topic,setTopic]=useState<{task:string;text:string}>();
  const waitingForUser=workGroups.current.length>0&&workGroups.current.some(w=>w.kind==="HUMAN"&&w.state==="PENDING"&&w.assignee===identity?.id);
  const consultation=activeConsultation(active?.work??[],active?.route,identity?.id);
@@ -201,6 +202,10 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const originalRaw=typeof w.inputs.artifact==="string"?w.inputs.artifact:"";
     const inlineReview=w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&(review||decide)&&
         !!parseArtifact(originalRaw)&&parseArtifact(originalRaw)?.stepId===step?.artifactType;
+    const gateKey=active.instance.id+"|"+w.taskId+"|"+w.inputSha256;
+    const reviewed=(w.result._sdd as {externalApproval?:{reference:string;issued:number};ciAttestation?:{proof?:{head:string}}}|undefined);
+    const signedOnly=!!step?.externalApproval||!!w.result.handoff;
+    const signedPacket=signed?.key===gateKey&&signed.packet.artifact===originalRaw?signed.packet:undefined;
     const canEditReview=review||!!active.route?.steps.some(s=>s.operation==="approval.plan"&&s.artifactType===step?.artifactType);
     const teamReview=!!step?.collectivePolicy||!!active.route?.steps.some(s=>s.operation==="agent.review")&&step?.artifactType==="requirements";
     const policy=step?.collectivePolicy;
@@ -262,15 +267,20 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {teamReview&&w.state==="PENDING"&&(review||decide)&&<details><summary>Посмотреть обсуждение агентов</summary><TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/></details>}
   {["agent.review","collective.review"].includes(w.operation)&&w.state==="COMPLETE"&&<details><summary>Заключение цифрового специалиста</summary><StoredOpinion work={w}/></details>}
   {!!policy&&!inlineReview&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} disabled/>}
+  {w.state==="COMPLETE"&&reviewed?.externalApproval&&<p>
+    Внешнее решение {reviewed.externalApproval.reference} · {new Date(reviewed.externalApproval.issued*1000).toLocaleString()}
+    {reviewed.ciAttestation?.proof?.head&&<> · Git <code>{reviewed.ciAttestation.proof.head.slice(0,12)}</code></>}
+  </p>}
   {inlineReview&&<GitHandoff key={active.instance.id+w.taskId+w.inputSha256}
+    external={step?.externalApproval} pending={pending} onReady={packet=>setSigned(packet?{key:gateKey,packet}:undefined)}
     team={connection.team.id} run={active.instance.id} work={w} busy={busy||consultBusy}
     start={()=>void action(()=>R.startHandoff(connection,active.instance.id,w))}
     accept={(packet,feedback)=>void action(()=>R.returnHandoff(connection,active.instance.id,w,packet,feedback))}/>}
-  {inlineReview&&<ReviewWorkspace repairAvailable={review&&report?.status==="FAIL"&&active.technicalRepairs?.includes(w.taskId)} failed={!!report&&report.status!=="PASS"} targets={decide&&planRow?.inputs.artifact===originalRaw?reviewTargets(planMeta?.approvalPlan,step?.role??""):undefined} pending={pending} summary={dirty=>policy&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} revision={revision}
+  {inlineReview&&<ReviewWorkspace signedOnly={signedOnly} repairAvailable={!signedOnly&&review&&report?.status==="FAIL"&&active.technicalRepairs?.includes(w.taskId)} failed={!!report&&report.status!=="PASS"} targets={decide&&planRow?.inputs.artifact===originalRaw?reviewTargets(planMeta?.approvalPlan,step?.role??""):undefined} pending={pending} summary={dirty=>policy&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} revision={revision}
     disabled={busy||consultBusy||dirty} onDiscuss={consultation?.work.taskId===w.taskId?text=>setTopic({task:w.taskId,text}):undefined}
-    destinations={active.route?.handoffTargets?.[step!.artifactType]} onHandoff={review&&receipt?.status==="PASS"?feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,originalRaw,"APPROVE",feedback),true):undefined}
+    destinations={active.route?.handoffTargets?.[step!.artifactType]} onHandoff={review&&receipt?.status==="PASS"&&(!signedOnly||signedPacket)?feedback=>action(()=>signedOnly&&signedPacket?R.returnHandoff(connection,active.instance.id,w,signedPacket,feedback):R.complete(connection,active.instance.id,w.taskId,w.inputSha256,originalRaw,"APPROVE",feedback),true):undefined}
     onReturn={feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,review?originalRaw:"","REWORK",feedback),true)}/>}
-    dialog={<>{consultation&&consultation.work.taskId===w.taskId&&<TwinConsultation topic={topic} key={"consultation:"+active.instance.id+":"+consultation.work.taskId+":"+consultation.work.inputSha256} connection={connection} runId={active.instance.id} work={consultation.work} role={consultation.role} teamRoles={consultation.teamRoles} busy={busy} onBusy={setConsultBusy} onApplied={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}}/>}</>} key={"review:"+w.taskId+"|"+w.inputSha256} raw={originalRaw} previousApproved={previousApproved} owner={review} canEdit={canEditReview} busy={busy||consultBusy}
+    dialog={<>{consultation&&consultation.work.taskId===w.taskId&&<TwinConsultation topic={topic} key={"consultation:"+active.instance.id+":"+consultation.work.taskId+":"+consultation.work.inputSha256} connection={connection} runId={active.instance.id} work={consultation.work} role={consultation.role} teamRoles={consultation.teamRoles} busy={busy} onBusy={setConsultBusy} onApplied={row=>{setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}}/>}</>} key={"review:"+gateKey+"|"+signedOnly} raw={originalRaw} previousApproved={previousApproved} owner={review} canEdit={!signedOnly&&canEditReview} busy={busy||consultBusy}
      onSubmit={(artifact,decision,feedback)=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,artifact,decision,feedback))}/>}
   {planMeta?.approvalPlan!==undefined&&(w.operation==="approval.plan"||(w.state==="PENDING"&&(review||decide)))&&<details><summary>Кто согласует документ</summary><ApprovalPlanView plan={planMeta.approvalPlan}/></details>}
   {w.kind==="HUMAN"&&typeof w.inputs.inputs==="string"&&<div className="runtime-story"><strong>Полученная история</strong><pre>{w.inputs.inputs}</pre></div>}

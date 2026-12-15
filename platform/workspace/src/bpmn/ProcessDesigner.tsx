@@ -500,6 +500,15 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
        <small>При согласовании доступны только последующие этапы маршрута, которые ещё не начались. Пустой список запрещает передачу.</small>
       </fieldset>}
       {operation?.key==="stage.receive"&&<p>Исполнитель получит замечания из принятых редакций перед подготовкой документа.</p>}
+      {operation&&["human.review","human.decide"].includes(operation.key)&&<fieldset>
+       <legend>Внешнее согласование</legend>
+       <label><input type="checkbox" checked={settings.externalApproval==="REQUIRED"} disabled={malformed} onChange={event=>{
+        const next={...settings};
+        if(event.target.checked)next.externalApproval="REQUIRED";else delete next.externalApproval;
+        attr("settings",JSON.stringify(next));
+       }}/> Требовать подпись внешнего согласующего и проверку CI</label>
+       <small>Для публикации нужны два разных открытых ключа. Отклонить документ или вернуть его на доработку можно без подписей.</small>
+      </fieldset>}
       {operation?.key==="knowledge.pin"&&<StorySettings settings={settings} onChange={next=>attr("settings",JSON.stringify(next))}/>}
       <label>Что нужно сделать<textarea rows={3} maxLength={3000} value={text(bo,"sdd:instruction")} onChange={e=>attr("instruction",e.target.value)}/></label>
       <label>Результат<input value={text(bo,"sdd:outputName")} maxLength={200} onChange={e=>attr("outputName",e.target.value)}/></label>

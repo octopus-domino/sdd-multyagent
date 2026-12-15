@@ -164,6 +164,8 @@ public class BpmnProcessRuntime {
             var compiled=productMode
                 ?new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(candidate.expanded().xml(),key,product.assignments())
                 :new DraftProcessCompiler(RuntimeAdmission.definitions()).compileQueued(candidate.expanded().xml(),key,Map.of("analyst","analyst-reviewer"));
+            if(compiled.nodes().values().stream().anyMatch(RunHumanActions::external)
+                    && !HandoffProof.independent(handoffKey,externalKey))throw ApiError.invalid("external-keys-required");
             String profile=productMode?product.profile():RuntimeAdmission.PROFILE;
             if(migrationSource!=null){
                 // Keep the admitted execution profile of a live instance, including compatible historical pins.
@@ -423,13 +425,14 @@ public class BpmnProcessRuntime {
         return execution(actor,team,id,null,null);
     }
     private RunLifecycle lifecycle(){
-        return new RunLifecycle(runStore,transitions,jdbc,runtime,projects,product,kaneo,platformCommit,this::requireProjects);
+        return new RunLifecycle(runStore,transitions,jdbc,runtime,projects,product,kaneo,platformCommit,
+            HandoffProof.independent(handoffKey,externalKey),this::requireProjects);
     }
     private RunRepairs repairs(){
         return new RunRepairs(runStore,transitions,jdbc,mapper,runtime,tasks,repository,product);
     }
     private RunHumanActions humanActions(){
-        return new RunHumanActions(runStore,transitions,executions,repairs(),product,repository,jdbc,handoffKey,requiredRuns);
+        return new RunHumanActions(runStore,transitions,executions,repairs(),product,repository,jdbc,handoffKey,requiredRuns,externalKey);
     }
     public Detail start(Access.Identity actor,String team,UUID publicationId,UUID id,String storyId){
         return lifecycle().start(actor,team,publicationId,id,storyId);
@@ -480,7 +483,11 @@ public class BpmnProcessRuntime {
     }
     private void finish(Access.Identity actor,String team,Instance row,Bound bound,Work work,Map<String,Object> output,Map<String,Object> evidence,String requiredState){
         activeTask(row,work,bound);
-        if(humanActions().protectedDecision(row.id(),work)){
+        if(humanActions().protectedDecision(row.id(),work,bound)){
+            if(RunHumanActions.external(bound.nodes().get(work.activityId())) &&
+                !evidence.containsKey("externalApproval") &&
+                !Set.of("REWORK","REJECT").contains(Objects.toString(output.get("decision"),"")))
+                throw ApiError.invalid("external-approval-required");
             if(!evidence.containsKey("ciAttestation") &&
                 !Set.of("REWORK","REJECT").contains(Objects.toString(output.get("decision"),"")))
                 throw ApiError.invalid("handoff-required");
@@ -548,16 +555,23 @@ public class BpmnProcessRuntime {
         return human(actor,team,id,taskId,expectedHash,artifact,decision,feedback,null);
     }
 
-    @org.springframework.beans.factory.annotation.Value("${sdd.handoff.public-key:}")
+    @org.springframework.beans.factory.annotation.Value("${SDD_HANDOFF_PUBLIC_KEY:${sdd.handoff.public-key:}}")
     private String handoffKey = "";
+    @org.springframework.beans.factory.annotation.Value("${SDD_HANDOFF_EXTERNAL_KEY:${sdd.handoff.external-key:}}")
+    private String externalKey = "";
 
-    @org.springframework.beans.factory.annotation.Value("${sdd.handoff.required-runs:}")
+    @org.springframework.beans.factory.annotation.Value("${SDD_HANDOFF_REQUIRED_RUNS:${sdd.handoff.required-runs:}}")
     private String requiredRuns = "";
 
     public Detail takeOver(Access.Identity actor, String team, UUID id, String task, String input) {
         return humanActions().takeOver(actor,team,id,task,input);
     }
-    public record SignedReturn(String base,String head,long issued,String signature) {}
+    public record SignedReturn(String base,String head,long issued,String signature,
+                               String externalRef,long externalIssued,String externalSignature) {
+        public SignedReturn(String base,String head,long issued,String signature){
+            this(base,head,issued,signature,"",0,"");
+        }
+    }
 
     public Detail human(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,
                         String artifact,String decision,String feedback,SignedReturn proof){

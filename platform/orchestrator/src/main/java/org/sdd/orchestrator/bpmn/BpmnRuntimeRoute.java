@@ -13,7 +13,10 @@ import org.sdd.orchestrator.bpmn.BpmnOperationContract.Node;
 /** Read the deployed definition and its pinned task contracts, never a hard-coded route. */
 public final class BpmnRuntimeRoute {
     private BpmnRuntimeRoute(){}
-    public record Step(String id,String name,String kind,String role,String operation,String artifactType,String assignee,String collectivePolicy){
+    public record Step(String id,String name,String kind,String role,String operation,String artifactType,String assignee,String collectivePolicy,boolean externalApproval){
+        public Step(String id,String name,String kind,String role,String operation,String artifactType,String assignee,String collectivePolicy){
+            this(id,name,kind,role,operation,artifactType,assignee,collectivePolicy,false);
+        }
         public Step(String id,String name,String kind,String role,String operation,String artifactType,String assignee){this(id,name,kind,role,operation,artifactType,assignee,"");}
     }
     public record Edge(String from,String to,String condition){}
@@ -49,7 +52,7 @@ public final class BpmnRuntimeRoute {
             String name=Objects.toString(node.getName(),"");if(name.isBlank())name=operation.isBlank()?node.getId():operation;
             steps.add(new Step(node.getId(),name,kind,contract==null?"":Objects.toString(contract.role(),""),
                 operation,contract==null?"":contract.settings().getOrDefault("artifactType",""),
-                node instanceof UserTask user?Objects.toString(user.getAssignee(),""):"",contract==null?"":BpmnCollectiveReview.policyOf(contract)));
+                node instanceof UserTask user?Objects.toString(user.getAssignee(),""):"",contract==null?"":BpmnCollectiveReview.policyOf(contract),RunHumanActions.external(contract)));
         }
         // Breadth-first order from the deployed start; all branches remain visible.
         Map<String,Step> byId=new LinkedHashMap<>();steps.forEach(s->byId.put(s.id(),s));

@@ -263,14 +263,17 @@ public class BpmnRuntimeController {
                                                  @PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,false);
         var body=Input.read(request,mapper,64<<20);
-        Input.only(body,"inputSha256","artifact","base","head","issued","signature","feedback");
+        Input.only(body,"inputSha256","artifact","base","head","issued","signature","feedback","externalRef","externalIssued","externalSignature");
+        if(body.has("externalIssued")&&(!body.path("externalIssued").isIntegralNumber()||
+                !body.path("externalIssued").canConvertToLong()))throw ApiError.invalid("external-approval-required");
         if(!body.path("issued").isIntegralNumber()||!body.path("issued").canConvertToLong())
             throw ApiError.invalid("handoff-invalid-proof");
         var proof=new BpmnProcessRuntime.SignedReturn(Input.text(body,"base",64),Input.text(body,"head",64),
-            body.path("issued").longValue(),Input.text(body,"signature",128));
+            body.path("issued").longValue(),Input.text(body,"signature",128),
+            optional(body,"externalRef",120),body.path("externalIssued").longValue(),optional(body,"externalSignature",128));
         return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(body,"inputSha256",64)),
             optional(body,"artifact",BpmnProductRuntimeSupport.ARTIFACT_LIMIT),"APPROVE",
-            optional(body,"feedback",1000),proof);
+            optional(body,"feedback",24000),proof);
     }
 
     @PostMapping("/instances/{id}/work/{taskId}/complete")

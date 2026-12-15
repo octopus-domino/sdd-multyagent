@@ -6,6 +6,7 @@ $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
 $secretNames=@('SDD_BPMN_DB_PASSWORD','SDD_BPMN_KANEO_TOKEN','SDD_BPMN_TEAM_GRANTS','SDD_BPMN_OPERATOR_TOKEN','SDD_BPMN_ANALYST_TOKEN','SPRING_APPLICATION_JSON','SDD_OPENSPEC_NODE_EXE','SDD_OPENSPEC_CLI','SDD_OPENSPEC_LOCK_SHA256')
 $secretNames+=@('SDD_KEYCLOAK_ISSUER','SDD_KEYCLOAK_BINDINGS','SDD_KEYCLOAK_LOCAL','SDD_KEYCLOAK_LOCAL_KEY')
+$secretNames+=@('SDD_HANDOFF_PUBLIC_KEY','SDD_HANDOFF_EXTERNAL_KEY')
 $refreshLock=$null
 $pendingManifest=$null
 $buildOutput='target-bpmn'
@@ -18,6 +19,8 @@ $oldInfra=$env:SDD_LOCAL_INFRA
 $oldKaneo=$env:KANEO_API_KEY
 try {
     . (Join-Path $PSScriptRoot 'keycloak-session.ps1')
+    . (Join-Path $PSScriptRoot 'handoff-policy.ps1')
+    Initialize-HandoffPolicy
     if($Keycloak -and $PilotTokens){throw 'Choose only one authentication mode.'}
     if(!$BuildOnly -and @(Get-ChildItem Env: | Where-Object {$_.Name -like 'SDD_KEYCLOAK_*'}).Count){
         throw 'This local launcher manages SSO settings itself. Use a clean PowerShell session.'
@@ -110,7 +113,7 @@ try {
         [xml]$productResult=Get-Content -LiteralPath $productReport -Raw
         if([int]$productResult.testsuite.tests -lt 1 -or [int]$productResult.testsuite.failures -ne 0 -or [int]$productResult.testsuite.errors -ne 0 -or [int]$productResult.testsuite.skipped -ne 0){throw "Product tests incomplete: $test"}
     }
-    foreach($test in @('CoreArchitectureTest','CoreBoundariesTest','BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest','BpmnCollectiveReviewTest','BpmnDecisionTest')){
+    foreach($test in @('ExternalApprovalTest','CoreArchitectureTest','CoreBoundariesTest','BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest','BpmnCollectiveReviewTest','BpmnDecisionTest')){
         $migrationReport=Join-Path $root ("platform\orchestrator\$buildOutput\surefire-reports\TEST-org.sdd.orchestrator.bpmn."+$test+".xml")
         if(-not (Test-Path -LiteralPath $migrationReport)){throw "Migration test report missing: $test"}
         if((Get-Item -LiteralPath $migrationReport).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw "Stale migration test report: $test"}
