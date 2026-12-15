@@ -1,3 +1,4 @@
+import {KeycloakLogin} from "./KeycloakLogin";
 import {lazy,Suspense,useState,type FormEvent} from "react";
 import {createRoot} from "react-dom/client";
 import {api,errorText} from "./api";
@@ -109,4 +110,10 @@ function Workspace({session,onLogout}:{session:Session;onLogout:()=>void}){
 function App(){const [session,setSession]=useState<Session|null>(null);if(!session)return <Login onLogin={setSession}/>;return session.me.processMode==="BPMN"?<Suspense fallback={<p>Загрузка Team Workspace…</p>}><TeamProcessShell token={session.token} identity={session.me} onLogout={()=>setSession(null)}/></Suspense>:<Workspace session={session} onLogout={()=>setSession(null)}/>;}
 const root=document.getElementById("root");
 if(!root)throw new Error("Missing root");
-createRoot(root).render(<App/>);
+const identify=(token:string)=>api<Identity>(token,"/v1/workspace/me");
+createRoot(root).render(
+ <KeycloakLogin pilot={<App/>} identify={identify}>
+   {(token,me,onLogout)=>me.processMode==="BPMN"?
+    <Suspense fallback={<p>Загрузка…</p>}><TeamProcessShell token={token} identity={me} onLogout={onLogout}/></Suspense>:
+    <Workspace session={{token,me}} onLogout={onLogout}/>}
+ </KeycloakLogin>);
