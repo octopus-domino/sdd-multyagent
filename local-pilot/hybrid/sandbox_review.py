@@ -18,7 +18,7 @@ def command(podman, image, name, timeout):
             "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777","--workdir=/tmp",
             "--env=HOME=/tmp","--http-proxy=false","--cap-drop=ALL","--security-opt=no-new-privileges",
             "--pids-limit=64","--memory=2g","--memory-swap=2g","--cpus=2",
-            "--timeout="+str(timeout),"-i",image]
+            "--timeout="+str(timeout),"-i",image.removeprefix("sha256:")]
 
 
 def isolated(task, image, timeout=120):
@@ -26,6 +26,9 @@ def isolated(task, image, timeout=120):
     require(podman, "run in Linux or WSL with Podman")
     name="sdd-review-"+uuid.uuid4().hex
     cmd=command(podman,image,name,timeout)
+    local=subprocess.check_output([podman,"--remote=false","image","inspect",cmd[-1]],timeout=20)
+    images=json.loads(local)
+    require(len(images)==1 and images[0]["Id"].removeprefix("sha256:")==cmd[-1],"image identity changed")
     info=subprocess.check_output([podman,"--remote=false","info","--format","json"],timeout=20)
     host=json.loads(info)["host"]
     require(host["security"]["rootless"] is True and host["security"]["seccompEnabled"] is True
