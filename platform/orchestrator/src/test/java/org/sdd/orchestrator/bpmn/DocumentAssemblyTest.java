@@ -48,6 +48,20 @@ class DocumentAssemblyTest {
     private DocumentAssembly.Result run(DocumentAssembly engine,String type,String key){
         return engine.run(request(),source(),key,type,false,BpmnArtifactProtection.Locks.empty(),"role","agent.execute",new HashMap<>());
     }
+    @Test void apiPagesRememberTargetsOutsideTheTailAndIgnoreUnfinishedStrings(){
+        String start="""
+            {"openapi":"3.0.3","paths":{"/sample":[{"$ref":"#/components/schemas/Result"},
+            {"$ref":"#/components/schemas/Error"},{"$ref":"#/components/schemas/Error"}]},
+            "components":{"schemas":{"Result":{"description":"
+            """.stripTrailing()+"x".repeat(2200);
+        var packet=json.createObjectNode();
+        DocumentAssembly.apiIndex(json,start,packet);
+        check(packet.path("pendingRefs").equals(json.createArrayNode().add("#/components/schemas/Error")));
+        check(packet.path("declaredComponents").equals(json.createArrayNode().add("#/components/schemas/Result")));
+        DocumentAssembly.apiIndex(json,start+"\"},\"Error\":{},\"Next\":{\"$ref\":\"#/components/schemas/Unfin",packet);
+        check(packet.path("pendingRefs").isEmpty());
+        check(packet.path("declaredComponents").size()==3);
+    }
     @Test void exhaustedApiRetryPagesExistingFileAndResumesWithoutRepeatingStructure(){
         var store=new Store();
         var draft=skeleton("api",1).put("apiChange","NEW");

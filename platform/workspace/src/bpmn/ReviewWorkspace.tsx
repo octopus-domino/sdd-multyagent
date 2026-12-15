@@ -1,3 +1,4 @@
+import {missingRefs,referenceRemark} from "./api-references";
 import {artifactNames,roles} from "./RuntimeRoute";
 import {FileSource} from "./FileSource";
 import {ApiOverview} from "./ApiOverview";
@@ -62,6 +63,8 @@ export function ReviewWorkspace({failed,targets,summary,dialog,pending,raw,previ
  const repair=repairDescriptions(doc);
  const model=modelRaw&&readModel(modelRaw);
  const issue=changed?(reviewEditIssue(doc,draft)||(modelRaw!==undefined?(model?modelIssue(model):"Проверьте структуру архитектурной модели."):"")):"";
+ const apiTarget="FILE:openapi.json";
+ const missing=failed&&doc.stepId==="api"?missingRefs(doc.files["openapi.json"]):[];
  const fileTarget="FILE:"+modelFile;
  const commentModel=(address:string)=>{
   setShowAll(true);
@@ -140,6 +143,11 @@ export function ReviewWorkspace({failed,targets,summary,dialog,pending,raw,previ
    Обнаружен файл модели без привязки к инженерным объектам. Содержимое файла сохранится.
    <button type="button" disabled={busy} onClick={()=>change(bound)}>Привязать architecture-model.json</button>
   </div>}
+  {!!missing.length&&!changed&&<div className="notice">
+   <strong>Исправление ссылок OpenAPI</strong>
+   {!Object.hasOwn(remarks,apiTarget)?<button type="button" disabled={busy} onClick={()=>setRemarks(old=>({...old,[apiTarget]:referenceRemark(missing)}))}>Подготовить замечание к openapi.json</button>:
+    <><p>Проверьте текст и нажмите «Вернуть на доработку».</p>{remarkForm(apiTarget)}</>}
+  </div>}
   <div className="review-toolbar">
    {!changed&&<button className="primary" disabled={failed||pending||busy||hasRemarks||modelRaw!==undefined&&!model} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать"}</button>}
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REWORK")}>Вернуть на доработку</button>
@@ -174,7 +182,7 @@ export function ReviewWorkspace({failed,targets,summary,dialog,pending,raw,previ
   <ApiOverview doc={doc}/>
   {doc.stepId==="requirements"?<><h3>Требования и критерии приёмки</h3>{groups.groups.map((g,i)=>visibleGroup(g)?<article className="requirement-card" key={g.requirement.id}>{nodeView(g.requirement,String(i+1))}<div className="requirement-criteria"><h4>Критерии приёмки ({g.criteria.length})</h4>{g.criteria.map((n,j)=>nodeView(n,String(i+1)+"."+String(j+1)))}{!g.criteria.length&&<p className="notice error">Нет критерия приёмки.</p>}</div></article>:null)}{groups.remaining.filter(n=>visibleNode(n.id)).map(n=>nodeView(n))}</>:<><h3>Инженерные объекты</h3>{doc.nodes.map((n,i)=>visibleNode(n.id)?<article className="requirement-card" key={n.id}>{nodeView(n,String(i+1))}</article>:null)}</>}
   {canEdit&&addButton("review-add")}
-  {Object.entries(doc.files).filter(([file])=>visibleNode("FILE:"+file)).map(([file,content])=><details className="review-node" key={file}><summary>{file===modelFile?"Технические данные · ":""}{file}</summary><FileSource name={file} value={content} disabled={busy} onChange={expanded.includes("FILE:"+file)?text=>change({...doc,files:{...doc.files,[file]:text}}):undefined}/>{actions("FILE:"+file,true)}{(file!==modelFile||modelRaw===undefined)&&remarkForm("FILE:"+file)}</details>)}
+  {Object.entries(doc.files).filter(([file])=>visibleNode("FILE:"+file)).map(([file,content])=><details className="review-node" key={file}><summary>{file===modelFile?"Технические данные · ":""}{file}</summary><FileSource name={file} value={content} disabled={busy} onChange={expanded.includes("FILE:"+file)?text=>change({...doc,files:{...doc.files,[file]:text}}):undefined}/>{actions("FILE:"+file,true)}{(file!==modelFile||modelRaw===undefined)&&!(missing.length&&!changed&&"FILE:"+file===apiTarget)&&remarkForm("FILE:"+file)}</details>)}
   <details className="artifact-technical"><summary>Исходная проверенная редакция (JSON)</summary><FileSource name="artifact.json" value={raw}/></details>
  </section>;
 }
