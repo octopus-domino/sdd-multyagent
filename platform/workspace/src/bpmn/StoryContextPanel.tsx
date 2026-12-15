@@ -1,3 +1,4 @@
+import {CostComparison} from "./CostComparison";
 import {objectCosts,stageCosts,budgetTotals,changePolicy,contextSummary,defaults} from "./story-context";
 import {artifactNames,roles} from "./RuntimeRoute";
 import type {Detail} from "./runtime-api";
@@ -128,6 +129,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
     </table></div>
    </section>)}
    <button type="button" onClick={downloadCosts}>Скачать замеры по версиям</button>
+   <CostComparison current={costs} names={artifactNames}/>
   </details>
   {(s.policy.stageBudget||s.policy.storyBudget)&&<section>
    <h4>Бюджет запуска · {n(totalsByStage.total)} из {s.policy.storyBudget?n(Number(s.policy.storyBudget)):"∞"} токенов</h4>
