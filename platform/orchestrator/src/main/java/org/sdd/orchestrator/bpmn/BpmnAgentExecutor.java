@@ -30,19 +30,35 @@ public final class BpmnAgentExecutor {
         this.meter=meter;
         this.settings=settings;this.roles=roles;this.client=client;this.mapper=mapper;
     }
-    private java.net.http.HttpResponse<JsonNode> infer(ObjectNode request,SharedStoryContext context,JsonNode source,
-            String revision,Map<String,Object> metrics){
-        return infer(request,context,source,revision,metrics,null);
+    private java.net.http.HttpResponse<JsonNode> post(ObjectNode wire,SharedStoryContext context,Map<String,Object> metrics,
+            MemoryMcp session,String role,String stage,String operation){
+        UUID dispatch=UUID.randomUUID();
+        if(meter instanceof RunPassport.Account account)
+            account.dispatch(dispatch,role,stage,operation,context==null?"LEGACY":context.policy().strategy(),Input.utf8Bytes(wire.toString()));
+        var response=client.post(settings.gatewayEndpoint(),"/v1/chat/completions",wire,settings.gatewayToken(),settings.timeoutSeconds());
+        var delta=new HashMap<String,Object>();
+        try{
+            if(session!=null)session.record(delta);
+        }finally{
+            if(meter!=null)meter.accept(RunPassport.Meter.read(response.body(),role,stage,operation)
+                .linked(dispatch,(int)delta.getOrDefault("mcpCalls",0),(int)delta.getOrDefault("mcpBytes",0)));
+        }
+        if(session!=null){
+            for(String key:List.of("mcpCalls","mcpBytes"))metrics.merge(key,delta.get(key),(a,b)->(int)a+(int)b);
+            metrics.put("mcpObjects",delta.get("mcpObjects"));
+        }
+        return response;
     }
     private java.net.http.HttpResponse<JsonNode> infer(ObjectNode request,SharedStoryContext context,JsonNode source,
-            String revision,Map<String,Object> metrics,ObjectWorkspace workspace){
+            String revision,Map<String,Object> metrics,ObjectWorkspace workspace,String role,String stage,String operation){
         if(context==null||context.policy().mcpReads()==0)
-            return client.post(settings.gatewayEndpoint(),"/v1/chat/completions",request,settings.gatewayToken(),settings.timeoutSeconds());
+            return post(request,context,metrics,null,role,stage,operation);
         if(!(meter instanceof RunPassport.Account account)||revision==null||!revision.startsWith("codex-cli-"))
             throw ApiError.unavailable("memory-mcp-profile");
         var rows=new ArrayList<>(account.objects(context,source));
         if(modular())rows.addAll(practice().passports(project.practice()));
         if("OBJECT".equals(context.policy().strategy())){
+            rows.addAll(ObjectTasks.entries(source));
             if(workspace!=null)rows.addAll(workspace.entries(1+((Number)metrics.getOrDefault("objectBatches",0)).intValue()));
             if(modular())rows.addAll(practice().skills(project.practice()));
             int k=0;
@@ -62,9 +78,7 @@ public final class BpmnAgentExecutor {
             var wire=request.deepCopy();
             session.attach(wire);
             if(Input.utf8Bytes(wire.toString())>context.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");
-            var response=client.post(settings.gatewayEndpoint(),"/v1/chat/completions",wire,settings.gatewayToken(),settings.timeoutSeconds());
-            session.record(metrics);
-            return response;
+            return post(wire,context,metrics,session,role,stage,operation);
         }catch(java.io.IOException e){throw ApiError.unavailable("memory-mcp-unavailable");}
     }
     private void budget(SharedStoryContext shared,String stage,boolean consult){
@@ -209,8 +223,7 @@ public final class BpmnAgentExecutor {
         String request=body.toString();
         if(Input.utf8Bytes(request)>240000)throw ApiError.unavailable("context-budget-exceeded");
         var metrics=new LinkedHashMap<String,Object>();
-        var response=BpmnCapacity.inference(()->infer(body,shared,data,pinnedRevision,metrics));
-        if(meter!=null)meter.accept(RunPassport.Meter.read(response.body(),roleKey,"requirements",consult?"consultation":"agent.review"));
+        var response=BpmnCapacity.inference(()->infer(body,shared,data,pinnedRevision,metrics,null,roleKey,"requirements",consult?"consultation":"agent.review"));
         JsonNode choice=response.body().path("choices").path(0),text=choice.path("message").path("content");
         if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>16000)
             throw ApiError.unavailable("incomplete-or-oversized-draft");
@@ -238,6 +251,7 @@ public final class BpmnAgentExecutor {
         var deps=data.putArray("acceptedDependencies");
         for(String dependency:dependencies){Input.rejectKeyMaterial(dependency);deps.add(BpmnReviewFeedback.parse(mapper,dependency));}
         var facts=new LinkedHashMap<>(evidence);
+        if(facts.containsKey("retainedObjects"))data.set("retainedObjects",mapper.valueToTree(facts.remove("retainedObjects")));
         var hint=facts.remove("patchCorrection");
         int reviewBudget=BpmnAgentRetry.budget(facts,settings.maxOutputTokens());
         data.set("executionEvidence",mapper.valueToTree(facts));data.set("conversation",mapper.valueToTree(conversation));
@@ -270,13 +284,14 @@ public final class BpmnAgentExecutor {
         var original=shared!=null&&shared.policy().expand()&&!consult&&"GRAPH".equals(shared.policy().strategy())?data.deepCopy():null;
         budget(shared,type,consult);
         var metrics=ContextManager.prepare(shared,body,data,roleKey,true);
+        if(allowed!=null&&data.has("sharedStory"))allowed.set("sharedStory",data.get("sharedStory"));
         String request,revision,sha,content;
         JsonNode text;
         for(int pass=0;;pass++){
             request=body.toString();
             if(Input.utf8Bytes(request)>240000)throw ApiError.unavailable("context-budget-exceeded");
-            var response=BpmnCapacity.inference(()->infer(body,shared,allowed,pinnedRevision,metrics));
-            if(meter!=null)meter.accept(RunPassport.Meter.read(response.body(),roleKey,type,consult?"consultation":pass==0?"collective.review":"context.expand"));
+            String action=consult?"consultation":pass==0?"collective.review":"context.expand";
+            var response=BpmnCapacity.inference(()->infer(body,shared,allowed,pinnedRevision,metrics,null,roleKey,type,action));
             JsonNode choice=response.body().path("choices").path(0);
             text=choice.path("message").path("content");
             if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>16000)
@@ -416,8 +431,7 @@ public final class BpmnAgentExecutor {
             budget(shared,type,false);
             int bytes=Input.utf8Bytes(request.toString());
             if(bytes>240000||shared!=null&&bytes>shared.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");
-            var response=BpmnCapacity.inference(()->infer(request,shared,original,pinnedModelRevision,metrics,workspace));
-            if(meter!=null)meter.accept(RunPassport.Meter.read(response.body(),node.role(),type,operation));
+            var response=BpmnCapacity.inference(()->infer(request,shared,original,pinnedModelRevision,metrics,workspace,node.role(),type,operation));
             JsonNode choice=response.body().path("choices").path(0),text=choice.path("message").path("content");
             if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>16000)
                 throw ApiError.unavailable("incomplete-or-oversized-draft");

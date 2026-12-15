@@ -109,3 +109,34 @@ export function configurationOpen(availability:string,steps:Work[]){
  return ["READY","ENABLED"].includes(availability)&&pending.length>0&&pending.every(w=>
   w.kind==="HUMAN"&&w.state==="PENDING"||budgetPause(w)||pending.length===1&&(rejectedDraft(w)||w.kind==="SERVICE"&&w.state==="UNKNOWN"&&w.failureCode==="snapshot-capacity"&&["sandbox.test","artifact.validate"].includes(w.operation)));
 }
+
+// An accepted revision can span several policy versions. Count its cost once across the entire stage.
+export function objectCosts(usage:Usage[],artifacts:import("./runtime-api.ts").ArtifactRevisionView[],work:Work[]){
+ const rows=usage.filter(r=>r.operation!=="consultation");
+ function totals(group:Usage[]){
+  const sum=(field:"calls"|"requestBytes"|"mcpCalls"|"mcpBytes"|"unconfirmed")=>group.reduce((a,r)=>a+(r[field]??0),0);
+  const {total,unknown}=budgetTotals(group);
+  return {calls:sum("calls"),unconfirmed:sum("unconfirmed"),missing:unknown,tokens:total,
+   legacyCalls:group.filter(r=>!r.epoch).reduce((a,r)=>a+r.calls,0),
+   requestBytes:sum("requestBytes"),mcpCalls:sum("mcpCalls"),mcpBytes:sum("mcpBytes")};
+ }
+ const versions=[...new Set(rows.map(r=>r.epoch??null))].flatMap(epoch=>{
+  const version=rows.filter(r=>(r.epoch??null)===epoch);
+  return [...new Set(version.map(r=>r.strategy??null))].map(strategy=>{
+   const selected=version.filter(r=>(r.strategy??null)===strategy);
+   return {epoch,strategy,...totals(selected),stages:[...new Set(selected.map(r=>r.stage))]
+    .map(stage=>({stage,...totals(selected.filter(r=>r.stage===stage))}))};
+  });
+ });
+ const accepted=artifacts.filter(a=>["ACCEPTED","PUBLISHED"].includes(a.status)||a.controls.some(c=>c.kind==="artifact.accept"));
+ const stages=[...new Set([...rows.map(r=>r.stage),...accepted.map(a=>a.revision.type)])].map(stage=>{
+  const cost=totals(rows.filter(r=>r.stage===stage));
+  const count=new Set(accepted.filter(a=>a.revision.type===stage).map(a=>a.revision.id)).size;
+  const retained=uniqueWork(work).reduce((n,w)=>{
+   const m=w.result._sdd as {artifactType?:string;retainedObjects?:Record<string,string>}|undefined;
+   return w.state==="COMPLETE"&&m?.artifactType===stage?n+Object.keys(m.retainedObjects??{}).length:n;
+  },0);
+  return {stage,...cost,accepted:count,retained,perAccepted:count&&cost.calls>cost.missing?cost.tokens/count:null};
+ });
+ return {versions,stages,consultations:totals(usage.filter(r=>r.operation==="consultation"))};
+}

@@ -269,6 +269,15 @@ class IncrementalReviewTest{
         meta.put("issues",List.of(new Issue("qa-1","qa","qa","lead","TASK_TEST","MINOR","Clarify","Name the check")));
         meta.put("inference",Map.of("resolutions",List.of(Map.of("status","APPLIED","id","qa-1"))));
         Work owner=row("o","collective.integrate",doc,Map.of("artifact",next),meta);
+        var kept=IncrementalReview.partial(json,evidence,List.of(prior,owner),owner,prior,next,"developer",List.of(item));
+        assertEquals(Set.of("TASK_DEV"),kept.keySet());
+        var data=json.createObjectNode().put("artifactType","implementation-plan");
+        data.set("artifact",json.readTree(next));
+        data.set("retainedObjects",json.valueToTree(kept));
+        ObjectTasks.prepare(data,"developer",true);
+        assertEquals(1,data.at("/artifact/nodes").size());
+        assertEquals("TASK_TEST",data.at("/artifact/nodes/0/id").asText());
+        assertEquals("TASK_DEV",data.at("/retainedObjects/0").asText());
         assertEquals(Set.of("TASK_TEST"),IncrementalReview.carry(json,evidence,owner,prior,List.of(),next,"developer"));
         meta.put("issues",List.of(item));
         assertTrue(IncrementalReview.carry(json,evidence,row("o","collective.integrate",doc,Map.of("artifact",next),meta),prior,List.of(),next,"developer").isEmpty());

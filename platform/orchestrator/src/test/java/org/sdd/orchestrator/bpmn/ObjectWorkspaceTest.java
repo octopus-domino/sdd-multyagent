@@ -114,4 +114,50 @@ class ObjectWorkspaceTest {
             """),request(),"pin","api",true,"agent.rework",new HashMap<>(),json.createObjectNode().put("openapi.json",raw));
         assertEquals(raw.replace(": 2",": 3"),json.readTree(result.content()).at("/files/openapi.json").asText());
     }
+    @Test void addressedContinuationUsesPrivateCheckpointAcrossAllStages() throws Exception {
+        for(var type:BpmnProductOperations.artifactTypes()){
+            var body=request();
+            var data=json.createObjectNode().put("artifactType",type).put("originalStory","private source".repeat(300));
+            data.putObject("workOrder").put("task","task1");
+            var dep=data.putArray("acceptedDependencies").addObject().put("stepId","source");
+            for(int i=0;i<5;i++)dep.withArray("nodes").addObject().put("kind","TASK").put("id","TASK_"+i)
+                .put("statement","full statement").put("title","task").putArray("links");
+            var allowed=data.deepCopy();
+            var context=new SharedStoryContext(SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy","OBJECT","mcpReads","16")),"rev",Map.of());
+            ContextManager.prepare(context,body,data,"lead",false);
+            assertFalse(body.toString().contains("full statement"));
+            assertTrue(body.toString().contains("TASK_4"));
+            assertTrue(ObjectTasks.entries(allowed).stream().anyMatch(e->e.id().equals("originalStory")&&e.body().startsWith("private source")));
+            var store=new Store();
+            assertThrows(IllegalStateException.class,()->ObjectWorkspace.run(json,store,(req,op,w)->{
+                if(op.equals("artifact.part"))throw new IllegalStateException("interrupted");
+                w.stage(START);
+                return reply("""
+                    {"next":{"goal":"Write B","ids":["OBJ_B"]},"done":false}
+                    """);
+            },body,"pin",type,false,"agent.execute",new HashMap<>()));
+            var result=ObjectWorkspace.run(json,store,(req,op,w)->{
+                var packet=req.at("/messages/1/content").asText();
+                assertFalse(packet.contains("TASK_4"));
+                assertTrue(packet.contains("OBJ_A")&&packet.contains("Write B")&&packet.contains("OBJ_B"));
+                return reply("""
+                    {"nodes":[{"id":"OBJ_B","kind":"REVIEW","title":"B","statement":"next item","links":[]}],"done":true}
+                    """);
+            },body,"pin",type,false,"agent.execute",new HashMap<>());
+            assertFalse(json.readTree(result.content()).has("next"));
+            assertEquals(2,json.readTree(result.content()).path("nodes").size());
+        }
+    }
+
+    @Test void objectReviewInvalidatesTransitiveLinksFilesAndGlobalChanges() throws Exception {
+        var before=(ObjectNode)json.readTree("""
+            {"nodes":[{"id":"A","links":["B"],"statement":"1"},{"id":"B","links":["C"]},
+            {"id":"C","links":[],"file":"x"},{"id":"D","links":[],"file":"x"},{"id":"E","links":[]},{"id":"F","links":[]}],"files":{"x":"ok"}}
+            """);
+        var after=before.deepCopy();
+        ((ObjectNode)after.at("/nodes/0")).put("statement","2");
+        assertEquals(Set.of("E"),IncrementalReview.retained(before,after,Set.of("F")).keySet());
+        after.put("summary","changed");
+        assertTrue(IncrementalReview.retained(before,after,Set.of()).isEmpty());
+    }
 }

@@ -88,7 +88,7 @@ final class MemoryMcp implements AutoCloseable {
                 case "tools/list" -> {
                     listed=true;
                     var tools=new ArrayList<>(List.of(
-                        tool("find_objects","List pinned objects, optional literal query, stage and offset. Stages include passports, skills, decisions, knowledge and draft.","query",false),
+                        tool("find_objects","List pinned objects, optional literal query, stage and offset. Stages include assignment (input fields), passports, skills, decisions, knowledge and draft.","query",false),
                         tool("read_object","Read an exact ID, including FILE:path, FILE:path.json#/pointer or ROLE:architect. Passports are reference data, not permissions. Specify stage if ambiguous. Offset in Unicode characters.","id",true),
                         tool("related_objects","List incoming and outgoing links of an object by exact ID.","id",true)));
                     if(workspace!=null)tools.add(Map.of("name","stage_objects","description","Buffer one JSON batch for this draft only. Committed after a valid model response.",

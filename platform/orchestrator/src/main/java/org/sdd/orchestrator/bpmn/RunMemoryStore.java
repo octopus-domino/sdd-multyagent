@@ -50,19 +50,36 @@ final class RunMemoryStore {
             VALUES(?,?,?,?,?,?,?,CAST(? AS jsonb)) ON CONFLICT DO NOTHING
             """,scope,team,run,task,hash,attempt,actor,json.valueToTree(report).toString());
     }
+    void dispatch(String scope,String team,UUID run,String task,UUID id,String role,String stage,String op,String epoch,String strategy,int bytes){
+        db.update("""
+            INSERT INTO orchestration.bpmn_model_dispatch(scope,team_id,instance_id,task_id,dispatch_id,
+             role_key,stage,operation,epoch,strategy,request_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            """,scope,team,run,task,id,role,stage,op,epoch,strategy,bytes);
+    }
     void record(String scope,String team,UUID run,Meter meter){
         db.update("""
             INSERT INTO orchestration.bpmn_model_usage(scope,team_id,instance_id,request_id,role_key,stage,operation,
-              model_name,input_tokens,output_tokens,cached_tokens) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
-            """,scope,team,run,meter.request(),meter.role(),meter.stage(),meter.operation(),meter.model(),meter.input(),meter.output(),meter.cached());
+              model_name,input_tokens,output_tokens,cached_tokens,dispatch_id,mcp_calls,mcp_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
+            """,scope,team,run,meter.request(),meter.role(),meter.stage(),meter.operation(),meter.model(),meter.input(),meter.output(),meter.cached(),meter.dispatch(),meter.mcpCalls(),meter.mcpBytes());
     }
     List<Usage> usage(String scope,String team,UUID run){
         return db.query("""
-            SELECT role_key,stage,operation,model_name,sum(input_tokens)::bigint,sum(output_tokens)::bigint,sum(cached_tokens)::bigint,count(*)
-            FROM orchestration.bpmn_model_usage WHERE scope=? AND team_id=? AND instance_id=?
-            GROUP BY role_key,stage,operation,model_name,(input_tokens IS NULL),(cached_tokens IS NULL)
-            ORDER BY stage,role_key,operation
+            SELECT role_key,stage,operation,model_name,sum(input_tokens)::bigint,sum(output_tokens)::bigint,
+                sum(cached_tokens)::bigint,count(*),epoch,strategy,sum(request_bytes),sum(mcp_calls),sum(mcp_bytes),
+                count(*) FILTER(WHERE request_id IS NULL)
+            FROM (
+              SELECT coalesce(d.role_key,u.role_key) role_key,coalesce(d.stage,u.stage) stage,
+                coalesce(d.operation,u.operation) operation,model_name,input_tokens,output_tokens,cached_tokens,
+                epoch,strategy,request_bytes,mcp_calls,mcp_bytes,request_id,coalesce(d.created_at,u.created_at) started
+              FROM (SELECT * FROM orchestration.bpmn_model_usage WHERE scope=? AND team_id=? AND instance_id=?) u
+              FULL JOIN (SELECT * FROM orchestration.bpmn_model_dispatch WHERE scope=? AND team_id=? AND instance_id=?) d
+              USING(scope,team_id,instance_id,dispatch_id)
+            ) calls
+            GROUP BY epoch,strategy,role_key,stage,operation,model_name,(input_tokens IS NULL),(cached_tokens IS NULL)
+            ORDER BY min(started),stage,role_key,operation
             """,(rs,n)->new Usage(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),
-                rs.getObject(5,Long.class),rs.getObject(6,Long.class),rs.getObject(7,Long.class),rs.getLong(8)),scope,team,run);
+                rs.getObject(5,Long.class),rs.getObject(6,Long.class),rs.getObject(7,Long.class),rs.getLong(8),
+                rs.getString(9),rs.getString(10),rs.getLong(11),rs.getLong(12),rs.getLong(13),rs.getLong(14)),
+                scope,team,run,scope,team,run);
     }
 }

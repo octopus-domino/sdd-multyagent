@@ -120,6 +120,68 @@ final class IncrementalReview {
         return List.copyOf(changed);
     }
 
+    /** A local receipt covers only disconnected, byte-stable objects. Global edits invalidate the set. */
+    static Map<String,String> retained(JsonNode before,JsonNode after,Set<String> required){
+        var delta=delta(before,after);
+        if(delta.isEmpty()||delta.contains("DOCUMENT"))return Map.of();
+        var graph=new HashMap<String,Set<String>>();
+        var digests=new TreeMap<String,String>();
+        for(var n:after.path("nodes")){
+            String id=n.path("id").asText();
+            digests.put(id,Workflow.hash(TeamObjectMemory.canonical(n)));
+            var adjacent=graph.computeIfAbsent(id,k->new HashSet<>());
+            for(var link:n.path("links")){
+                if(!link.isTextual()||link.asText().isBlank())return Map.of();
+                adjacent.add(link.asText());
+            }
+            if(!n.path("file").asText().isBlank())adjacent.add("FILE:"+n.get("file").asText());
+            for(String target:List.copyOf(adjacent))graph.computeIfAbsent(target,k->new HashSet<>()).add(id);
+        }
+        if(!graph.keySet().containsAll(required)||required.contains("DOCUMENT"))return Map.of();
+        var queue=new ArrayDeque<>(delta);
+        queue.addAll(required);
+        var seen=new HashSet<String>();
+        while(!queue.isEmpty()){
+            var key=queue.remove();
+            if(!seen.add(key))continue;
+            digests.remove(key);
+            queue.addAll(graph.getOrDefault(key,Set.of()));
+        }
+        return digests;
+    }
+
+    static Map<String,String> partial(ObjectMapper mapper,BpmnProductEvidence evidence,List<Work> history,Work producer,Work prior,
+            String material,String role,List<Issue> checks){
+        var owner=evidence.meta(producer);
+        var prev=evidence.meta(prior);
+        var required=new HashSet<String>();
+        boolean rework="agent.rework".equals(producer.operation());
+        if(!(producer.inputs().get(rework?"previousRevision":"artifact") instanceof String base)||
+            !base.equals(prior.inputs().get("artifact")))return Map.of();
+        if(rework){
+            if(owner.path("humanEditApplied").asBoolean()||!(producer.inputs().get("feedback") instanceof String feedback))return Map.of();
+            var head=history.subList(0,history.indexOf(producer));
+            // Require the immediately preceding producer and a local, revision-bound scope.
+            Work previous=head.stream().filter(w->"COMPLETE".equals(w.state())&&evidence.type(producer).equals(evidence.type(w))&&
+                Set.of("agent.execute","agent.rework","collective.integrate","human.produce","human.rework","human.review").contains(w.operation()))
+                .reduce((a,c)->c).orElse(null);
+            if(previous==null||!base.equals(previous.result().get("artifact"))||
+                !previous.taskId().equals(prev.path("producerTaskId").asText()))return Map.of();
+            try{required.addAll(BpmnReviewFeedback.read(mapper,feedback,base).targets());}
+            catch(org.sdd.common.ApiError invalid){return Map.of();}
+        }else if(!Workflow.hash(base).equals(owner.path("collectiveBaseSha256").asText())||
+            !owner.path("producerTaskId").asText().equals(prev.path("producerTaskId").asText())||
+            !owner.path("peerReviewTaskIds").isArray()||!mapper.convertValue(owner.path("peerReviewTaskIds"),List.class).contains(prior.taskId()))
+            return Map.of();
+        String raw=Objects.toString(prior.result().get("opinion"),"");
+        if(!Workflow.hash(raw).equals(prev.path("opinionSha256").asText()))return Map.of();
+        for(var issue:checks)required.add(issue.target());
+        for(var issue:owner.path("issues"))required.add(issue.path("target").asText());
+        for(var finding:BpmnCollectiveReview.parse(mapper,raw,base,evidence.type(producer),role).findings())
+            required.add(finding.target());
+        return retained(BpmnReviewFeedback.parse(mapper,base),BpmnReviewFeedback.parse(mapper,material),required);
+    }
+
     /** Carry only across disjoint, explicitly owned objects. Unknown ownership forces review. */
     static Set<String> localChanges(JsonNode before,JsonNode after,String role){
         boolean plan="implementation-plan".equals(after.path("stepId").asText());

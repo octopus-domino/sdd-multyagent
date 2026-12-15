@@ -562,6 +562,10 @@ public class BpmnProcessRuntime {
             public List<RunPassport.Usage> totals(){
                 return scoped(actor,team,()->memory.usage(actor.scope(),team,id));
             }
+            public void dispatch(UUID dispatch,String role,String stage,String op,String strategy,int bytes){
+                String epoch=activation==null?"initial":activation.createdAt()+"|"+activation.checkpoint();
+                scoped(actor,team,()->{memory.dispatch(actor.scope(),team,id,task,dispatch,role,stage,op,epoch,strategy,bytes);return null;});
+            }
             public void accept(RunPassport.Meter usage){
                 scoped(actor,team,()->{memory.record(actor.scope(),team,id,usage);return null;});
             }

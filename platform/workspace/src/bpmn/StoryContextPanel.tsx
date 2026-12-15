@@ -1,4 +1,4 @@
-import {stageCosts,budgetTotals,changePolicy,contextSummary,defaults} from "./story-context";
+import {objectCosts,stageCosts,budgetTotals,changePolicy,contextSummary,defaults} from "./story-context";
 import {artifactNames,roles} from "./RuntimeRoute";
 import type {Detail} from "./runtime-api";
 import "./story-context.css";
@@ -32,7 +32,7 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
       <option value="" disabled={settings.strategy==="OBJECT"}>Выключен</option>
       {[4,8,16,32].map(v=><option key={v} value={v}>До {v} обращений за вызов модели</option>)}
     </select></label>
-    {settings.mcpReads!=null&&<small>{settings.strategy==="OBJECT"?"Запись только в собственный черновик. Чтение паспортов, навыков, знаний, решений и зависимостей.":"Только чтение текущей редакции, разрешённых зависимостей и решений."} До 64 КиБ ответов за вызов. Для экономии выберите компактный режим по связям. Предыдущие этапы сохранятся.</small>}
+    {settings.mcpReads!=null&&<small>{settings.strategy==="OBJECT"?"Запись только в собственный черновик. Чтение паспортов, навыков, знаний, решений и зависимостей.":"Только чтение текущей редакции, разрешённых зависимостей и решений."} До 64 КиБ ответов за вызов. Предыдущие этапы сохранятся.</small>}
    </>}
    {mode==="COMPACT"&&settings.strategy==="GRAPH"&&!settings.mcpReads&&<label><input type="checkbox" checked={settings.expand==="true"}
      onChange={e=>change("expand",String(e.target.checked))}/> Разрешить автору и рецензенту запросить до 8 скрытых пунктов. Это один дополнительный вызов модели.</label>}
@@ -80,7 +80,7 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
    <label>Адресное ревью<select value={String(settings.targetedReview??defaults.targetedReview)} onChange={e=>change("targetedReview",e.target.value)}>
     <option value="true">По связям и замечаниям</option><option value="false">Все правки команды</option>
    </select></label>
-   {mode==="COMPACT"&&settings.targetedReview!=="false"&&<small>При локальной правке документа автор замечания проверяет исправление. Для незатронутых ролей возможно повторное использование чистого заключения при включённом подтверждении.</small>}
+   {mode==="COMPACT"&&settings.targetedReview!=="false"&&<small>При локальной правке проверяются изменённые пункты и их связи. В объектном режиме заключения по независимым пунктам сохраняются при совпадении условий. Для незатронутых ролей возможно повторное использование чистого заключения при включённом подтверждении.</small>}
    <label>Подтверждение исправлений<select value={String(settings.verifyChanges??defaults.verifyChanges)} onChange={e=>change("verifyChanges",e.target.value)}>
     <option value="true">Требовать от автора замечания</option><option value="false">Обычное повторное ревью</option>
    </select></label>
@@ -93,8 +93,9 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
  const s={...contextSummary(detail.work),...(detail.passport?{policy:detail.passport.policy}:{})};
  if(!s.policy||s.policy.contextMode==="LEGACY")return null;
  const costs=stageCosts(detail.work,detail.passport?.usage??[],Object.keys(artifactNames));
+ const report=objectCosts(detail.passport?.usage??[],detail.artifacts,detail.work);
  function downloadCosts(){
-  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:1,stages:costs},null,2)],{type:"application/json"}));
+  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:2,stages:costs,objectCosts:report},null,2)],{type:"application/json"}));
   const link=document.createElement("a");
   link.href=url;link.download="sdlc-costs.json";link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -107,10 +108,27 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
  const compared=s.calls.filter(c=>c.candidateBytes!==undefined&&c.baselineBytes!==undefined);
  const base=compared.reduce((sum,c)=>sum+c.baselineBytes!,0),candidate=compared.reduce((sum,c)=>sum+c.candidateBytes!,0);
  const parts:Record<string,string>={acceptedDependencies:"Принятые документы",system:"Инструкции и навыки",artifact:"Текущая редакция",previousArtifact:"Предыдущая редакция",knowledgeCandidates:"База знаний",originalStory:"История",conversation:"Обсуждение",sharedStory:"Общие решения",executionEvidence:"Результаты проверок",protectedHumanContent:"Защищённые правки",workOrder:"Задание"};
- const reasons:Record<string,string>={FIRST:"Первая проверка роли на этапе",DISABLED:"Повторное использование выключено",CHANGED:"Изменился документ. Нет применимого заключения",CONTEXT:"Не совпали условия проверки или обсуждение"};
+ const reasons:Record<string,string>={OBJECT_DELTA:"Проверка затронутых объектов",FIRST:"Первая проверка роли на этапе",DISABLED:"Повторное использование выключено",CHANGED:"Изменился документ. Нет применимого заключения",CONTEXT:"Не совпали условия проверки или обсуждение"};
  return <details className="story-board" open={!usage}>
   <summary>Общая память · {s.policy.contextMode==="FULL"?"полная":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"по связям":s.policy.strategy==="SHADOW"?"сравнение":"по ролям"} · вызовов {s.calls.length+extra} · {n(s.bytes)} Б · повторно использовано заключений {s.reused}
     {s.original>0&&<> · объём запросов {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
+  <details open><summary>Стоимость принятого артефакта · токены</summary>
+   <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Попытки</th><th>Без замера</th><th>Токены</th><th>Принято</th><th>На артефакт</th><th>Сохранено заключений по объектам</th></tr></thead>
+    <tbody>{report.stages.map(r=><tr key={r.stage}><td>{artifactNames[r.stage]??r.stage}</td><td>{r.calls}</td><td>{r.missing}</td>
+     <td>{r.calls>r.missing?n(r.tokens):"—"}</td><td>{r.accepted}</td><td>{!r.accepted?"В работе":r.perAccepted==null?"—":(r.missing||r.legacyCalls?"≥ ":"")+n(Math.round(r.perAccepted))}</td><td>{r.retained}</td></tr>)}</tbody>
+   </table></div>
+   <small>Все зарегистрированные попытки этапа, включая доработки и отклонённые ответы, делятся на число принятых редакций. При неполных данных показана нижняя граница. Консультации отдельно · {report.consultations.calls}.</small>
+  </details>
+  <details><summary>Расход по версиям настроек памяти</summary>
+   {report.versions.map(v=><section key={String(v.epoch)+v.strategy}>
+    <h4>{v.epoch?v.strategy+" · "+(v.epoch==="initial"?"Исходные настройки":v.epoch.includes("|")?new Date(v.epoch.split("|")[0]).toLocaleString("ru-RU"):v.epoch.slice(0,10)):"До обновления · версия неизвестна"}</h4>
+    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Попытки</th><th>Без ответа шлюза</th><th>Запросы, Б</th><th>MCP · вызовы / Б</th><th>Токены с замерами</th></tr></thead>
+     <tbody>{v.stages.map(r=><tr key={r.stage}><td>{artifactNames[r.stage]??r.stage}</td><td>{r.calls}</td><td>{v.epoch?r.unconfirmed:"—"}</td>
+      <td>{v.epoch?n(r.requestBytes):"—"}</td><td>{v.epoch?r.mcpCalls+" / "+n(r.mcpBytes):"—"}</td><td>{r.calls>r.missing?n(r.tokens):"—"}</td></tr>)}</tbody>
+    </table></div>
+   </section>)}
+   <button type="button" onClick={downloadCosts}>Скачать замеры по версиям</button>
+  </details>
   {(s.policy.stageBudget||s.policy.storyBudget)&&<section>
    <h4>Бюджет запуска · {n(totalsByStage.total)} из {s.policy.storyBudget?n(Number(s.policy.storyBudget)):"∞"} токенов</h4>
    {totalsByStage.unknown>0&&<p>Вызовов без полных показаний · {totalsByStage.unknown}</p>}

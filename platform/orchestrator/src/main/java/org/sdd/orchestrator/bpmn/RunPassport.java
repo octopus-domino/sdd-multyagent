@@ -12,7 +12,12 @@ public final class RunPassport {
     public record Activation(UUID contextId,Map<String,String> policy,String actor,String createdAt,String checkpoint){}
     public record Contract(String version,String sha256,String mission,List<String> outputs){}
     public record Knowledge(String documentId,String revision,String approvalRef,String sha256){}
-    public record Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls){}
+    public record Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls,
+        String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed){
+        public Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls){
+            this(role,stage,operation,model,input,output,cached,calls,null,null,0,0,0,0);
+        }
+    }
     public record View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,
                        Activation activation,String checkpoint,String availability,boolean collective,List<Usage> usage,List<HumanDecisionLedger.Reply> replies){}
     static final class BudgetPause extends RuntimeException {
@@ -21,6 +26,7 @@ public final class RunPassport {
     }
     interface Account extends java.util.function.Consumer<Meter> {
         List<Usage> totals();
+        default void dispatch(UUID id,String role,String stage,String operation,String strategy,int bytes){}
         default List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){
             throw ApiError.unavailable("memory-store-unavailable");
         }
@@ -59,7 +65,14 @@ public final class RunPassport {
         if(policy.storyBudget()>0&&total>=policy.storyBudget())throw new BudgetPause("story-token-limit");
         if(policy.stageBudget()>0&&local>=policy.stageBudget())throw new BudgetPause("stage-token-limit");
     }
-    record Meter(UUID request,String role,String stage,String operation,String model,Long input,Long output,Long cached){
+    record Meter(UUID request,String role,String stage,String operation,String model,Long input,Long output,Long cached,
+                 UUID dispatch,int mcpCalls,int mcpBytes){
+        Meter(UUID request,String role,String stage,String operation,String model,Long input,Long output,Long cached){
+            this(request,role,stage,operation,model,input,output,cached,null,0,0);
+        }
+        Meter linked(UUID id,int calls,int bytes){
+            return new Meter(request,role,stage,operation,model,input,output,cached,id,calls,bytes);
+        }
         static Meter read(JsonNode body,String role,String stage,String operation){
             JsonNode u=body.path("usage");
             Long in=count(u.path("input_tokens")),out=count(u.path("output_tokens")),cache=count(u.path("cached_input_tokens"));

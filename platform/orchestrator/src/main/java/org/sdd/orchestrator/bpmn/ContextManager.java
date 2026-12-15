@@ -36,6 +36,11 @@ final class ContextManager {
         if(Set.of("OBJECT","GRAPH").contains(policy.strategy())){
             metrics.put("objectCount",objectCount);
         }
+        if("OBJECT".equals(policy.strategy())&&policy.mcpReads()>0){
+            ObjectTasks.prepare(data,role,review);
+            ((ObjectNode)body.at("/messages/1")).put("content",data.toString());
+            metrics.put("requestBytes",Input.utf8Bytes(body.toString()));
+        }
         int bytes=(int)metrics.get("requestBytes");
         // Heuristic only. Actual token usage comes from the model receipt.
         int estimate=(bytes+2)/3;
@@ -122,7 +127,7 @@ final class ContextManager {
                         item.remove("statement");item.put("projection","INDEX_ONLY");reduced++;
                     }
                 }
-                compactDependency(dep);
+                if(!graph||!"OBJECT".equals(policy.strategy()))compactDependency(dep);
             }
             var locks=data.path("protectedHumanContent");
             if(locks instanceof ObjectNode protectedContent && data.has("previousArtifact")){

@@ -840,6 +840,9 @@ public final class BpmnProductService {
                 boolean incremental=shared!=null&&"COMPACT".equals(shared.policy().mode())&&shared.policy().targeted()
                     &&shared.policy().verify()&&assignment.checks().isEmpty()&&"collective.integrate".equals(producer.operation())
                     &&("implementation-plan".equals(type)||Set.of("GRAPH","OBJECT").contains(shared.policy().strategy()));
+                boolean partial=shared!=null&&"OBJECT".equals(shared.policy().strategy())&&shared.policy().targeted()
+                    &&shared.policy().verify()&&shared.policy().reuse()&&Set.of("collective.integrate","agent.rework").contains(producer.operation());
+                var reviewFacts=new LinkedHashMap<String,Object>(actualFacts);
                 boolean enabled=shared==null||shared.policy().reuse();
                 String layout=IncrementalReview.layoutKey(material);
                 String reason=enabled?"FIRST":"DISABLED";
@@ -856,7 +859,7 @@ public final class BpmnProductService {
                         &&layout.equals(IncrementalReview.layoutKey(prior));
                     if("FIRST".equals(reason))reason=same||formatOnly?"CONTEXT":"CHANGED";
                     if(!approvedSource.isEmpty()&&!approvedSource.equals(w.taskId()))continue;
-                    if(!same&&!incremental&&!formatOnly)continue;
+                    if(!same&&!incremental&&!formatOnly&&!partial)continue;
                     if(approvedSource.isEmpty()&&shared!=null && !meta.get("opinionContextKey").equals(m.path("opinionContextKey").asText(m.path("storyContextRevision").asText())))continue;
                     if(!n.role().equals(m.path("role").asText())||!policy.canonical().equals(m.path("collectivePolicy").asText())||
                         !mapper.valueToTree(meta.get("dependencyHashes")).equals(m.path("dependencyHashes"))||
@@ -872,8 +875,20 @@ public final class BpmnProductService {
                             if(!Workflow.hash(raw).equals(m.path("opinionSha256").asText())||!m.path("inference").path("checks").isEmpty()||
                                 !BpmnCollectiveReview.parse(mapper,raw,(String)w.inputs().get("artifact"),type,n.role()).findings().isEmpty())continue;
                             changes=Set.of("JSON_LAYOUT");
-                        }else changes=IncrementalReview.carry(mapper,evidence,producer,w,reviews,material,n.role());
-                        if(changes.isEmpty())continue;
+                        }else changes=incremental?IncrementalReview.carry(mapper,evidence,producer,w,reviews,material,n.role()):Set.of();
+                        if(changes.isEmpty()){
+                            if(partial){
+                                var kept=IncrementalReview.partial(mapper,evidence,history,producer,w,material,n.role(),assignment.checks());
+                                if(!kept.isEmpty()){
+                                    meta.put("retainedOpinionTaskId",w.taskId());
+                                    meta.put("retainedObjects",kept);
+                                    reviewFacts.put("retainedObjects",kept);
+                                    reason="OBJECT_DELTA";
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
                         var receipt=new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,type,Workflow.hash(material),n.role(),
                             formatOnly?"Содержание не изменилось. Сохранено заключение без замечаний.":"Без нового вызова модели. Ранее замечаний не было. Локальная правка независимого пункта проверяется автором замечания.",List.of());
                         String carried=mapper.valueToTree(receipt).toString();
@@ -895,7 +910,7 @@ public final class BpmnProductService {
                 if(!approvedSource.isEmpty())throw ApiError.invalid("bpmn-approved-review-mismatch");
                 meta.put("reviewReason",reason);
                 var candidate=agents.collectiveOpinion(n.role(),type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
-                    pin.revision(),pin.sha256(),dependencyContent(history,type),withCorrection(x,actualFacts),messages,"",shared,assignment.checks());
+                    pin.revision(),pin.sha256(),dependencyContent(history,type),withCorrection(x,reviewFacts),messages,"",shared,assignment.checks());
                 meta.putAll(inferenceMeta(candidate,n.role()));meta.put("opinionSha256",candidate.sha256());
                 meta.put("receivedOpinionTaskIds",messages.stream().map(m->m.get("taskId")).toList());
                 return result(Map.of("opinion",candidate.content()),meta);
