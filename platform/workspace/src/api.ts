@@ -83,10 +83,12 @@ export function errorText(error: unknown): string {
   return error instanceof Error && error.name==="AbortError" ? "Запрос отменён." : "Не удалось получить ответ локального сервиса.";
 }
 /** Запрещены произвольные адреса и переадресации; браузер никогда не обращается к модели напрямую. */
+let refreshBearer:((token:string)=>Promise<string>)|undefined;
+export function setBearerResolver(resolve?: (token:string)=>Promise<string>){refreshBearer=resolve;}
 export async function request(token:string,path:string,options:RequestInit={}):Promise<Response> {
   if(!path.startsWith("/v1/") || path.startsWith("//")) throw new Error("Invalid API path");
   const headers=new Headers(options.headers);
-  headers.set("Authorization","Bearer "+token);
+  headers.set("Authorization","Bearer "+(refreshBearer?await refreshBearer(token):token));
   if(options.body) headers.set("Content-Type","application/json");
   const response=await fetch(path,{...options,headers,cache:"no-store",credentials:"omit",redirect:"error"});
   if(!response.ok) {
