@@ -1,3 +1,4 @@
+import {epochLabel} from "./story-context";
 import {useState} from "react";
 import type {inferenceReport} from "./story-context";
 import {artifactNames,roles,opLabel} from "./RuntimeRoute";
@@ -5,8 +6,9 @@ const number=(n?:number|null)=>n==null?"—":Math.round(n).toLocaleString("ru-RU
 const operation=(s:string)=>s==="artifact.part"?"Сборка документа":s==="context.expand"?"Дозапрос":opLabel(s);
 const time=(s:string)=>new Date(s).toLocaleString("ru-RU");
 type Report=ReturnType<typeof inferenceReport>;
+const modelLabel=(name?:string|null)=>name?.startsWith("profile-")?"Профиль "+name.slice(8,20):name??"Модель неизвестна";
 function sample(s:Report["comparisons"][number]["before"]){
- return <>{number(s.tokens/s.calls)} · {s.calls} выз.<small>{s.strategy} · {s.epoch==="initial"?"старт":time(s.epoch.split("|")[0])} · {s.traced?"с детализацией MCP":"без детализации MCP"}</small></>;
+ return <>{number(s.tokens/s.calls)} · {s.calls} выз.<small>{s.strategy} · {epochLabel(s.epoch)} · {s.traced?"с детализацией MCP":"без детализации MCP"}</small></>;
 }
 export function InferenceReport({report:r,reasons}:{report:Report;reasons:Record<string,number>}){
  const [stage,setStage]=useState("");
@@ -26,14 +28,14 @@ export function InferenceReport({report:r,reasons}:{report:Report;reasons:Record
    <h4>Среднее число токенов на измеренный вызов</h4>
    {pairs.length?<div className="passport-scroll"><table><thead><tr><th>Этап и операция</th><th>Раньше</th><th>Позже</th><th>Изменение</th></tr></thead>
     <tbody>{pairs.map(({before,after,change},i)=><tr key={i}><td>{artifactNames[after.stage]??after.stage} · {roles[after.role]??after.role}
-     <small>{operation(after.operation)} · {after.model}</small></td><td>{sample(before)}</td><td>{sample(after)}</td>
+     <small>{operation(after.operation)} · {modelLabel(after.model)}</small></td><td>{sample(before)}</td><td>{sample(after)}</td>
      <td>{change==null?"—":(change>0?"+":"")+change.toFixed(1)+"%"}</td></tr>)}</tbody></table></div>
     :<p>Пока нет двух серий замеров для одной операции, роли, модели и этапа с известными настройками.</p>}
-   <small>Серии разделены по версии настроек, стратегии и наличию детализации MCP. Задачи могут различаться по сложности. Сравнение не требует повторной генерации.</small>
+   <small>Профиль обозначает закреплённую конфигурацию шлюза, точная модель неизвестна. Вызовы без модели и профиля учтены только в итогах и журнале. Серии разделены по версии настроек, стратегии и наличию детализации MCP. Задачи могут различаться по сложности. Сравнение не требует повторной генерации.</small>
    <h4>Вызовы шлюза · от новых к старым</h4>
    <div className="passport-scroll inference-log"><table><thead><tr><th>Этап и время</th><th>Операция</th><th>Вход</th><th>Из кеша</th><th>Выход</th><th>Всего</th><th>MCP</th><th>Повторы / чтения</th><th>Из прошлых вызовов</th><th>Пакеты</th><th>Пропущено, Б</th></tr></thead>
     <tbody>{rows.slice().reverse().map((x,i)=><tr key={i}><td>{artifactNames[x.stage]??x.stage}<small>{x.startedAt?time(x.startedAt):"—"}</small></td>
-     <td>{operation(x.operation)}<small>{roles[x.role]??x.role} · {x.model??"—"}</small></td>
+     <td>{operation(x.operation)}<small>{roles[x.role]??x.role} · {modelLabel(x.model)}</small></td>
      <td>{number(x.input)}</td><td>{number(x.cached)}</td><td>{number(x.output)}</td>
      <td>{x.unconfirmed?"Нет ответа":x.input==null||x.output==null?"Без замера":number(x.input+x.output)}</td>
      <td>{x.trace||x.epoch&&!x.unconfirmed?number(x.mcpCalls):"—"}</td><td>{x.trace?x.trace.repeats+" / "+x.trace.reads:"—"}</td>

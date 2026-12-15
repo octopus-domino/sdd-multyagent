@@ -574,7 +574,7 @@ public class BpmnProcessRuntime {
                 return product.previousTimingTransport();
             }
             public void dispatch(UUID dispatch,String role,String stage,String op,String strategy,int bytes){
-                String epoch=activation==null?"initial":activation.createdAt()+"|"+activation.checkpoint();
+                String epoch=(activation==null?"initial":activation.createdAt()+"|"+activation.checkpoint())+"|objects-v2";
                 scoped(actor,team,()->{memory.dispatch(actor.scope(),team,id,task,dispatch,role,stage,op,epoch,strategy,bytes);return null;});
             }
             public void trace(UUID dispatch,RunPassport.Trace trace,String pages){

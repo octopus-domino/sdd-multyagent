@@ -1,3 +1,4 @@
+import {epochLabel} from "./story-context";
 import {InferenceReport} from "./InferenceReport";
 import {inferenceReport,objectCosts,stageCosts,budgetTotals,changePolicy,contextSummary,defaults} from "./story-context";
 import {artifactNames,roles} from "./RuntimeRoute";
@@ -136,6 +137,12 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
   <summary>Общая память · {s.policy.contextMode==="FULL"?"полная":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"по связям":s.policy.strategy==="SHADOW"?"сравнение":"по ролям"} · вызовов шлюза {journal.calls} · без консультаций · повторно использовано заключений {s.reused}
     {s.original>0&&<> · объём запросов завершённых заданий {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
   <InferenceReport report={journal} reasons={reviewReasons}/>
+  <details><summary>Ревью по объектам и проверки из OpenAPI</summary>
+   <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>В области ревью</th><th>Перенесено объектов</th><th>Проверок автором</th><th>Пропущено вызовов независимых ролей</th><th>Проверок из OpenAPI</th></tr></thead>
+    <tbody>{report.stages.map(r=><tr key={r.stage}><td>{artifactNames[r.stage]??r.stage}</td>
+     <td>{r.freshObjects||"—"}</td><td>{r.retained}</td><td>{r.authorReviews}</td><td>{r.independent}</td><td>{r.generated}</td></tr>)}</tbody>
+   </table></div><small>Показаны зарегистрированные результаты. Объекты учитываются по каждой роли и редакции. Проверки из OpenAPI входят в план и требуют выполнения. Для старых заданий детализация может отсутствовать.</small>
+  </details>
   <details open><summary>Стоимость принятого артефакта · токены</summary>
    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Вызовы шлюза</th><th>Без замера</th><th>Токены</th><th>Принято</th><th>На артефакт</th><th>Сохранено заключений по объектам</th></tr></thead>
     <tbody>{report.stages.map(r=><tr key={r.stage}><td>{artifactNames[r.stage]??r.stage}</td><td>{r.calls}</td><td>{r.missing}</td>
@@ -145,7 +152,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
   </details>
   <details><summary>Расход по версиям настроек памяти</summary>
    {report.versions.map(v=><section key={String(v.epoch)+v.strategy}>
-    <h4>{v.epoch?v.strategy+" · "+(v.epoch==="initial"?"Исходные настройки":v.epoch.includes("|")?new Date(v.epoch.split("|")[0]).toLocaleString("ru-RU"):v.epoch.slice(0,10)):"До обновления · версия неизвестна"}</h4>
+    <h4>{v.epoch?v.strategy+" · "+(epochLabel(v.epoch)):"До обновления · версия неизвестна"}</h4>
     <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Вызовы шлюза</th><th>Без ответа шлюза</th><th>Запросы, Б</th><th>MCP · вызовы / Б</th><th>Токены с замерами</th></tr></thead>
      <tbody>{v.stages.map(r=><tr key={r.stage}><td>{artifactNames[r.stage]??r.stage}</td><td>{r.calls}</td><td>{v.epoch?r.unconfirmed:"—"}</td>
       <td>{v.epoch?n(r.requestBytes):"—"}</td><td>{v.epoch?r.mcpCalls+" / "+n(r.mcpBytes):"—"}</td><td>{r.calls>r.missing?n(r.tokens):"—"}</td></tr>)}</tbody>

@@ -47,3 +47,17 @@ test("per-call rows and role summary reconcile without losing missing or cached 
  assert.equal(counters(groups).total,200);
  assert.equal(r.calls,1);
 });
+
+import {epochLabel} from "../src/bpmn/story-context.ts";
+test("separate routing epochs and transport profiles, exclude legacy unknowns and replays",()=>{
+ const a:Usage={stage:"code",operation:"collective.review",role:"qa",model:"profile-a",epoch:"initial",strategy:"OBJECT",input:10,output:5,cached:0,calls:1};
+ const b={...a,epoch:"initial|objects-v2",input:5};
+ assert.match(epochLabel(b.epoch),/Старт.*v2/);
+ const rows=[a,b,{...b,model:null},{...b,model:"profile-b"}];
+ assert.equal(inferenceReport(rows).comparisons.length,1);
+ const meta={artifactType:"code",objectReviews:{A:{mode:"REVIEW"},B:{mode:"RETAINED"}},retainedObjects:{B:"sha"},reviewRoute:"AUTHOR"};
+ const w={state:"COMPLETE",taskId:"a",result:{_sdd:meta}} as unknown as Work;
+ const replay={...w,taskId:"b",result:{_sdd:{...meta,reusedOpinionTaskId:"a"}}} as unknown as Work;
+ const stage=objectCosts(rows,[],[w,w,replay]).stages[0];
+ assert.deepEqual([stage.freshObjects,stage.retained,stage.authorReviews],[1,1,1]);
+});

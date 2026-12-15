@@ -936,21 +936,27 @@ public final class BpmnProductService {
                         meta.put("opinionSha256",Workflow.hash(carried));
                         meta.put("reusedOpinionTaskId",w.taskId());
                         meta.put("unaffectedChanges",changes);
+                        meta.put("reviewRoute",formatOnly?"LAYOUT":"INDEPENDENT");
                         meta.put("priorArtifactSha256",m.path("artifactSha256").asText());
+                        ObjectReviewLedger.attach(mapper,meta,carried,material,type,n.role());
                         return result(Map.of("opinion",carried),meta);
                     }
                     String raw=value(w.result(),"opinion");BpmnCollectiveReview.parse(mapper,raw,material,type,n.role());
                     if(!Workflow.hash(raw).equals(m.path("opinionSha256").asText()))throw blocked();
                     var old=decodeOpinionMeta(w);old.remove("agentRetryHistory");old.putAll(meta);
                     old.put("reusedOpinionTaskId",w.taskId());
+                    old.put("reviewRoute","REPLAY");
+                    ObjectReviewLedger.attach(mapper,old,raw,material,type,n.role());
                     return result(Map.of("opinion",raw),old);
                 }
                 if(!approvedSource.isEmpty())throw ApiError.invalid("bpmn-approved-review-mismatch");
                 meta.put("reviewReason",reason);
+                meta.put("reviewRoute",!assignment.checks().isEmpty()?"AUTHOR":meta.containsKey("retainedObjects")?"DELTA":"FULL");
                 var candidate=agents.collectiveOpinion(n.role(),type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
                     pin.revision(),pin.sha256(),dependencyContent(history,type),withCorrection(x,reviewFacts),messages,"",shared,assignment.checks());
                 meta.putAll(inferenceMeta(candidate,n.role()));meta.put("opinionSha256",candidate.sha256());
                 meta.put("receivedOpinionTaskIds",messages.stream().map(m->m.get("taskId")).toList());
+                ObjectReviewLedger.attach(mapper,meta,candidate.content(),material,type,n.role());
                 return result(Map.of("opinion",candidate.content()),meta);
             }
             case "stage.receive":{
