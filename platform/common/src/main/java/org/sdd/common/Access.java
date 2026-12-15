@@ -32,9 +32,14 @@ public final class Access {
 
     /** Неизменяемые учётные записи на время работы процесса. */
     private final List<Client> clients;
+    private final java.util.function.Function<String, Identity> external;
 
     /** Проверяет конфигурацию при старте и запрещает совпадающие токены. */
-    public Access(Settings settings) {
+    public Access(Settings settings) { this(settings, null); }
+
+    /** A configured external authority exclusively owns bearer authentication. */
+    public Access(Settings settings, java.util.function.Function<String, Identity> external) {
+        this.external = external;
         clients = settings.clients() == null ? List.of() : List.copyOf(settings.clients());
         Set<String> tokens = new HashSet<>();
         Set<String> identities = new HashSet<>();
@@ -52,8 +57,14 @@ public final class Access {
     /** Определяет полномочия только по доверенной конфигурации и предъявленному токену. */
     public Identity authenticate(HttpServletRequest request) {
         String auth = request.getHeader("Authorization");
-        if (auth == null || !auth.startsWith("Bearer ") || auth.length() > 1031) {
+        if (auth == null || !auth.startsWith("Bearer ") || auth.length() > (external == null ? 1031 : 16384)) {
             throw new ApiError(HttpStatus.UNAUTHORIZED, "unauthorized");
+        }
+        if (external != null) {
+            Identity identity = external.apply(auth.substring(7));
+            if (identity == null) throw new ApiError(HttpStatus.UNAUTHORIZED, "unauthorized");
+            request.setAttribute("sdd.identity", identity);
+            return identity;
         }
         byte[] presented = auth.substring(7).getBytes(StandardCharsets.UTF_8);
         for (Client client : clients) {
