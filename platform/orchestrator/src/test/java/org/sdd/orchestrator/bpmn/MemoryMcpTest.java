@@ -102,6 +102,7 @@ class MemoryMcpTest {
         when(response.headers()).thenReturn(HttpHeaders.of(Map.of("X-Model-Revision",List.of(version),"X-Model-Sha256",List.of(hash)),(k,v)->true));
         var account=mock(RunPassport.Account.class);
         when(account.practice()).thenReturn(TeamPractice.BASE);
+        when(account.startTimer(any())).thenReturn(()->{});
         when(account.assembly()).thenReturn(mock(DocumentAssembly.Store.class));
         when(account.objects(any(),any())).thenReturn(List.of(new ObjectLedger.Entry("api",3,"FILE:openapi.json","FILE",
             "{\"paths\":{\"/orders\":{\"get\":{\"operationId\":\"getOrders\"}}}}",hash,List.of())));
@@ -109,9 +110,11 @@ class MemoryMcpTest {
         var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy","OBJECT","mcpReads","8"));
         when(response.body()).thenReturn(json.valueToTree(Map.of("id",UUID.randomUUID().toString(),"choices",List.of(
             Map.of("finish_reason","stop","message",Map.of("content","{\"done\":true}"))))));
-        when(gateway.post(isNull(),eq("/v1/chat/completions"),any(),isNull(),eq(0))).thenAnswer(invocation->{
+        when(gateway.post(isNull(),eq("/v1/chat/completions"),any(),isNull(),eq(650))).thenAnswer(invocation->{
             JsonNode wire=invocation.getArgument(2);
             String prompt=wire.at("/messages/0/content").asText();
+            assertTrue(prompt.startsWith("SDD-TIME/1 600 300 "+hash+"\nSDD-MCP/1 "));
+            prompt=prompt.substring(prompt.indexOf('\n')+1);
             assertTrue(prompt.contains("stage_objects"));
             var file=Path.of(System.getProperty("user.home"),".sdd-memory-"+prompt.split("[ \n]")[1]);
             String[] parts=Files.readString(file).split(" ");

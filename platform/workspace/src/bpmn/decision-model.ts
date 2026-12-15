@@ -102,6 +102,8 @@ export function patchRejected(code?:string|null){
  return !!code&&code!=="bpmn-agent-patch-source"&&(code.startsWith("bpmn-collective-reply-")||code==="bpmn-collective-resolution-unproven"||code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");
 }
 export function failureMessage(code:string){
+ if(code.endsWith("-codex-idle-timeout"))return "Codex остановлен из-за отсутствия событий. Проверьте время ожидания в паспорте проекта.";
+ if(code.endsWith("-codex-timeout"))return "Истекло время вызова Codex. Настройки доступны в паспорте проекта. Сохранённые части остаются в черновике.";
  if(code==="bpmn-agent-plan-invalid")return "План отклонён. У каждой работы должны быть уникальный ID, название, описание и допустимая пара роли и этапа приёмки.";
  if(code==="bpmn-decomposition-task-role")return "Исполнитель не соответствует выбранному этапу приёмки.";
  if(code==="bpmn-approved-review-mismatch")return "Не удалось подтвердить заключения по согласованной редакции. Повторное ревью остановлено. Требуется проверка оператора.";
@@ -121,6 +123,14 @@ export function failureMessage(code:string){
    "placeholder-length":"Текст задания на часть длиннее допустимого размера самого пункта или файла.",
    "node-id":"Обнаружены повторяющиеся или недопустимые идентификаторы пунктов.",
    "part-json":"Ответ на запрос части не удалось разобрать как один JSON-объект.",
+   "object-conflict":"Объект с таким ключом уже сохранён с другим содержимым. Исходная версия сохранена.",
+   "object-fields":"В порции обнаружено неизвестное поле или неверный тип раздела.",
+   "object-end":"В ответе отсутствует логический признак завершения done.",
+   "object-open":"Остался незакрытый фрагмент файла. Ожидается продолжение с last=true.",
+   "object-incomplete":"Для готового документа нужны заголовок, описание, apiChange и хотя бы один пункт.",
+   "object-stalled":"Присланная порция не добавила новых объектов. Автоматический цикл остановлен.",
+   "object-node":"Проверьте ID, текст и связи пункта или структуру правки.",
+   "object-format":"Структура файла или порции не соответствует объектному формату.",
    "part-keys":"В ответе на запрос части пропущены, повторены или добавлены пункты.",
    "part-text":"Вместо текста пункта получено пустое значение или объект.",
    "part-length":"При сборке превышен действовавший на момент попытки предел размера части. Проверьте сохранённый прогресс.",

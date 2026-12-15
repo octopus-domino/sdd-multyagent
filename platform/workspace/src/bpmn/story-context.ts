@@ -104,10 +104,13 @@ export function rejectedDraft(w:Work){
   (code.startsWith("bpmn-assembly-")||code==="codex-answer-too-long"||code.endsWith("-codex-answer-too-long")||
     ["bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit"].includes(code));
 }
+export function adapterStopped(w:Work){
+ return w.kind==="AGENT"&&w.state==="UNKNOWN"&&(w.attempts??0)>0&&/^model-gateway-http-504-codex-adapter-http-504-codex-(idle-)?timeout$/.test(w.failureCode??"");
+}
 export function configurationOpen(availability:string,steps:Work[]){
  const pending=steps.filter(w=>!["COMPLETE","CANCELLED"].includes(w.state));
  return ["READY","ENABLED"].includes(availability)&&pending.length>0&&pending.every(w=>
-  w.kind==="HUMAN"&&w.state==="PENDING"||budgetPause(w)||pending.length===1&&(rejectedDraft(w)||w.kind==="SERVICE"&&w.state==="UNKNOWN"&&w.failureCode==="snapshot-capacity"&&["sandbox.test","artifact.validate"].includes(w.operation)));
+  w.kind==="HUMAN"&&w.state==="PENDING"||budgetPause(w)||pending.length===1&&(adapterStopped(w)||rejectedDraft(w)||w.kind==="SERVICE"&&w.state==="UNKNOWN"&&w.failureCode==="snapshot-capacity"&&["sandbox.test","artifact.validate"].includes(w.operation)));
 }
 
 // An accepted revision can span several policy versions. Count its cost once across the entire stage.

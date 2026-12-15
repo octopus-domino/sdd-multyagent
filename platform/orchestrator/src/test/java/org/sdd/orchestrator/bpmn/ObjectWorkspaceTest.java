@@ -160,4 +160,41 @@ class ObjectWorkspaceTest {
         after.put("summary","changed");
         assertTrue(IncrementalReview.retained(before,after,Set.of()).isEmpty());
     }
+    @Test void immediateMcpCheckpointSurvivesTimeoutAndTransportUpgrade() throws Exception {
+        var store=new Store();
+        var missing=json.missingNode();
+        var old=new ObjectWorkspace.Pin("v","sha",null,null);
+        assertThrows(IllegalStateException.class,()->ObjectWorkspace.run(json,store,(req,op,w)->{
+            w.stage(START);
+            assertNotNull(store.raw);
+            String first=store.raw;
+            assertEquals(1,w.stage(START));
+            assertEquals("bpmn-assembly-object-conflict",assertThrows(ApiError.class,()->w.stage(START.replace("first","conflict"))).code());
+            assertEquals(first,store.raw);
+            throw new IllegalStateException("adapter timeout");
+        },request(),"first binding","test-plan",false,"agent.execute",new HashMap<>(),missing,old));
+        var pin=new ObjectWorkspace.Pin("v","new","first binding","sha");
+        var result=ObjectWorkspace.run(json,store,(req,op,w)->{
+            assertEquals("artifact.part",op);
+            assertTrue(req.toString().contains("OBJ_A"));
+            return new DocumentAssembly.Reply("""
+                {"done":true,"next":{"obsolete":true},"schemaVersion":"1.0","stepId":"test-plan",
+                "nodes":[{"id":"OBJ_B","kind":"REVIEW","title":"B","statement":"B","links":[]}]}
+                ""","v","new");
+        },request(),"new binding","test-plan",false,"agent.execute",new HashMap<>(),missing,pin);
+        assertEquals(2,json.readTree(result.content()).path("nodes").size());
+        assertEquals("new",result.sha());
+    }
+
+    @Test void exactReplaysAreSafeAndDoNotCreateAnotherRound(){
+        assertDoesNotThrow(()->run(new Store(),(req,op,w)->{
+            w.stage(START);
+            return reply(START.strip().replaceFirst("}$",",\"done\":true}"));
+        }));
+        var store=new Store();
+        assertEquals("bpmn-assembly-object-stalled",assertThrows(ApiError.class,()->run(store,(req,op,w)->{
+            if(op.equals("agent.execute"))w.stage(START);
+            return reply("{\"done\":false}");
+        })).code());
+    }
 }

@@ -91,7 +91,7 @@ final class MemoryMcp implements AutoCloseable {
                         tool("find_objects","List pinned objects, optional literal query, stage and offset. Stages include assignment (input fields), passports, skills, decisions, knowledge and draft.","query",false),
                         tool("read_object","Read an exact ID, including FILE:path, FILE:path.json#/pointer or ROLE:architect. Passports are reference data, not permissions. Specify stage if ambiguous. Offset in Unicode characters.","id",true),
                         tool("related_objects","List incoming and outgoing links of an object by exact ID.","id",true)));
-                    if(workspace!=null)tools.add(Map.of("name","stage_objects","description","Buffer one JSON batch for this draft only. Committed after a valid model response.",
+                    if(workspace!=null)tools.add(Map.of("name","stage_objects","description","Save one checked JSON batch to the private draft only.",
                         "inputSchema",Map.of("type","object","properties",Map.of("batch",Map.of("type","string","maxLength",3500)),
                             "required",List.of("batch"),"additionalProperties",false)));
                     out.set("result",json.valueToTree(Map.of("tools",tools)));
@@ -118,8 +118,9 @@ final class MemoryMcp implements AutoCloseable {
         if(calls>=limit)return reply("MCP budget exhausted",true);
         calls++;
         if(workspace!=null&&"stage_objects".equals(name)&&a.size()==1&&a.path("batch").isTextual()){
-            try{return reply("Buffered batch "+workspace.stage(a.path("batch").asText()),false);}
-            catch(RuntimeException invalid){return reply("Invalid object batch or duplicate key",true);}
+            try{return reply("Saved draft batch "+workspace.stage(a.path("batch").asText()),false);}
+            catch(ApiError invalid){return reply(invalid.code().startsWith("bpmn-assembly-")?invalid.code():"Draft write rejected",true);}
+            catch(RuntimeException invalid){return reply("Draft write failed",true);}
         }
         boolean find=name.equals("find_objects");
         String key=find?"query":"id";

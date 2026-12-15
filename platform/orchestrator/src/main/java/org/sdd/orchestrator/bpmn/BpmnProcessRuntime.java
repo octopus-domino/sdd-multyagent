@@ -276,6 +276,10 @@ public class BpmnProcessRuntime {
                 var v=statuses.get(task);
                 if(v!=null)statuses.put(task,new BpmnAgentRetry.View(v.status(),v.maxAttempts(),v.canRetry(),rs.getInt(2),rs.getInt(3),v.canRebuild(),rs.getInt(4),rs.getInt(5),rs.getBoolean(6)));
             },actor.scope(),team,id);
+        for(var w:items)if("CLAIMED".equals(w.state())&&statuses.containsKey(w.taskId())){
+            var key=new AgentTiming.Key(actor.scope(),team,id,w.taskId());
+            statuses.put(w.taskId(),statuses.get(w.taskId()).timed(AgentTiming.progress(key)));
+        }
         var project=projects.receipt(actor.scope(),team,id);
         var passport=productTeam(actor,team)&&!RuntimeAdmission.PROFILE.equals(publication.profile())
             ?RunPassport.view(platformCommit,row,items,product.matches(team,publication.profile())&&
@@ -561,6 +565,13 @@ public class BpmnProcessRuntime {
             }
             public List<RunPassport.Usage> totals(){
                 return scoped(actor,team,()->memory.usage(actor.scope(),team,id));
+            }
+            public Map<String,String> timingPolicy(){return activation==null?settings.memory():activation.policy();}
+            public Runnable startTimer(org.sdd.common.CodexTiming timing){
+                return AgentTiming.start(new AgentTiming.Key(actor.scope(),team,id,task),timing);
+            }
+            public String previousTransport(){
+                return product.previousTimingTransport();
             }
             public void dispatch(UUID dispatch,String role,String stage,String op,String strategy,int bytes){
                 String epoch=activation==null?"initial":activation.createdAt()+"|"+activation.checkpoint();

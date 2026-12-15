@@ -93,10 +93,10 @@ function Get-BpmnProductConfig {
         sandboxImageId=[string]$manifest.sandboxImageId;kaneo=$manifest.kaneo;github=$manifest.github;humans=$humans
         admissionPolicySha256=$policy;automaticDispatch=$true;modelPins=$pins
     }
+    $product.snapshotModel=[string]$env:SDD_CODEX_MODEL
     if($manifest.snapshotUpgradeFrom){
         if($manifest.snapshotUpgradeFrom -cnotmatch '^sha256:[a-f0-9]{64}$'){throw 'Invalid snapshot upgrade fingerprint.'}
         $product.snapshotUpgradeFrom=[string]$manifest.snapshotUpgradeFrom
-        $product.snapshotModel=[string]$env:SDD_CODEX_MODEL
     }
     if($manifest.browserUpgradeFrom){
         if($manifest.browserUpgradeFrom -cnotmatch '^sha256:[a-f0-9]{64}$'){throw 'Invalid browser upgrade fingerprint.'}

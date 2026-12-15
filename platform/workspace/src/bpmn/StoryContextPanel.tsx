@@ -11,6 +11,7 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
    return Number.isInteger(current)&&current>0&&!values.includes(current)?[current,...values]:values;
  };
  const mode=String(settings.contextMode??"LEGACY");
+ const timeouts=Object.fromEntries(String(settings.stageTimeouts??"").split(",").filter(Boolean).map(row=>row.split("=")));
  const stages=new Set(String(settings.fullStages??"").split(",").filter(Boolean));
  const change=(key:string,value:string)=>onChange(changePolicy(settings,key,value));
  return <fieldset className="story-config"><legend>Совместная работа · SDLC</legend>
@@ -21,6 +22,20 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
    <option value="FULL">Полный с общей памятью</option>
   </select></label>
   {mode!=="LEGACY"&&<>
+   <details><summary>Время работы Codex по этапам</summary>
+    <p>Один вызов длится до 10 минут по умолчанию. События генерации и MCP продлевают ожидание до предела этапа. Сохранённые порции доступны после остановки.</p>
+    <label>Без активности, секунд<select value={String(settings.idleSeconds??300)} onChange={e=>change("idleSeconds",e.target.value)}>
+     {[120,180,240,300,450,600,900].map(n=><option key={n}>{n}</option>)}
+    </select></label>
+    <small>Ожидание ограничено общим временем вызова. Изменения действуют с нового вызова.</small>
+    {Object.entries(artifactNames).map(([id,title])=><label key={id}>{title} · секунд
+     <select value={timeouts[id]??"600"} onChange={e=>{
+      const next={...timeouts,[id]:e.target.value};
+      const value=Object.entries(next).filter(([,n])=>n!=="600").map(([k,v])=>k+"="+v).join(",");
+      if(value)change("stageTimeouts",value);
+      else{const rest={...settings};delete rest.stageTimeouts;onChange(rest);}
+     }}>{[180,300,450,600,900].map(n=><option key={n}>{n}</option>)}</select></label>)}
+   </details>
    <small>{mode==="COMPACT"?"При адресных правках команда получает связанные пункты и индекс остальных. Для общего ревью сохраняется полное ТЗ.":"Все доступные материалы передаются без сокращения зависимостей."}</small>
    {mode==="COMPACT"&&<label>Стратегия подготовки запроса<select value={String(settings.strategy??"ROLE")} onChange={e=>change("strategy",e.target.value)}>
     <option value="ROLE">По роли</option><option value="SHADOW">Сравнить с графом без второго вызова</option><option value="GRAPH">Объектная память по связям, если запрос меньше</option>

@@ -22,7 +22,11 @@ public final class BpmnAgentRetry {
     static int budget(Map<String,Object> facts,int ceiling){
         return facts.remove("retryOutputTokens") instanceof Integer limit?Math.min(limit,ceiling):ceiling;
     }
-    public record View(String status,int maxAttempts,boolean canRetry,int filled,int total,boolean canRebuild,int pages,int savedChars,boolean parked){
+    public record View(String status,int maxAttempts,boolean canRetry,int filled,int total,boolean canRebuild,int pages,int savedChars,boolean parked,AgentTiming.Progress progress){
+        View(String status,int maxAttempts,boolean canRetry,int filled,int total,boolean canRebuild,int pages,int savedChars,boolean parked){
+            this(status,maxAttempts,canRetry,filled,total,canRebuild,pages,savedChars,parked,null);
+        }
+        View timed(AgentTiming.Progress p){return new View(status,maxAttempts,canRetry,filled,total,canRebuild,pages,savedChars,parked,p);}
         View(String status,int maxAttempts,boolean canRetry,int filled,int total,boolean canRebuild){
             this(status,maxAttempts,canRetry,filled,total,canRebuild,0,0,false);
         }
@@ -40,7 +44,7 @@ public final class BpmnAgentRetry {
         String code=Objects.toString(w.failureCode(),"");
         return "AGENT".equals(w.kind())&&"agent.execute".equals(w.operation())&&"UNKNOWN".equals(w.state())
             &&w.attempts()==limit(w,policy)&&!rebuilt(w.result())
-            &&(BpmnAgentOutputBudget.oversized(code)||Set.of("bpmn-assembly-invalid","bpmn-assembly-placeholder",
+            &&(BpmnAgentOutputBudget.oversized(code)||code.startsWith("bpmn-assembly-object-")||Set.of("bpmn-assembly-invalid","bpmn-assembly-placeholder",
                 "bpmn-assembly-placeholder-empty","bpmn-assembly-placeholder-shape","bpmn-assembly-placeholder-length",
                 "bpmn-assembly-placeholder-position","bpmn-assembly-structure","bpmn-assembly-structure-json",
                 "bpmn-assembly-part-keys","bpmn-assembly-part-json","bpmn-assembly-part-text","bpmn-assembly-part-length").contains(code));
@@ -101,6 +105,10 @@ public final class BpmnAgentRetry {
         for(int i=rows.size()-1;i>=0;i--)
             if(rows.get(i) instanceof Map<?,?> row&&REBUILD.equals(row.get("decision")))return rows.subList(i+1,rows.size());
         return rows;
+    }
+    static boolean singleTargetRetry(Map<String,Object> result){
+        return currentWindow(result).stream().anyMatch(entry->entry instanceof Map<?,?> row&&
+            "bpmn-assembly-part-keys".equals(row.get("failureCode")));
     }
     static boolean splitRetry(Map<String,Object> result){
         // Reset correction hints at rebuild, but retain the observed transport limit for this task.

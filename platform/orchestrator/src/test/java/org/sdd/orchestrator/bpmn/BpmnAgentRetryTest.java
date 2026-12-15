@@ -70,4 +70,10 @@ class BpmnAgentRetryTest {
         }
         assertFalse(BpmnAgentRetry.canRebuild(work("AGENT","agent.execute",3,Map.of()),policy));
     }
+
+    @org.junit.jupiter.api.Test void isolateTargetsOnlyAfterMismatchedKeys(){
+        var keys=Map.<String,Object>of("_sdd",Map.of("agentRetryHistory",java.util.List.of(Map.of("failureCode","bpmn-assembly-part-keys"))));
+        assertTrue(BpmnAgentRetry.singleTargetRetry(keys));
+        assertFalse(BpmnAgentRetry.singleTargetRetry(Map.of()));
+    }
 }

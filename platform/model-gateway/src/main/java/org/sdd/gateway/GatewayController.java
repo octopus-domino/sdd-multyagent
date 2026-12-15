@@ -137,7 +137,9 @@ public class GatewayController {
         long started = System.nanoTime();
         String result = "error";
         try (ModelRegistry.Permit permit = registry.acquire(alias)) {
-            HttpResponse<JsonNode> response = client.post(model.endpoint(), path, outbound, model.upstreamToken(), model.timeoutSeconds());
+            int timeout=count==0&&"codex-chatgpt-pilot".equals(model.upstreamModel())
+                ?org.sdd.common.CodexTiming.gatewayTimeout(outbound,model.sha256(),model.timeoutSeconds()):model.timeoutSeconds();
+            HttpResponse<JsonNode> response = client.post(model.endpoint(), path, outbound, model.upstreamToken(), timeout);
             ObjectNode body = count == 0 ? chatResult(response.body(), alias, requestId)
                     : embeddingResult(response.body(), alias, count, model.embeddingDimensions());
             String configured=System.getenv("SDD_CODEX_MODEL");

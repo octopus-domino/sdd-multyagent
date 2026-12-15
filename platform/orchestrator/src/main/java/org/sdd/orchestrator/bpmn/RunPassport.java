@@ -26,6 +26,9 @@ public final class RunPassport {
     }
     interface Account extends java.util.function.Consumer<Meter> {
         List<Usage> totals();
+        default Map<String,String> timingPolicy(){return Map.of();}
+        default Runnable startTimer(org.sdd.common.CodexTiming timing){return ()->{};}
+        default String previousTransport(){return null;}
         default void dispatch(UUID id,String role,String stage,String operation,String strategy,int bytes){}
         default List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){
             throw ApiError.unavailable("memory-store-unavailable");
@@ -44,6 +47,8 @@ public final class RunPassport {
              Set.of("bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit").contains(code));
     }
     static boolean configurable(Work w){
+        if("UNKNOWN".equals(w.state())&&"AGENT".equals(w.kind())&&w.attempts()>0&&
+            Objects.toString(w.failureCode(),"").matches("model-gateway-http-504-codex-adapter-http-504-codex-(idle-)?timeout"))return true;
         return rejected(w)||paused(w)||"HUMAN".equals(w.kind())&&"PENDING".equals(w.state());
     }
     static boolean paused(Work w){
