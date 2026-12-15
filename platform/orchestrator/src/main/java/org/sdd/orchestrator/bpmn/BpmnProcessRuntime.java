@@ -315,6 +315,7 @@ public class BpmnProcessRuntime {
                     WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='PENDING' AND failure_code=?
                     """,actor.scope(),team,id,w.taskId(),w.failureCode());
             }
+            if(policy.containsKey("mcpReads"))new ObjectLedger(jdbc,mapper,actor.scope(),team,id).backfill();
             memory.enable(actor.scope(),team,id,current.publication().id(),actor.id(),view,policy);
             return detailIn(actor,team,id);
         });
@@ -455,6 +456,9 @@ public class BpmnProcessRuntime {
             return store.get(store.pinned(id));
         });
         return product.forRun(settings,activation,new RunPassport.Account(){
+            public List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){
+                return scoped(actor,team,()->new ObjectLedger(jdbc,mapper,actor.scope(),team,id).snapshot(context,data));
+            }
             public TeamPractice.Revision practice(){return guidance;}
             public EffectJournal effects(){
                 if(claim==null)return EffectJournal.NONE;

@@ -129,6 +129,13 @@ def main():
         print("PASS: 015-bpmn-assembly.sql")
     if pg.sql(pg.DATABASE,"SELECT has_column_privilege('orchestration_app','orchestration.bpmn_work_order','assembly','UPDATE') AND (SELECT atttypid='jsonb'::regtype FROM pg_attribute WHERE attrelid='orchestration.bpmn_work_order'::regclass AND attname='assembly');")!="t":
         raise RuntimeError("Incorrect BPMN assembly storage")
+    objects=("bpmn_memory_object",)
+    if count(objects)==0:
+        if not (args.apply or args.projects):raise RuntimeError("Missing object memory migration")
+        sql=(ROOT/"database"/"orchestrator"/"018-bpmn-object-memory.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 018-bpmn-object-memory.sql")
+    validate(objects)
     practice=("bpmn_team_practice","bpmn_practice_binding")
     if count(practice)==0:
         if not (args.apply or args.projects):raise RuntimeError("Missing BPMN practice migration.")

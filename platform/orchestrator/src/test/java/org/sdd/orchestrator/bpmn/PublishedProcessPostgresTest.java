@@ -16,6 +16,53 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Use an isolated authoring database with migration 005 and the restricted app role. */
 @EnabledIfEnvironmentVariable(named="SDD_BPMN_TEST_JDBC",matches="jdbc:postgresql:.*")
 class PublishedProcessPostgresTest {
+    @Test void objectMemoryBackfillsOnlyTheSelectedRunAndHonorsPins()throws Exception{
+        var ds=new DriverManagerDataSource(System.getenv("SDD_BPMN_TEST_JDBC"),System.getenv("SDD_BPMN_TEST_USER"),System.getenv("SDD_BPMN_TEST_PASSWORD"));
+        var tx=new DataSourceTransactionManager(ds);
+        var db=new JdbcTemplate(ds);
+        var store=new ProcessDraftStore(db,tx,new TemplateCatalog(new ObjectMapper()));
+        var actor=new Access.Identity("operator","demo",Set.of("read","process:edit"));
+        String team=UUID.randomUUID().toString();
+        new TransactionTemplate(tx).executeWithoutResult(status->{
+            status.setRollbackOnly();
+            var root=store.clonePackage(actor,team,UUID.randomUUID(),"SDD_Pilot_Decisions_Overview",5);
+            UUID pub=UUID.randomUUID(),id=UUID.randomUUID(),token=UUID.randomUUID();
+            db.update("""
+                INSERT INTO orchestration.bpmn_publication(scope,team_id,id,draft_id,draft_version,source_sha256,definition_id,compiled_sha256,contract,profile,author)
+                VALUES ('demo',?,?,?,0,?,'def','hash','{}','test','operator')
+                """,team,pub,root.id(),root.sha256());
+            db.update("""
+                INSERT INTO orchestration.bpmn_instance(scope,team_id,id,publication_id,engine_id,story_id,creator,state)
+                VALUES ('demo',?,?,?,?,'story','operator','ACTIVE')
+                """,team,id,pub,id.toString());
+            db.update("""
+                INSERT INTO orchestration.bpmn_work_order(scope,team_id,instance_id,task_id,activity_id,operation,executor_kind,assignee,state,input_data,input_sha256,claim_token,lease_until)
+                VALUES ('demo',?,?,'t','a','artifact.validate','SERVICE','worker','CLAIMED','{}','hash',?,now()+interval '1 minute')
+                """,team,id,token);
+            var json=new ObjectMapper();
+            String doc="""
+                {"stepId":"requirements","nodes":[{"id":"REQ_X","kind":"REQUIREMENT","statement":"test","links":[]}],"files":{"doc.txt":"version one"}}
+                """;
+            db.update("""
+                INSERT INTO orchestration.bpmn_artifact_revision(scope,team_id,instance_id,id,artifact_type,revision_no,source_task_id,content,sha256,author,metadata)
+                VALUES ('demo',?,?,?,'requirements',1,'t',?,?,'analyst','{}')
+                """,team,id,UUID.randomUUID(),doc,org.sdd.orchestrator.Workflow.hash(doc));
+            var ledger=new ObjectLedger(db,json,"demo",team,id);
+            var context=new SharedStoryContext(SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","mcpReads","8")),
+                "rev",Map.of("stage","implementation-plan","acceptedRevisions",Map.of("requirements","t")));
+            var source=json.createObjectNode();
+            source.putArray("acceptedDependencies").add(BpmnReviewFeedback.parse(json,doc));
+            ledger.backfill();ledger.backfill();
+            var objects=ledger.snapshot(context,source);
+            assertEquals(2,objects.size());
+            assertEquals("version one",objects.getFirst().body());
+            assertThrows(IllegalStateException.class,()->new ObjectLedger(db,json,"demo",team,UUID.randomUUID()).snapshot(context,source));
+            assertEquals("CLAIMED",db.queryForObject("SELECT state FROM orchestration.bpmn_work_order WHERE instance_id=?",String.class,id));
+            assertEquals(2,db.queryForObject("SELECT count(*) FROM orchestration.bpmn_memory_object WHERE instance_id=?",Integer.class,id));
+            db.execute("SET LOCAL sdd.team = 'unrelated'");
+            assertEquals(0,db.queryForObject("SELECT count(*) FROM orchestration.bpmn_memory_object WHERE instance_id=?",Integer.class,id));
+        });
+    }
     @Test void onlyCurrentClaimCanAppendExternalEvidence()throws Exception{
         var ds=new DriverManagerDataSource(System.getenv("SDD_BPMN_TEST_JDBC"),System.getenv("SDD_BPMN_TEST_USER"),System.getenv("SDD_BPMN_TEST_PASSWORD"));
         var tx=new DataSourceTransactionManager(ds);

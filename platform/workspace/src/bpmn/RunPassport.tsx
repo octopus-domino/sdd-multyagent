@@ -82,6 +82,7 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
   </div>
   {p&&<>
    <h3 id="run-memory">Настройки общей памяти</h3>
+   {p?.policy.mcpReads&&<p className="notice">MCP включён · до {p.policy.mcpReads} обращений за вызов. Запись через проверку редакции.</p>}
    <p role="status">{availability[p.availability]}{" "}
     {p.activation?"Изменены для этого запуска.":Object.keys(s?.memory??{}).length?"Заданы в паспорте проекта.":"Источник настроек — опубликованный процесс."}</p>
    {p.activation&&<small>Настроил {p.activation.actor} · {new Date(p.activation.createdAt).toLocaleString("ru-RU")}</small>}

@@ -25,7 +25,14 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
    {mode==="COMPACT"&&<label>Стратегия подготовки запроса<select value={String(settings.strategy??"ROLE")} onChange={e=>change("strategy",e.target.value)}>
     <option value="ROLE">По роли</option><option value="SHADOW">Сравнить с графом без второго вызова</option><option value="GRAPH">Объектная память по связям, если запрос меньше</option>
    </select></label>}
-   {mode==="COMPACT"&&settings.strategy==="GRAPH"&&<label><input type="checkbox" checked={settings.expand==="true"}
+   {(live||project||settings.mcpReads!=null)&&<>
+    <label>Доступ Codex к объектам через MCP<select value={String(settings.mcpReads??"")} onChange={e=>change("mcpReads",e.target.value)}>
+      <option value="">Выключен</option>
+      {[4,8,16,32].map(v=><option key={v} value={v}>До {v} обращений за вызов модели</option>)}
+    </select></label>
+    {settings.mcpReads!=null&&<small>Только чтение текущей редакции, разрешённых зависимостей и решений. До 64 КиБ ответов за вызов. Для экономии выберите компактный режим по связям. Предыдущие этапы сохранятся.</small>}
+   </>}
+   {mode==="COMPACT"&&settings.strategy==="GRAPH"&&!settings.mcpReads&&<label><input type="checkbox" checked={settings.expand==="true"}
      onChange={e=>change("expand",String(e.target.checked))}/> Разрешить автору и рецензенту запросить до 8 скрытых пунктов. Это один дополнительный вызов модели.</label>}
    {["stageBudget","storyBudget"].map(key=><label key={key}>{key==="stageBudget"?"Лимит на каждый этап":"Лимит на весь запуск"}, токенов
      <select value={String(settings[key]??"")} onChange={e=>{
@@ -124,6 +131,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
     </p>;
    })}
   </details>
+  {s.policy.mcpReads&&<p><b>Объектная память MCP</b> · обращений {s.calls.reduce((sum,c)=>sum+(c.mcpCalls??0),0)} · получено {n(s.calls.reduce((sum,c)=>sum+(c.mcpBytes??0),0))} Б. Ответы инструментов учитываются отдельно от исходного запроса.</p>}
   {s.original>0&&<p><strong>{s.bytes===s.original?"Объём запросов не изменился":(s.bytes>s.original?"Запросы выросли на ":"Запросы сократились на ")+n(Math.abs(s.bytes-s.original))+" Б ("+(100*Math.abs(s.bytes-s.original)/s.original).toFixed(1)+"%)"}</strong> · Сравнение размеров перед отправкой, без учёта кеша модели.</p>}
   <p>Запросы до обработки {n(s.original)} Б, после {n(s.bytes)} Б. Узлов в виде индекса {s.indexed}. Учтены успешные задания агентов без консультаций.</p>
   <small>Лимит запроса {s.policy.inputBytes??defaults.inputBytes} Б · ответ рецензента до {s.policy.reviewTokens??defaults.reviewTokens} токенов. Размеры запросов измерены в байтах.</small>
@@ -134,6 +142,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
     {c.objectCount!==undefined&&<p>Объекты команды · с полным текстом {c.objectCount-c.indexedNodes} из {c.objectCount}</p>}
     {!!c.partCount&&<p>Собрано частей · {c.partCount} · из сохранённой работы {c.resumedParts??0} · дополнительных вызовов {c.partCalls} · {n(c.partBytes??0)} Б</p>}
     {c.delta&&<p>{c.delta.includes("DOCUMENT")?"Проверяется весь документ после изменения структуры, общих полей или файлов.":`Изменено пунктов · ${c.delta.length}. Осталось в индексе текущего документа · ${c.indexedLocal?.length??0}.`}</p>}
+    {c.mcpObjects!==undefined&&<p>MCP · доступно объектов {c.mcpObjects} · обращений {c.mcpCalls} · ответов {n(c.mcpBytes??0)} Б</p>}
     {c.expansionBytes&&<p>Дополнительный вызов · {n(c.expansionBytes)} Б · {c.expandedIds?.join(", ")}</p>}
     {c.estimateExceeded&&<p className="notice">Оценка входа выше выбранного порога. Фактический расход см. в разделе «Расход токенов».</p>}
     {c.reason&&<p>{reasons[c.reason]??c.reason}</p>}

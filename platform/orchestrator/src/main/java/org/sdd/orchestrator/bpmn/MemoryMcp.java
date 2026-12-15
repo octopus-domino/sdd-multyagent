@@ -1,0 +1,154 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.*;
+import java.io.*;
+import java.net.*;
+import java.nio.file.*;
+import java.security.*;
+import java.util.*;
+import org.sdd.common.ApiError;
+import org.sdd.orchestrator.Workflow;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+/** Stateless Streamable HTTP MCP. One read capability per inference, never an ambient team token. */
+final class MemoryMcp implements AutoCloseable {
+    private static final Set<String> VERSIONS=Set.of("2025-11-25","2025-06-18","2025-03-26");
+    private final ObjectMapper json;
+    private final List<ObjectLedger.Entry> entries;
+    private final int limit;
+    private final HttpServer server;
+    private final String ticket=UUID.randomUUID().toString();
+    private final Path file=Path.of(System.getProperty("user.home"),".sdd-memory-"+ticket);
+    private final String secret;
+    private int calls,bytes;
+    private volatile boolean listed;
+
+    MemoryMcp(ObjectMapper json,List<ObjectLedger.Entry> entries,int limit) throws IOException {
+        this.json=json;this.entries=List.copyOf(entries);this.limit=limit;
+        byte[] key=new byte[32];new SecureRandom().nextBytes(key);
+        secret=HexFormat.of().formatHex(key);
+        server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),4);
+        server.createContext("/mcp",this::handle);
+        server.start();
+        try{
+            // The gateway carries only a random local rendezvous name. Never include a bearer in model input.
+            if(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"))
+                Files.createFile(file,java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
+            else Files.createFile(file);
+            Files.writeString(file,server.getAddress().getPort()+" "+secret,StandardOpenOption.WRITE);
+        }catch(IOException e){server.stop(0);throw e;}
+    }
+    public void close(){
+        server.stop(0);
+        try{Files.deleteIfExists(file);}catch(IOException ignored){/* revoked by closing the listener */}
+    }
+    void attach(ObjectNode wire){
+        var system=(ObjectNode)wire.at("/messages/0");
+        system.put("content","SDD-MCP/1 "+ticket+"\n"+system.path("content").asText());
+    }
+    synchronized void record(Map<String,Object> metrics){
+        if(!listed)throw ApiError.unavailable("memory-mcp-not-connected");
+        metrics.merge("mcpCalls",calls,(a,b)->(int)a+(int)b);
+        metrics.merge("mcpBytes",bytes,(a,b)->(int)a+(int)b);
+        metrics.put("mcpObjects",entries.size());
+    }
+    private void handle(HttpExchange x)throws IOException{
+        try(x){
+            var headers=x.getRequestHeaders();
+            String auth=Objects.toString(headers.getFirst("Authorization"),"");
+            if(headers.containsKey("Origin")||!"/mcp".equals(x.getRequestURI().toString())||
+               !MessageDigest.isEqual(("Bearer "+secret).getBytes(UTF_8),auth.getBytes(UTF_8))){
+                x.sendResponseHeaders(403,-1);return;
+            }
+            if(!"POST".equals(x.getRequestMethod())){x.sendResponseHeaders(405,-1);return;}
+            var raw=x.getRequestBody().readNBytes(16385);
+            if(raw.length>16384){x.sendResponseHeaders(413,-1);return;}
+            JsonNode in;
+            try{in=BpmnReviewFeedback.parse(json,new String(raw,UTF_8));}
+            catch(RuntimeException e){x.sendResponseHeaders(400,-1);return;}
+            if(!in.has("id")){x.sendResponseHeaders(202,-1);return;}
+            var out=json.createObjectNode().put("jsonrpc","2.0");
+            out.set("id",in.get("id"));
+            var p=in.path("params");
+            switch(in.path("method").asText()){
+                case "initialize" -> {
+                    var v=p.path("protocolVersion").asText();
+                    out.set("result",json.valueToTree(Map.of("protocolVersion",VERSIONS.contains(v)?v:"2025-11-25",
+                        "serverInfo",Map.of("name","team_memory","version","1.0"),"capabilities",Map.of("tools",Map.of()))));
+                }
+                case "ping" -> out.putObject("result");
+                case "tools/list" -> {
+                    listed=true;
+                    out.set("result",json.valueToTree(Map.of("tools",List.of(
+                        tool("find_objects","List pinned objects, optional literal query, stage and offset.","query",false),
+                        tool("read_object","Read an exact ID, including FILE:path. Specify stage if ambiguous. Offset in Unicode characters.","id",true),
+                        tool("related_objects","List incoming and outgoing links of an object by exact ID.","id",true)))));
+                }
+                case "tools/call" -> out.set("result",call(p.path("name").asText(),p.path("arguments")));
+                default -> out.putObject("error").put("code",-32601).put("message","Unknown method");
+            }
+            byte[] data=json.writeValueAsBytes(out);
+            x.getResponseHeaders().set("Content-Type","application/json");
+            x.sendResponseHeaders(200,data.length);
+            x.getResponseBody().write(data);
+        }
+    }
+    private static Map<String,Object> tool(String name,String description,String key,boolean required){
+        return Map.of("name",name,"description",description,"annotations",Map.of("readOnlyHint",true),
+            "inputSchema",Map.of("type","object","properties",Map.of(key,Map.of("type","string","maxLength",512),
+            "stage",Map.of("type","string","maxLength",128),"offset",Map.of("type","integer","minimum",0)),
+            "required",required?List.of(key):List.of(),"additionalProperties",false));
+    }
+    private JsonNode reply(String text,boolean error){
+        return json.valueToTree(Map.of("content",List.of(Map.of("type","text","text",text)),"isError",error));
+    }
+    private synchronized JsonNode call(String name,JsonNode a){
+        if(calls>=limit)return reply("Read budget exhausted",true);
+        calls++;
+        boolean find=name.equals("find_objects");
+        String key=find?"query":"id";
+        if(!Set.of("find_objects","related_objects","read_object").contains(name)||!a.isObject()||
+            a.has("offset")&&(!a.get("offset").isInt()||a.get("offset").asInt()<0))return reply("Invalid request",true);
+        for(var it=a.fields();it.hasNext();){
+            var f=it.next();
+            if(!f.getKey().equals("offset")&&(!Set.of(key,"stage").contains(f.getKey())||
+                !f.getValue().isTextual()||f.getValue().asText().length()>512))return reply("Invalid argument",true);
+        }
+        String id=a.path(key).asText(),stage=a.path("stage").asText();
+        int offset=a.path("offset").asInt();
+        var result=json.createObjectNode();
+        var matches=entries.stream().filter(e->(stage.isEmpty()||stage.equals(e.stage()))&&id.equals(e.id())).toList();
+        if(!find&&matches.size()!=1)return reply("Unknown or ambiguous ID. Check stage.",true);
+        if("read_object".equals(name)){
+            var e=matches.getFirst();
+            String body=e.body();
+            int length=body.codePointCount(0,body.length());
+            if(offset>length)return reply("Offset outside object",true);
+            int end=Math.min(length,offset+3500);
+            result.put("stage",e.stage()).put("version",e.version()).put("id",e.id())
+                .put("text",body.substring(body.offsetByCodePoints(0,offset),body.offsetByCodePoints(0,end)));
+            if(end<length)result.put("nextOffset",end);
+        }else{
+            String q=id.toLowerCase(Locale.ROOT);
+            var rows=result.putArray("objects");
+            int skipped=0;
+            for(var e:entries){
+                if(find){
+                    if(!stage.isEmpty()&&!stage.equals(e.stage()))continue;
+                    if(!q.isEmpty()&&!(e.id()+" "+e.kind()+" "+e.body()).toLowerCase(Locale.ROOT).contains(q))continue;
+                }else if(!matches.getFirst().links().contains(e.id())&&!e.links().contains(id))continue;
+                if(skipped++<offset)continue;
+                if(rows.size()==16){result.put("nextOffset",offset+16);break;}
+                rows.addObject().put("stage",e.stage()).put("version",e.version()).put("id",e.id()).put("kind",e.kind());
+            }
+        }
+        String text=result.toString();
+        int size=text.getBytes(UTF_8).length;
+        if(size>24000||bytes+size>65536)return reply("Memory byte budget exhausted",true);
+        bytes+=size;
+        return reply(text,false);
+    }
+}

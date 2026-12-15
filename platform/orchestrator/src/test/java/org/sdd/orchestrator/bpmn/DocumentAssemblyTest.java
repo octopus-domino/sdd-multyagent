@@ -48,6 +48,25 @@ class DocumentAssemblyTest {
     private DocumentAssembly.Result run(DocumentAssembly engine,String type,String key){
         return engine.run(request(),source(),key,type,false,BpmnArtifactProtection.Locks.empty(),"role","agent.execute",new HashMap<>());
     }
+    @Test void apiResumesRawFileAfterInterruptedCall(){
+        var store=new Store();
+        var draft=skeleton("api",1).put("apiChange","NEW");
+        ((ObjectNode)draft.at("/nodes/0")).put("statement","REST interface");
+        int[] calls={0};
+        var engine=new DocumentAssembly(json,store,(request,operation)->{
+            if(calls[0]++==0)return reply(draft.toString());
+            check(operation.equals("artifact.part"));
+            check(request.at("/messages/0/content").asText().contains("OpenAPI 3.0.3"));
+            if(calls[0]==2)throw ApiError.unavailable("codex-answer-too-long");
+            return reply("{ \"openapi\": \"3.0.3\", \"example\": 1.2300, \"note\": \"a  b\" }");
+        });
+        try{run(engine,"api","binding");throw new AssertionError();}
+        catch(ApiError ex){check(ex.code().equals("codex-answer-too-long"));}
+        check(store.raw!=null);
+        var result=run(engine,"api","binding");
+        var raw=BpmnReviewFeedback.parse(json,result.content()).at("/files/openapi.json").asText();
+        check(calls[0]==3&&raw.contains("1.2300")&&raw.contains("a  b"));
+    }
     @Test void allStagesResumeAtMissingBatch(){
         check(BpmnProductOperations.artifactTypes().size()==16);
         for(String type:BpmnProductOperations.artifactTypes()){

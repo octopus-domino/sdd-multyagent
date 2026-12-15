@@ -75,6 +75,21 @@ class ProjectRegistryTest {
             assertEquals("unknown-field",assertThrows(ApiError.class,()->registry.prepare("team",publication,body)).code());
         }
     }
+    @Test void memoryAdapterPreservesRunningSnapshotWithoutAcceptingOtherModels()throws Exception{
+        for(var pair:Map.of(
+            "ec36c878b60d00f77d7d20d9b3649a35e4eb76265aa95d0295eb8dc65f314ec0","c8a49c6cc736996e3724e759cbe66d52c00f4f1f9ad42a9285da188e4938be90",
+            "1cd8aaf304382c296ce24d4cfc9c8072b64d9da14e99dbc3c305d73cdab36ceb","2c41453b82e4c0814fc67d5952c1301297e6fd3b65f2387f877031a1e01aa2e8").entrySet()){
+            var old=product(SPECTRAL,null,pair.getKey());
+            var upgraded=product(SPECTRAL,null,pair.getValue());
+            var original=new ProjectRegistry(null,json,old).defaults(publication);
+            var snapshot=new ProjectRegistry.Snapshot(null,0,original,"commit",old.profile(),"xml",old.defaults().sandboxImageId(),SPECTRAL,8192,Map.of(),Map.of());
+            assertTrue(upgraded.matches("team",old.profile()));
+            assertFalse(upgraded.matches("other",old.profile()));
+            assertFalse(upgraded.matches("team",product(SPECTRAL,null,"a".repeat(64)).profile()));
+            assertEquals(upgraded.pins(),upgraded.forRun(upgraded.runSettings(snapshot),null,null).pins());
+            assertEquals(old.pins(),snapshot.settings().models());
+        }
+    }
     @Test void modelDriftStopsExecution()throws Exception{
         var root=product();
         var pins=new HashMap<>(root.pins());

@@ -1,0 +1,87 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.*;
+import org.sdd.orchestrator.Workflow;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/** Immutable object versions. This class always runs inside the existing team-scoped transaction. */
+record ObjectLedger(JdbcTemplate db,ObjectMapper json,String scope,String team,UUID run) {
+    record Entry(String stage,int version,String id,String kind,String body,String sha,List<String> links){}
+    static Map<String,String> bodies(JsonNode doc){
+        Map<String,String> rows=new TreeMap<>();
+        for(var node:doc.path("nodes")){
+            String id=node.path("id").asText("");
+            if(!id.isBlank())rows.put(id,TeamObjectMemory.canonical(node));
+        }
+        doc.path("files").fields().forEachRemaining(e->rows.put("FILE:"+e.getKey(),e.getValue().asText()));
+        return rows;
+    }
+    void append(UUID revision,String raw){
+        JsonNode doc=BpmnReviewFeedback.parse(json,raw);
+        var values=bodies(doc);
+        var objects=new HashMap<String,JsonNode>();
+        for(var node:doc.path("nodes"))objects.put(node.path("id").asText(),node);
+        var args=new ArrayList<Object[]>();
+        values.forEach((id,body)->{
+            var node=objects.get(id);
+            args.add(new Object[]{scope,team,run,revision,id,node==null?"FILE":node.path("kind").asText(),body,
+                Workflow.hash(body),node!=null&&node.path("links").isArray()?node.path("links").toString():"[]"});
+        });
+        if(!args.isEmpty())db.batchUpdate("""
+            INSERT INTO orchestration.bpmn_memory_object(scope,team_id,instance_id,revision_id,object_id,kind,body,sha256,links)
+            VALUES(?,?,?,?,?,?,?,?,CAST(? AS jsonb)) ON CONFLICT DO NOTHING
+            """,args);
+    }
+    void backfill(){
+        db.query("""
+            SELECT r.id,r.content FROM orchestration.bpmn_artifact_revision r
+            WHERE scope=? AND team_id=? AND instance_id=? AND NOT EXISTS (
+              SELECT FROM orchestration.bpmn_memory_object o WHERE (o.scope,o.team_id,o.instance_id,o.revision_id)
+              =(r.scope,r.team_id,r.instance_id,r.id))
+            """,rs->{append(rs.getObject(1,UUID.class),rs.getString(2));},scope,team,run);
+    }
+    // Never select "latest": an in-flight call must keep its exact dependency pins.
+    List<Entry> snapshot(SharedStoryContext context,JsonNode source){
+        var pins=json.valueToTree(context.board().get("acceptedRevisions"));
+        var result=new ArrayList<Entry>();
+        var docs=new ArrayList<JsonNode>();
+        source.path("acceptedDependencies").forEach(docs::add);
+        for(String key:List.of("artifact","previousArtifact"))
+            if(source.path(key).isObject()&&context.board().containsKey("currentProducer"))docs.add(source.get(key));
+        for(var dep:docs){
+            String stage=dep.path("stepId").asText();
+            String task=stage.equals(context.board().get("stage"))?
+                Objects.toString(context.board().get("currentProducer"),""):pins.path(stage).asText("");
+            if(task.isBlank())throw new IllegalStateException("Missing dependency pin");
+            var expected=bodies(dep);
+            db.query("""
+                SELECT r.revision_no,o.object_id,o.kind,o.body,o.sha256,o.links::text
+                FROM orchestration.bpmn_artifact_revision r JOIN orchestration.bpmn_memory_object o
+                ON (o.scope,o.team_id,o.instance_id,o.revision_id)=(r.scope,r.team_id,r.instance_id,r.id)
+                WHERE r.scope=? AND r.team_id=? AND r.instance_id=? AND r.source_task_id=? AND r.artifact_type=?
+                ORDER BY o.object_id
+                """,rs->{
+                    String id=rs.getString(2),body=rs.getString(4);
+                    if(!expected.containsKey(id))return; // Transitive dependencies exclude source files.
+                    if(!body.equals(expected.remove(id))||!Workflow.hash(body).equals(rs.getString(5)))
+                        throw new IllegalStateException("Memory object mismatch");
+                    var links=new ArrayList<String>();
+                    for(var ref:BpmnReviewFeedback.parse(json,"{\"links\":"+rs.getString(6)+"}").path("links"))links.add(ref.asText());
+                    result.add(new Entry(stage,rs.getInt(1),id,rs.getString(3),body,rs.getString(5),links));
+                },scope,team,run,task,stage);
+            if(!expected.isEmpty())throw new IllegalStateException("Missing object version");
+        }
+        for(String key:List.of("originalStory","reviewRemarks","verifyIds")){
+            if(source.hasNonNull(key))addFact(result,key,source.get(key));
+        }
+        for(String key:List.of("priorDecisions","humanDecisions","openDecisions"))
+            if(context.board().containsKey(key))addFact(result,key,json.valueToTree(context.board().get(key)));
+        return List.copyOf(result);
+    }
+    private static void addFact(List<Entry> rows,String key,JsonNode value){
+        String body=value.isTextual()?value.asText():value.toString();
+        rows.add(new Entry("context",0,key,"CONTEXT",body,Workflow.hash(body),List.of()));
+    }
+}

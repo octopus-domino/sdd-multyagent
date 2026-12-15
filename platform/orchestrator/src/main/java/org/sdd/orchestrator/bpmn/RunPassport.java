@@ -21,6 +21,9 @@ public final class RunPassport {
     }
     interface Account extends java.util.function.Consumer<Meter> {
         List<Usage> totals();
+        default List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){
+            throw ApiError.unavailable("memory-store-unavailable");
+        }
         default TeamPractice.Revision practice(){return TeamPractice.BASE;}
         default EffectJournal effects(){return EffectJournal.NONE;}
         default DocumentAssembly.Store assembly(){return null;}

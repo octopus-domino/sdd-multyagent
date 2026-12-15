@@ -110,7 +110,9 @@ public final class BpmnProductService {
             manifest.put("frontendContractSha256",RoleRegistry.passports().get("frontend").sha256());
             admissionDigest=Workflow.hash(canonical.writeValueAsString(manifest));
             String oldImage=priorImage==null?null:priorImage.asText();
-            priorBrowserPins=browserPinTransitions(canonical,manifest,oldImage);
+            var priorPins=new HashMap<>(browserPinTransitions(canonical,manifest,oldImage));
+            priorPins.putAll(memoryTransitions(canonical,manifest,oldImage));
+            priorBrowserPins=Map.copyOf(priorPins);
             var allowed=new TreeSet<>(admittedProfiles(canonical,manifest,oldImage));
             allowed.addAll(priorBrowserPins.keySet());
             admittedProfiles=Set.copyOf(allowed);
@@ -250,6 +252,34 @@ public final class BpmnProductService {
         if(QUIET_SPECTRAL_POLICY.equals(current.path("admissionPolicySha256").asText()))
             profiles.addAll(admittedProfiles(canonical,current.deepCopy().put("admissionPolicySha256",BROWSER_POLICY),null));
         return Set.copyOf(profiles);
+    }
+    // Exact 0.170.0 adapter update. Each pair preserves gateway, protocol, model and checkout line endings.
+    private static final Map<String,String> PRE_MCP=Map.of(
+        "c8a49c6cc736996e3724e759cbe66d52c00f4f1f9ad42a9285da188e4938be90","ec36c878b60d00f77d7d20d9b3649a35e4eb76265aa95d0295eb8dc65f314ec0",
+        "f1fb17b8e3ad05be52a6b48e48b9edede45da53080d7104edde9f4d14633db1c","9dd51c23eab5d6c1685c0d860d627a9b6f9606bdabd425950a95dbe05853bcef",
+        "306d23de234c0619e4b6c4ac4624cac9b77673053bd22ffaa59bed01b31f1c5d","88d9cd5c2e1d0fc1dc369738459ddcc1fad63635a1e9d1b150e4303179c195cb",
+        "2b6f80619a08d5289296a4fcd318fa5940d1a4104bb4c3ec29c9e93f5399fcb9","20d29d83e1b6bc8a2a99751ca0b8176ea2aaf994f6722fee2f2b2326b34cd31f",
+        "5bc50f8ea9d31f718b8551c09e7b99b01074933ccb6f9d34ac61a66c3a179c75","a03baa4cd273c43c0b9afe08cf3a1b8d23ea6dd7542b69d11de73baff3b79d33",
+        "659ec499b06f4f93147a1e5ee53c4ee3cb886e15e39b2fcb8f03e2fc1c73647f","a0960f9f2da0da5295a31e4de7948d13dfad4476355dd836c0c9c69c820259f9",
+        "2c41453b82e4c0814fc67d5952c1301297e6fd3b65f2387f877031a1e01aa2e8","1cd8aaf304382c296ce24d4cfc9c8072b64d9da14e99dbc3c305d73cdab36ceb",
+        "2c1fe1237f82255a2ed943913f9bc2e22d290a413b290b88ece3ca1a517b1b25","2b98e07a90ab0ac94daca6489973a3f072dba9bccc1f26cf61a3f98130cfb68c");
+    private static Map<String,ModelPin> memoryTransitions(ObjectMapper mapper,com.fasterxml.jackson.databind.node.ObjectNode current,
+                                                           String image)throws java.io.IOException{
+        var pins=current.path("modelPins");
+        if(!pins.isObject()||pins.isEmpty())return Map.of();
+        var pin=mapper.treeToValue(pins.elements().next(),ModelPin.class);
+        if(!"reasoning".equals(pin.profile())||!"codex-cli-0.170.0-pilot1".equals(pin.revision()))return Map.of();
+        String previous=PRE_MCP.get(pin.sha256());
+        if(previous==null)return Map.of();
+        var prior=current.deepCopy();
+        for(var item:prior.path("modelPins")){
+            if(!mapper.valueToTree(pin).equals(item))return Map.of();
+            ((com.fasterxml.jackson.databind.node.ObjectNode)item).put("sha256",previous);
+        }
+        var allowed=new HashMap<>(browserPinTransitions(mapper,prior,image));
+        var oldPin=new ModelPin(pin.profile(),pin.revision(),previous);
+        for(String profile:admittedProfiles(mapper,prior,image))allowed.put(profile,oldPin);
+        return allowed;
     }
     // start-gateway.ps1 fingerprints adapter.py, gateway.yml, protocol.py, CLI revision and model.
     // The browser rollout changed protocol.py alone. Admit only the reviewed default Codex pairs.
@@ -485,7 +515,7 @@ public final class BpmnProductService {
             contextRows.add(Map.of("kind","EXACT_REVISION_OPINION","role",e.getKey(),"opinion",e.getValue().result().get("opinion")));
         contextRows.addAll(conversation);
         if(teamDiscussion)contextRows.add(Map.of("kind","TEAM_DISCUSSION","recipient",recipient));
-        return agents.advise(recipient,x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),question,contextRows);
+        return agents.advise(recipient,x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),question,contextRows,SharedStoryContext.snapshot(mapper,evidence,x.history(),ctx.contextId(),"requirements",activation));
     }
     BpmnArtifactVerifier.Evidence retryValidation(Context x,String previous,List<BpmnArtifactVerifier.Evidence> retries){
         String material=value(x.input(),"artifact"),type=evidence.artifactType(material);
@@ -869,7 +899,7 @@ public final class BpmnProductService {
                     }
                 }
                 var exchange=BpmnPeerReview.exchange(mapper,evidence,history,material,n.role());
-                var answer=agents.advise(n.role(),x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),"",exchange);
+                var answer=agents.advise(n.role(),x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),"",exchange,SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),"requirements",activation));
                 Map<String,Object> meta=new LinkedHashMap<>(artifactMeta("requirements",material,n.role()));
                 meta.putAll(inferenceMeta(answer,n.role()));meta.put("opinionSha256",answer.sha256());
                 meta.put("receivedOpinionTaskIds",exchange.stream().map(row->row.get("taskId")).filter(Objects::nonNull).distinct().toList());
@@ -900,7 +930,7 @@ public final class BpmnProductService {
                     "Устрани только обоснованные замечания цифровых архитектора и QA. Не меняй бизнес-смысл без основания. Если замечание спорное, оставь документ без этой правки; человек увидит заключение. Не меняй защищённый человеческий текст.",
                     Map.of("artifactType","requirements"),"EXISTING");
                 var candidate=agents.execute(adapter,x.story(),config.service(),ctx.contextId(),Map.of("task",ctx.taskId(),"previousRevision",material,
-                    "feedback",feedback,"context",ctx.contextId().toString()),dependencyContent(history,type),locks,pin.revision(),pin.sha256(),withCorrection(x,Map.of()),ctx.story());
+                    "feedback",feedback,"context",ctx.contextId().toString()),dependencyContent(history,type),locks,pin.revision(),pin.sha256(),withCorrection(x,Map.of()),ctx.story(),null,SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation));
                 Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),"analyst"));
                 meta.putAll(inferenceMeta(candidate,"analyst"));meta.put("peerReviewTaskIds",reviews.values().stream().map(Work::taskId).toList());
                 meta.put("peerReviewBaseSha256",Workflow.hash(material));meta.put("actionable",findings.size());

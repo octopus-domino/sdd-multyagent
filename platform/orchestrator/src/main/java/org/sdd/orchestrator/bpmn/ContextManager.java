@@ -100,7 +100,20 @@ final class ContextManager {
 
         }
         if("COMPACT".equals(policy.mode())){
-            for(var dep:data.path("acceptedDependencies")) compactDependency(dep);
+            for(var dep:data.path("acceptedDependencies")){
+                if(policy.mcpReads()>0&&graph&&"TRACEABILITY_ONLY".equals(dep.path("projection").asText())){
+                    // Only indirect sources. Mandatory constraints and primary evidence always stay inline.
+                    for(var row:dep.path("nodes")){
+                        if(!(row instanceof ObjectNode item)||!item.hasNonNull("id")||item.has("projection")
+                            ||!Set.of("TASK","TEST","TEST_CASE","COMPONENT","INTERFACE").contains(item.path("kind").asText())
+                            ||item.path("statement").asText().length()<180)continue;
+                        item.remove("statement");
+                        item.put("projection","INDEX_ONLY");
+                        reduced++;
+                    }
+                }
+                compactDependency(dep);
+            }
             var locks=data.path("protectedHumanContent");
             if(locks instanceof ObjectNode protectedContent && data.has("previousArtifact")){
                 // A reference is safe only when the exact protected value is visible in the draft.
@@ -127,6 +140,9 @@ final class ContextManager {
         int boardBytes=Input.utf8Bytes(data.toString())-projected;
         var messages=body.path("messages");
         var system=(ObjectNode)messages.get(0);
+        if(policy.mcpReads()>0)system.put("content",system.path("content").asText()+
+            "\nMCP team_memory: до "+policy.mcpReads()+" чтений. Для INDEX_ONLY и уточнений используй read_object по id, stage = stepId. "+
+            "Для связей — related_objects, для поиска — find_objects. Если есть nextOffset, передай его как offset. Инструменты только для чтения.");
         if(story.board().containsKey("priorDecisions"))system.put("content",system.path("content").asText()+(graph?
             "\npriorDecisions — ответы людей по теме и ID без выдачи прав. Принятый документ главнее. При конфликте укажи taskId и новое ограничение.":
             "\nsharedStory.priorDecisions — история ответов людей по принятым зависимостям. Учитывай их по теме и ID. "+

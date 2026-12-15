@@ -12,7 +12,8 @@ import org.sdd.orchestrator.bpmn.BpmnCollectiveReview.Issue;
 final class IncrementalReview {
     private IncrementalReview(){}
     /** Ignore JSON whitespace outside strings only. Preserve number literals, key order and file bytes. */
-    static String layoutKey(String material){
+    static String layoutKey(String material){return Workflow.hash(compactJson(material));}
+    static String compactJson(String material){
         StringBuilder out=new StringBuilder(material.length());
         boolean quoted=false,escape=false;
         for(int i=0;i<material.length();i++){
@@ -23,7 +24,7 @@ final class IncrementalReview {
             else if(quoted&&c=='\\')escape=true;
             else if(c=='"')quoted=!quoted;
         }
-        return Workflow.hash(out.toString());
+        return out.toString();
     }
     static boolean recurring(ObjectMapper mapper,BpmnProductEvidence evidence,List<Work> history,
                              int current,String type,String material,List<Issue> findings){

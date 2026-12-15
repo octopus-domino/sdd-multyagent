@@ -37,3 +37,14 @@ test("legacy required findings identify the actual missing keys, not a guessed s
  assert.equal(requiredMessage(raw,"architecture-model.json#/services/2"),undefined);
  assert.equal(requiredMessage("bad","architecture-model.json#/services/1"),undefined);
 });
+
+import {changePolicy,configurationOpen} from "../src/bpmn/story-context.ts";
+test("MCP replaces extra inference and can be enabled on a rejected API draft",()=>{
+ const config=changePolicy({contextMode:"COMPACT",strategy:"GRAPH",expand:"true"},"mcpReads","8");
+ assert.equal(config.mcpReads,"8");
+ assert.equal(config.expand,undefined);
+ assert.equal(changePolicy(config,"mcpReads","").mcpReads,undefined);
+ const step={kind:"AGENT",state:"UNKNOWN",attempts:1,failureCode:"model-gateway-http-502-codex-answer-too-long"} as Work;
+ assert.equal(configurationOpen("ENABLED",[step]),true);
+ assert.equal(configurationOpen("ENABLED",[{...step,state:"CLAIMED"}]),false);
+});
