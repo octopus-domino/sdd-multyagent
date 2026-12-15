@@ -22,7 +22,10 @@ public final class BpmnAgentRetry {
     static int budget(Map<String,Object> facts,int ceiling){
         return facts.remove("retryOutputTokens") instanceof Integer limit?Math.min(limit,ceiling):ceiling;
     }
-    public record View(String status,int maxAttempts,boolean canRetry,int filled,int total,boolean canRebuild){
+    public record View(String status,int maxAttempts,boolean canRetry,int filled,int total,boolean canRebuild,int pages,int savedChars){
+        View(String status,int maxAttempts,boolean canRetry,int filled,int total,boolean canRebuild){
+            this(status,maxAttempts,canRetry,filled,total,canRebuild,0,0);
+        }
         View(String status,int maxAttempts,boolean canRetry,int filled,int total){
             this(status,maxAttempts,canRetry,filled,total,false);
         }

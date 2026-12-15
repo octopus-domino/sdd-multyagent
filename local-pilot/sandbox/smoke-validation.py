@@ -98,7 +98,12 @@ def main():
     spec = json.loads(clean["artifacts"][1]["files"]["openapi.json"])
     spec["tags"] = [{"name": "Status"}]
     spec["paths"]["/status"]["get"]["tags"] = ["Status"]
+    # Same size as the CALC6 file. Keep the clean Spectral probe and exercise the real schema.
+    spec["info"]["description"] = ""
+    spec["info"]["description"] = "x" * (12459 - len(json.dumps(spec)))
     clean["artifacts"][1]["files"]["openapi.json"] = json.dumps(spec)
+    if len(clean["artifacts"][1]["files"]["openapi.json"]) != 12459:
+        raise RuntimeError("Unexpected OpenAPI capacity probe size")
     hashes.append(run(image, clean, "PASS", "Spectral clean JSON output", ("API-SPECTRAL",)))
     broken = copy.deepcopy(api)
     spec = json.loads(broken["artifacts"][1]["files"]["openapi.json"])

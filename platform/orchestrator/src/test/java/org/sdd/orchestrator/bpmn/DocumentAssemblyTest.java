@@ -67,6 +67,55 @@ class DocumentAssemblyTest {
         var raw=BpmnReviewFeedback.parse(json,result.content()).at("/files/openapi.json").asText();
         check(calls[0]==3&&raw.contains("1.2300")&&raw.contains("a  b"));
     }
+    @Test void calc6ResumesOnlyApiFileAndAdmits12459Characters(){
+        var store=new Store();
+        var draft=skeleton("api",1).put("apiChange","NEW");
+        int[] calls={0};
+        String template=json.createObjectNode().put("openapi","3.0.3").put("description","").toString();
+        String file=template.substring(0,template.length()-2)+"x".repeat(12459-template.length())+template.substring(template.length()-2);
+        var engine=new DocumentAssembly(json,store,(body,op)->{
+            return switch(++calls[0]){
+                case 1->reply(draft.toString());
+                case 2->reply(json.createObjectNode().put("OBJ_0","interface").toString());
+                case 3->throw ApiError.invalid("bpmn-assembly-part-length");
+                default->reply(file);
+            };
+        });
+        try{run(engine,"api","binding");throw new AssertionError();}
+        catch(ApiError ex){check(ex.code().equals("bpmn-assembly-part-length"));}
+        var resumed=run(engine,"api","binding");
+        check(calls[0]==4&&resumed.resumed()==1&&resumed.parts()==2&&file.length()==12459);
+        check(file.equals(BpmnReviewFeedback.parse(json,resumed.content()).at("/files/openapi.json").asText()));
+    }
+    @Test void filePagesSurviveRestartAndRejectWrongPage(){
+        var store=new Store();
+        var draft=skeleton("code",0);
+        draft.withObject("/files").putObject("src/Main.java").put("$part",true);
+        var engine=new DocumentAssembly(json,store,(body,op)->reply(op.equals("agent.execute")?draft.toString():
+            json.createObjectNode().put("$chunk","a".repeat(9000)).put("page",1).put("last",false).toString()));
+        try{run(engine,"code","k");throw new AssertionError();}
+        catch(ApiError ex){check(ex.code().equals("bpmn-assembly-part-keys"));}
+        var resumed=run(new DocumentAssembly(json,store,(body,op)->{
+            var input=BpmnReviewFeedback.parse(json,body.at("/messages/1/content").asText());
+            check(input.path("page").asInt()==2&&input.path("savedTail").asText().length()==1200);
+            return reply(json.createObjectNode().put("$chunk","b".repeat(8000)).put("page",2).put("last",true).toString());
+        }),"code","k");
+        check(BpmnReviewFeedback.parse(json,resumed.content()).path("files").path("src/Main.java").asText()
+            .equals("a".repeat(9000)+"b".repeat(8000)));
+    }
+    @Test void configurableGroupingIsIndependentOfStatementSize(){
+        var config=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","batchNodes","2"));
+        var engine=new DocumentAssembly(json,new Store(),(body,op)->{
+            if(op.equals("agent.execute"))return reply(skeleton("requirements",5).toString());
+            var targets=BpmnReviewFeedback.parse(json,body.at("/messages/1/content").asText()).path("targets");
+            check(targets.size()<=2);
+            var result=json.createObjectNode();
+            targets.fieldNames().forEachRemaining(k->result.put(k,"x".repeat(2200)));
+            return reply(result.toString());
+        },config.batchNodes());
+        var result=run(engine,"requirements","batch");
+        check(result.calls()==3&&result.parts()==5);
+    }
     @Test void allStagesResumeAtMissingBatch(){
         check(BpmnProductOperations.artifactTypes().size()==16);
         for(String type:BpmnProductOperations.artifactTypes()){

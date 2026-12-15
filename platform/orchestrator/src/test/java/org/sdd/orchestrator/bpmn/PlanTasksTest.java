@@ -25,8 +25,8 @@ class PlanTasksTest {
     }
 
     @Test void granularityIsNotTheNumberOfGates(){
-        for(int n:List.of(1,2,7,15,30))assertEquals(n,PlanTasks.read(plan(n)).size());
-        for(int n:List.of(0,31))assertThrows(ApiError.class,()->PlanTasks.read(plan(n)));
+        for(int n:List.of(1,2,7,15,30,31,128))assertEquals(n,PlanTasks.read(plan(n)).size());
+        for(int n:List.of(0,129))assertThrows(ApiError.class,()->PlanTasks.read(plan(n)));
         for(var change:Map.of("role","qa","artifactType","requirements","id","WORK_1","kind","ADR").entrySet()){
             var doc=plan(2);
             ((ObjectNode)doc.at("/nodes/1")).put(change.getKey(),change.getValue());

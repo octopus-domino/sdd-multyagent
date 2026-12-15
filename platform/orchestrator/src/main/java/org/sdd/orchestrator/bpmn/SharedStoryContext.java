@@ -25,7 +25,11 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         return Workflow.hash("compact-v3|"+(policy.mcpReads()>0?"mcp"+policy.mcpReads():"")+reviewPolicy+"|"+mapper.valueToTree(modelBoard()));
     }
     record Policy(String mode, int inputBytes, int reviewTokens, boolean verify, boolean targeted,String strategy,int tokenBudget,boolean reuse,
-                  int stageBudget,int storyBudget,boolean expand,int mcpReads) {
+                  int stageBudget,int storyBudget,boolean expand,int mcpReads,int batchNodes) {
+        Policy(String mode,int bytes,int tokens,boolean verify,boolean targeted,String strategy,int budget,boolean reuse,
+               int stage,int story,boolean expand,int reads){
+            this(mode,bytes,tokens,verify,targeted,strategy,budget,reuse,stage,story,expand,reads,8);
+        }
         Policy(String mode,int bytes,int tokens,boolean verify,boolean targeted,String strategy,int budget,boolean reuse,
                int stage,int story,boolean expand){
             this(mode,bytes,tokens,verify,targeted,strategy,budget,reuse,stage,story,expand,0);
@@ -36,7 +40,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         Policy(String mode,int bytes,int tokens,boolean verify,boolean targeted){
             this(mode,bytes,tokens,verify,targeted,"ROLE",0,true);
         }
-        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages","strategy","tokenBudget","reuse","stageBudget","storyBudget","expand","mcpReads");
+        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages","strategy","tokenBudget","reuse","stageBudget","storyBudget","expand","mcpReads","batchNodes");
         static Policy read(Map<String,String> s) {
             String mode = s.getOrDefault("contextMode","LEGACY");
             if (!Set.of("LEGACY","FULL","COMPACT").contains(mode) || !KEYS.containsAll(s.keySet()))
@@ -60,7 +64,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
             return new Policy(mode, number(s,"inputBytes",240000,16000,240000),
                 number(s,"reviewTokens",2048,512,8192), flag(s,"verifyChanges"), flag(s,"targetedReview"),strategy,
                 s.containsKey("tokenBudget")?number(s,"tokenBudget",64000,1000,240000):0,flag(s,"reuse"),
-                limit(s,"stageBudget"),limit(s,"storyBudget"),s.containsKey("expand")&&flag(s,"expand"),reads);
+                limit(s,"stageBudget"),limit(s,"storyBudget"),s.containsKey("expand")&&flag(s,"expand"),reads,number(s,"batchNodes",8,1,8));
         }
         private static int limit(Map<String,String> s,String key){
             if(!s.containsKey(key))return 0;
@@ -76,7 +80,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         }
         private static int number(Map<String,String> s,String key,int fallback,int low,int high) {
             String raw=s.getOrDefault(key,Integer.toString(fallback));
-            if (!raw.matches("[1-9][0-9]{2,5}")) throw new IllegalArgumentException(key);
+            if (!raw.matches("batchNodes".equals(key)?"[1-8]":"[1-9][0-9]{2,5}")) throw new IllegalArgumentException(key);
             int value=Integer.parseInt(raw);
             if(value<low || value>high) throw new IllegalArgumentException(key);
             return value;
@@ -99,7 +103,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         Policy policy=Policy.read(settings);
         if("LEGACY".equals(policy.mode())) return null;
         if (Arrays.asList(settings.getOrDefault("fullStages","").split(",")).contains(type)) {
-            policy=new Policy("FULL",policy.inputBytes(),policy.reviewTokens(),policy.verify(),policy.targeted(),"ROLE",policy.tokenBudget(),policy.reuse(),policy.stageBudget(),policy.storyBudget(),false,policy.mcpReads());
+            policy=new Policy("FULL",policy.inputBytes(),policy.reviewTokens(),policy.verify(),policy.targeted(),"ROLE",policy.tokenBudget(),policy.reuse(),policy.stageBudget(),policy.storyBudget(),false,policy.mcpReads(),policy.batchNodes());
         }
         var board=new TreeMap<String,Object>();
         var dependencies=evidence.dependencies(history,type);

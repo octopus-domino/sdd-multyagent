@@ -62,9 +62,8 @@ final class ArchitectureDescriptions {
             notes.append("\nСвязь ").append(index).append(" (").append(from).append(" → ").append(to)
                  .append("):").append(text.substring(cut));
         }
-        if((!renamed&&notes.length()==statement.length()) || notes.codePointCount(0,notes.length())>1500)return;
+        if((!renamed&&notes.length()==statement.length()))return;
         String value=model.toString();
-        if(value.length()>12000)return;
         var candidate=draft.deepCopy();
         ((ObjectNode)candidate.path("files")).put(FILE,value);
         for(var row:candidate.path("nodes"))if(id.equals(row.path("id").textValue()))((ObjectNode)row).put("statement",notes.toString());

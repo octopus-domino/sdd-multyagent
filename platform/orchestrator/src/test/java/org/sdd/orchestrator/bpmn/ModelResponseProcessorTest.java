@@ -135,7 +135,9 @@ class ModelResponseProcessorTest {
         }
         files.put(file,model.toString());
         node.put("statement","Я".repeat(1500));
-        assertEquals(doc.toString(),ModelResponseProcessor.artifact(mapper,doc.toString(),type,empty));
+        var expanded=mapper.readTree(ModelResponseProcessor.artifact(mapper,doc.toString(),type,empty));
+        assertTrue(expanded.path("nodes").findValuesAsText("statement").stream()
+            .anyMatch(text->text.startsWith("Я".repeat(1500))&&text.length()>1500));
         node.put("statement","Обзор");
         links.addObject().put("from","APP").put("to","API").put("description","Я".repeat(501));
         files.put(file,model.toString());

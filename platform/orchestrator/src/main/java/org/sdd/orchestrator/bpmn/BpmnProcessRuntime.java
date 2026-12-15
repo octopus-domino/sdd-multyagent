@@ -246,12 +246,12 @@ public class BpmnProcessRuntime {
             statuses.put(w.taskId(),BpmnAgentRetry.view(w,BpmnAgentRetry.Policy.read(node==null?Map.of():node.settings())));
         }
         jdbc.query("""
-            SELECT task_id,(assembly->>'filled')::int,(assembly->>'total')::int
+            SELECT task_id,(assembly->>'filled')::int,(assembly->>'total')::int,(assembly->>'pages')::int,(assembly->>'savedChars')::int
             FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND assembly IS NOT NULL
             """,rs->{
                 String task=rs.getString(1);
                 var v=statuses.get(task);
-                if(v!=null)statuses.put(task,new BpmnAgentRetry.View(v.status(),v.maxAttempts(),v.canRetry(),rs.getInt(2),rs.getInt(3),v.canRebuild()));
+                if(v!=null)statuses.put(task,new BpmnAgentRetry.View(v.status(),v.maxAttempts(),v.canRetry(),rs.getInt(2),rs.getInt(3),v.canRebuild(),rs.getInt(4),rs.getInt(5)));
             },actor.scope(),team,id);
         var project=projects.receipt(actor.scope(),team,id);
         var passport=productTeam(actor,team)&&!RuntimeAdmission.PROFILE.equals(publication.profile())

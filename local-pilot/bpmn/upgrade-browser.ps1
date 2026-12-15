@@ -33,7 +33,7 @@ try {
     $changes=@(git status --porcelain --untracked-files=no -- platform local-pilot schemas standards)
     if($LASTEXITCODE -ne 0 -or $changes.Count -or $branch -cnotin @('main','candidate/bpmn-product-runtime-p0')){throw 'Use a clean admitted branch.'}
     if($ValidatorOnly){
-        if($oldPolicy -cne '2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e'){throw 'Validator-only upgrade requires the admitted browser installation.'}
+        if($oldPolicy -cnotin @('d10fe5dcd03c42da2691de723f34b16b9ecd438d7e625e1205388c2c0321c5a1','2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e')){throw 'Validator-only upgrade requires the admitted browser installation.'}
     }elseif($oldPolicy -cne '81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77'){
         throw 'Expected the pre-browser policy. For an already upgraded installation use restart-bpmn-pilot.ps1.'
     }
@@ -44,7 +44,7 @@ try {
     $exportPolicy = & python.exe -B .\local-pilot\orchestrator\policy-hash.py --check-export
     if($LASTEXITCODE -ne 0 -or $exportPolicy -cnotmatch '^[a-f0-9]{64}$'){throw 'Validator Git export check failed before build.'}
     Write-Host "PASS: validator Git export matches committed policy $exportPolicy"
-    if($ValidatorOnly -and $exportPolicy -cne 'd10fe5dcd03c42da2691de723f34b16b9ecd438d7e625e1205388c2c0321c5a1'){throw 'Unexpected target validator policy.'}
+    if($ValidatorOnly -and $exportPolicy -cne '242473931f03c82282e7e085f2008729d461b8cb2bf3ca31c8ef3f51f66c521b'){throw 'Unexpected target validator policy.'}
     $prefix=if($ValidatorOnly){'validator-'}else{'browser-'}
     $state=Join-Path $dir ($prefix+$head.Substring(0,12))
     New-Item -ItemType Directory -Force -Path $state|Out-Null

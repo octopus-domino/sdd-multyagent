@@ -26,3 +26,14 @@ test("review counter restarts after human rework and ignores other stages",()=>{
  const work=[row("collective.integrate"),row("agent.rework"),row("collective.integrate"),row("collective.integrate","api"),{...row("collective.review"),state:"PENDING"}];
  assert.equal(reviewCycle(work,steps)?.count,1);
 });
+
+import {reviewEditIssue} from "../src/bpmn/artifact-document.ts";
+test("document capacity is separate from individual model replies and sandbox bytes",()=>{
+ const file=JSON.stringify({openapi:"3.0.3",description:"x".repeat(12459)});
+ const doc={schemaVersion:"1.0",stepId:"api",title:"API",summary:"API",apiChange:"NEW",
+  nodes:[{id:"IF_1",title:"API",kind:"INTERFACE",operationId:"calculate",statement:"я".repeat(1800),links:[]}],
+  files:{"openapi.json":file}};
+ assert.equal(reviewEditIssue(doc,JSON.stringify(doc)),"");
+ const code={...doc,stepId:"code",files:{"src/main/java/Example.java":"я".repeat(17000)}};
+ assert.match(reviewEditIssue(code,JSON.stringify(code)),/Sandbox/);
+});

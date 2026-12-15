@@ -22,7 +22,7 @@ record VerifiedDependencies(List<String> documents,Map<String,String> receipts) 
             var r=mapper.convertValue(receipt,BpmnArtifactVerifier.Evidence.class);
             if(!a.sourceTaskId().equals(history.get(evidence.currentIndex(history,a.type(),a.content())).taskId())
                 ||!Workflow.hash(a.content()).equals(a.sha256())||r==null||!a.sha256().equals(r.artifactSha256())
-                ||!run.toString().equals(r.runId())||!"PASS".equals(r.status())||!policy.equals(r.policySha256())
+                ||!run.toString().equals(r.runId())||!"PASS".equals(r.status())||!BpmnProductService.acceptsPredecessor(policy,r.policySha256())
                 ||r.receiptId()==null||!r.receiptId().equals(w.result().get("receipt"))||r.checks()==null
                 ||r.checks().stream().anyMatch(c->!"PASS".equals(c.status())&&!"NOT_APPLICABLE".equals(c.status())&&!"WARN".equals(c.status()))
                 ||!ArtifactValidation.requiredChecks(a.type(),r.checks()))

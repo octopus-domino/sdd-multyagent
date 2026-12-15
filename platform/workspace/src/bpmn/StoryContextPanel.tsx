@@ -56,6 +56,10 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
      }}/>{title}
     </label>)}
    </details>}
+   {(live||project)&&<><label>Пунктов за один запрос при сборке<select value={String(settings.batchNodes??8)} onChange={e=>change("batchNodes",e.target.value)}>
+     {choices("batchNodes",[1,2,4,8]).map(n=><option key={n}>{n}</option>)}
+   </select></label>
+   <small>Для длинных пунктов уменьшите размер группы. Каждый файл запрашивается отдельно и может поступать по частям. Меньшие группы увеличивают число запросов. Лимит редакции — 96 000 символов, пакета проверки — 160 000 байт.</small></>}
    <label>Лимит запроса, байт UTF-8<select value={String(settings.inputBytes??defaults.inputBytes)} onChange={e=>change("inputBytes",e.target.value)}>
     {choices("inputBytes",[32000,64000,120000,180000,240000]).map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}
    </select></label>

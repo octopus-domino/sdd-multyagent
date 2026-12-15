@@ -25,8 +25,8 @@ public final class BpmnAgentPatch {
         Map.entry("kind","Сохрани исходный kind для каждого изменяемого id."),
         Map.entry("partial","Скопируй изменяемый пункт целиком из previousArtifact.nodes со всеми его свойствами."),
         Map.entry("scope","Меняй только разрешённые пункты. Новый пункт должен ссылаться на разрешённый через links."),
-        Map.entry("file","Укажи относительный путь и полный непустой текст файла до 12000 символов."),
-        Map.entry("capacity","Максимум 30 пунктов и 12 файлов в итоговой редакции. Дополни существующие."),
+        Map.entry("file","Укажи относительный путь и полный непустой текст файла в пределах бюджета документа."),
+        Map.entry("capacity","Максимум 128 пунктов и 64 файла в итоговой редакции. Дополни существующие."),
         Map.entry("no-change","Внеси обоснованную правку в пределах замечаний вместо пустого PATCH.")
     );
     static String correction(String code){
@@ -50,7 +50,7 @@ public final class BpmnAgentPatch {
     }
     private static Map<String,JsonNode> nodes(JsonNode doc){
         Map<String,JsonNode> result=new LinkedHashMap<>();
-        if(!doc.path("nodes").isArray()||doc.path("nodes").size()>30)throw invalid();
+        if(!doc.path("nodes").isArray()||doc.path("nodes").size()>BpmnProductRuntimeSupport.MAX_NODES)throw invalid();
         for(JsonNode node:doc.path("nodes")){
             String id=node.path("id").asText();
             if(!node.isObject()||!id.matches("[A-Z][A-Z0-9_]{2,63}")||result.putIfAbsent(id,node)!=null)throw invalid();
@@ -61,7 +61,7 @@ public final class BpmnAgentPatch {
         return """
             ВАЖНО: это доработка существующей редакции. Последняя инструкция определяет транспортный формат ответа вместо полного JSON из паспорта.
             Верни один JSON по образцу patchTemplate. Передай все три поля fields, nodes и files. Оставь пустыми только разделы без изменений. Версию и хеш добавляет сервер.
-            Каждый пункт nodes содержит id, kind, title, statement и массив links. Максимум 30 пунктов и 12 файлов после сборки.
+            Каждый пункт nodes содержит id, kind, title, statement и массив links. Максимум 128 пунктов и 64 файла после сборки.
             При wholeDocument=false оставь fields пустым. writableTargets перечисляет цели до применения protectedHumanContent.
             fields: только изменённые title/summary/apiChange, если разрешено областью замечаний.
             nodes: для изменения текста существующего пункта передай {"id":"ID","set":{"statement":"новый текст"}}.
@@ -70,7 +70,7 @@ public final class BpmnAgentPatch {
             Для адресного замечания изменяй только указанные пункты, связанные с ними критерии приёмки/ссылки, либо указанные файлы.
             Не затрагивай пункты, защищённые человеком. Для DOCUMENT исправляй только необходимое по замечаниям.
             Исходная User Story и принятые зависимости обязательны. Все неуказанные поля, узлы и файлы сервер сохранит автоматически.
-            Не повторяй неизменённое содержимое. Не выдавай полную редакцию; не обрезай JSON. Максимум 16000 символов PATCH.
+            Не повторяй неизменённое содержимое. Не выдавай полную редакцию; не обрезай JSON. Лимит одного ответа — 16000 символов. Большие значения передавай через $part.
             """;
     }
     public static Applied apply(ObjectMapper mapper,String previous,String patch,BpmnReviewFeedback.Scope scope,
@@ -108,7 +108,7 @@ public final class BpmnAgentPatch {
                     var entry=entries.next();
                     String key=entry.getKey(),text=entry.getValue().asText("");
                     if(!Set.of("statement","title").contains(key)||!entry.getValue().isTextual()||text.isBlank()||
-                        text.codePointCount(0,text.length())>("title".equals(key)?200:1500))throw reject("node");
+                        text.codePointCount(0,text.length())>("title".equals(key)?200:BpmnProductRuntimeSupport.ARTIFACT_LIMIT))throw reject("node");
                     updated.put(key,text);
                 }
                 node=updated;
@@ -130,21 +130,21 @@ public final class BpmnAgentPatch {
             }
             nextNodes.put(id,node.deepCopy());changed.add(id);
         }
-        if(nextNodes.size()>30)throw reject("capacity");
+        if(nextNodes.size()>BpmnProductRuntimeSupport.MAX_NODES)throw reject("capacity");
         var array=next.putArray("nodes");nextNodes.values().forEach(array::add);
         var nextFiles=(ObjectNode)next.path("files");
         var files=delta.path("files").fields();
         while(files.hasNext()){
             var file=files.next();String path=file.getKey();JsonNode val=file.getValue();
             if(!path.matches("[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*")||path.length()>160||
-                Arrays.asList(path.split("/")).contains("..")||!val.isTextual()||val.asText().isBlank()||val.asText().length()>12000)throw reject("file");
+                Arrays.asList(path.split("/")).contains("..")||!val.isTextual()||val.asText().isBlank()||val.asText().length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)throw reject("file");
             if(val.equals(base.path("files").path(path)))continue;
             boolean fileAllowed=scope.whole()||allowed.contains("FILE:"+path);
             if(!fileAllowed)for(var e:oldNodes.entrySet())if(allowed.contains(e.getKey())&&path.equals(e.getValue().path("file").asText()))fileAllowed=true;
             if(!fileAllowed)throw reject("scope");
             nextFiles.set(path,val.deepCopy());changed.add("FILE:"+path);
         }
-        if(nextFiles.size()>12)throw reject("capacity");
+        if(nextFiles.size()>BpmnProductRuntimeSupport.MAX_FILES)throw reject("capacity");
         ModelResponseProcessor.bindModelFile(next,locks,id->scope.whole()||allowed.contains(id)||seen.contains(id)&&changed.contains(id),changed);
         if(changed.contains("FILE:architecture-model.json"))
             ArchitectureDescriptions.repair(mapper,next,locks,id->scope.whole()||allowed.contains(id)||changed.contains(id),changed);

@@ -38,7 +38,7 @@ class ProjectRegistryTest {
         if(gatewaySha!=null)RoleRegistry.passports().keySet().stream().filter(k->!k.equals("frontend"))
             .forEach(k->pins.put(k,new BpmnProductService.ModelPin("reasoning","codex-cli-0.170.0-pilot1",gatewaySha)));
         var cfg=new BpmnProductService.Config("demo","team","calc","calculator","calculatorpilot",
-            gatewaySha==null?"r1":null,gatewaySha==null?"a".repeat(64):null,"sha256:"+(policy.equals(SPECTRAL)?BROWSER:policy),
+            gatewaySha==null?"r1":null,gatewaySha==null?"a".repeat(64):null,"sha256:"+((policy.equals(SPECTRAL)||policy.equals(BpmnProductService.OBJECT_POLICY))?BROWSER:policy),
             board,git,humans,policy,true,gatewaySha==null?null:pins);
         return new BpmnProductService(settings,new Access.Settings(clients),client,json,mock(KaneoStoryProvider.class),
             previous==null?json.writeValueAsString(cfg):((com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(cfg)).put("browserUpgradeFrom",previous).toString(),"K".repeat(32),"G".repeat(32),"S".repeat(32));
@@ -80,7 +80,7 @@ class ProjectRegistryTest {
             "ec36c878b60d00f77d7d20d9b3649a35e4eb76265aa95d0295eb8dc65f314ec0","c8a49c6cc736996e3724e759cbe66d52c00f4f1f9ad42a9285da188e4938be90",
             "1cd8aaf304382c296ce24d4cfc9c8072b64d9da14e99dbc3c305d73cdab36ceb","2c41453b82e4c0814fc67d5952c1301297e6fd3b65f2387f877031a1e01aa2e8").entrySet()){
             var old=product(SPECTRAL,null,pair.getKey());
-            var upgraded=product(SPECTRAL,null,pair.getValue());
+            var upgraded=product(BpmnProductService.OBJECT_POLICY,null,pair.getValue());
             var original=new ProjectRegistry(null,json,old).defaults(publication);
             var snapshot=new ProjectRegistry.Snapshot(null,0,original,"commit",old.profile(),"xml",old.defaults().sandboxImageId(),SPECTRAL,8192,Map.of(),Map.of());
             assertTrue(upgraded.matches("team",old.profile()));
@@ -91,6 +91,15 @@ class ProjectRegistryTest {
             assertSame(original,upgraded.integrationSettings("kaneo",snapshot));
             assertEquals(old.pins(),snapshot.settings().models());
         }
+    }
+    @Test void onlyExactOldValidatorCanSupplyAcceptedPredecessors()throws Exception{
+        var next=BpmnProductService.OBJECT_POLICY;
+        var prior=product(SPECTRAL,null);
+        var upgraded=product(next,null);
+        assertTrue(upgraded.matches("team",prior.profile()));
+        assertTrue(BpmnProductService.acceptsPredecessor(next,SPECTRAL));
+        assertFalse(BpmnProductService.acceptsPredecessor(SPECTRAL,next));
+        assertFalse(BpmnProductService.acceptsPredecessor(next,"b".repeat(64)));
     }
     @Test void modelDriftStopsExecution()throws Exception{
         var root=product();

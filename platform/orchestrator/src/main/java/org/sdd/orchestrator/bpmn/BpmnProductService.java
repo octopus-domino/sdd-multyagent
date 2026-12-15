@@ -237,6 +237,12 @@ public final class BpmnProductService {
     }
     private static final String BROWSER_POLICY="2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e";
     private static final String QUIET_SPECTRAL_POLICY="d10fe5dcd03c42da2691de723f34b16b9ecd438d7e625e1205388c2c0321c5a1";
+    static final String OBJECT_POLICY="242473931f03c82282e7e085f2008729d461b8cb2bf3ca31c8ef3f51f66c521b";
+    // Only the structural capacity was relaxed. Proof for an already accepted predecessor
+    // remains valid in this direction. New checks still require the installed policy exactly.
+    static boolean acceptsPredecessor(String active,String recorded){
+        return active.equals(recorded)||OBJECT_POLICY.equals(active)&&QUIET_SPECTRAL_POLICY.equals(recorded);
+    }
     /** Historical fingerprints only. No archived instruction is loaded into the model. */
     static Set<String> admittedProfiles(ObjectMapper canonical,com.fasterxml.jackson.databind.node.ObjectNode current,String image)
             throws java.io.IOException{
@@ -252,6 +258,8 @@ public final class BpmnProductService {
                 if(image!=null)profiles.add(legacyBrowserProfile(canonical,old,image));
             }
         }
+        if(OBJECT_POLICY.equals(current.path("admissionPolicySha256").asText()))
+            profiles.addAll(admittedProfiles(canonical,current.deepCopy().put("admissionPolicySha256",QUIET_SPECTRAL_POLICY),image));
         // Only the Spectral stdout fix. Preserve every other pin, including the Java image.
         if(QUIET_SPECTRAL_POLICY.equals(current.path("admissionPolicySha256").asText()))
             profiles.addAll(admittedProfiles(canonical,current.deepCopy().put("admissionPolicySha256",BROWSER_POLICY),null));
@@ -289,7 +297,7 @@ public final class BpmnProductService {
     // The browser rollout changed protocol.py alone. Admit only the reviewed default Codex pairs.
     static Map<String,ModelPin> browserPinTransitions(ObjectMapper canonical,
             com.fasterxml.jackson.databind.node.ObjectNode current,String image) throws java.io.IOException{
-        if(image==null||!Set.of(BROWSER_POLICY,QUIET_SPECTRAL_POLICY).contains(current.path("admissionPolicySha256").asText()))return Map.of();
+        if(image==null||!Set.of(BROWSER_POLICY,QUIET_SPECTRAL_POLICY,OBJECT_POLICY).contains(current.path("admissionPolicySha256").asText()))return Map.of();
         var pins=current.path("modelPins");
         if(!pins.isObject()||pins.isEmpty())return Map.of();
         var pin=canonical.treeToValue(pins.elements().next(),ModelPin.class);

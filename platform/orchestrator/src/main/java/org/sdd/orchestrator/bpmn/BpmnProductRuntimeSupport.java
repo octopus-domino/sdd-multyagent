@@ -7,7 +7,8 @@ import org.sdd.orchestrator.bpmn.BpmnOperationContract.Node;
 /** Capability admission and immutable execution evidence for the opt-in synthetic product profile. */
 public final class BpmnProductRuntimeSupport {
     private BpmnProductRuntimeSupport(){}
-    static final int ARTIFACT_LIMIT=48000;
+    static final int ARTIFACT_LIMIT=96000;
+    static final int MAX_NODES=128,MAX_FILES=64;
     public static final List<String> START_INPUTS=List.of("storyId","team","query","baseSha","reqTitle","planTitle");
     public static RuntimeAdmission.Check check(String xml,Map<String,String> assignments){
         try{

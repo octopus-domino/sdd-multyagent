@@ -14,7 +14,7 @@ function NodeEditor({node,doc,disabled,change}:{node:ArtifactNode;doc:Doc;disabl
  const [links,setLinks]=useState(node.links.join(", "));
  return <div className="review-inline-editor">
   <label>Название<input maxLength={200} disabled={disabled} value={node.title} onChange={e=>change({title:e.target.value})}/></label>
-  <label>{node.kind==="CRITERION"?"Условия и ожидаемый результат":"Формулировка"}<textarea disabled={disabled} maxLength={1500} rows={4} value={node.statement} onChange={e=>change({statement:e.target.value})}/></label>
+  <label>{node.kind==="CRITERION"?"Условия и ожидаемый результат":"Формулировка"}<textarea disabled={disabled} maxLength={96000} rows={4} value={node.statement} onChange={e=>change({statement:e.target.value})}/></label>
   {node.kind==="CRITERION"&&doc.stepId==="requirements"?<fieldset><legend>Связанные требования</legend>{doc.nodes.filter(n=>n.kind==="REQUIREMENT").map(r=><label className="check" key={r.id}><input disabled={disabled} type="checkbox" checked={node.links.includes(r.id)} onChange={e=>change({links:e.target.checked?[...node.links,r.id]:node.links.filter(id=>id!==r.id)})}/>{r.title||r.id}</label>)}</fieldset>:<label>Ссылки на инженерные объекты (ID через запятую)<textarea disabled={disabled} rows={2} value={links} onChange={e=>{setLinks(e.target.value);change({links:e.target.value.split(/[\s,;]+/).filter(Boolean)});}}/></label>}
   {node.kind==="INTERFACE"||typeof node.operationId==="string"?<label>operationId<input disabled={disabled} maxLength={128} value={node.operationId??""} onChange={e=>change({operationId:e.target.value})}/></label>:null}
   {["ARCH_MODEL","IMPLEMENTATION","AUTOTEST","DEPLOYMENT"].includes(node.kind)||typeof node.file==="string"?<label>Файл<select disabled={disabled} value={node.file??""} onChange={e=>change({file:e.target.value})}><option value="">Выберите файл</option>{Object.keys(doc.files).map(f=><option key={f}>{f}</option>)}</select></label>:null}
@@ -75,7 +75,7 @@ export function ReviewWorkspace({failed,targets,summary,dialog,pending,raw,previ
  const change=(next:Doc)=>setDraft(JSON.stringify(next));
  const reveal=(id:string)=>requestAnimationFrame(()=>document.getElementById(editorId+"-"+id)?.scrollIntoView({block:"center",behavior:"smooth"}));
  const addNode=()=>{const next=addTypedNode(doc);const ids=next.nodes.filter(n=>!doc.nodes.some(p=>p.id===n.id)).map(n=>n.id);change(next);setExpanded(old=>[...old,...ids]);if(ids.length)reveal(ids[0]);};
- const addButton=(className?:string)=><button type="button" className={className} disabled={busy||doc.nodes.length>(doc.stepId==="requirements"?28:29)} onClick={addNode}>{doc.stepId==="requirements"?"＋ Добавить требование и критерий":"＋ Добавить инженерный пункт"}</button>;
+ const addButton=(className?:string)=><button type="button" className={className} disabled={busy||doc.nodes.length>(doc.stepId==="requirements"?126:127)} onClick={addNode}>{doc.stepId==="requirements"?"＋ Добавить требование и критерий":"＋ Добавить инженерный пункт"}</button>;
  const toggle=(id:string)=>setExpanded(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
  const beginRemark=(target:string)=>setRemarks(old=>Object.hasOwn(old,target)?old:{...old,[target]:""});
  const removeRemark=(target:string)=>setRemarks(old=>Object.fromEntries(Object.entries(old).filter(([id])=>id!==target)));
@@ -110,15 +110,15 @@ export function ReviewWorkspace({failed,targets,summary,dialog,pending,raw,previ
     <Readable content={node.statement}/>{node.links.length>0&&<small>Связи: <Names ids={node.links}/></small>}
     {node.operationId&&<p className="tiny">operationId: {node.operationId}</p>}{node.file&&<p className="tiny">Файл: {node.file}</p>}
    </>}
-   {actions(node.id,original,node.kind==="REQUIREMENT"&&canEdit&&doc.stepId==="requirements"?<button type="button" disabled={busy||doc.nodes.length>=30} onClick={()=>{const next=addCriterion(doc,node.id);change(next);setExpanded(old=>[...old,next.nodes.at(-1)!.id]);reveal(next.nodes.at(-1)!.id);}}>＋ Критерий</button>:null)}
+   {actions(node.id,original,node.kind==="REQUIREMENT"&&canEdit&&doc.stepId==="requirements"?<button type="button" disabled={busy||doc.nodes.length>=128} onClick={()=>{const next=addCriterion(doc,node.id);change(next);setExpanded(old=>[...old,next.nodes.at(-1)!.id]);reveal(next.nodes.at(-1)!.id);}}>＋ Критерий</button>:null)}
    {remarkForm(node.id)}
    {added&&canEdit&&<button type="button" disabled={busy} onClick={()=>{const ids=new Set([node.id,...doc.nodes.filter(n=>n.kind==="CRITERION"&&!base.nodes.some(b=>b.id===n.id)&&n.links.includes(node.id)).map(n=>n.id)]);change({...doc,nodes:doc.nodes.filter(n=>!ids.has(n.id))});setExpanded(old=>old.filter(id=>!ids.has(id)));}}>Убрать новый пункт</button>}
   </section>;
  };
  return <section className="artifact-document review-workspace" aria-label="Ревью документа по пунктам">
-  {over.map(row=><div key={row.id} className="notice error">
+  {over.map(row=><div key={row.id} className="notice">
    <strong>{row.id} · {row.title}</strong>
-   <p>Формулировка содержит {row.size} символов при лимите 1500. Сократите минимум на {row.size-1500}.</p>
+   <p>Формулировка содержит {row.size} символов − это больше ориентира для чтения. Сокращение необязательно.</p>
    <button type="button" disabled={busy||changed||Object.hasOwn(remarks,row.id)} onClick={()=>{
     setShowAll(true);setRemarks(old=>({...old,[row.id]:row.text}));reveal(row.id);
    }}>Подготовить замечание для сокращения</button>
@@ -141,7 +141,7 @@ export function ReviewWorkspace({failed,targets,summary,dialog,pending,raw,previ
    <button type="button" disabled={busy} onClick={()=>change(bound)}>Привязать architecture-model.json</button>
   </div>}
   <div className="review-toolbar">
-   {!changed&&<button className="primary" disabled={failed||pending||busy||hasRemarks||over.length>0||modelRaw!==undefined&&!model} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать"}</button>}
+   {!changed&&<button className="primary" disabled={failed||pending||busy||hasRemarks||modelRaw!==undefined&&!model} onClick={()=>submitDecision("APPROVE")}>{priorChanges.length?"Подтвердить изменения":"Согласовать"}</button>}
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REWORK")}>Вернуть на доработку</button>
    {canEdit&&changed&&<button className="primary" disabled={pending||busy||!!issue||hasRemarks} onClick={submitEdits}>Сохранить и согласовать после проверки</button>}
    <button disabled={busy||changed||!readyRemarks} onClick={()=>submitDecision("REJECT")}>Отклонить</button>

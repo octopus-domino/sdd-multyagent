@@ -26,7 +26,7 @@ public final class BpmnAgentOutputBudget {
             default -> "";
         };
         return "\nВ title назови предмет. В summary дай итог и нерешённые вопросы без повтора пунктов. "+focus+
-            " Лимиты — только технический максимум. Полнота важнее краткости. nodes[].statement до 1500 символов.";
+            " Лимиты — только технический максимум. Полнота важнее краткости. Ориентир для nodes[].statement — 1500 символов, при необходимости пиши подробнее.";
     }
 
     static boolean oversized(String code){

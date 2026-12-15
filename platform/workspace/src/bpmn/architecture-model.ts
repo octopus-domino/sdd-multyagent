@@ -83,10 +83,10 @@ export function repairDescriptions(doc:ArtifactDocument) {
   edge.description=text.slice(0,cut);
   statement+="\nСвязь "+(i+1)+" ("+edge.from+" → "+edge.to+"):"+text.slice(cut);
  }
- if(statement===owners[0].statement||[...statement].length>1500||modelIssue(model))return null;
+ if(statement===owners[0].statement||modelIssue(model))return null;
  const raw=JSON.stringify(model);
  const result={...next,nodes:next.nodes.map(n=>n===owners[0]?{...n,statement}:n),files:{[modelFile]:raw}};
- return raw.length<=12000&&JSON.stringify(result).length<=48000?result:null;
+ return raw.length<=96000&&JSON.stringify(result).length<=96000?result:null;
 }
 
 const requiredFields={systems:["id","name"],services:["id","name","system"],interfaces:["id","name","from","to"],relationships:["from","to","description"]} as const;

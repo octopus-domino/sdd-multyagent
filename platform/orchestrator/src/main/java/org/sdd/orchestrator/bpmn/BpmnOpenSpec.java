@@ -13,6 +13,8 @@ import org.sdd.orchestrator.bpmn.BpmnProductEvidence.Accepted;
  * No model invocation, second workflow, implicit approval or CLI/network dependency.
  */
 public final class BpmnOpenSpec {
+    static final int MAX_PROJECTION_FILE_BYTES=512*1024;
+    private static final int MAX_PROJECTION_BYTES=4*1024*1024;
     public static final List<String> DESIGN=List.of("requirements","implementation-plan","architecture","architecture-model","api","test-plan","contract-tests");
     private final ObjectMapper mapper;
     private final String service;
@@ -118,8 +120,8 @@ public final class BpmnOpenSpec {
         project(paths,root,docs,accepted.get("requirements").content(),false);
         try{paths.put(root+"evidence/snapshot.json",mapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest)+"\n");}
         catch(java.io.IOException e){throw invalid();}
-        if(paths.size()>24||paths.values().stream().mapToInt(Input::utf8Bytes).sum()>524288)throw invalid();
-        for(String value:paths.values()){Input.rejectKeyMaterial(value);if(Input.utf8Bytes(value)>98304)throw invalid();}
+        if(paths.size()>24||paths.values().stream().mapToInt(Input::utf8Bytes).sum()>MAX_PROJECTION_BYTES)throw invalid();
+        for(String value:paths.values()){Input.rejectKeyMaterial(value);if(Input.utf8Bytes(value)>MAX_PROJECTION_FILE_BYTES)throw invalid();}
         return Collections.unmodifiableMap(paths);
     }
 

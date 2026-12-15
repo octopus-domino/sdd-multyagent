@@ -19,7 +19,7 @@ final class PlanTasks {
     }
     static List<Item> read(JsonNode plan){
         var nodes=plan.path("nodes");
-        if(!"implementation-plan".equals(plan.path("stepId").asText())||!nodes.isArray()||nodes.isEmpty()||nodes.size()>30)
+        if(!"implementation-plan".equals(plan.path("stepId").asText())||!nodes.isArray()||nodes.isEmpty()||nodes.size()>BpmnProductRuntimeSupport.MAX_NODES)
             throw ApiError.invalid("bpmn-decomposition-invalid");
         var items=new ArrayList<Item>();
         var ids=new HashSet<String>();
@@ -29,7 +29,7 @@ final class PlanTasks {
                 throw ApiError.invalid("bpmn-decomposition-task-id");
             String type=Input.text(node,"artifactType",64),role=Input.text(node,"role",32);
             if(!owner(type).equals(role))throw ApiError.invalid("bpmn-decomposition-task-role");
-            items.add(new Item(id,Input.text(node,"title",200),Input.text(node,"statement",1500),role,type));
+            items.add(new Item(id,Input.text(node,"title",200),Input.text(node,"statement",BpmnProductRuntimeSupport.ARTIFACT_LIMIT),role,type));
         }
         return List.copyOf(items);
     }
@@ -52,7 +52,7 @@ final class PlanTasks {
     /** The input must be the exact sealed output of createMany. Accept old type-keyed receipts unchanged. */
     static Stage select(UUID run,String type,JsonNode refs){
         String role=owner(type);
-        if(!refs.isObject()||refs.isEmpty()||refs.size()>30)throw ApiError.invalid("bpmn-decomposition-invalid");
+        if(!refs.isObject()||refs.isEmpty()||refs.size()>BpmnProductRuntimeSupport.MAX_NODES)throw ApiError.invalid("bpmn-decomposition-invalid");
         var cards=new TreeMap<String,String>();
         var ids=new HashSet<String>();
         var rows=refs.fields();

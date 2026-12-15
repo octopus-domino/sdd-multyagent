@@ -18,13 +18,13 @@ public final class BpmnHumanEdit {
     private static ApiError invalid(){return ApiError.invalid("bpmn-human-edit-invalid");}
     private static Map<String,JsonNode> nodes(JsonNode doc){
         Map<String,JsonNode> rows=new LinkedHashMap<>();
-        if(!doc.path("nodes").isArray()||doc.path("nodes").isEmpty()||doc.path("nodes").size()>30)throw invalid();
+        if(!doc.path("nodes").isArray()||doc.path("nodes").isEmpty()||doc.path("nodes").size()>BpmnProductRuntimeSupport.MAX_NODES)throw invalid();
         for(JsonNode node:doc.path("nodes")){
             String id=node.path("id").asText();
             if(!node.isObject()||!id.matches("[A-Z][A-Z0-9_]{2,63}")||rows.putIfAbsent(id,node)!=null||
                 !node.path("kind").isTextual()||!node.path("title").isTextual()||node.path("title").asText().isBlank()||
                 node.path("title").asText().length()>200||!node.path("statement").isTextual()||node.path("statement").asText().isBlank()||
-                node.path("statement").asText().length()>1500||!node.path("links").isArray())throw invalid();
+                node.path("statement").asText().length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT||!node.path("links").isArray())throw invalid();
             Set<String> links=new HashSet<>();
             for(JsonNode link:node.path("links"))if(!link.isTextual()||!link.asText().matches("[A-Z][A-Z0-9_]{2,63}")||!links.add(link.asText()))throw invalid();
             if(links.size()>20)throw invalid();
@@ -63,7 +63,7 @@ public final class BpmnHumanEdit {
             !next.path("title").isTextual()||next.path("title").asText().isBlank()||next.path("title").asText().length()>200||
             !next.path("summary").isTextual()||next.path("summary").asText().isBlank()||next.path("summary").asText().length()>3000||
             !next.path("apiChange").isTextual()||!Set.of("NONE","NEW","MODIFIED").contains(next.path("apiChange").asText())||
-            !base.path("files").isObject()||!next.path("files").isObject()||next.path("files").size()>12||
+            !base.path("files").isObject()||!next.path("files").isObject()||next.path("files").size()>BpmnProductRuntimeSupport.MAX_FILES||
             !keys(next.path("files")).containsAll(keys(base.path("files"))))throw invalid();
         var oldNodes=nodes(base);var newNodes=nodes(next);
         if(!newNodes.keySet().containsAll(oldNodes.keySet()))throw invalid();
@@ -81,7 +81,7 @@ public final class BpmnHumanEdit {
         while(entries.hasNext()){
             var file=entries.next();String name=file.getKey();JsonNode value=file.getValue();
             if(name.length()>160||!name.matches("[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*")||
-                Arrays.asList(name.split("/")).contains("..")||!value.isTextual()||value.asText().isBlank()||value.asText().length()>12000)throw invalid();
+                Arrays.asList(name.split("/")).contains("..")||!value.isTextual()||value.asText().isBlank()||value.asText().length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)throw invalid();
             if(!value.equals(base.path("files").path(name)))changed.add("FILE:"+name);
         }
         if(changed.isEmpty())throw ApiError.invalid("bpmn-human-edit-no-change");
