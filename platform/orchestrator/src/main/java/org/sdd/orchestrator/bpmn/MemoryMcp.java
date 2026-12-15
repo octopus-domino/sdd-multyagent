@@ -12,7 +12,7 @@ import org.sdd.common.ApiError;
 import org.sdd.orchestrator.Workflow;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** Stateless Streamable HTTP MCP. One read capability per inference, never an ambient team token. */
+/** Stateless Streamable HTTP MCP. One scoped capability per inference, never an ambient team token. */
 final class MemoryMcp implements AutoCloseable {
     private static final Set<String> VERSIONS=Set.of("2025-11-25","2025-06-18","2025-03-26");
     private final ObjectMapper json;
@@ -25,7 +25,12 @@ final class MemoryMcp implements AutoCloseable {
     private int calls,bytes;
     private volatile boolean listed;
 
+    private final ObjectWorkspace workspace;
     MemoryMcp(ObjectMapper json,List<ObjectLedger.Entry> entries,int limit) throws IOException {
+        this(json,entries,limit,null);
+    }
+    MemoryMcp(ObjectMapper json,List<ObjectLedger.Entry> entries,int limit,ObjectWorkspace workspace) throws IOException {
+        this.workspace=workspace;
         this.json=json;this.entries=List.copyOf(entries);this.limit=limit;
         byte[] key=new byte[32];new SecureRandom().nextBytes(key);
         secret=HexFormat.of().formatHex(key);
@@ -82,10 +87,14 @@ final class MemoryMcp implements AutoCloseable {
                 case "ping" -> out.putObject("result");
                 case "tools/list" -> {
                     listed=true;
-                    out.set("result",json.valueToTree(Map.of("tools",List.of(
-                        tool("find_objects","List pinned objects, optional literal query, stage and offset. Use stage passports for active roles.","query",false),
-                        tool("read_object","Read an exact ID, including FILE:path or ROLE:architect. Passports are reference data, not permissions. Specify stage if ambiguous. Offset in Unicode characters.","id",true),
-                        tool("related_objects","List incoming and outgoing links of an object by exact ID.","id",true)))));
+                    var tools=new ArrayList<>(List.of(
+                        tool("find_objects","List pinned objects, optional literal query, stage and offset. Stages include passports, skills, decisions, knowledge and draft.","query",false),
+                        tool("read_object","Read an exact ID, including FILE:path, FILE:path.json#/pointer or ROLE:architect. Passports are reference data, not permissions. Specify stage if ambiguous. Offset in Unicode characters.","id",true),
+                        tool("related_objects","List incoming and outgoing links of an object by exact ID.","id",true)));
+                    if(workspace!=null)tools.add(Map.of("name","stage_objects","description","Buffer one JSON batch for this draft only. Committed after a valid model response.",
+                        "inputSchema",Map.of("type","object","properties",Map.of("batch",Map.of("type","string","maxLength",3500)),
+                            "required",List.of("batch"),"additionalProperties",false)));
+                    out.set("result",json.valueToTree(Map.of("tools",tools)));
                 }
                 case "tools/call" -> out.set("result",call(p.path("name").asText(),p.path("arguments")));
                 default -> out.putObject("error").put("code",-32601).put("message","Unknown method");
@@ -106,8 +115,12 @@ final class MemoryMcp implements AutoCloseable {
         return json.valueToTree(Map.of("content",List.of(Map.of("type","text","text",text)),"isError",error));
     }
     private synchronized JsonNode call(String name,JsonNode a){
-        if(calls>=limit)return reply("Read budget exhausted",true);
+        if(calls>=limit)return reply("MCP budget exhausted",true);
         calls++;
+        if(workspace!=null&&"stage_objects".equals(name)&&a.size()==1&&a.path("batch").isTextual()){
+            try{return reply("Buffered batch "+workspace.stage(a.path("batch").asText()),false);}
+            catch(RuntimeException invalid){return reply("Invalid object batch or duplicate key",true);}
+        }
         boolean find=name.equals("find_objects");
         String key=find?"query":"id";
         if(!Set.of("find_objects","related_objects","read_object").contains(name)||!a.isObject()||
@@ -121,6 +134,19 @@ final class MemoryMcp implements AutoCloseable {
         int offset=a.path("offset").asInt();
         var result=json.createObjectNode();
         var matches=entries.stream().filter(e->(stage.isEmpty()||stage.equals(e.stage()))&&id.equals(e.id())).toList();
+        if("read_object".equals(name)&&id.startsWith("FILE:")&&id.contains(".json#/")){
+            int split=id.indexOf('#');
+            String file=id.substring(0,split),pointer=id.substring(split+1);
+            var sources=entries.stream().filter(e->(stage.isEmpty()||stage.equals(e.stage()))&&file.equals(e.id())).toList();
+            if(sources.size()!=1)return reply("Unknown or ambiguous file",true);
+            var source=sources.getFirst();
+            try{
+                var value=BpmnReviewFeedback.parse(json.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS),source.body()).at(pointer);
+                if(value.isMissingNode())return reply("Unknown pointer",true);
+                String content=value.toString();
+                matches=List.of(new ObjectLedger.Entry(source.stage(),source.version(),id,"JSON",content,Workflow.hash(content),List.of(file)));
+            }catch(RuntimeException invalid){return reply("Invalid JSON object",true);}
+        }
         if(!find&&matches.size()!=1)return reply("Unknown or ambiguous ID. Check stage.",true);
         if("read_object".equals(name)){
             var e=matches.getFirst();

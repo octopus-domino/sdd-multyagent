@@ -7,6 +7,10 @@ export function changePolicy(settings:Record<string,unknown>,key:string,value:st
  const next:Record<string,unknown>={...defaults,...settings,[key]:value};
  if(next.contextMode!=="COMPACT")delete next.strategy;
  if(key==="mcpReads"&&!value)delete next.mcpReads;
+ if(next.strategy==="OBJECT"){
+  if(!next.mcpReads)next.mcpReads="16";
+  delete next.fullStages;
+ }
  if(next.strategy!=="GRAPH"||next.mcpReads)delete next.expand;
  if(next.contextMode!=="COMPACT"||!next.fullStages)delete next.fullStages;
  return next;

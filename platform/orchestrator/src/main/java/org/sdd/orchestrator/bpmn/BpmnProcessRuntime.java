@@ -310,6 +310,10 @@ public class BpmnProcessRuntime {
                 pending.isEmpty()||pending.stream().anyMatch(w->!RunPassport.configurable(w)))
                 throw new ApiError(HttpStatus.CONFLICT,"bpmn-memory-checkpoint-changed");
             configurationIdle(actor,team,id,pending);
+            if(current.agentStatus().values().stream().anyMatch(a->a.total()>0)&&
+                ("OBJECT".equals(policy.get("strategy"))||"OBJECT".equals(view.policy().get("strategy")))&&
+                !Objects.equals(policy.get("strategy"),view.policy().get("strategy")))
+                throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
             for(var w:pending)if(RunPassport.paused(w)){
                 String stage=bound(actor.scope(),team,current.publication().id()).nodes().get(w.activityId()).settings().get("artifactType");
                 try{RunPassport.checkBudget(SharedStoryContext.Policy.read(policy),Objects.toString(stage,""),view.usage());}
@@ -823,7 +827,7 @@ public class BpmnProcessRuntime {
                 lockTeam(actor,team);
                 jdbc.update("""
                     UPDATE orchestration.bpmn_work_order SET state=?,updated_at=now(),claim_token=NULL,lease_until=NULL,
-                    assembly=CASE WHEN ? THEN NULL ELSE assembly END,failure_code=?,result_data=COALESCE(CAST(? AS jsonb),result_data),next_attempt_at=now()+make_interval(secs=>?)
+                    assembly=CASE WHEN ? AND COALESCE(assembly->>'protocol','')<>'objects-1' THEN NULL ELSE assembly END,failure_code=?,result_data=COALESCE(CAST(? AS jsonb),result_data),next_attempt_at=now()+make_interval(secs=>?)
                     WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED' AND claim_token=?
                     """,retry?"PENDING":"UNKNOWN",failure instanceof ModelResponseProcessor.Rejected,code,audit,BpmnDispatchPolicy.delaySeconds(claim.attempt()),
                     actor.scope(),team,id,taskId,claim.token());return null;

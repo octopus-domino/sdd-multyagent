@@ -1,4 +1,5 @@
 package org.sdd.orchestrator.bpmn;
+import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.*;
 import java.util.*;
@@ -82,5 +83,64 @@ class MemoryMcpTest {
             assertEquals(4,metrics.get("mcpCalls"));
         }
         assertFalse(Files.exists(file));
+    }
+    @Test @SuppressWarnings("unchecked") void objectModeUsesRealMcpForEveryProducerAndReadsOnlyPinnedJson()throws Exception{
+        var settings=mock(org.sdd.orchestrator.OrchestratorSettings.class);
+        when(settings.maxOutputTokens()).thenReturn(8192);
+        var roles=mock(org.sdd.orchestrator.RoleRegistry.class);
+        when(roles.teamContract()).thenReturn("Team");
+        org.sdd.orchestrator.RoleRegistry.passports().forEach((id,p)->when(roles.role(id))
+            .thenReturn(new org.sdd.orchestrator.RoleRegistry.Role(id,p.contract(),p.sha256(),"reasoning")));
+        UUID context=UUID.randomUUID();
+        String hash="a".repeat(64),version="codex-cli-test";
+        var project=new ProjectRegistry.Settings("Team","orders","order",UUID.randomUUID(),null,null,Map.of(),Map.of());
+        var gateway=mock(org.sdd.common.LocalJsonClient.class);
+        HttpResponse<JsonNode> knowledge=mock(HttpResponse.class),response=mock(HttpResponse.class);
+        when(knowledge.body()).thenReturn(json.valueToTree(Map.of("id",context.toString(),"storyId","STORY",
+            "items",List.of(Map.of("content","standard","documentId","guide","revision","1","approvalRef","ref","sha256",hash)))));
+        when(gateway.getContextPackage(null,context,null,0)).thenReturn(knowledge);
+        when(response.headers()).thenReturn(HttpHeaders.of(Map.of("X-Model-Revision",List.of(version),"X-Model-Sha256",List.of(hash)),(k,v)->true));
+        var account=mock(RunPassport.Account.class);
+        when(account.practice()).thenReturn(TeamPractice.BASE);
+        when(account.assembly()).thenReturn(mock(DocumentAssembly.Store.class));
+        when(account.objects(any(),any())).thenReturn(List.of(new ObjectLedger.Entry("api",3,"FILE:openapi.json","FILE",
+            "{\"paths\":{\"/orders\":{\"get\":{\"operationId\":\"getOrders\"}}}}",hash,List.of())));
+        var exec=new BpmnAgentExecutor(settings,roles,gateway,json,account,project);
+        var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy","OBJECT","mcpReads","8"));
+        when(response.body()).thenReturn(json.valueToTree(Map.of("id",UUID.randomUUID().toString(),"choices",List.of(
+            Map.of("finish_reason","stop","message",Map.of("content","{\"done\":true}"))))));
+        when(gateway.post(isNull(),eq("/v1/chat/completions"),any(),isNull(),eq(0))).thenAnswer(invocation->{
+            JsonNode wire=invocation.getArgument(2);
+            String prompt=wire.at("/messages/0/content").asText();
+            assertTrue(prompt.contains("stage_objects"));
+            var file=Path.of(System.getProperty("user.home"),".sdd-memory-"+prompt.split("[ \n]")[1]);
+            String[] parts=Files.readString(file).split(" ");
+            uri=URI.create("http://127.0.0.1:"+parts[0]+"/mcp");secret=parts[1];
+            assertEquals(4,json.readTree(send(secret,"tools/list",Map.of()).body()).at("/result/tools").size());
+            assertTrue(call("read_object","FILE:openapi.json#/paths/~1orders/get").toString().contains("getOrders"));
+            assertTrue(call("read_object","FILE:openapi.json#/secret").path("isError").asBoolean());
+            assertTrue(call("read_object","SKILL:code").toString().contains("Java"));
+            var data=json.readTree(wire.at("/messages/1/content").asText());
+            String stage=data.path("artifactType").asText();
+            var batch=json.createObjectNode();
+            batch.putObject("meta").put("title","Title").put("summary","Summary").put("apiChange","NONE");
+            var n=batch.putArray("nodes").addObject().put("id","OBJ_ONE").put("kind","REVIEW").put("title","Test").put("statement","Test");
+            n.putArray("links");
+            if(stage.equals("implementation-plan")){
+                n.put("kind","TASK").put("role","developer").put("artifactType","code");
+                n.withArray("links").add("REQ_ONE");
+            }
+            var result=json.readTree(send(secret,"tools/call",Map.of("name","stage_objects","arguments",Map.of("batch",batch.toString()))).body());
+            assertFalse(result.at("/result/isError").asBoolean(true),result.toString());
+            return response;
+        });
+        for(String stage:BpmnProductOperations.artifactTypes()){
+            String role=PracticeCatalog.SKILLS.get(stage).role();
+            var node=new BpmnOperationContract.Node("task",BpmnOperationContract.Kind.AGENT,role,"agent.execute",1,Map.of(),Map.of(),
+                "Prepare",Map.of("artifactType",stage),"EXISTING");
+            var result=exec.execute(node,"STORY","orders",context,Map.of(),List.of(),BpmnArtifactProtection.Locks.empty(),
+                version,hash,Map.of(),"Story",null,new SharedStoryContext(policy,"v",Map.of("stage",stage)));
+            assertEquals(stage,json.readTree(result.content()).path("stepId").asText());
+        }
     }
 }

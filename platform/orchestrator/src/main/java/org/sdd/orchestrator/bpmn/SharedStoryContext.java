@@ -53,7 +53,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
                     || new HashSet<>(stages).size()!=stages.size()) throw new IllegalArgumentException("Invalid full stages");
             }
             String strategy=s.getOrDefault("strategy","ROLE");
-            if(!Set.of("ROLE","GRAPH","SHADOW").contains(strategy)||!"COMPACT".equals(mode)&&!"ROLE".equals(strategy))
+            if(!Set.of("ROLE","GRAPH","SHADOW","OBJECT").contains(strategy)||!"COMPACT".equals(mode)&&!"ROLE".equals(strategy))
                 throw new IllegalArgumentException("Invalid strategy");
             int reads=0;
             if(s.containsKey("mcpReads")){
@@ -61,6 +61,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
                     throw new IllegalArgumentException("Invalid MCP budget");
                 reads=Integer.parseInt(s.get("mcpReads"));
             }
+            if("OBJECT".equals(strategy)&&(reads==0||s.containsKey("fullStages")))throw new IllegalArgumentException("Invalid object mode");
             return new Policy(mode, number(s,"inputBytes",240000,16000,240000),
                 number(s,"reviewTokens",2048,512,8192), flag(s,"verifyChanges"), flag(s,"targetedReview"),strategy,
                 s.containsKey("tokenBudget")?number(s,"tokenBudget",64000,1000,240000):0,flag(s,"reuse"),

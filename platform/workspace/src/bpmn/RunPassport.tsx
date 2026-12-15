@@ -62,6 +62,9 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
   if(!p||pending||busy||!editable)return;
   wait(true);fail("");
   try{
+   if(partial&&p.policy.strategy!==config.strategy&&(p.policy.strategy==="OBJECT"||config.strategy==="OBJECT")){
+    fail("Сначала завершите начатую сборку. Смена формата недоступна, пока есть сохранённые части.");return;
+   }
    const next=await R.enableMemory(connection,detail.instance.id,p.checkpoint,config);
    onUpdated(next);toggle(false);
   }catch{fail("Настройки не сохранены. Обновите запуск. Если достигнут лимит, увеличьте его выше текущего расхода или снимите ограничение.");}
@@ -78,7 +81,7 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
   <div className="passport-grid">
    {s&&<div><small>Репозиторий</small><b>{s.github.repository}</b></div>}
    {p&&<div><small>Паспортов ролей</small><b>{Object.keys(p.contracts).length}</b></div>}
-   <div><small>Общая память</small><b>{p?p.policy.strategy==="GRAPH"?"По связям":p.policy.strategy==="SHADOW"?"Сравнение":modes[p.policy.contextMode]:"нет данных"}</b></div>
+   <div><small>Общая память</small><b>{p?p.policy.strategy==="OBJECT"?"Объектная сборка":p.policy.strategy==="GRAPH"?"По связям":p.policy.strategy==="SHADOW"?"Сравнение":modes[p.policy.contextMode]:"нет данных"}</b></div>
   </div>
   {p&&<>
    <h3 id="run-memory">Настройки общей памяти</h3>

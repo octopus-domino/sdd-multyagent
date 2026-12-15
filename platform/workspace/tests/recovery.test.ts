@@ -48,3 +48,13 @@ test("MCP replaces extra inference and can be enabled on a rejected API draft",(
  assert.equal(configurationOpen("ENABLED",[step]),true);
  assert.equal(configurationOpen("ENABLED",[{...step,state:"CLAIMED"}]),false);
 });
+
+test("object workspace selects MCP for live migration and preserves budgets",()=>{
+ const settings=changePolicy({contextMode:"COMPACT",strategy:"GRAPH",expand:"true",stageBudget:"15000",fullStages:"api"},"strategy","OBJECT");
+ assert.equal(settings.mcpReads,"16");
+ assert.equal(settings.stageBudget,"15000");
+ assert.equal(settings.expand,undefined);
+ assert.equal(settings.fullStages,undefined);
+ assert.equal(changePolicy(settings,"mcpReads","8").mcpReads,"8");
+ assert.equal(changePolicy(settings,"contextMode","FULL").strategy,undefined);
+});

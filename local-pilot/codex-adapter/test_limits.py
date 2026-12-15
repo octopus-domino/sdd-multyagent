@@ -35,6 +35,7 @@ class MemoryAccess(unittest.TestCase):
                 {"type": "item.completed", "item": {"type": "agent_message", "text": "OK"}},
                 {"type": "turn.completed", "usage": {"input_tokens": 123}}])
         raw = events("team_memory", "read_object")
+        self.assertEqual(adapter.read_events(events("team_memory", "stage_objects"), "OK", True)["input_tokens"], 123)
         self.assertEqual(adapter.read_events(raw, "OK", True)["input_tokens"], 123)
         for data, enabled in [(raw, False), (events("other", "read_object"), True), (events("team_memory", "write"), True)]:
             with self.assertRaises(adapter.Rejected):

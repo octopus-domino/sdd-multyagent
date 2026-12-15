@@ -248,7 +248,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      {w.state==="UNKNOWN"&&w.failureCode?.startsWith("bpmn-assembly-")&&<div className="notice error">
       {!status?.total&&"Структура ещё не сохранена. "}{slotIssue&&<>Ошибка сборки · {slotIssue}</>}
      </div>}
-     {!!status?.total&&<div className="notice" role="status"><strong>Сборка документа · сохранено {status.filled} из {status.total}</strong>
+     {!!status?.total&&<div className="notice" role="status"><strong>{active.passport?.policy.strategy==="OBJECT"?"Объектная сборка · сохранено порций "+status.filled:"Сборка документа · сохранено "+status.filled+" из "+status.total}</strong>
       {!!status.pages&&<p>Текущий файл · сохранено фрагментов {status.pages}, символов {status.savedChars}. Продолжение с фрагмента {status.pages+1}.</p>}
       <p>При тех же исходных данных работа продолжится с недостающих частей. На проверку поступит только целый документ.</p></div>}
      {status&&labels[status.status]&&<p>{labels[status.status]}</p>}

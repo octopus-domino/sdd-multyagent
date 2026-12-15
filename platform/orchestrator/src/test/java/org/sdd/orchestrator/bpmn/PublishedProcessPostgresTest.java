@@ -53,6 +53,17 @@ class PublishedProcessPostgresTest {
             var source=json.createObjectNode();
             source.putArray("acceptedDependencies").add(BpmnReviewFeedback.parse(json,doc));
             ledger.backfill();ledger.backfill();
+            var policies=new RunMemoryStore(db,json);
+            UUID pin=UUID.randomUUID();
+            var view=new RunPassport.View("commit",Map.of(),pin,Map.of("contextMode","LEGACY"),null,
+                "a".repeat(64),"READY",true,List.of(),List.of());
+            var target=RunPassport.validate(Map.of("contextMode","COMPACT","strategy","OBJECT","mcpReads","16"));
+            policies.enable("demo",team,id,pub,"operator",view,target);
+            var active=policies.read("demo",team,id);
+            assertEquals(target,active.policy());
+            assertEquals(pin,active.contextId());
+            assertNull(policies.read("demo",team,UUID.randomUUID()));
+            assertEquals(doc,db.queryForObject("SELECT content FROM orchestration.bpmn_artifact_revision WHERE instance_id=?",String.class,id));
             var objects=ledger.snapshot(context,source);
             assertEquals(2,objects.size());
             assertEquals("version one",objects.getFirst().body());

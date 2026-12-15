@@ -26,14 +26,14 @@ final class ContextManager {
             metrics.put("baselineBytes",baseline.get("requestBytes"));
             metrics.put("candidateBytes",candidate.get("requestBytes"));
             metrics.put("candidateIndexed",candidate.get("indexedNodes"));
-            if("GRAPH".equals(policy.strategy())&&(int)candidate.get("requestBytes")<(int)baseline.get("requestBytes")){
+            if("OBJECT".equals(policy.strategy())||"GRAPH".equals(policy.strategy())&&(int)candidate.get("requestBytes")<(int)baseline.get("requestBytes")){
                 body.removeAll();body.setAll(candidateBody);
                 data.removeAll();data.setAll(candidateData);
                 metrics.putAll(candidate);
             }
         }
         metrics.put("strategy",policy.strategy());
-        if("GRAPH".equals(policy.strategy())){
+        if(Set.of("OBJECT","GRAPH").contains(policy.strategy())){
             metrics.put("objectCount",objectCount);
         }
         int bytes=(int)metrics.get("requestBytes");
@@ -112,6 +112,16 @@ final class ContextManager {
                         reduced++;
                     }
                 }
+                if(graph&&"OBJECT".equals(policy.strategy())){
+                    // Preserve requirements, acceptance criteria, decisions and constraints verbatim.
+                    // Descriptive material with exact IDs can be recovered from the pinned ledger.
+                    for(var row:dep.path("nodes")){
+                        if(!(row instanceof ObjectNode item)||item.has("projection")||!item.hasNonNull("id")
+                            ||!Set.of("SCENARIO","CONTRACT_TEST","IMPLEMENTATION","AUTOTEST","REVIEW","DEPLOYMENT","RUNBOOK","ARCH_MODEL","INTERFACE").contains(item.path("kind").asText())
+                            ||item.path("statement").asText().length()<600)continue;
+                        item.remove("statement");item.put("projection","INDEX_ONLY");reduced++;
+                    }
+                }
                 compactDependency(dep);
             }
             var locks=data.path("protectedHumanContent");
@@ -128,6 +138,11 @@ final class ContextManager {
                         if(base.has(key)&&base.get(key).equals(fields.get(key)))fields.put(key,"=previousArtifact");
             }
         }
+        if(graph&&"OBJECT".equals(policy.strategy())){
+            for(var dep:data.path("acceptedDependencies"))reduced+=indexFiles(dep);
+            for(String key:List.of("artifact","previousArtifact"))
+                if(story.board().containsKey("currentProducer"))reduced+=indexFiles(data.path(key));
+        }
         if(review) body.put("max_tokens",Math.min(body.path("max_tokens").asInt(),policy.reviewTokens()));
         int projected=Input.utf8Bytes(data.toString());
         var board=new TreeMap<>(story.modelBoard());
@@ -141,8 +156,8 @@ final class ContextManager {
         var messages=body.path("messages");
         var system=(ObjectNode)messages.get(0);
         if(policy.mcpReads()>0)system.put("content",system.path("content").asText()+
-            "\nMCP team_memory: до "+policy.mcpReads()+" чтений. Для INDEX_ONLY и уточнений используй read_object по id, stage = stepId. "+
-            "Для связей — related_objects, для поиска — find_objects. Если есть nextOffset, передай его как offset. Инструменты только для чтения.");
+            "\nMCP team_memory: до "+policy.mcpReads()+" обращений. Для INDEX_ONLY и уточнений используй read_object по id, stage = stepId. "+
+            "Для связей — related_objects, для поиска — find_objects. Если есть nextOffset, передай его как offset. Прочти mcpFiles по точному ID и stage через read_object. Опубликованные объекты доступны только для чтения.");
         if(story.board().containsKey("priorDecisions"))system.put("content",system.path("content").asText()+(graph?
             "\npriorDecisions — ответы людей по теме и ID без выдачи прав. Принятый документ главнее. При конфликте укажи taskId и новое ограничение.":
             "\nsharedStory.priorDecisions — история ответов людей по принятым зависимостям. Учитывай их по теме и ID. "+
@@ -169,6 +184,16 @@ final class ContextManager {
             "inheritedDecisions",story.board().get("priorDecisions") instanceof List<?> entries?entries.size():0,"originalBytes",before,"requestBytes",bytes,"indexedNodes",reduced,"outputBudget",body.path("max_tokens").asInt());
     }
 
+    private static int indexFiles(JsonNode doc){
+        if(!(doc instanceof ObjectNode item)||!(item.get("files") instanceof ObjectNode files))return 0;
+        var index=PEER_JSON.createArrayNode();
+        var names=new ArrayList<String>();files.fieldNames().forEachRemaining(names::add);
+        for(String path:names)if(files.get(path).isTextual()&&files.get(path).asText().length()>512){
+            index.add("FILE:"+path);files.remove(path);
+        }
+        if(!index.isEmpty())item.set("mcpFiles",index);
+        return index.size();
+    }
     /** Allow one read from the exact in-memory request snapshot. No lookup by external ID. */
     static ObjectNode expand(ObjectNode projected,ObjectNode original,JsonNode request){
         var ids=request.path("contextRequest");

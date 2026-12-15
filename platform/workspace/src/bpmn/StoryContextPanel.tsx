@@ -24,13 +24,15 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
    <small>{mode==="COMPACT"?"При адресных правках команда получает связанные пункты и индекс остальных. Для общего ревью сохраняется полное ТЗ.":"Все доступные материалы передаются без сокращения зависимостей."}</small>
    {mode==="COMPACT"&&<label>Стратегия подготовки запроса<select value={String(settings.strategy??"ROLE")} onChange={e=>change("strategy",e.target.value)}>
     <option value="ROLE">По роли</option><option value="SHADOW">Сравнить с графом без второго вызова</option><option value="GRAPH">Объектная память по связям, если запрос меньше</option>
+    {(live||project||settings.strategy==="OBJECT")&&<option value="OBJECT">Объектная сборка · все этапы SDLC</option>}
    </select></label>}
+   {settings.strategy==="OBJECT"&&<p className="notice">Агент добавляет пункты и части файлов в черновик. Сервер сохраняет готовые порции и собирает редакцию перед проверкой. Полный контекст отдельных этапов отключён. Лимит готовой редакции — 96 000 символов.</p>}
    {(live||project||settings.mcpReads!=null)&&<>
     <label>Доступ Codex к объектам через MCP<select value={String(settings.mcpReads??"")} onChange={e=>change("mcpReads",e.target.value)}>
-      <option value="">Выключен</option>
+      <option value="" disabled={settings.strategy==="OBJECT"}>Выключен</option>
       {[4,8,16,32].map(v=><option key={v} value={v}>До {v} обращений за вызов модели</option>)}
     </select></label>
-    {settings.mcpReads!=null&&<small>Только чтение текущей редакции, разрешённых зависимостей и решений. До 64 КиБ ответов за вызов. Для экономии выберите компактный режим по связям. Предыдущие этапы сохранятся.</small>}
+    {settings.mcpReads!=null&&<small>{settings.strategy==="OBJECT"?"Запись только в собственный черновик. Чтение паспортов, навыков, знаний, решений и зависимостей.":"Только чтение текущей редакции, разрешённых зависимостей и решений."} До 64 КиБ ответов за вызов. Для экономии выберите компактный режим по связям. Предыдущие этапы сохранятся.</small>}
    </>}
    {mode==="COMPACT"&&settings.strategy==="GRAPH"&&!settings.mcpReads&&<label><input type="checkbox" checked={settings.expand==="true"}
      onChange={e=>change("expand",String(e.target.checked))}/> Разрешить автору и рецензенту запросить до 8 скрытых пунктов. Это один дополнительный вызов модели.</label>}
@@ -47,7 +49,7 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
     const next={...settings};if(e.target.value)next.tokenBudget=e.target.value;else delete next.tokenBudget;onChange(next);
    }}><option value="">Только лимит байтов</option>{choices("tokenBudget",[8000,16000,32000,64000]).map(v=><option key={v}>{v}</option>)}</select></label>
    <small>Ориентировочно 3 байта на токен. При превышении появится предупреждение. Жёсткий лимит задаётся в байтах.</small>
-   {mode==="COMPACT"&&<details><summary>Всегда полный контекст · {stages.size} из {Object.keys(artifactNames).length}</summary>
+   {mode==="COMPACT"&&settings.strategy!=="OBJECT"&&<details><summary>Всегда полный контекст · {stages.size} из {Object.keys(artifactNames).length}</summary>
     {Object.entries(artifactNames).map(([id,title])=><label key={id} className="story-stage">
      <input type="checkbox" checked={stages.has(id)} onChange={e=>{
       const next=new Set(stages);
@@ -56,7 +58,7 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
      }}/>{title}
     </label>)}
    </details>}
-   {(live||project)&&<><label>Пунктов за один запрос при сборке<select value={String(settings.batchNodes??8)} onChange={e=>change("batchNodes",e.target.value)}>
+   {(live||project)&&settings.strategy!=="OBJECT"&&<><label>Пунктов за один запрос при сборке<select value={String(settings.batchNodes??8)} onChange={e=>change("batchNodes",e.target.value)}>
      {choices("batchNodes",[1,2,4,8]).map(n=><option key={n}>{n}</option>)}
    </select></label>
    <small>Для длинных пунктов уменьшите размер группы. Каждый файл запрашивается отдельно и может поступать по частям. Меньшие группы увеличивают число запросов. Лимит редакции — 96 000 символов, пакета проверки — 160 000 байт.</small></>}
@@ -99,7 +101,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
  const parts:Record<string,string>={acceptedDependencies:"Принятые документы",system:"Инструкции и навыки",artifact:"Текущая редакция",previousArtifact:"Предыдущая редакция",knowledgeCandidates:"База знаний",originalStory:"История",conversation:"Обсуждение",sharedStory:"Общие решения",executionEvidence:"Результаты проверок",protectedHumanContent:"Защищённые правки",workOrder:"Задание"};
  const reasons:Record<string,string>={FIRST:"Первая проверка роли на этапе",DISABLED:"Повторное использование выключено",CHANGED:"Изменился документ. Нет применимого заключения",CONTEXT:"Не совпали условия проверки или обсуждение"};
  return <details className="story-board" open={!usage}>
-  <summary>Общая память · {s.policy.contextMode==="FULL"?"полная":s.policy.strategy==="GRAPH"?"по связям":s.policy.strategy==="SHADOW"?"сравнение":"по ролям"} · вызовов {s.calls.length+extra} · {n(s.bytes)} Б · повторно использовано заключений {s.reused}
+  <summary>Общая память · {s.policy.contextMode==="FULL"?"полная":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"по связям":s.policy.strategy==="SHADOW"?"сравнение":"по ролям"} · вызовов {s.calls.length+extra} · {n(s.bytes)} Б · повторно использовано заключений {s.reused}
     {s.original>0&&<> · объём запросов {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
   {(s.policy.stageBudget||s.policy.storyBudget)&&<section>
    <h4>Бюджет запуска · {n(totalsByStage.total)} из {s.policy.storyBudget?n(Number(s.policy.storyBudget)):"∞"} токенов</h4>
@@ -107,7 +109,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
    {s.policy.stageBudget&&totalsByStage.stages.map(([stage,value])=><p key={stage}>{artifactNames[stage]??stage} · {n(value)} из {n(Number(s.policy!.stageBudget))}</p>)}
   </section>}
   {extra>0&&<p>Дополнительных вызовов для получения пунктов · {extra}. Парное сравнение учитывает только первичные запросы.</p>}
-  <p>Стратегия · {s.policy.contextMode==="FULL"?"Полный контекст":s.policy.strategy==="GRAPH"?"Граф зависимостей":s.policy.strategy==="SHADOW"?"Сравнение с графом":"По роли"}</p>
+  <p>Стратегия · {s.policy.contextMode==="FULL"?"Полный контекст":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"Граф зависимостей":s.policy.strategy==="SHADOW"?"Сравнение с графом":"По роли"}</p>
   {!usage&&<details><summary>Сравнение по этапам · с парными замерами {costs.filter(r=>r.paired).length} из {costs.length}</summary>
    <p>Размеры в байтах сравниваются для одних и тех же заданий. Отправленный объём включает дозапросы и сборку частей. Токены и вызовы учитывают все доступные показания шлюза по этапу.</p>
    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Пар</th><th>По роли</th><th>По графу</th><th>Отправлено</th><th>Вызовы</th><th>Повторы без модели</th><th>Токены</th></tr></thead>

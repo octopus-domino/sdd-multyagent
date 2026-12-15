@@ -55,6 +55,20 @@ public final class TeamPractice {
                     return new ObjectLedger.Entry("passports",version,"ROLE:"+key,"PASSPORT",text,Workflow.hash(text),List.of());
                 }).toList();
         }
+        List<ObjectLedger.Entry> skills(PracticeCatalog.Project project){
+            var result=new ArrayList<ObjectLedger.Entry>();
+            project.skills().forEach((id,skill)->{
+                if(document.disabled().contains(id))return;
+                String body=document.instructions().getOrDefault(id,skill.instruction());
+                result.add(new ObjectLedger.Entry("skills",version,"SKILL:"+id,"SKILL",body,Workflow.hash(body),List.of("ROLE:"+skill.role())));
+            });
+            int index=0;
+            for(var skill:document.skills())if(skill.enabled()&&project.roles().containsKey(skill.role())&&!document.disabled().contains(skill.role())){
+                String body=skill.name()+" ["+skill.stage()+"] "+skill.instruction();
+                result.add(new ObjectLedger.Entry("skills",version,"TEAM_SKILL:"+index++,"SKILL",body,Workflow.hash(body),List.of("ROLE:"+skill.role())));
+            }
+            return result;
+        }
         String fingerprint(String base){return version==0?base:Workflow.hash(base+"|team-practice:"+version);}
     }
     static final Revision BASE=new Revision(0,"","",new Document("",Map.of(),Map.of(),List.of(),List.of()));

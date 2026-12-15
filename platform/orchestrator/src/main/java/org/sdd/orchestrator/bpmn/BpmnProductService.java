@@ -753,7 +753,7 @@ public final class BpmnProductService {
                 var shared=SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation);
                 Work producer=history.get(evidence.currentIndex(history,type,material));
                 var reviewMessages=new ArrayList<>(collectiveMessages(history,type,material,reviews));
-                if(shared!=null&&shared.policy().targeted()&&"GRAPH".equals(shared.policy().strategy())&&
+                if(shared!=null&&shared.policy().targeted()&&Set.of("GRAPH","OBJECT").contains(shared.policy().strategy())&&
                     Set.of("collective.integrate","agent.rework").contains(producer.operation())){
                     Object base=producer.inputs().get("collective.integrate".equals(producer.operation())?"artifact":"previousRevision");
                     var delta=base instanceof String raw?IncrementalReview.delta(json(raw),json(material)):List.of("DOCUMENT");
@@ -784,7 +784,7 @@ public final class BpmnProductService {
                     throw ApiError.invalid("bpmn-approved-review-mismatch");
                 boolean incremental=shared!=null&&"COMPACT".equals(shared.policy().mode())&&shared.policy().targeted()
                     &&shared.policy().verify()&&assignment.checks().isEmpty()&&"collective.integrate".equals(producer.operation())
-                    &&("implementation-plan".equals(type)||"GRAPH".equals(shared.policy().strategy()));
+                    &&("implementation-plan".equals(type)||Set.of("GRAPH","OBJECT").contains(shared.policy().strategy()));
                 boolean enabled=shared==null||shared.policy().reuse();
                 String layout=IncrementalReview.layoutKey(material);
                 String reason=enabled?"FIRST":"DISABLED";

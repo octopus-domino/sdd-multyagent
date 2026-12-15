@@ -175,7 +175,7 @@ final class TechnicalRepair {
         }
     }
     // Replace only selected source ranges, preserving all other literals including decimal precision.
-    private static String splice(ObjectMapper mapper,String raw,Map<String,JsonNode> replace,ObjectNode additions){
+    static String splice(ObjectMapper mapper,String raw,Map<String,JsonNode> replace,ObjectNode additions){
         var spec=BpmnReviewFeedback.parse(mapper,raw);
         String dest="/components/schemas";
         if(!additions.isEmpty()&&!spec.path("components").has("schemas")){
