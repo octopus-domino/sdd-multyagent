@@ -335,27 +335,7 @@ public final class BpmnProductService {
             x.story(),config.service(),type,VerifiedDependencies.read(mapper,x.run(),settings.validationPolicySha256(),type,deps,history).documents(),material);
     }
     TechnicalRepair.Plan technicalPlan(List<Work> history,String type,String raw){
-        try{
-            int current=evidence.currentIndex(history,type,raw);
-            Work source=history.get(current);
-            if(!Set.of("agent.execute","agent.rework","collective.integrate","agent.integrate").contains(source.operation())
-                ||evidence.meta(source).path("humanEditApplied").asBoolean())return null;
-            // Do not reopen an existing human decision, or repeat a repair in this stage.
-            for(var item:history)if("agent.rework".equals(item.operation())&&"COMPLETE".equals(item.state())&&
-                type.equals(evidence.type(item))&&evidence.meta(item).has("technicalRepair"))return null;
-            for(int i=history.size()-1;i>current;i--){
-                Work w=history.get(i);
-                if(!"COMPLETE".equals(w.state()))continue;
-                if(!"artifact.validate".equals(w.operation())||!"FAIL".equals(w.result().get("verdict"))||
-                   !raw.equals(w.inputs().get("artifact"))||!type.equals(evidence.type(w)))return null;
-                var meta=evidence.meta(w);
-                var deps=evidence.dependencies(history,type);
-                if(!mapper.valueToTree(evidence.hashes(deps)).equals(meta.path("dependencies"))||
-                   !evidence.revisions(deps).equals(evidence.revisions(evidence.dependencies(history.subList(0,i),type))))return null;
-                return TechnicalRepair.plan(mapper,raw,meta.path("receipt"),deps.size(),records().locks(history,type));
-            }
-        }catch(RuntimeException unsupported){return null;}
-        return null;
+        return generation().technicalPlan(history,type,raw);
     }
     public Result dispatch(Context x){return execute(x,false);}
     Result revalidate(Context x){
@@ -396,13 +376,14 @@ public final class BpmnProductService {
         m.put("receipt",checked);m.put("dependencies",evidence.hashes(deps));m.put("verifiedPredecessors",selected.receipts());
         return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),m);
     }
-    /** Only independent readback or side-effect-free computation; never issues a second mutation. */
+    private ProductGeneration generation(){
+        return new ProductGeneration(config,mapper,evidence,records(),assignmentsForRun(),agents,modelPins,activation);
+    }
+    private ProductPublications publications(){
+        return new ProductPublications(evidence,assignmentsForRun(),delivery(),tracker);
+    }
     Map<String,String> publishCompleted(UUID id,List<Work> history,BpmnArtifactJournal.Revision revision){
-        var accepted=evidence.accepted(history).get(revision.type());
-        if(accepted==null||!accepted.sourceTaskId().equals(revision.sourceTaskId())||
-            !accepted.sha256().equals(revision.sha256()))throw blocked();
-        evidence.requireAccepted(history,revision.type(),accepted.content());
-        return delivery().stage(id,history,revision.type(),accepted.content());
+        return publications().publishCompleted(id,history,revision);
     }
     public Result reconcile(Context x){return execute(x,true);}
     /** Use only a fixed server hint from the same work order, never the rejected answer or the operator comment. */
@@ -472,12 +453,12 @@ public final class BpmnProductService {
             case "agent.review" -> collaboration().runAgentReview(x);
             case "review.plan" -> collaboration().runReviewPlan(x);
             case "agent.integrate" -> collaboration().runAgentIntegrate(x);
-            case "agent.execute","agent.rework" -> runAgentExecute(x);
+            case "agent.execute","agent.rework" -> generation().runAgentExecute(x);
             case "artifact.validate" -> runArtifactValidate(x,reconcile);
-            case "approval.plan" -> runApprovalPlan(x);
-            case "artifact.accept" -> runArtifactAccept(x);
-            case "kaneo.task.publish" -> runKaneoTaskPublish(x,reconcile);
-            case "kaneo.task.rework" -> runKaneoTaskRework(x,reconcile);
+            case "approval.plan" -> new ProductApprovals(mapper,evidence).runApprovalPlan(x);
+            case "artifact.accept" -> new ProductApprovals(mapper,evidence).runArtifactAccept(x);
+            case "kaneo.task.publish" -> publications().runKaneoTaskPublish(x,reconcile);
+            case "kaneo.task.rework" -> publications().runKaneoTaskRework(x,reconcile);
             case "git.checkout" -> delivery().runGitCheckout(x,reconcile);
             case "git.commit" -> delivery().runGitCommit(x,reconcile,resume);
             case "git.pr.upsert" -> delivery().runGitPrUpsert(x,reconcile);
@@ -547,131 +528,8 @@ public final class BpmnProductService {
             Map.of("kaneoTaskIds",stage.cards(),"stageOnly",stage.cards().isEmpty()));
     }
 
-    private Result runAgentExecute(Context x){
-        var n=x.node();
-        var type=x.node().settings().getOrDefault("artifactType","");
-        var key=x.node().operationKey();
-        var in=x.input();
-        var history=x.history();
-        assignmentsForRun().verifyAssignment(x,value(in,"task"),n.role(),type);
-        if("agent.rework".equals(key)&&BpmnHumanEdit.reference(mapper,value(in,"feedback"))){
-            // The authored BPMN already routes REWORK -> Kaneo -> rework -> validate.
-            // This admitted provider mode applies a real human proposal, not a model result.
-            var applied=BpmnHumanEdit.resolve(mapper,evidence,history,type,value(in,"previousRevision"),
-                value(in,"feedback"),config.humans(),records().locks(history,type));
-            var proposal=applied.proposal();
-            Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,proposal.artifact(),proposal.role()));
-            m.put("humanEditApplied",true);m.put("humanEditAuthor",proposal.actor());m.put("humanEditSourceTaskId",applied.sourceTaskId());
-            m.put("humanEditBaseSha256",proposal.baseSha256());m.put("changedTargets",proposal.changedTargets());
-            m.put("executionMode","EXACT_HUMAN_EDIT_NO_MODEL");
-            return result(Map.of("artifact",proposal.artifact(),"outcome","COMPLETED"),m);
-        }
-        UUID ctx=UUID.fromString(value(in,"context"));
-        ModelPin pin=modelPins.get(n.role());if(pin==null)throw blocked();
-        String originalStory=history.stream().filter(w->"COMPLETE".equals(w.state())&&"kaneo.story.read".equals(w.operation()))
-            .map(w->w.result().get("story")).filter(String.class::isInstance).map(String.class::cast).findFirst().orElseThrow(ProductData::blocked);
-        var facts=new LinkedHashMap<>(records().factualEvidence(history,type));
-        if("agent.rework".equals(key)){
-            String before=value(in,"previousRevision"),feedback=value(in,"feedback");
-            if(TechnicalRepair.ACTOR.equals(BpmnReviewFeedback.read(mapper,feedback,before).actor())){
-                var plan=technicalPlan(history,type,before);
-                if(plan==null||!feedback.equals(plan.feedback(mapper,before,n.role())))throw blocked();
-                facts.put("technicalRepair",plan);
-            }
-            var answers=HumanDecisionLedger.messages(history,type,feedback);
-            if(!answers.isEmpty())facts.put("previousHumanAnswers",answers);
-            // A human return creates a new producer. Bind the prior review to the actual return input.
-            for(int i=history.size()-1;i>=0;i--){
-                Work prior=history.get(i);
-                if(!"COMPLETE".equals(prior.state())||!type.equals(evidence.type(prior)))continue;
-                if("artifact.validate".equals(prior.operation()))break;
-                if(!"collective.plan".equals(prior.operation()))continue;
-                if("HUMAN".equals(prior.result().get("reviewAction"))&&value(in,"previousRevision").equals(prior.inputs().get("artifact"))){
-                    var plan=evidence.meta(prior);
-                    if(plan.path("decisions").isArray()&&plan.path("issues").isArray()){
-                        var packet=DecisionConsolidation.prepare(
-                            List.of(mapper.convertValue(plan.path("decisions"),BpmnCollectiveReview.Issue[].class)),
-                            List.of(mapper.convertValue(plan.path("issues"),BpmnCollectiveReview.Issue[].class)));
-                        facts.put("remainingTeamIssues",IncrementalReview.forAuthor(packet.technical()));
-                        facts.put("decisionContext",packet.questions());
-                    }else facts.put("remainingTeamIssues",plan.path("issues"));
-                }
-                break;
-            }
-        }
-        var candidate=agents.execute(n,x.story(),config.service(),ctx,in,records().dependencyContent(history,type),records().locks(history,type),pin.revision(),pin.sha256(),withCorrection(x,facts),originalStory,null,SharedStoryContext.snapshot(mapper,evidence,history,ctx,type,activation));
-        Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
-        if(facts.get("technicalRepair") instanceof TechnicalRepair.Plan repair)
-            m.put("technicalRepair",Map.of("source",repair.hash(),"rules",repair.edits().stream().map(TechnicalRepair.Edit::rule).distinct().toList()));
-        return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
-    }
-
     private Result runArtifactValidate(Context x, boolean reconcile){
         return validateArtifact(x,reconcile,false);
-    }
-
-    private Result runApprovalPlan(Context x){
-        var n=x.node();
-        var type=x.node().settings().getOrDefault("artifactType","");
-        var in=x.input();
-        var history=x.history();
-        String material=value(in,"artifact");
-        var scopes=BpmnReviewPlan.scopes(n.settings().get("roleScopes"),type);
-        boolean teamReview="REQUIRED".equals(n.settings().get("teamReview"));
-        if(teamReview)BpmnPeerReview.requireBoth(mapper,evidence,history,material);
-        String collective=BpmnCollectiveReview.policyOf(n);
-        if(!collective.isBlank())evidence.requireCollectiveFinal(history,type,material,collective);
-        var plan=new BpmnReviewPlan(mapper,evidence).plan(history,type,material,scopes,x.legacyReviewTaskId());
-        var current=history.get(evidence.currentIndex(history,type,material));
-        if(StageHandoff.approved(current)&&plan.nextRole().equalsIgnoreCase(evidence.meta(current).path("role").asText())&&
-            history.subList(history.indexOf(current)+1,history.size()).stream().anyMatch(w->"COMPLETE".equals(w.state())&&
-                "stage.register".equals(w.operation())&&"FINAL".equals(w.result().get("route"))&&type.equals(evidence.type(w))))
-            throw ApiError.invalid("bpmn-approved-review-mismatch");
-        Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));
-        m.put("roleScopes",n.settings().get("roleScopes"));m.put("approvalPlan",plan);
-        if(teamReview)m.put("teamReview","REQUIRED");
-        if(!collective.isBlank())m.put("collectivePolicy",collective);
-        if(!x.legacyReviewTaskId().isBlank())m.put("legacyReviewTaskId",x.legacyReviewTaskId());
-        m.put("dependencies",evidence.hashes(evidence.dependencies(history,type)));
-        m.put("validationTaskId",evidence.validation(history,type,material).taskId());
-        return result(Map.of("nextRole",plan.nextRole()),m);
-    }
-
-    private Result runArtifactAccept(Context x){
-        var n=x.node();
-        var type=x.node().settings().getOrDefault("artifactType","");
-        var in=x.input();
-        var history=x.history();
-        String material=value(in,"artifact");
-        if(!BpmnCollectiveReview.policyOf(n).isBlank())evidence.requireCollectiveFinal(history,type,material,BpmnCollectiveReview.policyOf(n));
-        evidence.approved(history,type,material);
-        Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));m.put("dependencies",evidence.hashes(evidence.dependencies(history,type)));
-        return result(Map.of("artifactRevision",material),m);
-    }
-
-    private Result runKaneoTaskPublish(Context x, boolean reconcile){
-        var type=x.node().settings().getOrDefault("artifactType","");
-        var in=x.input();
-        var history=x.history();
-        String material=value(in,"artifact");evidence.requireAccepted(history,type,material);
-        if("code".equals(type))throw blocked(); // PR is the only closure of implementation.
-        var stage=assignmentsForRun().assignment(x,value(in,"taskId"),type);
-        String revision=tracker.updateStage(x.run(),x.operation(),stage,material,Workflow.hash(material),false,reconcile);
-        // Reconciliation first confirms Kaneo, then checks the immutable Git paths before writing.
-        var receipt=new LinkedHashMap<String,Object>(artifactMeta(type,material,""));
-        receipt.put("kaneoTaskIds",stage.cards());
-        receipt.put("stageOnly",stage.cards().isEmpty());
-        receipt.put("gitDocument",delivery().stage(x.run(),history,type,material));
-        return result(Map.of("taskRevision",revision,"resultRef",material),receipt);
-    }
-
-    private Result runKaneoTaskRework(Context x, boolean reconcile){
-        var in=x.input();
-        String revision=value(in,"revision");
-        if(!revision.matches("[a-f0-9]{40}|[a-f0-9]{64}"))revision=Workflow.hash(revision);
-        var stage=assignmentsForRun().assignment(x,value(in,"taskId"),"");
-        return result(Map.of("taskRevision",tracker.updateStage(x.run(),x.operation(),stage,value(in,"feedback"),revision,true,reconcile)),
-            Map.of("kaneoTaskIds",stage.cards(),"stageOnly",stage.cards().isEmpty()));
     }
 
     public Result human(Context x,Access.Identity actor,String artifact,String decision,String feedback){

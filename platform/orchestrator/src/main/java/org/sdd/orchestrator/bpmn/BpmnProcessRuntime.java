@@ -235,7 +235,7 @@ public class BpmnProcessRuntime {
         Set<String> repairs=new HashSet<>();
         if(passport!=null&&product.matches(team,publication.profile())&&product.automaticDispatch())
             for(Work w:items)if("PENDING".equals(w.state())&&"human.review".equals(w.operation())&&
-                actor.id().equals(w.assignee())&&repairPlan(b,w,items)!=null)repairs.add(w.taskId());
+                actor.id().equals(w.assignee())&&repairs().repairPlan(b,w,items)!=null)repairs.add(w.taskId());
         return new Detail(row,publication,items,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
             artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items,b.nodes()),runStore.migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport,passport==null?Map.of():memory.checks(actor.scope(),team,id),
             passport==null?0:runStore.practice(actor,team).pinned(id),passport==null?0:runStore.practice(actor,team).latest(),Map.copyOf(recovery),Set.copyOf(repairs));
@@ -422,57 +422,20 @@ public class BpmnProcessRuntime {
     private BpmnProductService execution(Access.Identity actor,String team,UUID id){
         return execution(actor,team,id,null,null);
     }
+    private RunLifecycle lifecycle(){
+        return new RunLifecycle(runStore,transitions,jdbc,runtime,projects,product,kaneo,platformCommit,this::requireProjects);
+    }
+    private RunRepairs repairs(){
+        return new RunRepairs(runStore,transitions,jdbc,mapper,runtime,tasks,repository,product);
+    }
+    private RunHumanActions humanActions(){
+        return new RunHumanActions(runStore,transitions,executions,repairs(),product,repository,jdbc,handoffKey,requiredRuns);
+    }
     public Detail start(Access.Identity actor,String team,UUID publicationId,UUID id,String storyId){
-        return start(actor,team,publicationId,id,storyId,null,0);
+        return lifecycle().start(actor,team,publicationId,id,storyId);
     }
     Detail start(Access.Identity actor,String team,UUID publicationId,UUID id,String storyId,UUID projectId,int version){
-        actor.require("process:edit");
-        // Verify current team/project membership BEFORE any engine or database write.
-        var selected=runStore.scoped(actor,team,()->runStore.bound(actor.scope(),team,publicationId).publication());
-        boolean productMode=productProfile(actor,team,selected);
-        if(projectId!=null){
-            requireProjects(actor,team);
-            if(!productMode)throw conflict();
-        }
-        var revision=projectId!=null?runStore.scoped(actor,team,()->projects.current(projectId,version)):
-            productMode?new ProjectRegistry.Revision(null,0,actor.id(),"",projects.newDefaults(publicationId)):null;
-        if(productMode&&!publicationId.equals(revision.settings().publicationId()))throw conflict();
-        var source=kaneo.read(team,storyId);
-        if(productMode&&!source.projectId().equals(revision.settings().kaneo().projectId()))
-            throw ApiError.invalid("bpmn-kaneo-task-outside-project");
-        Map<String,Object> initial=productMode?product.forProject(revision.settings()).startVariables(team,storyId):Map.of(DraftProcessCompiler.variable("storyId"),storyId);
-        return runStore.scoped(actor,team,()->{
-            runStore.lockTeam(actor,team);
-            var prior=jdbc.query("SELECT "+RUN+" FROM orchestration.bpmn_instance WHERE scope=? AND team_id=? AND id=?",(rs,i)->runStore.inst(rs),actor.scope(),team,id);
-            if(!prior.isEmpty()){
-                var row=prior.getFirst();
-                if(!row.publicationId().equals(publicationId)||!row.storyId().equals(storyId))throw conflict();
-                var existing=projects.receipt(actor.scope(),team,id);
-                if(existing==null?projectId!=null:!Objects.equals(existing.snapshot().projectId(),projectId)||existing.snapshot().version()!=version)throw conflict();
-                return detailIn(actor,team,id);
-            }
-            if(projectId!=null)projects.current(projectId,version);
-            var publication=runStore.bound(actor.scope(),team,publicationId);
-            if(productProfile(actor,team,publication.publication())!=productMode)throw conflict();
-            Integer active=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_instance WHERE scope=? AND team_id=? AND story_id=? AND state='ACTIVE'",Integer.class,actor.scope(),team,storyId);
-            if(active==null||active>0)throw conflict();
-            Integer unresolved=jdbc.queryForObject("""
-                SELECT count(*)::int FROM orchestration.bpmn_instance i JOIN orchestration.bpmn_work_order w ON w.scope=i.scope AND w.team_id=i.team_id AND w.instance_id=i.id
-                WHERE i.scope=? AND i.team_id=? AND i.story_id=? AND w.state IN ('CLAIMED','UNKNOWN')
-                """,Integer.class,actor.scope(),team,storyId);
-            if(unresolved==null||unresolved>0)throw conflict();
-            var started=runtime.startProcessInstanceById(publication.publication().definitionId(),id.toString(),
-                initial);
-            jdbc.update("INSERT INTO orchestration.bpmn_instance(scope,team_id,id,publication_id,engine_id,story_id,creator,state) VALUES(?,?,?,?,?,?,?,'ACTIVE')",
-                actor.scope(),team,id,publicationId,started.getId(),storyId,actor.id());
-            if(productMode){
-                projects.capture(id,revision,selected,platformCommit);
-                var store=runStore.practice(actor,team);
-                store.bind(id,store.latest(),actor.id());
-            }
-            synchronize(actor,team,runStore.instance(actor.scope(),team,id),publication);
-            return detailIn(actor,team,id);
-        });
+        return lifecycle().start(actor,team,publicationId,id,storyId,projectId,version);
     }
     /** Called only after an engine transition inside the same transaction. No network activity. */
     private void synchronize(Access.Identity actor,String team,Instance row,Bound bound){
@@ -517,7 +480,7 @@ public class BpmnProcessRuntime {
     }
     private void finish(Access.Identity actor,String team,Instance row,Bound bound,Work work,Map<String,Object> output,Map<String,Object> evidence,String requiredState){
         activeTask(row,work,bound);
-        if(protectedDecision(row.id(),work)){
+        if(humanActions().protectedDecision(row.id(),work)){
             if(!evidence.containsKey("ciAttestation") &&
                 !Set.of("REWORK","REJECT").contains(Objects.toString(output.get("decision"),"")))
                 throw ApiError.invalid("handoff-required");
@@ -565,53 +528,18 @@ public class BpmnProcessRuntime {
             var all=runStore.history(actor,team,row.id());
             for(var wait:all)if("PENDING".equals(wait.state())&&"human.review".equals(wait.operation())&&
                 work.inputs().get("artifact").equals(wait.inputs().get("artifact"))){
-                var plan=repairPlan(bound,wait,all);
-                if(plan!=null)startRepair(actor,team,row,bound,wait,plan);
+                var plan=repairs().repairPlan(bound,wait,all);
+                if(plan!=null)repairs().startRepair(actor,team,row,bound,wait,plan);
                 break;
             }
         }
         jdbc.update("UPDATE orchestration.bpmn_instance SET updated_at=now() WHERE scope=? AND team_id=? AND id=?",actor.scope(),team,row.id());
     }
     static Node repairNode(Map<String,Node> nodes,Node review){
-        if(review==null||!"human.review".equals(review.operationKey()))return null;
-        String type=review.settings().get("artifactType");
-        String material=review.inputs().get("artifact");
-        var matches=nodes.values().stream().filter(n->n.kind()==Kind.AGENT&&"agent.rework".equals(n.operationKey())
-            &&n.role().equals(review.role())&&type!=null&&type.equals(n.settings().get("artifactType"))
-            &&material!=null&&material.equals(n.inputs().get("previousRevision"))&&material.equals(n.outputs().get("artifact"))
-            &&n.inputs().get("feedback")!=null&&n.inputs().get("feedback").equals(review.outputs().get("feedback"))).toList();
-        return matches.size()==1?matches.getFirst():null;
+        return RunRepairs.repairNode(nodes,review);
     }
-    private TechnicalRepair.Plan repairPlan(Bound bound,Work w,List<Work> items){
-        var target=repairNode(bound.nodes(),bound.nodes().get(w.activityId()));
-        if(target==null||items.stream().anyMatch(x->!x.taskId().equals(w.taskId())&&Set.of("PENDING","CLAIMED","UNKNOWN").contains(x.state())))return null;
-        return product.technicalPlan(items,target.settings().get("artifactType"),(String)w.inputs().get("artifact"));
-    }
-    // Cancel only an unapproved FAIL wait. No synthesized user decision or external card write.
     static void redirectRepair(RuntimeService runtime,Task wait,Node target,String feedback){
-        runtime.createChangeActivityStateBuilder().processInstanceId(wait.getProcessInstanceId())
-            .moveExecutionToActivityId(wait.getExecutionId(),target.activityId())
-            .processVariable(target.inputs().get("feedback"),feedback).changeState();
-    }
-    private void startRepair(Access.Identity actor,String team,Instance row,Bound bound,Work w,TechnicalRepair.Plan plan){
-        var target=repairNode(bound.nodes(),bound.nodes().get(w.activityId()));
-        var task=activeTask(row,w,bound);
-        String raw=(String)w.inputs().get("artifact");
-        if(target==null||!raw.equals(new RevisionObjects(jdbc,mapper,actor.scope(),team,row.id()).resolve((String)tasks.getVariable(task.getId(),target.inputs().get("previousRevision")),new HashMap<>())))throw conflict();
-        var model=repository.getBpmnModel(bound.publication().definitionId());
-        var element=model.getMainProcess().getFlowElement(target.activityId());
-        if(!(element instanceof org.flowable.bpmn.model.FlowNode action)||action.getOutgoingFlows().size()!=1)throw conflict();
-        Node check=bound.nodes().get(action.getOutgoingFlows().getFirst().getTargetRef());
-        if(check==null||!"artifact.validate".equals(check.operationKey())||
-           !target.settings().get("artifactType").equals(check.settings().get("artifactType"))||
-           !target.outputs().get("artifact").equals(check.inputs().get("artifact")))throw conflict();
-        String audit=runStore.encode(Map.of("technicalRepair",plan.hash(),"rules",plan.edits().stream().map(TechnicalRepair.Edit::rule).distinct().toList()));
-        if(jdbc.update("""
-            UPDATE orchestration.bpmn_work_order SET state='CANCELLED',actor=?,updated_at=now(),result_data=CAST(? AS jsonb)
-            WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='PENDING' AND input_sha256=?
-            """,actor.id(),audit,actor.scope(),team,row.id(),w.taskId(),w.inputSha256())!=1)throw conflict();
-        redirectRepair(runtime,task,target,plan.feedback(mapper,raw,target.role()));
-        synchronize(actor,team,row,bound);
+        RunRepairs.redirectRepair(runtime,wait,target,feedback);
     }
     public Detail human(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,String artifact){
         return human(actor,team,id,taskId,expectedHash,artifact,"","");
@@ -626,102 +554,17 @@ public class BpmnProcessRuntime {
     @org.springframework.beans.factory.annotation.Value("${sdd.handoff.required-runs:}")
     private String requiredRuns = "";
 
-    private boolean protectedDecision(UUID run, Work work) {
-        return Set.of("human.review","human.decide").contains(work.operation())
-            && (work.result().containsKey("handoff") || Arrays.stream(requiredRuns.split(","))
-                .map(String::trim).anyMatch(value -> value.equals("*") || run.toString().equalsIgnoreCase(value)));
-    }
-
-    /** Use the existing pending work row and team lock. A retry returns the same ticket. */
     public Detail takeOver(Access.Identity actor, String team, UUID id, String task, String input) {
-        return runStore.scoped(actor,team,()->{
-            runStore.lockTeam(actor,team);
-            var row=runStore.instance(actor.scope(),team,id);
-            var binding=runStore.bound(actor.scope(),team,row.publicationId());
-            var item=runStore.work(actor.scope(),team,id,task);
-            checkHumanWork(item,actor.id(),input);
-            activeTask(row,item,binding);
-            runStore.noClaim(actor,team,id);
-            if(handoffKey.isBlank())throw ApiError.invalid("handoff-key-missing");
-            if(!productProfile(actor,team,binding.publication())
-                || !Set.of("human.review","human.decide").contains(item.operation())
-                || !(item.inputs().get("artifact") instanceof String))throw conflict();
-            var node=binding.nodes().get(item.activityId());
-            actor.require("approve:"+node.role());
-            if(!item.result().containsKey("handoff")){
-                String stage=node.settings().getOrDefault("artifactType","");
-                String challenge=HandoffProof.challenge(actor.scope(),team,id,task,input,stage,
-                    actor.id(),UUID.randomUUID().toString());
-                var ticket=Map.of("challenge",challenge,"stage",stage,"actor",actor.id(),
-                    "openedAt",java.time.Instant.now().toString());
-                int updated=jdbc.update("""
-                    UPDATE orchestration.bpmn_work_order
-                       SET result_data=coalesce(result_data,'{}'::jsonb) || CAST(? AS jsonb),
-                           updated_at=clock_timestamp()
-                     WHERE scope=? AND team_id=? AND instance_id=? AND task_id=?
-                       AND state='PENDING' AND input_sha256=?
-                    """,runStore.encode(Map.of("handoff",ticket)),actor.scope(),team,id,task,input);
-                if(updated!=1)throw conflict();
-            }
-            return detailIn(actor,team,id);
-        });
+        return humanActions().takeOver(actor,team,id,task,input);
     }
-
     public record SignedReturn(String base,String head,long issued,String signature) {}
 
     public Detail human(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,
                         String artifact,String decision,String feedback,SignedReturn proof){
-        Input.rejectKeyMaterial(artifact);Input.rejectKeyMaterial(feedback);
-        return runStore.scoped(actor,team,()->{
-            runStore.lockTeam(actor,team);var row=runStore.instance(actor.scope(),team,id);var bound=runStore.bound(actor.scope(),team,row.publicationId());var w=runStore.work(actor.scope(),team,id,taskId);
-            checkHumanWork(w, actor.id(), expectedHash);
-            if(proof!=null){
-                if(!"APPROVE".equals(decision)||artifact.isBlank()
-                    || !(w.result().get("handoff") instanceof Map<?,?> ticket)
-                    || !actor.id().equals(ticket.get("actor"))
-                    || !HandoffProof.verify(handoffKey,String.valueOf(ticket.get("challenge")),
-                        proof.base(),proof.head(),artifact,proof.issued(),proof.signature(),
-                        java.time.Instant.now().getEpochSecond()))throw ApiError.invalid("handoff-invalid-proof");
-            }else if(protectedDecision(id,w) && !"REJECT".equals(decision) && !"REWORK".equals(decision)){
-                throw ApiError.invalid("handoff-required");
-            }else if(protectedDecision(id,w) && !artifact.isBlank() && !artifact.equals(w.inputs().get("artifact"))){
-                throw ApiError.invalid("handoff-required");
-            }
-            if(productProfile(actor,team,bound.publication())){
-                runStore.noClaim(actor,team,id);
-                if("REPAIR".equals(decision)){
-                    if(!artifact.isEmpty()||!feedback.isEmpty()||!product.automaticDispatch()||!"human.review".equals(w.operation()))throw conflict();
-                    actor.require("approve:"+bound.nodes().get(w.activityId()).role());
-                    var plan=repairPlan(bound,w,runStore.history(actor,team,id));
-                    if(plan==null)throw conflict();
-                    startRepair(actor,team,row,bound,w,plan);
-                    return detailIn(actor,team,id);
-                }
-                if("human.decide".equals(w.operation())&&!artifact.isBlank()&&!artifact.equals(w.inputs().get("artifact"))&&
-                    !BpmnHumanEdit.supported(bound.nodes().get(w.activityId()),bound.nodes().values()))
-                    throw ApiError.invalid("bpmn-human-edit-route-not-supported");
-                var ctx=context(actor,team,row,bound,w);
-                var targets=feedback.startsWith(StageHandoff.PREFIX)
-                    ?BpmnRuntimeRoute.read(repository.getBpmnModel(bound.publication().definitionId()),bound.nodes())
-                        .withTargets(ctx.history(),bound.nodes()).handoffTargets().getOrDefault(ctx.node().settings().getOrDefault("artifactType",""),Map.of())
-                    :Map.<String,String>of();
-                var result=execution(actor,team,id).human(ctx,actor,artifact,decision,feedback,targets);
-                var evidence=new LinkedHashMap<String,Object>(result.evidence());
-                if(proof!=null)evidence.put("ciAttestation",Map.of("proof",proof,
-                    "artifactSha256",HandoffProof.digest(artifact),"keySha256",HandoffProof.digest(handoffKey)));
-                finish(actor,team,row,bound,w,result.outputs(),evidence,"PENDING");
-            }else{
-                actor.require("approve:analyst");
-                if(!"human.work".equals(w.operation())||artifact.isBlank()||!decision.isEmpty()||!feedback.isEmpty())throw conflict();
-                finish(actor,team,row,bound,w,Map.of("artifact",artifact),Map.of(),"PENDING");
-            }
-            return detailIn(actor,team,id);
-        });
+        return humanActions().human(actor,team,id,taskId,expectedHash,artifact,decision,feedback,proof);
     }
     static void checkHumanWork(Work w,String actor,String expectedHash){
-        if(!"HUMAN".equals(w.kind())||!actor.equals(w.assignee()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-task-assignee");
-        if(!"PENDING".equals(w.state()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-task-not-pending");
-        if(!w.inputSha256().equals(expectedHash))throw new ApiError(HttpStatus.CONFLICT,"bpmn-task-input-changed");
+        RunHumanActions.checkHumanWork(w,actor,expectedHash);
     }
     private void configurationIdle(Access.Identity actor,String team,UUID id,List<Work> pending){
         // UNKNOWN is only editable for a known, completed local rejection. Uncertain writes remain fenced.
@@ -817,16 +660,6 @@ public class BpmnProcessRuntime {
         return migrationService().migrate(actor,team,id,targetId,previewToken,reason);
     }
     public Detail cancel(Access.Identity actor,String team,UUID id){
-        actor.require("process:edit");
-        return runStore.scoped(actor,team,()->{
-            runStore.lockTeam(actor,team);var row=runStore.instance(actor.scope(),team,id);
-            if(!"ACTIVE".equals(row.state()))throw conflict();
-            Integer claimed=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND state IN ('CLAIMED','UNKNOWN')",Integer.class,actor.scope(),team,id);
-            if(claimed==null||claimed>0)throw conflict();
-            runtime.deleteProcessInstance(row.engineId(),"SDD explicit cancellation");
-            jdbc.update("UPDATE orchestration.bpmn_work_order SET state='CANCELLED',actor=?,updated_at=now() WHERE scope=? AND team_id=? AND instance_id=? AND state='PENDING'",actor.id(),actor.scope(),team,id);
-            jdbc.update("UPDATE orchestration.bpmn_instance SET state='CANCELLED',updated_at=now() WHERE scope=? AND team_id=? AND id=?",actor.scope(),team,id);
-            return detailIn(actor,team,id);
-        });
+        return lifecycle().cancel(actor,team,id);
     }
 }
