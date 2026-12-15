@@ -1,3 +1,4 @@
+import {KeycloakLogin} from "../KeycloakLogin";
 import {useState,type FormEvent} from "react";
 import {createRoot} from "react-dom/client";
 import TeamProcessShell from "./TeamProcessShell";
@@ -11,4 +12,7 @@ function App(){
  if(!identity)return <main className="bpmn-login"><section className="panel"><span className="eyebrow">SDD · Интеграционный контур</span><h1>Процессы команды</h1><p>Войдите под своей локальной учётной записью. Токен остаётся только в памяти браузера.</p><form onSubmit={login}><label>Токен доступа<input type="password" autoComplete="off" value={credential} onChange={e=>setCredential(e.target.value)}/></label><button className="primary" disabled={busy||credential.length<32}>Войти</button></form>{error&&<p className="notice error" role="alert">{error}</p>}</section></main>;
  return <TeamProcessShell token={token} identity={identity} onLogout={()=>{setToken("");setIdentity(null);}}/>;
 }
-const root=document.getElementById("root");if(!root)throw Error("No root");createRoot(root).render(<App/>);
+const root=document.getElementById("root");if(!root)throw Error("No root");createRoot(root).render(
+ <KeycloakLogin pilot={<App/>} identify={me}>
+   {(token,identity,onLogout)=><TeamProcessShell token={token} identity={identity} onLogout={onLogout}/>}
+ </KeycloakLogin>);
