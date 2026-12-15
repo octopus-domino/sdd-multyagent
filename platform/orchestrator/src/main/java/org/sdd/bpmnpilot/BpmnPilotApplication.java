@@ -24,7 +24,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableAutoConfiguration
 @EnableScheduling
 @EnableConfigurationProperties({Access.Settings.class,OrchestratorSettings.class})
-@Import({ApiErrors.class,WorkspaceHeaders.class,TemplateCatalog.class,KaneoTeamDirectory.class,
+@Import({org.sdd.orchestrator.KeycloakAccess.class,ApiErrors.class,WorkspaceHeaders.class,TemplateCatalog.class,KaneoTeamDirectory.class,
     ProcessDraftStore.class,ProcessAuthoringController.class,KaneoStoryProvider.class,
     BpmnProcessRuntime.class,BpmnRuntimeController.class,BpmnProductService.class,BpmnWorkDispatcher.class,BpmnRoleController.class})
 public class BpmnPilotApplication {
@@ -33,7 +33,9 @@ public class BpmnPilotApplication {
             throw new IllegalStateException("Explicit BPMN pilot configuration required");
         SpringApplication.run(BpmnPilotApplication.class,args);
     }
-    @Bean Access access(Access.Settings settings){return new Access(settings);}
+    @Bean Access access(Access.Settings settings, org.sdd.orchestrator.KeycloakAccess auth) {
+        return auth.create(settings);
+    }
     @Bean LocalJsonClient localJsonClient(ObjectMapper mapper){return new LocalJsonClient(mapper);}
     @Bean RequestAudit requestAudit(){return new RequestAudit();}
     /** Reuse the existing scoped knowledge facade, without importing legacy workflow/worker controllers. */
