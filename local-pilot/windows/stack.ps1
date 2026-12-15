@@ -1,8 +1,9 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$StateDir,[switch]$ChangeKeys)
+param([Parameter(Mandatory)][string]$StateDir,[switch]$ChangeKeys,[switch]$Keycloak)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot\..\..").Path
 $base=Split-Path $StateDir
+if(Test-Path (Join-Path $base 'keycloak-local.dpapi')){$Keycloak=$true}
 $head=(& git.exe rev-parse HEAD).Trim()
 if($LASTEXITCODE -ne 0 -or $head -cnotmatch '^[a-f0-9]{40}$'){throw 'Invalid revision.'}
 . "$PSScriptRoot\..\pilot-helpers.ps1"
@@ -36,9 +37,14 @@ try {
     if(Test-Port 5180){
         if($ChangeKeys){throw 'Stop the verified BPMN runtime before replacing external credentials.'}
         if(!(Test-Path $manifest)){throw 'An unrelated or older BPMN runtime is active.'}
-        . "$PSScriptRoot\..\bpmn\session.ps1"
-        $session=Get-BpmnSession
-        if((Request-Local 'http://127.0.0.1:5180/v1/bpmn/me' 'GET' $session.operator).Json.id -cne 'operator'){throw 'Runtime ownership not verified.'}
+        if($Keycloak){
+            if((Request-Local 'http://127.0.0.1:5180/v1/auth/config').Json.mode -cne 'keycloak'){throw 'Existing runtime uses pilot tokens. Use the explicit refresh command.'}
+            & .\local-pilot\bpmn\verify-running-bpmn.ps1
+        }else{
+            . "$PSScriptRoot\..\bpmn\session.ps1"
+            $session=Get-BpmnSession
+            if((Request-Local 'http://127.0.0.1:5180/v1/bpmn/me' 'GET' $session.operator).Json.id -cne 'operator'){throw 'Runtime ownership not verified.'}
+        }
         if(!(Test-Path "$StateDir\accepted-$head")){throw 'Previous HTTP acceptance incomplete. Inspect the runtime logs before retry.'}
         foreach($port in @(5181,8087,8088,8089,8090,8093,8095,55432)){
             if(!(Test-Port $port)){throw "Partial deployment. Check port $port."}
@@ -161,11 +167,11 @@ try {
     }
     Write-Host '[7/7] BPMN publication services, database migrations, UI and HTTP acceptance'
     Set-PilotTokens $keys @('SDD_KNOWLEDGE_READ_TOKEN','SDD_KNOWLEDGE_WRITE_TOKEN','SDD_KNOWLEDGE_APPROVE_TOKEN','SDD_TOOL_EVIDENCE_TOKEN','SDD_ARTIFACT_VALIDATE_TOKEN','SDD_TOOL_EXEC_TOKEN')
-    & .\local-pilot\bpmn\deploy-bpmn-pilot.ps1 -ApplySchema -ProductManifest $manifest -AdmitSyntheticProduct
+    & .\local-pilot\bpmn\deploy-bpmn-pilot.ps1 -Keycloak:$Keycloak -ApplySchema -ProductManifest $manifest -AdmitSyntheticProduct
     [IO.File]::WriteAllText((Join-Path $base 'last-product-manifest.txt'),$manifest)
     New-Item -Force -ItemType File -Path "$StateDir\accepted-$head"|Out-Null
     Write-Host 'PASS: http://127.0.0.1:5180/bpmn-pilot.html'
-    Write-Host 'Copy the operator token with .\local-pilot\bpmn\copy-bpmn-token.ps1 -Role operator'
+    if(!$Keycloak){Write-Host 'Copy the operator token with .\local-pilot\bpmn\copy-bpmn-token.ps1 -Role operator'}
 }finally{
     foreach($name in $prior.Keys){[Environment]::SetEnvironmentVariable($name,$prior[$name],'Process')}
 }

@@ -1,6 +1,6 @@
 # Single command for an already provisioned synthetic pilot. Never selects a new project.
 [CmdletBinding()]
-param([string]$ProductManifest)
+param([string]$ProductManifest,[switch]$Keycloak,[switch]$PilotTokens,[switch]$PrepareDependencies)
 $ErrorActionPreference='Stop'
 $remembered=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\last-product-manifest.txt'
 # Never inherit a stale $manifest from the caller after a validator upgrade.
@@ -15,5 +15,5 @@ if ([string]::IsNullOrWhiteSpace($ProductManifest) -or !(Test-Path -LiteralPath 
 }
 $path=(Resolve-Path -LiteralPath $ProductManifest).ProviderPath
 Write-Host "Updating existing synthetic CALC pilot with Codex Adapter. Manifest: $path"
-& (Join-Path $PSScriptRoot 'deploy-bpmn-pilot.ps1') -RefreshStack -ProductManifest $path -AdmitSyntheticProduct
+& (Join-Path $PSScriptRoot 'deploy-bpmn-pilot.ps1') -Keycloak:$Keycloak -PilotTokens:$PilotTokens -PrepareDependencies:$PrepareDependencies -RefreshStack -ProductManifest $path -AdmitSyntheticProduct
 [IO.File]::WriteAllText($remembered,$path,[Text.UTF8Encoding]::new($false))

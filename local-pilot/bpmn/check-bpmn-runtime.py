@@ -97,6 +97,19 @@ def check_passports(team, catalog, passports):
 def main():
     operator=os.environ["SDD_BPMN_OPERATOR_TOKEN"];analyst=os.environ["SDD_BPMN_ANALYST_TOKEN"]
     get("/v1/bpmn/me",expected=401)
+    auth=get("/v1/auth/config")
+    local=os.environ.get("SDD_KEYCLOAK_LOCAL")=="true"
+    if local:
+        from local_keycloak import read_seed, owned, login, ISSUER
+        if auth!={"mode":"keycloak","issuer":ISSUER,"clientId":"sdd-workspace"}:
+            raise RuntimeError("Unexpected local SSO configuration")
+        seed=read_seed()
+        if not owned(seed):raise RuntimeError("Local Keycloak unavailable")
+        get("/v1/bpmn/me",operator,401)
+        operator=login(seed,"operator")
+        analyst=login(seed,"analyst-reviewer")
+    elif auth.get("mode")!="pilot":
+        raise RuntimeError("Unexpected authentication mode")
     for token,actor in ((operator,"operator"),(analyst,"analyst-reviewer")):
         who=get("/v1/bpmn/me",token)
         if who["id"]!=actor or who["scope"]!="demo":raise RuntimeError("Incorrect identity")
@@ -118,7 +131,7 @@ def main():
         clients=extra["pilot"]["access"]["clients"]
         if len(clients)!=12:raise RuntimeError("Product identity count mismatch")
         for client in clients:
-            token=client["token"]
+            token=login(seed,client["id"]) if local else client["token"]
             who=get("/v1/bpmn/me",token)
             if who["id"]!=client["id"] or set(who["permissions"])!=set(client["permissions"]):raise RuntimeError("Product identity mismatch")
             teams=get("/v1/bpmn/teams",token)
@@ -126,6 +139,9 @@ def main():
                 raise RuntimeError("Product team grant mismatch")
         print("PASS: product identity/grant readback (12 identities); no product work invoked")
         role_path="/v1/bpmn/teams/"+team+"/roles"
+        if local:
+            operator=login(seed,"operator")
+            analyst=login(seed,"analyst-reviewer")
         passports=get(role_path,operator)
         catalog=get(root+"/runtime/passports",operator)
         get(root+"/runtime/passports",analyst,403)

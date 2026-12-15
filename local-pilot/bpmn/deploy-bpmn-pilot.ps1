@@ -1,10 +1,11 @@
 # Integrated BPMN sidecar. Only explicit synthetic refresh replaces the adapter, gateway and BPMN runtime.
 [CmdletBinding()]
-param([switch]$RefreshStack,[switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly,[string]$ProductManifest='',[switch]$AdmitSyntheticProduct,[switch]$AdmitDiagnosticCandidate)
+param([switch]$Keycloak,[switch]$PilotTokens,[switch]$PrepareDependencies,[switch]$RefreshStack,[switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly,[string]$ProductManifest='',[switch]$AdmitSyntheticProduct,[switch]$AdmitDiagnosticCandidate)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
 $secretNames=@('SDD_BPMN_DB_PASSWORD','SDD_BPMN_KANEO_TOKEN','SDD_BPMN_TEAM_GRANTS','SDD_BPMN_OPERATOR_TOKEN','SDD_BPMN_ANALYST_TOKEN','SPRING_APPLICATION_JSON','SDD_OPENSPEC_NODE_EXE','SDD_OPENSPEC_CLI','SDD_OPENSPEC_LOCK_SHA256')
+$secretNames+=@('SDD_KEYCLOAK_ISSUER','SDD_KEYCLOAK_BINDINGS','SDD_KEYCLOAK_LOCAL','SDD_KEYCLOAK_LOCAL_KEY')
 $refreshLock=$null
 $pendingManifest=$null
 $buildOutput='target-bpmn'
@@ -16,6 +17,13 @@ foreach($name in $secretNames){$previous[$name]=[Environment]::GetEnvironmentVar
 $oldInfra=$env:SDD_LOCAL_INFRA
 $oldKaneo=$env:KANEO_API_KEY
 try {
+    . (Join-Path $PSScriptRoot 'keycloak-session.ps1')
+    if($Keycloak -and $PilotTokens){throw 'Choose only one authentication mode.'}
+    if(!$BuildOnly -and @(Get-ChildItem Env: | Where-Object {$_.Name -like 'SDD_KEYCLOAK_*'}).Count){
+        throw 'This local launcher manages SSO settings itself. Use a clean PowerShell session.'
+    }
+    if(!$PilotTokens -and (Test-Path (Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\keycloak-local.dpapi'))){$Keycloak=$true}
+    if($BuildOnly){$buildOutput='target/refresh-'+[guid]::NewGuid().ToString('N')}
     if($RefreshStack){
         if(!$AdmitSyntheticProduct -or !$ProductManifest -or $ApplySchema -or $BuildOnly -or $AdmitDiagnosticCandidate){
             throw 'RefreshStack requires -AdmitSyntheticProduct -ProductManifest <existing path>, without legacy schema changes.'
@@ -31,7 +39,7 @@ try {
     if($AdmitDiagnosticCandidate -and ($AdmitSyntheticProduct -or $ProductManifest -or $BuildOnly)){throw 'Diagnostic admission must be separate from product admission and BuildOnly.'}
     if($AdmitSyntheticProduct -and ($BuildOnly -or -not $ProductManifest)){throw 'Product admission requires the explicit external manifest and a live launch.'}
     if($ProductManifest -and -not $AdmitSyntheticProduct){throw 'A product manifest alone is not consent to start product execution.'}
-    if($branch -cne 'main' -and ($branch -cne 'candidate/bpmn-product-runtime-p0' -or (-not $BuildOnly -and -not $AdmitSyntheticProduct -and -not $AdmitDiagnosticCandidate))){throw 'Candidate allows BuildOnly, explicit diagnostic admission or explicitly admitted synthetic product deployment.'}
+    if($branch -cne 'main' -and ($branch -cnotin @('candidate/bpmn-product-runtime-p0','feature/independent-sdlc-controls') -or (-not $BuildOnly -and -not $AdmitSyntheticProduct -and -not $AdmitDiagnosticCandidate))){throw 'Candidate allows BuildOnly, explicit diagnostic admission or explicitly admitted synthetic product deployment.'}
     if($AdmitSyntheticProduct){
         $ProductManifest=(Resolve-Path -LiteralPath $ProductManifest).Path
         $manifestTeam=([IO.File]::ReadAllText($ProductManifest,[Text.Encoding]::UTF8)|ConvertFrom-Json).teamId
@@ -60,25 +68,28 @@ try {
         }
     }
     try {
+    cmd.exe /d /c 'python.exe -B local-pilot/bpmn/test_local_keycloak.py -q 2>&1'
+    if($LASTEXITCODE -ne 0){throw 'Local Keycloak fixture checks failed.'}
     cmd.exe /d /c 'python.exe -B local-pilot/bpmn/check-templates.py 2>&1'
     if($LASTEXITCODE -ne 0){throw 'Template checks failed.'}
     Push-Location (Join-Path $root 'platform\workspace')
     try{
-        if($RefreshStack -and (!(Test-Path 'node_modules\keycloak-js\package.json') -or !(Test-Path 'node_modules\@codemirror\lang-json\package.json') -or !(Test-Path 'node_modules\bpmn-js\package.json') -or !(Test-Path 'node_modules\.bin\vite.cmd') -or !(Test-Path 'node_modules\.bin\tsc.cmd'))){
+        if($PrepareDependencies -or (($RefreshStack -or $Keycloak) -and (!(Test-Path 'node_modules\keycloak-js\package.json') -or !(Test-Path 'node_modules\@codemirror\lang-json\package.json') -or !(Test-Path 'node_modules\bpmn-js\package.json') -or !(Test-Path 'node_modules\.bin\vite.cmd') -or !(Test-Path 'node_modules\.bin\tsc.cmd')))){
             cmd.exe /d /c 'npm.cmd install --ignore-scripts --package-lock=false --no-audit --no-fund --prefer-offline 2>&1'
             if($LASTEXITCODE -ne 0){throw 'Workspace dependency preparation failed.'}
         }
-        if(-not (Test-Path 'node_modules\bpmn-js\package.json')){throw 'Use prepare-preview.ps1 -InstallDependencies -BuildOnly first.'}
+        if(!(Test-Path 'node_modules\bpmn-js\package.json') -or !(Test-Path 'node_modules\keycloak-js\package.json')){throw 'Run with -PrepareDependencies to install Workspace and Maven dependencies.'}
         cmd.exe /d /c 'npm.cmd test 2>&1'
         if($LASTEXITCODE -ne 0){throw 'Workspace unit tests failed.'}
         cmd.exe /d /c 'npm.cmd run bpmn:pilot 2>&1'
         if($LASTEXITCODE -ne 0){throw 'BPMN integrated UI build failed.'}
     }finally{Pop-Location}
     $started=[DateTime]::UtcNow
+    $offline=if($PrepareDependencies){''}else{'-o'}
     if($RefreshStack){
-        cmd.exe /d /c "mvn.cmd -o -f platform/pom.xml -pl orchestrator,model-gateway -am -P bpmn-pilot -Dpilot.output=$buildOutput package 2>&1"
+        cmd.exe /d /c "mvn.cmd $offline -f platform/pom.xml -pl orchestrator,model-gateway -am -P bpmn-pilot -Dpilot.output=$buildOutput package 2>&1"
     }else{
-        cmd.exe /d /c 'mvn.cmd -o -f platform/pom.xml -pl orchestrator -am -P bpmn-pilot package 2>&1'
+        cmd.exe /d /c "mvn.cmd $offline -f platform/pom.xml -pl orchestrator -am -P bpmn-pilot -Dpilot.output=$buildOutput package 2>&1"
     }
     if($LASTEXITCODE -ne 0){throw 'BPMN candidate build/tests failed. Old runtime unchanged.'}
     } finally {
@@ -92,14 +103,14 @@ try {
     if((Get-Item -LiteralPath $report).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw 'Stale native wait-state report.'}
     [xml]$result=Get-Content -LiteralPath $report -Raw
     if([int]$result.testsuite.tests -lt 2 -or [int]$result.testsuite.failures -ne 0 -or [int]$result.testsuite.errors -ne 0 -or [int]$result.testsuite.skipped -ne 0){throw 'Native wait-state tests incomplete.'}
-    foreach($test in @('BpmnProductRuntimeSupportTest','BpmnProductPackageTest','BpmnDispatchPolicyTest','BpmnDataflowAdmissionTest','BpmnArtifactPolicyTest','BpmnProductFlowableTest','BpmnProductEvidenceTest','BpmnArtifactJournalTest')){
+    foreach($test in @('KeycloakAccessTest','BpmnProductRuntimeSupportTest','BpmnProductPackageTest','BpmnDispatchPolicyTest','BpmnDataflowAdmissionTest','BpmnArtifactPolicyTest','BpmnProductFlowableTest','BpmnProductEvidenceTest','BpmnArtifactJournalTest')){
         $productReport=Join-Path $root ("platform\orchestrator\$buildOutput\surefire-reports\TEST-org.sdd.orchestrator."+ $test +".xml")
         if(-not (Test-Path -LiteralPath $productReport)){throw "Product test report missing: $test"}
         if((Get-Item -LiteralPath $productReport).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw "Stale product test report: $test"}
         [xml]$productResult=Get-Content -LiteralPath $productReport -Raw
         if([int]$productResult.testsuite.tests -lt 1 -or [int]$productResult.testsuite.failures -ne 0 -or [int]$productResult.testsuite.errors -ne 0 -or [int]$productResult.testsuite.skipped -ne 0){throw "Product tests incomplete: $test"}
     }
-    foreach($test in @('BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest','BpmnCollectiveReviewTest','BpmnDecisionTest')){
+    foreach($test in @('CoreArchitectureTest','CoreBoundariesTest','BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest','BpmnCollectiveReviewTest','BpmnDecisionTest')){
         $migrationReport=Join-Path $root ("platform\orchestrator\$buildOutput\surefire-reports\TEST-org.sdd.orchestrator.bpmn."+$test+".xml")
         if(-not (Test-Path -LiteralPath $migrationReport)){throw "Migration test report missing: $test"}
         if((Get-Item -LiteralPath $migrationReport).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw "Stale migration test report: $test"}
@@ -129,6 +140,7 @@ try {
     }
     if($TeamId -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' -or @($areas|Where-Object {$_.id -ceq $TeamId}).Count -ne 1){throw 'Selected team not confirmed by Kaneo.'}
     $env:SDD_LOCAL_INFRA='podman'
+    if($Keycloak){Start-LocalRealm}
     if($ApplySchema){& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py --apply}
     elseif($RefreshStack){& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py --projects}
     else{& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py}
@@ -185,23 +197,26 @@ try {
         Start-Sleep -Seconds 2
     }while((Get-Date) -lt $deadline)
     if(-not $healthy){throw 'Candidate health not confirmed. Inspect only the candidate process; no automatic restart.'}
-    cmd.exe /d /c 'python.exe -B local-pilot/bpmn/check-bpmn-runtime.py 2>&1'
-    if($LASTEXITCODE -ne 0){throw 'Candidate HTTP acceptance failed. Do not begin product run.'}
+    Test-LocalRuntime
     if($RefreshStack){
         if((git rev-parse HEAD).Trim() -cne $commit){throw 'Git HEAD changed during restart. Manifest unchanged.'}
         $backup=Save-VerifiedManifest $ProductManifest $pendingManifest $originalHash
         Write-Host ("PASS: product manifest updated. Backup: "+$backup)
         $pendingManifest=$null
     }
-    Set-Clipboard -Value ([string]$session.operator)
-    Write-Host 'PASS: real BPMN runtime and authoring API readiness; operator token copied to clipboard.'
+    if($Keycloak){
+        Write-Host 'PASS: Keycloak SSO. Login operator. Use .\local-pilot\bpmn\copy-keycloak-password.ps1 -Role operator'
+    }else{
+        Set-Clipboard -Value ([string]$session.operator)
+        Write-Host 'PASS: real BPMN runtime and authoring API readiness; operator token copied to clipboard.'
+    }
     Write-Host 'Open http://127.0.0.1:5180/bpmn-pilot.html'
     if($AdmitSyntheticProduct){Write-Host 'Synthetic product profile enabled for the explicitly admitted resources. E01-E16 still require real acceptance.'}
     else{Write-Host 'Only Kaneo read diagnostics admitted. Full product/agents/PR remain NO-GO.'}
 }finally{
     if($refreshLock){$refreshLock.Dispose()}
     if($pendingManifest){Write-Warning ("Manifest unchanged. Candidate retained at "+$pendingManifest)}
-    if($RefreshStack -and $buildOutput -match '^target/refresh-[a-f0-9]{32}$'){
+    if(($RefreshStack -or $BuildOnly) -and $buildOutput -match '^target/refresh-[a-f0-9]{32}$'){
         foreach($module in @('orchestrator','model-gateway')){
             $stagePath=Join-Path $root "platform\$module\$buildOutput"
             if(Test-Path -LiteralPath $stagePath){Remove-Item -LiteralPath $stagePath -Recurse -Force -ErrorAction SilentlyContinue}

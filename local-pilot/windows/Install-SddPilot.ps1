@@ -2,7 +2,7 @@
 # Standalone Windows entry point for a clean synthetic pilot.
 [CmdletBinding()]
 param([string]$Directory = "$env:USERPROFILE\sdd-multyagent",
-      [switch]$CheckOnly, [switch]$ChangeKeys)
+      [switch]$CheckOnly, [switch]$ChangeKeys, [switch]$Keycloak)
 $ErrorActionPreference='Stop'
 if($env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitProcess){throw 'Use 64-bit Windows PowerShell 5.1 or later.'}
 $base=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot'
@@ -55,6 +55,7 @@ if(!(Test-Path $marker)){
     foreach($port in @(5180,5181,8086,8087,8088,8089,8090,8093,8095,8187,8188,55432)){
         if(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue){throw "Port $port is in use. Existing services will not be stopped."}
     }
+    if($Keycloak -and (Get-NetTCPConnection -LocalPort 5190 -State Listen -ErrorAction SilentlyContinue)){throw 'Keycloak port 5190 is occupied.'}
     Write-Host 'Only use a dedicated Windows profile and Ubuntu-24.04 for the public synthetic Calculator.'
     Write-Host 'Installs missing tools, enables systemd, disables Windows mounts and interop in THIS Ubuntu distribution, creates service users and databases.'
     Write-Host 'The pilot uses cloud Codex, GitHub and local Kaneo. Never provide company data or production credentials.'
@@ -112,7 +113,7 @@ try{
         Refresh-PilotPath
     }
     if(!(Test-Path (Join-Path $Directory '.git'))){
-        & git.exe clone --branch feature/windows-bootstrap https://github.com/octopus-domino/sdd-multyagent.git $Directory
+        & git.exe clone --branch feature/independent-sdlc-controls https://github.com/octopus-domino/sdd-multyagent.git $Directory
         if($LASTEXITCODE -ne 0){throw 'Clone failed. Sign in with Git Credential Manager and repeat.'}
     }
     Push-Location $Directory
@@ -121,10 +122,7 @@ try{
         if($origin -notmatch '^(https://github.com/|git@github.com:)octopus-domino/sdd-multyagent(\.git)?$'){throw 'Unexpected platform remote.'}
         if(@(& git.exe status --porcelain --untracked-files=no).Count -or $LASTEXITCODE -ne 0){throw 'Modified tracked sources. Nothing will be reset.'}
         $branch=& git.exe branch --show-current
-        if($branch -eq 'feature/windows-bootstrap'){
-            & git.exe switch -c candidate/bpmn-product-runtime-p0
-            if($LASTEXITCODE -ne 0){throw 'Cannot create candidate branch. Existing branches are preserved.'}
-        }elseif($branch -notin @('main','candidate/bpmn-product-runtime-p0')){throw 'Use the dedicated pilot checkout.'}
+        if($branch -cne 'feature/independent-sdlc-controls'){throw 'Use the feature/independent-sdlc-controls checkout. No branch was switched.'}
         $env:SDD_LOCAL_INFRA='podman'
         $env:SDD_FRESH_ID=$record.id
         & python.exe -B local-pilot/windows/fresh.py wsl
@@ -133,6 +131,6 @@ try{
             return
         }
         if($LASTEXITCODE -ne 0){throw 'WSL setup failed. Check WSL2, systemd and cgroup v2.'}
-        & .\local-pilot\windows\stack.ps1 -StateDir $state -ChangeKeys:$ChangeKeys
+        & .\local-pilot\windows\stack.ps1 -StateDir $state -ChangeKeys:$ChangeKeys -Keycloak:$Keycloak
     } finally {Pop-Location}
 } finally {$lock.Dispose()}

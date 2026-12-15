@@ -12,7 +12,8 @@ async function start():Promise<Result>{
  if(cfg.mode==="pilot")return {mode:"pilot"};
  const issuer=new URL(cfg.issuer);
  const match=/^\/realms\/([a-zA-Z0-9._-]+)$/.exec(issuer.pathname);
- if(cfg.mode!=="keycloak"||!match||issuer.protocol!=="https:"||issuer.origin!==location.origin||
+ const local=location.origin==="http://127.0.0.1:5180"&&cfg.issuer==="http://127.0.0.1:5190/realms/sdd";
+ if(cfg.mode!=="keycloak"||!match||(!local&&(issuer.protocol!=="https:"||issuer.origin!==location.origin))||
     cfg.clientId!=="sdd-workspace")throw Error();
  const client=new Keycloak({url:issuer.origin,realm:match[1],clientId:cfg.clientId});
  const redirectUri=location.origin+location.pathname;
