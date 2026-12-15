@@ -1,6 +1,6 @@
 # Synthetic pilot. Rebuild and verify before stopping any service. Keep the original passport intact.
 [CmdletBinding()]
-param([string]$ProductManifest='', [switch]$RebuildValidatorBase, [switch]$ReuseJavaBase, [switch]$ValidatorOnly)
+param([string]$ProductManifest='', [switch]$RebuildValidatorBase, [switch]$ReuseJavaBase, [switch]$ValidatorOnly, [switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
@@ -38,21 +38,13 @@ try {
     foreach($name in $names){Require-Token $name}
     Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe,wsl.exe -ErrorAction Stop|Out-Null
     Assert-RefreshIdle
-    $adapterHash=(Get-FileHash .\local-pilot\codex-adapter\adapter.py -Algorithm SHA256).Hash
-    $gatewayHash=(Get-FileHash .\local-pilot\codex-adapter\gateway.yml -Algorithm SHA256).Hash
-    $oldHashes=@("E3F8FB4DB28712E81FD477AEDC2E9FF51DC711938589DF4C6361246E1B81FF04","96D85BBE90E6CD3DFDA78142AB533F72911941EA9E752E21A918233C4436D9E1") | ForEach-Object {
-        $parts=@($adapterHash,$gatewayHash,$_,'codex-cli-0.170.0-pilot1',[string]$env:SDD_CODEX_MODEL) -join '|'
-        $sha=[Security.Cryptography.SHA256]::Create()
-        try { ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($parts)))).Replace('-','').ToLowerInvariant() }
-        finally { $sha.Dispose() }
-    }
-    foreach($pin in $data.modelPins.PSObject.Properties){
-        if($pin.Value.sha256 -cnotin $oldHashes){throw 'Adapter/model fingerprint differs from the admitted predecessor. No services stopped.'}
-    }
+    . (Join-Path $PSScriptRoot 'snapshot-transport.ps1')
+    Assert-SnapshotTransport $root $data ([string]$env:SDD_CODEX_MODEL)
     $exportPolicy = & python.exe -B .\local-pilot\orchestrator\policy-hash.py --check-export
     if($LASTEXITCODE -ne 0 -or $exportPolicy -cnotmatch '^[a-f0-9]{64}$'){throw 'Validator Git export check failed before build.'}
     Write-Host "PASS: validator Git export matches committed policy $exportPolicy"
     if($exportPolicy -cne 'e3ee33656359390ed661b561f6bef0f7c1c91985f17db56a3f08b8e8df8acb18'){throw 'Unexpected target validator policy.'}
+    if($CheckOnly){Write-Host 'PASS: preflight only. No builds or service changes.';return}
     $prefix=if($ValidatorOnly){'validator-'}else{'browser-'}
     $state=Join-Path $dir ($prefix+$head.Substring(0,12))
     New-Item -ItemType Directory -Force -Path $state|Out-Null

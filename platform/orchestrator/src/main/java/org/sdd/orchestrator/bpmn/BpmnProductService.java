@@ -122,12 +122,13 @@ public final class BpmnProductService {
                 var pin=pins.values().iterator().next();
                 if(!"reasoning".equals(pin.profile())||!"codex-cli-0.170.0-pilot1".equals(pin.revision())||
                    !pins.values().stream().allMatch(pin::equals))throw new IllegalArgumentException("Mixed model upgrade");
-                String previous=previousTransport(pin.sha256(),snapshotModel==null?"":snapshotModel.asText());
-                var prior=manifest.deepCopy().put("sandboxImageId",image).put("admissionPolicySha256",OBJECT_POLICY);
-                prior.path("modelPins").forEach(item->((com.fasterxml.jackson.databind.node.ObjectNode)item).put("sha256",previous));
-                var old=new ModelPin(pin.profile(),pin.revision(),previous);
-                for(String profile:admittedProfiles(canonical,prior,oldImage))priorPins.put(profile,old);
-                priorPins.putAll(memoryTransitions(canonical,prior,oldImage));
+                for(String previous:previousTransports(pin.sha256(),snapshotModel==null?"":snapshotModel.asText())){
+                    var prior=manifest.deepCopy().put("sandboxImageId",image).put("admissionPolicySha256",OBJECT_POLICY);
+                    prior.path("modelPins").forEach(item->((com.fasterxml.jackson.databind.node.ObjectNode)item).put("sha256",previous));
+                    var old=new ModelPin(pin.profile(),pin.revision(),previous);
+                    for(String profile:admittedProfiles(canonical,prior,oldImage))priorPins.put(profile,old);
+                    priorPins.putAll(memoryTransitions(canonical,prior,oldImage));
+                }
             }
             priorBrowserPins=Map.copyOf(priorPins);
             var allowed=new TreeSet<>(admittedProfiles(canonical,manifest,oldImage));
@@ -269,20 +270,27 @@ public final class BpmnProductService {
     private static final String BROWSER_POLICY="2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e";
     private static final String QUIET_SPECTRAL_POLICY="d10fe5dcd03c42da2691de723f34b16b9ecd438d7e625e1205388c2c0321c5a1";
     static final String SNAPSHOT_POLICY="e3ee33656359390ed661b561f6bef0f7c1c91985f17db56a3f08b8e8df8acb18";
-    // Recompute the exact pair used in start-gateway.ps1. Only the execution protocol may differ.
-    static String previousTransport(String current,String model){
+    // The object policy was deployed with two adapters. Their bytes may differ by checkout EOL.
+    static Set<String> previousTransports(String current,String model)throws java.io.IOException{
         if(!model.matches("[A-Za-z0-9._-]{0,100}"))throw new IllegalArgumentException("Invalid model");
-        var protocol=List.of("91CCD62383A722B4D13F83C8C34F4D2447E7D885604D3C97BD7BEB811CB42005","AA63A21D069D834596D1AA9DB5DFB2E3AF5144C8FE2AE42D3A14905087FA3AB7");
-        var previous=List.of("E3F8FB4DB28712E81FD477AEDC2E9FF51DC711938589DF4C6361246E1B81FF04","96D85BBE90E6CD3DFDA78142AB533F72911941EA9E752E21A918233C4436D9E1");
-        for(String adapter:List.of("10EA96295E7D2E4E7903237F77AF740F0EFAF885AB5FBD29D045D4EE993278B1","ECB8A6E80EA4FBD6234B254FC3FBE0E64E7ED7D64E5F13FE61BDE3F21E1C4A66"))
-            for(String gateway:List.of("AC9715E0882993BAC6BC314809A0246945333D67C1DD10B584A37AF31A4FBEFE","0283887B88E3817FE2ED5C29F23AD3D6B4A95F0218CACE29CC42B86AB1108E42"))
-                for(int i=0;i<protocol.size();i++){
-                    String prefix=adapter+"|"+gateway+"|";
-                    String suffix="|codex-cli-0.170.0-pilot1|"+model;
-                    if(Workflow.hash(prefix+protocol.get(i)+suffix).equals(current))
-                        return Workflow.hash(prefix+previous.get(i)+suffix);
+        JsonNode approved;
+        try(var stream=BpmnProductService.class.getResourceAsStream("/practice/snapshot-transport.json")){
+            approved=new ObjectMapper().readTree(Objects.requireNonNull(stream));
+        }
+        String suffix="|codex-cli-0.170.0-pilot1|"+model;
+        var prior=new HashSet<String>();
+        boolean verified=false;
+        for(String kind:List.of("adapter","mcpAdapter"))
+            for(var adapter:approved.required(kind))
+                for(var gateway:approved.required("gateway")){
+                    String prefix=adapter.asText()+"|"+gateway.asText()+"|";
+                    if(kind.equals("adapter"))for(var protocol:approved.required("protocol"))
+                        verified|=Workflow.hash(prefix+protocol.asText()+suffix).equals(current);
+                    for(var protocol:approved.required("previousProtocol"))
+                        prior.add(Workflow.hash(prefix+protocol.asText()+suffix));
                 }
-        throw new IllegalArgumentException("Unknown snapshot transport");
+        if(!verified)throw new IllegalArgumentException("Unknown snapshot transport");
+        return Set.copyOf(prior);
     }
     static final String OBJECT_POLICY="242473931f03c82282e7e085f2008729d461b8cb2bf3ca31c8ef3f51f66c521b";
     // Only the structural capacity was relaxed. Proof for an already accepted predecessor

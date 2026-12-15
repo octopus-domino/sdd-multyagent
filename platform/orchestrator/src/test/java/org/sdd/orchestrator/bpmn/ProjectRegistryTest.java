@@ -48,10 +48,21 @@ class ProjectRegistryTest {
         String current="53224b20e56a70cbafd98f58b0f4d4531366a26a77772b4a641251f1d18e3613";
         var prior=product(BpmnProductService.OBJECT_POLICY,null,old);
         var upgraded=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,current);
+        // A pilot installed before aadd54f still has the original MCP adapter pin.
+        String mcp="c8a49c6cc736996e3724e759cbe66d52c00f4f1f9ad42a9285da188e4938be90";
+        var original=product(BpmnProductService.OBJECT_POLICY,null,mcp);
+        var project=new ProjectRegistry(null,json,original).defaults(publication);
+        var snapshot=new ProjectRegistry.Snapshot(null,0,project,"commit",original.profile(),"xml",
+            original.defaults().sandboxImageId(),BpmnProductService.OBJECT_POLICY,8192,Map.of(),Map.of());
+        assertTrue(upgraded.matches("team",original.profile()));
+        assertEquals(upgraded.pins(),upgraded.runSettings(snapshot).models());
+        assertEquals(original.pins(),snapshot.settings().models());
+        assertTrue(upgraded.matches("team",product(SPECTRAL,null,"ec36c878b60d00f77d7d20d9b3649a35e4eb76265aa95d0295eb8dc65f314ec0").profile()));
+        assertThrows(IllegalArgumentException.class,()->BpmnProductService.previousTransports(mcp,""));
         assertTrue(upgraded.matches("team",prior.profile()));
         assertFalse(upgraded.matches("team",product(BpmnProductService.OBJECT_POLICY,null,"f".repeat(64)).profile()));
         assertTrue(BpmnProductService.acceptsPredecessor(BpmnProductService.SNAPSHOT_POLICY,BpmnProductService.OBJECT_POLICY));
-        assertThrows(IllegalArgumentException.class,()->BpmnProductService.previousTransport(current,"other"));
+        assertThrows(IllegalArgumentException.class,()->BpmnProductService.previousTransports(current,"other"));
     }
     @Test void launchUsesImmutableProjectRolesAndNoServiceSecrets()throws Exception{
         var root=product();
