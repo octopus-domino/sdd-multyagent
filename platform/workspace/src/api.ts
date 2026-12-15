@@ -4,6 +4,9 @@ export class ApiFailure extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
 }
 const labels: Record<string,string> = {
+  "handoff-key-missing":"Для передачи в Git администратор должен настроить открытый ключ CI.",
+  "handoff-required":"Для этого решения требуется подписанный результат CI. Откройте раздел передачи в Git.",
+  "handoff-invalid-proof":"Сервер отклонил квитанцию. Проверьте редакцию и запросите в CI новую подпись для этого задания.",
   "bpmn-module-graph":"Укажите уникальные модули, непересекающиеся Java-пакеты и зависимости без циклов.",
   "bpmn-module-project":"Проверьте ID и версию связанного проекта этой команды. Основной репозиторий уже включён в сборку.",
   "snapshot-capacity":"Для этого снимка требуется больший профиль Sandbox. Проверьте настройки проекта.",
