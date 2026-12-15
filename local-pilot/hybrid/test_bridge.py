@@ -88,6 +88,17 @@ class Controls(unittest.TestCase):
             with self.assertRaises(ValueError):
                 b.compare(a,dict(a,**override))
 
+    def test_scm_poll(self):
+        from sync import collect
+        spec = dict(url=str(self.repo),branch="refs/heads/work",base=self.pin["base"])
+        config = dict(repositories={"java":spec},
+                      graph=dict(owners={"java/Demo.java":["class"]},depends={"class":[],"test":["class"]}))
+        report = collect(config)
+        self.assertEqual(report["status"],"REVIEW_REQUIRED")
+        self.assertEqual(report["affected"],["class","test"])
+        spec["base"] = report["heads"]["java"]
+        self.assertEqual(collect(config)["status"],"UNCHANGED")
+
     def test_acp(self):
         agent = self.root / "fake.py"
         agent.write_text("""
