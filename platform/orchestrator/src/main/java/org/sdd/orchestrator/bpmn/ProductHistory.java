@@ -10,7 +10,7 @@ import org.sdd.orchestrator.bpmn.BpmnProductService.*;
 import static org.sdd.orchestrator.bpmn.ProductData.*;
 
 /** Reconstructs dependencies, protected edits and prior review evidence without network access. */
-record ProductHistory(ObjectMapper mapper, BpmnProductEvidence evidence, Map<String,ModelPin> modelPins) {
+record ProductHistory(ObjectMapper mapper, BpmnProductEvidence evidence) {
     JsonNode json(String text){try{return mapper.readTree(text);}catch(Exception invalid){throw ApiError.invalid("bpmn-work-json");}}
     String encode(Object value){try{return mapper.writeValueAsString(value);}catch(Exception invalid){throw ApiError.invalid("bpmn-work-json");}}
     List<String> dependencyContent(List<Work> history,String type){
@@ -145,10 +145,5 @@ record ProductHistory(ObjectMapper mapper, BpmnProductEvidence evidence, Map<Str
         if(!(raw instanceof Map<?,?>))throw blocked();
         return mapper.convertValue(raw,new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){});
     }
-    Map<String,Object> inferenceMeta(BpmnAgentExecutor.Candidate candidate,String role){
-        return Map.of("modelProfile",modelPins.get(role).profile(),"modelRevision",candidate.modelRevision(),"modelSha256",candidate.modelSha256(),
-            "roleSha256",candidate.roleSha256(),"contextId",candidate.contextId().toString(),"inference",candidate.inference());
-    }
-
     @Override public String toString(){return "ProductHistory";}
 }

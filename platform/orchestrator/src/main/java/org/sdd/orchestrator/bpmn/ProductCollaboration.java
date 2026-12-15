@@ -138,7 +138,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         meta.put("reviewReason",reason);
         var candidate=agents.collectiveOpinion(n.role(),type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
             pin.revision(),pin.sha256(),records().dependencyContent(history,type),withCorrection(x,reviewFacts),messages,"",shared,assignment.checks());
-        meta.putAll(records().inferenceMeta(candidate,n.role()));meta.put("opinionSha256",candidate.sha256());
+        meta.putAll(inferenceMeta(candidate,n.role()));meta.put("opinionSha256",candidate.sha256());
         meta.put("receivedOpinionTaskIds",messages.stream().map(m->m.get("taskId")).toList());
         return result(Map.of("opinion",candidate.content()),meta);
     }
@@ -228,7 +228,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             "feedback",feedback,"context",ctx.contextId().toString()),records().dependencyContent(history,type),records().locks(history,type),
             pin.revision(),pin.sha256(),withCorrection(x,ownerFacts),ctx.story(),round.issues(),SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation));
         Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),policy.owner()));
-        meta.putAll(records().inferenceMeta(candidate,policy.owner()));meta.put("collectivePolicy",policy.canonical());
+        meta.putAll(inferenceMeta(candidate,policy.owner()));meta.put("collectivePolicy",policy.canonical());
         meta.put("collectiveBaseSha256",Workflow.hash(material));meta.put("producerTaskId",round.producer().taskId());
         meta.put("peerReviewTaskIds",round.reviews().stream().map(Work::taskId).toList());meta.put("issues",round.issues());
         meta.put("integrationRound",round.integrations()+1);
@@ -256,7 +256,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         var exchange=BpmnPeerReview.exchange(mapper,evidence,history,material,n.role());
         var answer=agents.advise(n.role(),x.story(),config.service(),ctx.contextId(),material,ctx.story(),pin.revision(),pin.sha256(),"",exchange,SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),"requirements",activation));
         Map<String,Object> meta=new LinkedHashMap<>(artifactMeta("requirements",material,n.role()));
-        meta.putAll(records().inferenceMeta(answer,n.role()));meta.put("opinionSha256",answer.sha256());
+        meta.putAll(inferenceMeta(answer,n.role()));meta.put("opinionSha256",answer.sha256());
         meta.put("receivedOpinionTaskIds",exchange.stream().map(row->row.get("taskId")).filter(Objects::nonNull).distinct().toList());
         return result(Map.of("opinion",answer.content()),meta);
     }
@@ -296,11 +296,16 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         var candidate=agents.execute(adapter,x.story(),config.service(),ctx.contextId(),Map.of("task",ctx.taskId(),"previousRevision",material,
             "feedback",feedback,"context",ctx.contextId().toString()),records().dependencyContent(history,type),locks,pin.revision(),pin.sha256(),withCorrection(x,Map.of()),ctx.story(),null,SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation));
         Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),"analyst"));
-        meta.putAll(records().inferenceMeta(candidate,"analyst"));meta.put("peerReviewTaskIds",reviews.values().stream().map(Work::taskId).toList());
+        meta.putAll(inferenceMeta(candidate,"analyst"));meta.put("peerReviewTaskIds",reviews.values().stream().map(Work::taskId).toList());
         meta.put("peerReviewBaseSha256",Workflow.hash(material));meta.put("actionable",findings.size());
         return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),meta);
     }
 
+
+    private Map<String,Object> inferenceMeta(BpmnAgentExecutor.Candidate candidate,String role){
+        return Map.of("modelProfile",modelPins.get(role).profile(),"modelRevision",candidate.modelRevision(),"modelSha256",candidate.modelSha256(),
+            "roleSha256",candidate.roleSha256(),"contextId",candidate.contextId().toString(),"inference",candidate.inference());
+    }
 
     @Override public String toString(){return "ProductCollaboration";}
 }

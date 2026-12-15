@@ -31,7 +31,7 @@ class CoreArchitectureTest {
             RunRepairs.class, RunMigrations.class, RunStore.class);
         for (Class<?> adapter : new Class<?>[]{GitHubTransport.class, GitHubPublications.class,
                 BpmnGitHubExecutor.class, GitHubRequests.class, KaneoTaskExecutor.class}) {
-            noClasses().should().dependOnClassesThat().haveFullyQualifiedName(adapter.getName()).check(classes);
+            noClasses().should().accessClassesThat().haveFullyQualifiedName(adapter.getName()).check(classes);
         }
     }
 }

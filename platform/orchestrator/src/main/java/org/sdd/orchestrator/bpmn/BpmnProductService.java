@@ -279,7 +279,7 @@ public final class BpmnProductService {
             DraftProcessCompiler.variable("reqTitle"),"Подготовить ТЗ",DraftProcessCompiler.variable("planTitle"),"Декомпозиция согласованного ТЗ");
     }
     private ProductHistory records(){
-        return new ProductHistory(mapper,evidence,modelPins);
+        return new ProductHistory(mapper,evidence);
     }
     /** The collective provider is artifact-independent; it uses the real task and pinned context of the current cycle. */
     public BpmnAgentExecutor.Candidate consult(Context x,Access.Identity actor,String question,List<Map<String,Object>> conversation,String recipient,boolean teamDiscussion){
