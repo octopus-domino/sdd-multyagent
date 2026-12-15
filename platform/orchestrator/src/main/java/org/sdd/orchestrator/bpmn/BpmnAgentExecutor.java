@@ -47,7 +47,16 @@ public final class BpmnAgentExecutor {
         java.net.http.HttpResponse<JsonNode> response;
         try{response=client.post(settings.gatewayEndpoint(),"/v1/chat/completions",wire,settings.gatewayToken(),
                 codex?timing.caller():settings.timeoutSeconds());}
-        finally{stop.run();}
+        finally{
+            stop.run();
+            if(session!=null&&meter instanceof RunPassport.Account account){
+                // Optional telemetry cannot invalidate a paid response or hide a timeout.
+                try{account.trace(dispatch,session.trace(),session.pageHashes());}
+                catch(RuntimeException unavailable){
+                    System.getLogger("bpmn").log(System.Logger.Level.WARNING,"MCP metrics unavailable for dispatch "+dispatch);
+                }
+            }
+        }
         var delta=new HashMap<String,Object>();
         try{
             if(session!=null)session.record(delta);

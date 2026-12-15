@@ -577,6 +577,9 @@ public class BpmnProcessRuntime {
                 String epoch=activation==null?"initial":activation.createdAt()+"|"+activation.checkpoint();
                 scoped(actor,team,()->{memory.dispatch(actor.scope(),team,id,task,dispatch,role,stage,op,epoch,strategy,bytes);return null;});
             }
+            public void trace(UUID dispatch,RunPassport.Trace trace,String pages){
+                scoped(actor,team,()->{memory.trace(actor.scope(),team,id,dispatch,trace,pages);return null;});
+            }
             public void accept(RunPassport.Meter usage){
                 scoped(actor,team,()->{memory.record(actor.scope(),team,id,usage);return null;});
             }

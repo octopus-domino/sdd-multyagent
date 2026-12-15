@@ -3,7 +3,7 @@ import {configurationOpen,rejectedDraft,budgetPause} from "./story-context";
 import {useState} from "react";
 import type {AuthoringConnection} from "./authoring-api";
 import * as R from "./runtime-api";
-import {availability,collaboration,counters,reviewCycle} from "./run-passport";
+import {availability,collaboration,counters,roleUsage,reviewCycle} from "./run-passport";
 
 import {artifactNames,roles,opLabel} from "./RuntimeRoute";
 import {StorySettings} from "./StoryContextPanel";
@@ -15,9 +15,9 @@ const modes:Record<string,string>={LEGACY:"Выключена",COMPACT:"По р�
 export function Tokens({rows}:{rows:R.Usage[]}){
  const t=counters(rows);
  return <details open><summary>Токены · {t.known?num(t.total):"нет замеров"}</summary>
-  <p>Учтено ответов с измерениями — {t.known} из {t.calls} зарегистрированных. Вызовы до обновления и оборванные запросы без ответа шлюза в сумму не входят.</p>
-  {rows.length>0&&<div className="passport-scroll"><table><thead><tr><th>Этап и роль</th><th>Ответы</th><th>Вход</th><th>Из кеша</th><th>Выход</th></tr></thead>
-  <tbody>{rows.map((r,i)=><tr key={i}><td>{artifactNames[r.stage]??r.stage} · {roles[r.role]??r.role}<small>{r.operation==="consultation"?"Консультация":r.operation==="artifact.part"?"Сборка документа":r.operation==="context.expand"?"Дозапрос пунктов":opLabel(r.operation)}{r.model?" · "+r.model:""}</small></td>
+  <p>Учтено ответов с измерениями — {t.known} из {t.calls} зарегистрированных. Учтены и старые ответы с замерами. Вызовы без замера в сумму не входят.</p>
+  {rows.length>0&&<div className="passport-scroll"><table><thead><tr><th>Этап и роль</th><th>Вызовы</th><th>Вход</th><th>Из кеша</th><th>Выход</th></tr></thead>
+  <tbody>{roleUsage(rows).map((r,i)=><tr key={i}><td>{artifactNames[r.stage]??r.stage} · {roles[r.role]??r.role}<small>{r.operation==="consultation"?"Консультация":r.operation==="artifact.part"?"Сборка документа":r.operation==="context.expand"?"Дозапрос пунктов":opLabel(r.operation)}{r.model?" · "+r.model:""}</small></td>
    <td>{num(r.calls)}</td><td>{num(r.input)}</td><td>{num(r.cached)}</td><td>{num(r.output)}</td></tr>)}</tbody>
   <tfoot><tr><th>Измерено</th><td>{t.known}</td><td>{num(t.known?t.input:null)}</td><td>{num(t.cached)}</td><td>{num(t.known?t.output:null)}</td></tr></tfoot></table></div>}
   {t.cached!==null&&<p>Вход без кеша — {num(t.input-t.cached)} · из кеша — {num(t.cached)} · выход — {num(t.output)}. Это объём обработки, не расход лимита подписки.</p>}

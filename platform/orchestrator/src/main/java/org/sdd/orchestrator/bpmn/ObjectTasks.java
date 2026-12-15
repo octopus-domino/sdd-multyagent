@@ -24,7 +24,7 @@ final class ObjectTasks {
         var task=data.putObject("objectTask").put("role",role).put("stage",data.path("artifactType").asText())
             .put("goal",data.has("question")?"Ответить на вопрос":review?"Проверить изменения и их связи":
                 data.has("previousArtifact")?"Исправить замечания в разрешённых целях":"Создать объекты этапа по заданию")
-            .put("lookup","read_object(stage=assignment,id=имя поля), find_objects(stage=этап), read_object(stage=этап,id=ID)");
+            .put("lookup","Группируй нужные ID одного этапа в read_object(stage=этап,ids=[...]) до 8 за раз. Для полей задания stage=assignment. Не перечитывай уже полученное. Для поиска find_objects.");
         task.put("constraint","Используй только закреплённые версии. Сохрани решения людей. До правки прочитай ограничения и замечания через assignment.");
         var fields=task.putArray("inputs");
         for(String key:FIELDS)if(data.has(key)){

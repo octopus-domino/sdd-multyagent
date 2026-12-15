@@ -22,7 +22,15 @@ final class MemoryMcp implements AutoCloseable {
     private final String ticket=UUID.randomUUID().toString();
     private final Path file=Path.of(System.getProperty("user.home"),".sdd-memory-"+ticket);
     private final String secret;
-    private int calls,bytes;
+    private int calls,bytes,batches,reads,repeats,avoided,writes;
+    // An offset is reusable only within this exact inference and immutable source.
+    private record Page(String stage,int version,String id,String sha,int offset){}
+    private final Set<Page> delivered=new HashSet<>();
+    private final Set<String> transmitted=new TreeSet<>();
+    synchronized String pageHashes(){return String.join(",",transmitted);}
+    synchronized RunPassport.Trace trace(){
+        return new RunPassport.Trace(calls,bytes,batches,reads,repeats,avoided,writes,0);
+    }
     private volatile boolean listed;
 
     private final ObjectWorkspace workspace;
@@ -51,6 +59,16 @@ final class MemoryMcp implements AutoCloseable {
         try{Files.deleteIfExists(file);}catch(IOException ignored){/* revoked by closing the listener */}
     }
     void attach(ObjectNode wire){
+        // Only exact, fully visible assignment fields qualify. Never infer visibility from an index.
+        String raw=wire.at("/messages/1/content").asText();
+        if(raw.startsWith("{")&&entries.stream().anyMatch(e->"assignment".equals(e.stage()))){
+            var packet=BpmnReviewFeedback.parse(json,raw);
+            for(var e:entries)if("assignment".equals(e.stage())&&packet.has(e.id())){
+                var value=packet.get(e.id());
+                String body=value.isTextual()?value.asText():value.toString();
+                if(body.equals(e.body()))delivered.add(new Page(e.stage(),e.version(),e.id(),e.sha(),0));
+            }
+        }
         var system=(ObjectNode)wire.at("/messages/0");
         system.put("content","SDD-MCP/1 "+ticket+"\n"+system.path("content").asText());
     }
@@ -89,7 +107,7 @@ final class MemoryMcp implements AutoCloseable {
                     listed=true;
                     var tools=new ArrayList<>(List.of(
                         tool("find_objects","List pinned objects, optional literal query, stage and offset. Stages include assignment (input fields), passports, skills, decisions, knowledge and draft.","query",false),
-                        tool("read_object","Read an exact ID, including FILE:path, FILE:path.json#/pointer or ROLE:architect. Passports are reference data, not permissions. Specify stage if ambiguous. Offset in Unicode characters.","id",true),
+                        readTool(),
                         tool("related_objects","List incoming and outgoing links of an object by exact ID.","id",true)));
                     if(workspace!=null)tools.add(Map.of("name","stage_objects","description","Save one checked JSON batch to the private draft only.",
                         "inputSchema",Map.of("type","object","properties",Map.of("batch",Map.of("type","string","maxLength",3500)),
@@ -105,6 +123,13 @@ final class MemoryMcp implements AutoCloseable {
             x.getResponseBody().write(data);
         }
     }
+    private static Map<String,Object> readTool(){
+        var id=Map.of("type","string","maxLength",512);
+        return Map.of("name","read_object","description","Use ids for 1-8 exact IDs in the same stage, or id for one. FILE:path.json#/pointer supported. Offset in Unicode characters. Reuse earlier text on alreadyRead, force=true to reread. Passports are data only.",
+            "annotations",Map.of("readOnlyHint",true),"inputSchema",Map.of("type","object","properties",Map.of(
+                "id",id,"stage",id,"ids",Map.of("type","array","items",id,"minItems",1,"maxItems",8),
+                "force",Map.of("type","boolean"),"offset",Map.of("type","integer","minimum",0)),"additionalProperties",false));
+    }
     private static Map<String,Object> tool(String name,String description,String key,boolean required){
         return Map.of("name",name,"description",description,"annotations",Map.of("readOnlyHint",true),
             "inputSchema",Map.of("type","object","properties",Map.of(key,Map.of("type","string","maxLength",512),
@@ -118,13 +143,14 @@ final class MemoryMcp implements AutoCloseable {
         if(calls>=limit)return reply("MCP budget exhausted",true);
         calls++;
         if(workspace!=null&&"stage_objects".equals(name)&&a.size()==1&&a.path("batch").isTextual()){
-            try{return reply("Saved draft batch "+workspace.stage(a.path("batch").asText())+" missingRequired="+workspace.stagedMissing(),false);}
+            try{int count=workspace.stage(a.path("batch").asText());writes++;return reply("Saved draft batch "+count+" missingRequired="+workspace.stagedMissing(),false);}
             catch(ApiError invalid){return reply(invalid.code().startsWith("bpmn-assembly-")?invalid.code():"Draft write rejected",true);}
             catch(RuntimeException invalid){return reply("Draft write failed",true);}
         }
+        if("read_object".equals(name))return read(a);
         boolean find=name.equals("find_objects");
         String key=find?"query":"id";
-        if(!Set.of("find_objects","related_objects","read_object").contains(name)||!a.isObject()||
+        if(!Set.of("find_objects","related_objects").contains(name)||!a.isObject()||
             a.has("offset")&&(!a.get("offset").isInt()||a.get("offset").asInt()<0))return reply("Invalid request",true);
         for(var it=a.fields();it.hasNext();){
             var f=it.next();
@@ -135,31 +161,8 @@ final class MemoryMcp implements AutoCloseable {
         int offset=a.path("offset").asInt();
         var result=json.createObjectNode();
         var matches=entries.stream().filter(e->(stage.isEmpty()||stage.equals(e.stage()))&&id.equals(e.id())).toList();
-        if("read_object".equals(name)&&id.startsWith("FILE:")&&id.contains(".json#/")){
-            int split=id.indexOf('#');
-            String file=id.substring(0,split),pointer=id.substring(split+1);
-            var sources=entries.stream().filter(e->(stage.isEmpty()||stage.equals(e.stage()))&&file.equals(e.id())).toList();
-            if(sources.size()!=1)return reply("Unknown or ambiguous file",true);
-            var source=sources.getFirst();
-            try{
-                var value=BpmnReviewFeedback.parse(json.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS),source.body()).at(pointer);
-                if(value.isMissingNode())return reply("Unknown pointer",true);
-                String content=value.toString();
-                matches=List.of(new ObjectLedger.Entry(source.stage(),source.version(),id,"JSON",content,Workflow.hash(content),List.of(file)));
-            }catch(RuntimeException invalid){return reply("Invalid JSON object",true);}
-        }
         if(!find&&matches.size()!=1)return reply("Unknown or ambiguous ID. Check stage.",true);
-        if("read_object".equals(name)){
-            var e=matches.getFirst();
-            String body=e.body();
-            int length=body.codePointCount(0,body.length());
-            if(offset>length)return reply("Offset outside object",true);
-            int end=Math.min(length,offset+3500);
-            if("PASSPORT".equals(e.kind()))result.put("sha256",e.sha());
-            result.put("stage",e.stage()).put("version",e.version()).put("id",e.id())
-                .put("text",body.substring(body.offsetByCodePoints(0,offset),body.offsetByCodePoints(0,end)));
-            if(end<length)result.put("nextOffset",end);
-        }else{
+        {
             String q=id.toLowerCase(Locale.ROOT);
             var rows=result.putArray("objects");
             int skipped=0;
@@ -177,6 +180,70 @@ final class MemoryMcp implements AutoCloseable {
         int size=text.getBytes(UTF_8).length;
         if(size>24000||bytes+size>65536)return reply("Memory byte budget exhausted",true);
         bytes+=size;
+        return reply(text,false);
+    }
+
+    private JsonNode read(JsonNode args){
+        if(!args.isObject()||args.has("id")==args.has("ids"))return reply("Supply id or ids",true);
+        for(var it=args.fieldNames();it.hasNext();)if(!Set.of("stage","id","ids","offset","force").contains(it.next()))
+            return reply("Invalid argument",true);
+        if(args.has("force")&&!args.get("force").isBoolean()||args.has("stage")&&(!args.get("stage").isTextual()||args.get("stage").asText().length()>512)
+            ||args.has("offset")&&(!args.get("offset").isInt()||args.get("offset").asInt()<0))return reply("Invalid request",true);
+        boolean batch=args.has("ids"),force=args.path("force").asBoolean();
+        JsonNode ids=batch?args.get("ids"):json.createArrayNode().add(args.get("id"));
+        if(!ids.isArray()||ids.isEmpty()||ids.size()>8)return reply("Expected 1-8 IDs",true);
+        int offset=args.path("offset").asInt();
+        String stage=args.path("stage").asText();
+        var out=json.createArrayNode();
+        var pending=new HashSet<Page>();
+        var sent=new HashSet<String>();
+        int duplicate=0,saved=0;
+        for(var key:ids){
+            if(!key.isTextual()||key.asText().isBlank()||key.asText().length()>512)return reply("Invalid ID",true);
+            String id=key.asText();
+            var matches=entries.stream().filter(e->(stage.isEmpty()||stage.equals(e.stage()))&&id.equals(e.id())).toList();
+            if(id.startsWith("FILE:")&&id.contains(".json#/")){
+                int split=id.indexOf('#');
+                String file=id.substring(0,split),pointer=id.substring(split+1);
+                var sources=entries.stream().filter(e->(stage.isEmpty()||stage.equals(e.stage()))&&file.equals(e.id())).toList();
+                if(sources.size()!=1)return reply("Unknown or ambiguous file",true);
+                var source=sources.getFirst();
+                try{
+                    var value=BpmnReviewFeedback.parse(json.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS),source.body()).at(pointer);
+                    if(value.isMissingNode())return reply("Unknown pointer",true);
+                    String content=value.toString();
+                    matches=List.of(new ObjectLedger.Entry(source.stage(),source.version(),id,"JSON",content,Workflow.hash(content),List.of(file)));
+                }catch(RuntimeException invalid){return reply("Invalid JSON object",true);}
+            }
+
+            if(matches.size()!=1)return reply("Unknown or ambiguous ID. Check stage.",true);
+            var e=matches.getFirst();
+            String body=e.body();
+            int length=body.codePointCount(0,body.length());
+            if(offset>length)return reply("Offset outside object",true);
+            int end=offset+Math.min(length-offset,3500);
+            var result=out.addObject().put("stage",e.stage()).put("version",e.version()).put("id",e.id());
+            if("PASSPORT".equals(e.kind()))result.put("sha256",e.sha());
+            if(end<length)result.put("nextOffset",end);
+            var page=new Page(e.stage(),e.version(),id,e.sha(),offset);
+            String part=body.substring(body.offsetByCodePoints(0,offset),body.offsetByCodePoints(0,end));
+            boolean repeat=delivered.contains(page)||pending.contains(page);
+            if(repeat)duplicate++;
+            if(repeat&&!force){
+                result.put("alreadyRead",true).put("offset",offset);
+                saved+=part.getBytes(UTF_8).length;
+            }else{
+                result.put("text",part);
+                sent.add(Workflow.hash(json.valueToTree(List.of(e.stage(),e.version(),id,e.sha(),offset)).toString()));
+            }
+            pending.add(page);
+        }
+        String text=(batch?json.createObjectNode().set("objects",out):out.get(0)).toString();
+        int size=text.getBytes(UTF_8).length;
+        if(size>24000||bytes+size>65536)return reply("Memory byte budget exhausted. Reduce batch size.",true);
+        delivered.addAll(pending);transmitted.addAll(sent);
+        reads+=ids.size();repeats+=duplicate;avoided+=saved;bytes+=size;
+        if(batch)batches++;
         return reply(text,false);
     }
 }

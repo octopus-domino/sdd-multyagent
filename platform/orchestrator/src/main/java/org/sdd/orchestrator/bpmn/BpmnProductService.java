@@ -887,17 +887,25 @@ public final class BpmnProductService {
                     boolean same=material.equals(w.inputs().get("artifact"));
                     boolean formatOnly=!same&&shared!=null&&assignment.checks().isEmpty()&&w.inputs().get("artifact") instanceof String prior
                         &&layout.equals(IncrementalReview.layoutKey(prior));
-                    if("FIRST".equals(reason))reason=same||formatOnly?"CONTEXT":"CHANGED";
+                    // Report the closest eligible predecessor, even if older candidates also fail.
+                    boolean nearest="FIRST".equals(reason);
                     if(!approvedSource.isEmpty()&&!approvedSource.equals(w.taskId()))continue;
-                    if(!same&&!incremental&&!formatOnly&&!partial)continue;
-                    if(approvedSource.isEmpty()&&shared!=null && !meta.get("opinionContextKey").equals(m.path("opinionContextKey").asText(m.path("storyContextRevision").asText())))continue;
-                    if(!n.role().equals(m.path("role").asText())||!policy.canonical().equals(m.path("collectivePolicy").asText())||
-                        !mapper.valueToTree(meta.get("dependencyHashes")).equals(m.path("dependencyHashes"))||
-                        !mapper.valueToTree(meta.get("dependencyRevisions")).equals(m.path("dependencyRevisions"))||
-                        ((same||formatOnly)&&!w.taskId().equals(approvedSource)&&!conversationHash.equals(m.path("conversationSha256").asText()))||
-                        !factsHash.equals(m.path("collectiveFactsSha256").asText())||
-                        !pin.revision().equals(m.path("modelRevision").asText())||!pin.sha256().equals(m.path("modelSha256").asText())||
-                        !ctx.contextId().toString().equals(m.path("contextId").asText())||!agents.roleHash(n.role()).equals(m.path("roleSha256").asText()))continue;
+                    String mismatch=null;
+                    if(!same&&!incremental&&!formatOnly&&!partial)mismatch="SCOPE";
+                    else if(!policy.canonical().equals(m.path("collectivePolicy").asText()))mismatch="POLICY";
+                    else if(!mapper.valueToTree(meta.get("dependencyHashes")).equals(m.path("dependencyHashes"))||
+                        !mapper.valueToTree(meta.get("dependencyRevisions")).equals(m.path("dependencyRevisions")))mismatch="DEPENDENCIES";
+                    else if((same||formatOnly)&&!w.taskId().equals(approvedSource)&&!conversationHash.equals(m.path("conversationSha256").asText()))mismatch="DISCUSSION";
+                    else if(!factsHash.equals(m.path("collectiveFactsSha256").asText()))mismatch="EVIDENCE";
+                    else if(!pin.revision().equals(m.path("modelRevision").asText())||!pin.sha256().equals(m.path("modelSha256").asText()))mismatch="MODEL";
+                    else if(!agents.roleHash(n.role()).equals(m.path("roleSha256").asText()))mismatch="ROLE";
+                    else if(!ctx.contextId().toString().equals(m.path("contextId").asText()))mismatch="KNOWLEDGE";
+                    else if(approvedSource.isEmpty()&&shared!=null&&!meta.get("opinionContextKey").equals(m.path("opinionContextKey").asText(m.path("storyContextRevision").asText())))mismatch="MEMORY";
+                    if(mismatch!=null){
+                        if(nearest)reason=mismatch;
+                        continue;
+                    }
+                    if(nearest)reason=formatOnly?"FINDINGS":List.of("DOCUMENT").equals(meta.get("objectDelta"))?"GLOBAL":"NO_INDEPENDENT";
                     if(!same){
                         Set<String> changes;
                         if(formatOnly){

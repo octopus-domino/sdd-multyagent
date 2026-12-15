@@ -146,4 +146,34 @@ class MemoryMcpTest {
             assertEquals(stage,json.readTree(result.content()).path("stepId").asText());
         }
     }
+
+    private JsonNode read(Map<String,Object> args)throws Exception{
+        return json.readTree(send(secret,"tools/call",Map.of("name","read_object","arguments",args)).body()).path("result");
+    }
+    @Test void batchIsAtomicScopedAndDeduplicatedOnlyWithinThisCall()throws Exception{
+        var rows=List.of(new ObjectLedger.Entry("assignment",1,"workOrder","INPUT","inline","a",List.of()),
+            new ObjectLedger.Entry("code",1,"A","CODE","bodyA","b",List.of()),
+            new ObjectLedger.Entry("code",1,"B","CODE","bodyB","c",List.of()));
+        for(int i=0;i<2;i++)try(var session=new MemoryMcp(json,rows,10)){
+            var wire=json.createObjectNode();
+            var messages=wire.putArray("messages");
+            messages.addObject().put("content","prompt");
+            messages.addObject().put("content","{\"workOrder\":\"inline\"}");
+            session.attach(wire);
+            var ticket=wire.at("/messages/0/content").asText().split("[ \n]")[1];
+            var parts=Files.readString(Path.of(System.getProperty("user.home"),".sdd-memory-"+ticket)).split(" ");
+            uri=URI.create("http://127.0.0.1:"+parts[0]+"/mcp");secret=parts[1];
+            assertTrue(read(Map.of("ids",List.of("A","X"))).path("isError").asBoolean());
+            assertTrue(read(Map.of("ids",List.of("A"),"stage","other")).path("isError").asBoolean());
+            var result=read(Map.of("ids",List.of("A","B"),"stage","code")).toString();
+            assertTrue(result.contains("bodyA")&&result.contains("bodyB"));
+            assertTrue(read(Map.of("id","A")).toString().contains("alreadyRead"));
+            assertTrue(read(Map.of("id","A","force",true)).toString().contains("bodyA"));
+            assertTrue(read(Map.of("id","workOrder")).toString().contains("alreadyRead"));
+            assertTrue(read(Map.of("id","A","offset",1)).toString().contains("odyA"));
+            assertEquals(1,session.trace().batches());
+            assertEquals(3,session.trace().repeats());
+            assertEquals(11,session.trace().omittedBytes());
+        }
+    }
 }

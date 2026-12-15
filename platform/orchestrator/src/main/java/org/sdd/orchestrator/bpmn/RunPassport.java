@@ -12,10 +12,11 @@ public final class RunPassport {
     public record Activation(UUID contextId,Map<String,String> policy,String actor,String createdAt,String checkpoint){}
     public record Contract(String version,String sha256,String mission,List<String> outputs){}
     public record Knowledge(String documentId,String revision,String approvalRef,String sha256){}
+    public record Trace(int calls,int bytes,int batches,int reads,int repeats,int omittedBytes,int writes,int earlierPages){}
     public record Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls,
-        String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed){
+        String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed,String startedAt,Trace trace){
         public Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls){
-            this(role,stage,operation,model,input,output,cached,calls,null,null,0,0,0,0);
+            this(role,stage,operation,model,input,output,cached,calls,null,null,0,0,0,0,null,null);
         }
     }
     public record View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,
@@ -29,6 +30,7 @@ public final class RunPassport {
         default Map<String,String> timingPolicy(){return Map.of();}
         default Runnable startTimer(org.sdd.common.CodexTiming timing){return ()->{};}
         default String previousTransport(){return null;}
+        default void trace(UUID dispatch,Trace trace,String pages){}
         default void dispatch(UUID id,String role,String stage,String operation,String strategy,int bytes){}
         default List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){
             throw ApiError.unavailable("memory-store-unavailable");

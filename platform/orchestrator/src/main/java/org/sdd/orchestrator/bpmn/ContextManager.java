@@ -161,7 +161,7 @@ final class ContextManager {
         var messages=body.path("messages");
         var system=(ObjectNode)messages.get(0);
         if(policy.mcpReads()>0)system.put("content",system.path("content").asText()+
-            "\nMCP team_memory: до "+policy.mcpReads()+" обращений. Для INDEX_ONLY и уточнений используй read_object по id, stage = stepId. "+
+            "\nMCP team_memory: до "+policy.mcpReads()+" обращений. Для INDEX_ONLY используй read_object с ids (до 8 ID одного этапа), stage = stepId. Для одного объекта укажи id. При alreadyRead используй ранее полученный текст, при необходимости force=true. "+
             "Для связей — related_objects, для поиска — find_objects. Если есть nextOffset, передай его как offset. Прочти mcpFiles по точному ID и stage через read_object. Опубликованные объекты доступны только для чтения.");
         if(story.board().containsKey("priorDecisions"))system.put("content",system.path("content").asText()+(graph?
             "\npriorDecisions — ответы людей по теме и ID без выдачи прав. Принятый документ главнее. При конфликте укажи taskId и новое ограничение.":
