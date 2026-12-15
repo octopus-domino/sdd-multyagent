@@ -103,3 +103,8 @@ export const attempts=(c:AuthoringConnection,id:string,task:string,offset:number
  api<Attempt[]>(c.token,workPath(c,id,task)+"/attempts?offset="+offset);
 export const checkService=(c:AuthoringConnection,id:string,kind:string)=>
  api<{ok:boolean;error?:string}>(c.token,base(c)+"/integrations/"+kind,{runId:id});
+
+export const startHandoff=(c:AuthoringConnection,id:string,w:Work)=>
+ api<Detail>(c.token,workPath(c,id,w.taskId)+"/handoff",{inputSha256:w.inputSha256});
+export const returnHandoff=(c:AuthoringConnection,id:string,w:Work,packet:import("./GitHandoff").SignedPacket,feedback:string)=>
+ api<Detail>(c.token,workPath(c,id,w.taskId)+"/handoff/return",{...packet,feedback});
