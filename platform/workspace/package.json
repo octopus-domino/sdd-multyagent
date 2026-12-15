@@ -14,6 +14,7 @@
     "bpmn:pilot": "tsc --noEmit && vite build --config vite.bpmn-pilot.config.ts"
   },
   "dependencies": {
+    "keycloak-js": "26.2.5",
     "@assistant-ui/react": "0.15.38",
     "@codemirror/commands": "6.11.2",
     "@codemirror/lang-json": "6.0.2",
