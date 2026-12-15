@@ -21,7 +21,9 @@ public class OrchestratorApplication {
     /** Запускает локальное приложение. */
     public static void main(String[] args) { SpringApplication.run(OrchestratorApplication.class,args); }
     /** Создаёт проверяемый реестр идентичностей. */
-    @Bean Access access(Access.Settings settings) { return new Access(settings); }
+    @Bean Access access(Access.Settings settings, org.sdd.orchestrator.KeycloakAccess auth) {
+        return auth.create(settings);
+    }
     /** Ограниченный клиент разрешённых внутренних интерфейсов. */
     @Bean LocalJsonClient localJsonClient(ObjectMapper mapper) { return new LocalJsonClient(mapper); }
     /** Журнал без текстов артефактов и секретов. */
