@@ -40,12 +40,21 @@ function Documents({connection,id,pin}:{connection:AuthoringConnection;id:string
 export function RunPassport({detail,connection,busy,editable,canManage=false,onUpdated}:{canManage?:boolean;detail:R.Detail;connection:AuthoringConnection;busy:boolean;editable:boolean;onUpdated:(d:R.Detail)=>void}){
  const [config,set]=useState<Record<string,unknown>>({...defaults,contextMode:"COMPACT",strategy:"SHADOW"});
  const [pending,wait]=useState(false),[error,fail]=useState(""),[show,toggle]=useState(false);
+ const [confirmed,confirmDraft]=useState("");
  const p=detail.passport,snapshot=detail.project?.snapshot,s=snapshot?.settings,practice=s?.practice;
  if(!p&&!snapshot)return null;
  const pendingSteps=detail.work.filter(w=>!["COMPLETE","CANCELLED"].includes(w.state));
  const configurable=!!p&&configurationOpen(p.availability,pendingSteps);
  const version=detail.practiceVersion??0,latest=detail.latestPracticeVersion??0;
- const partial=Object.values(detail.agentStatus??{}).some(s=>!!s.total);
+ const drafts=pendingSteps.filter(w=>{
+  const status=detail.agentStatus?.[w.taskId];
+  return !!status?.total||!!status?.parked;
+ });
+ const partial=drafts.length>0;
+ const draft=drafts[0],status=draft&&detail.agentStatus?.[draft.taskId];
+ const step=draft&&detail.route?.steps.find(s=>s.id===draft.activityId);
+ const changeFormat=partial&&((p?.policy.strategy==="OBJECT")!==(config.strategy==="OBJECT"));
+ const approvalKey=changeFormat?JSON.stringify([p?.checkpoint,draft.taskId,config.strategy]):"";
  const legacy=p?.policy.contextMode==="LEGACY";
  const updating=show&&editable&&configurable;
  async function applyVersion(){
@@ -62,12 +71,10 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
   if(!p||pending||busy||!editable)return;
   wait(true);fail("");
   try{
-   if(partial&&p.policy.strategy!==config.strategy&&(p.policy.strategy==="OBJECT"||config.strategy==="OBJECT")){
-    fail("Сначала завершите начатую сборку. Смена формата недоступна, пока есть сохранённые части.");return;
-   }
-   const next=await R.enableMemory(connection,detail.instance.id,p.checkpoint,config);
+   if(changeFormat&&(confirmed!==approvalKey||pendingSteps.length!==1))return;
+   const next=await R.enableMemory(connection,detail.instance.id,p.checkpoint,config,changeFormat?draft.taskId:undefined);
    onUpdated(next);toggle(false);
-  }catch{fail("Настройки не сохранены. Обновите запуск. Если достигнут лимит, увеличьте его выше текущего расхода или снимите ограничение.");}
+  }catch{fail(changeFormat?"Формат не переключён. Обновите запуск и проверьте состояние черновика.":"Настройки не сохранены. Обновите запуск. Если достигнут лимит, увеличьте его выше текущего расхода или снимите ограничение.");}
   finally{wait(false);}
  }
  return <details className="run-passport story-board" open>
@@ -89,22 +96,31 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
    <p role="status">{availability[p.availability]}{" "}
     {p.activation?"Изменены для этого запуска.":Object.keys(s?.memory??{}).length?"Заданы в паспорте проекта.":"Источник настроек — опубликованный процесс."}</p>
    {p.activation&&<small>Настроил {p.activation.actor} · {new Date(p.activation.createdAt).toLocaleString("ru-RU")}</small>}
+   {status&&<p className="notice">Черновик · {step?.artifactType&&artifactNames[step.artifactType]||step?.name||"Текущее задание"}.
+     {!!status.total&&<> {p.policy.strategy==="OBJECT"?"Сохранено порций "+status.filled:"Сохранено частей "+status.filled+" из "+status.total}.</>}
+     {status.parked&&" Сохранён черновик другого формата. Вернуться к нему можно до завершения задания."}</p>}
    {!editable?<p className="notice">Доступен просмотр. Настройки меняет оператор процесса.</p>:
     !configurable?<p className="notice">Доступен просмотр. Изменения разрешены при ожидании человека, остановке по бюджету или подтверждённом отклонении ответа агента.</p>:
     <button type="button" disabled={busy||pending} aria-expanded={updating} onClick={()=>{
       if(!show)set(legacy?{...defaults,contextMode:"COMPACT",strategy:"GRAPH"}:{...defaults,...p.policy});
-      toggle(!show);fail("");
+      confirmDraft("");toggle(!show);fail("");
     }}>{updating?"Отменить правки":legacy?"Включить общую память":"Изменить настройки памяти"}</button>}
    {pendingSteps.some(rejectedDraft)&&<p className="notice">Ответ отклонён. Изменение настроек не расходует попытку. Для продолжения отдельно подтвердите повтор на вкладке «Сейчас».</p>}
    {(!legacy||updating)&&<fieldset disabled={!updating||busy||pending} className="memory-controls">
     <StorySettings settings={updating?config:p.policy} onChange={set} live/>
     {updating&&<>
      {pendingSteps.some(budgetPause)&&<p className="notice">После сохранения достаточного лимита автоматическое выполнение возобновится.</p>}
-     {partial&&<p className="notice">Часть документа уже собрана. При изменении исходного контекста потребуется новая сборка.</p>}
+     {changeFormat?<div className="notice">
+       <strong>Смена формата текущего задания</strong>
+       <p>{status?.parked?"Вернём отложенный черновик выбранного формата.":"В новом формате сборка текущего документа начнётся заново."} При изменении исходных данных повторное использование частей может быть недоступно. После завершения или отмены задания временные черновики удаляются.</p>
+       {pendingSteps.length===1?<label><input type="checkbox" checked={confirmed===approvalKey}
+         onChange={e=>confirmDraft(e.target.checked?approvalKey:"")}/> {status?.total?"Отложить текущий черновик и сменить формат":"Вернуться к отложенному черновику"}</label>:<p>Дождитесь завершения параллельных заданий.</p>}
+     </div>:partial&&<p className="notice">При изменении исходного контекста может потребоваться новая сборка.</p>}
      <p>Выполненные задания ({completed}) и согласования сохранятся.</p>
-     <button type="button" className="primary" onClick={()=>void activate()}>{pending?"Сохраняем…":"Сохранить настройки"}</button>
+     <button type="button" className="primary" disabled={changeFormat&&(confirmed!==approvalKey||pendingSteps.length!==1)} onClick={()=>void activate()}>{pending?"Сохраняем…":"Сохранить настройки"}</button>
     </>}
    </fieldset>}
+   {error&&<p role="alert">{error}</p>}
    <h3>Версия настроек цифровых двойников</h3>
    <p>В запуске · {version||"стандарт"} · В команде · {latest||"стандарт"}. Редактирование доступно в разделе «Цифровые двойники».</p>
    {version>0&&<details><summary>Настройки этого запуска</summary><RunPractice key={version} version={version} connection={connection}/></details>}
@@ -114,7 +130,6 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
      {partial?<p>Завершите сборку начатого документа перед сменой версии команды.</p>:canManage&&configurable?
       <button type="button" disabled={pending||busy||show} onClick={()=>void applyVersion()}>Применить версию {latest} к этому запуску</button>:<p>Нужны права оператора и остановка в точке изменения настроек.</p>}
    </details>}
-   {error&&<p role="alert">{error}</p>}
    <details><summary>Паспорта ролей и модели · {Object.keys(p.contracts).length}</summary>
     <p>{detail.instance.state==="ACTIVE"?"Новые задания используют текущий каталог. Завершённые задания сохраняют свои версии.":"Версия в каталоге показана для сравнения. История запуска сохранена."}</p>
     {Object.entries(p.contracts).map(([k,c])=>{

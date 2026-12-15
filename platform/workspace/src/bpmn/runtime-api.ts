@@ -16,7 +16,7 @@ export type Reply={decisions?:{target:string;topic:string;answer:string}[];type:
 export type Passport={replies?:Reply[];currentCommit:string;contracts:Record<string,import("./project-api").Contract>;contextId:string|null;policy:Record<string,string>;
  activation:{actor:string;createdAt:string;contextId:string;checkpoint:string}|null;checkpoint:string;availability:string;collective:boolean;usage:Usage[]};
 export type ValidationReport={receiptId:string;artifactSha256:string;status:string;checks:{ruleId:string;status:string;location:string;message:string}[]};
-export type Detail={technicalRepairs?:string[];recovery?:Record<string,Recovery>;practiceVersion?:number;latestPracticeVersion?:number;validationRetries?:Record<string,ValidationReport[]>;passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean;canRebuild?:boolean;filled?:number;total?:number;pages?:number;savedChars?:number}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
+export type Detail={technicalRepairs?:string[];recovery?:Record<string,Recovery>;practiceVersion?:number;latestPracticeVersion?:number;validationRetries?:Record<string,ValidationReport[]>;passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean;canRebuild?:boolean;filled?:number;total?:number;pages?:number;savedChars?:number;parked?:boolean}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
 export type Project={id:string;name:string};
 export type StoryPage={rows:{id:string;title:string;status:string}[];page:number;totalPages:number};
 const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id)+"/runtime";
@@ -86,8 +86,8 @@ export const consult=(c:AuthoringConnection,id:string,task:string,inputSha256:st
 export const applyDiscussion=(c:AuthoringConnection,id:string,task:string,inputSha256:string,ownerAnswerId:string)=>api<Detail>(c.token,workPath(c,id,task)+"/consultations/apply",{inputSha256,ownerAnswerId});
 
 export const knowledge=(c:AuthoringConnection,id:string)=>api<Knowledge[]>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/knowledge");
-export const enableMemory=(c:AuthoringConnection,id:string,checkpoint:string,settings:Record<string,unknown>)=>
- api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/memory",{checkpoint,settings,confirm:true});
+export const enableMemory=(c:AuthoringConnection,id:string,checkpoint:string,settings:Record<string,unknown>,switchTask?:string)=>
+ api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/memory",{checkpoint,settings,confirm:true,switchTask});
 export const publishDocument=(c:AuthoringConnection,id:string,revision:string)=>
  api<{url:string;sha256:string}>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/documents/"+encodeURIComponent(revision)+"/publish",{confirm:true});
 export const publicationSources=(c:AuthoringConnection,id:string)=>api<import("./authoring-api").ServerDraft[]>(c.token,base(c)+"/publications/"+encodeURIComponent(id)+"/sources");

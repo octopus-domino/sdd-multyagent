@@ -116,8 +116,8 @@ public class BpmnProcessRuntime {
             AND c.relrowsecurity AND c.relforcerowsecurity AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)
             """,Integer.class);
         if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(15).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
-        Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no','assembly','assembly_body','recovery_checkpoint','attempt_log')",Integer.class);
-        if(!Integer.valueOf(10).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
+        Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no','assembly','assembly_body','parked_assembly','recovery_checkpoint','attempt_log')",Integer.class);
+        if(!Integer.valueOf(11).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
     }
     private <T> T scoped(Access.Identity actor,String team,Supplier<T> operation){
         return tx.execute(status->{
@@ -268,12 +268,13 @@ public class BpmnProcessRuntime {
             statuses.put(w.taskId(),BpmnAgentRetry.view(w,BpmnAgentRetry.Policy.read(node==null?Map.of():node.settings())));
         }
         jdbc.query("""
-            SELECT task_id,(assembly->>'filled')::int,(assembly->>'total')::int,(assembly->>'pages')::int,(assembly->>'savedChars')::int
-            FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND assembly IS NOT NULL
+            SELECT task_id,(assembly->>'filled')::int,(assembly->>'total')::int,(assembly->>'pages')::int,(assembly->>'savedChars')::int,parked_assembly IS NOT NULL
+            FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=?
+            AND state NOT IN ('COMPLETE','CANCELLED') AND (assembly IS NOT NULL OR parked_assembly IS NOT NULL)
             """,rs->{
                 String task=rs.getString(1);
                 var v=statuses.get(task);
-                if(v!=null)statuses.put(task,new BpmnAgentRetry.View(v.status(),v.maxAttempts(),v.canRetry(),rs.getInt(2),rs.getInt(3),v.canRebuild(),rs.getInt(4),rs.getInt(5)));
+                if(v!=null)statuses.put(task,new BpmnAgentRetry.View(v.status(),v.maxAttempts(),v.canRetry(),rs.getInt(2),rs.getInt(3),v.canRebuild(),rs.getInt(4),rs.getInt(5),rs.getBoolean(6)));
             },actor.scope(),team,id);
         var project=projects.receipt(actor.scope(),team,id);
         var passport=productTeam(actor,team)&&!RuntimeAdmission.PROFILE.equals(publication.profile())
@@ -317,7 +318,20 @@ public class BpmnProcessRuntime {
             .findFirst().orElseThrow(BpmnProcessRuntime::conflict);
         return execution(actor,team,id).publishCompleted(id,run.work(),view.revision());
     }
-    public Detail enableMemory(Access.Identity actor,String team,UUID id,String checkpoint,Map<String,String> requested){
+    // Called under the same team lock and transaction as memory.enable. No claim, retry or publication.
+    static void switchDraft(JdbcTemplate db,String scope,String team,UUID run,String task,boolean toObjects){
+        int changed=db.update("""
+            UPDATE orchestration.bpmn_work_order
+            SET parked_assembly=coalesce(assembly_body,assembly::text), assembly=parked_assembly::jsonb
+            WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND executor_kind='AGENT'
+              AND state IN ('UNKNOWN','PENDING') AND claim_token IS NULL AND lease_until IS NULL
+              AND recovery_checkpoint IS NULL AND (assembly IS NOT NULL OR parked_assembly IS NOT NULL)
+              AND (assembly IS NULL OR coalesce(assembly->>'protocol','parts-1')=?)
+              AND (parked_assembly IS NULL OR coalesce(parked_assembly::jsonb->>'protocol','parts-1')=?)
+            """,scope,team,run,task,toObjects?"parts-1":"objects-1",toObjects?"objects-1":"parts-1");
+        if(changed!=1)throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
+    }
+    public Detail enableMemory(Access.Identity actor,String team,UUID id,String checkpoint,Map<String,String> requested,String switchTask){
         actor.require("process:edit");
         var policy=RunPassport.validate(requested);
         return scoped(actor,team,()->{
@@ -332,10 +346,17 @@ public class BpmnProcessRuntime {
                 pending.isEmpty()||pending.stream().anyMatch(w->!RunPassport.configurable(w)))
                 throw new ApiError(HttpStatus.CONFLICT,"bpmn-memory-checkpoint-changed");
             configurationIdle(actor,team,id,pending);
-            if(current.agentStatus().values().stream().anyMatch(a->a.total()>0)&&
-                ("OBJECT".equals(policy.get("strategy"))||"OBJECT".equals(view.policy().get("strategy")))&&
-                !Objects.equals(policy.get("strategy"),view.policy().get("strategy")))
-                throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
+            boolean toObjects="OBJECT".equals(policy.get("strategy"));
+            boolean change=toObjects!="OBJECT".equals(view.policy().get("strategy"));
+            var drafts=pending.stream().filter(w->{
+                var a=current.agentStatus().get(w.taskId());
+                return a!=null&&(a.total()>0||a.parked());
+            }).toList();
+            if(change&&!drafts.isEmpty()){
+                if(pending.size()!=1||!drafts.getFirst().taskId().equals(switchTask))
+                    throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
+                switchDraft(jdbc,actor.scope(),team,id,switchTask,toObjects);
+            }else if(switchTask!=null)throw conflict();
             for(var w:pending)if(RunPassport.paused(w)){
                 String stage=bound(actor.scope(),team,current.publication().id()).nodes().get(w.activityId()).settings().get("artifactType");
                 try{RunPassport.checkBudget(SharedStoryContext.Policy.read(policy),Objects.toString(stage,""),view.usage());}
@@ -413,7 +434,7 @@ public class BpmnProcessRuntime {
                 current.practiceVersion()!=previous||version!=current.latestPracticeVersion()||version<=previous||
                 pending.isEmpty()||pending.stream().anyMatch(w->!RunPassport.configurable(w)))throw conflict();
             configurationIdle(actor,team,id,pending);
-            if(current.agentStatus().values().stream().anyMatch(a->a.total()>0))throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
+            if(current.agentStatus().values().stream().anyMatch(a->a.total()>0||a.parked()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
             practice(actor,team).bind(id,version,actor.id());
             return detailIn(actor,team,id);
         });

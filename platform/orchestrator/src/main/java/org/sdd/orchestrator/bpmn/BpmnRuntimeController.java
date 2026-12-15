@@ -103,7 +103,7 @@ public class BpmnRuntimeController {
     @PostMapping("/instances/{id}/memory")
     public BpmnProcessRuntime.Detail memory(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var identity=actor(request,teamId,true);var body=Input.read(request,mapper);
-        Input.only(body,"checkpoint","settings","confirm");
+        Input.only(body,"checkpoint","settings","confirm","switchTask");
         var config=body.path("settings");
         if(!body.path("confirm").isBoolean()||!body.path("confirm").booleanValue()||!config.isObject())
             throw ApiError.invalid("bpmn-memory-policy");
@@ -112,7 +112,8 @@ public class BpmnRuntimeController {
             if(!e.getValue().isTextual())throw ApiError.invalid("bpmn-memory-policy");
             settings.put(e.getKey(),e.getValue().textValue());
         });
-        return runtime.enableMemory(identity,teamId,id,hash(Input.text(body,"checkpoint",64)),settings);
+        return runtime.enableMemory(identity,teamId,id,hash(Input.text(body,"checkpoint",64)),settings,
+            body.has("switchTask")?Input.text(body,"switchTask",128):null);
     }
     @PostMapping("/instances/{id}/work/{taskId}/retry-validation")
     public BpmnProcessRuntime.Detail retryValidation(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){

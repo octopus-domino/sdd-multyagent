@@ -103,6 +103,52 @@ class PublishedProcessPostgresTest {
             assertEquals(0,db.queryForObject("SELECT count(*) FROM orchestration.bpmn_memory_object WHERE instance_id=?",Integer.class,id));
         });
     }
+    @Test void switchingFormatKeepsPrivateDraftAndAttemptsUntilCompletion()throws Exception{
+        var ds=new DriverManagerDataSource(System.getenv("SDD_BPMN_TEST_JDBC"),System.getenv("SDD_BPMN_TEST_USER"),System.getenv("SDD_BPMN_TEST_PASSWORD"));
+        var tx=new DataSourceTransactionManager(ds);
+        var db=new JdbcTemplate(ds);
+        var store=new ProcessDraftStore(db,tx,new TemplateCatalog(new ObjectMapper()));
+        var actor=new Access.Identity("operator","demo",Set.of("read","process:edit"));
+        String team=UUID.randomUUID().toString();
+        new TransactionTemplate(tx).executeWithoutResult(status->{
+            status.setRollbackOnly();
+            var root=store.clonePackage(actor,team,UUID.randomUUID(),"SDD_Pilot_Decisions_Overview",5);
+            UUID pub=UUID.randomUUID(),id=UUID.randomUUID(),token=UUID.randomUUID();
+            db.update("""
+                INSERT INTO orchestration.bpmn_publication(scope,team_id,id,draft_id,draft_version,source_sha256,definition_id,compiled_sha256,contract,profile,author)
+                VALUES ('demo',?,?,?,0,?,'def','hash','{}','test','operator')
+                """,team,pub,root.id(),root.sha256());
+            db.update("""
+                INSERT INTO orchestration.bpmn_instance(scope,team_id,id,publication_id,engine_id,story_id,creator,state)
+                VALUES ('demo',?,?,?,?,'story','operator','ACTIVE')
+                """,team,id,pub,id.toString());
+            db.update("""
+                INSERT INTO orchestration.bpmn_work_order(scope,team_id,instance_id,task_id,activity_id,operation,executor_kind,assignee,state,input_data,input_sha256,attempt_count,failure_code)
+                VALUES ('demo',?,?,'t','a','agent.execute','AGENT','worker','UNKNOWN','{}','hash',2,'bpmn-assembly-invalid')
+                """,team,id);
+            String large="т".repeat(300000);
+            db.update("UPDATE orchestration.bpmn_work_order SET assembly=jsonb_build_object('total',2,'filled',1,'draft',?::text) WHERE instance_id=?",large,id);
+            String active="SELECT coalesce(assembly_body::jsonb,assembly)->>'draft' FROM orchestration.bpmn_work_order WHERE instance_id=?";
+            String parked="SELECT parked_assembly::jsonb->>'draft' FROM orchestration.bpmn_work_order WHERE instance_id=?";
+            assertThrows(ApiError.class,()->BpmnProcessRuntime.switchDraft(db,"demo",team,id,"wrong",true));
+            BpmnProcessRuntime.switchDraft(db,"demo",team,id,"t",true);
+            assertNull(db.queryForObject(active,String.class,id));
+            assertEquals(large,db.queryForObject(parked,String.class,id));
+            assertThrows(ApiError.class,()->BpmnProcessRuntime.switchDraft(db,"demo",team,id,"t",true));
+            db.update("UPDATE orchestration.bpmn_work_order SET assembly=jsonb_build_object('protocol','objects-1','total',3,'filled',2,'draft','new') WHERE instance_id=?",id);
+            BpmnProcessRuntime.switchDraft(db,"demo",team,id,"t",false);
+            assertEquals(large,db.queryForObject(active,String.class,id));
+            assertEquals("new",db.queryForObject(parked,String.class,id));
+            BpmnProcessRuntime.switchDraft(db,"demo",team,id,"t",true);
+            assertEquals("new",db.queryForObject(active,String.class,id));
+            assertTrue(db.queryForObject("SELECT state='UNKNOWN' AND attempt_count=2 AND failure_code='bpmn-assembly-invalid' FROM orchestration.bpmn_work_order WHERE instance_id=?",Boolean.class,id));
+            db.update("UPDATE orchestration.bpmn_work_order SET state='CLAIMED',claim_token=?,lease_until=now()+interval '1 minute' WHERE instance_id=?",token,id);
+            assertThrows(ApiError.class,()->BpmnProcessRuntime.switchDraft(db,"demo",team,id,"t",false));
+            db.update("UPDATE orchestration.bpmn_work_order SET state='COMPLETE',claim_token=NULL,lease_until=NULL WHERE instance_id=?",id);
+            assertNull(db.queryForObject(parked,String.class,id));
+            assertNull(db.queryForObject(active,String.class,id));
+        });
+    }
     @Test void onlyCurrentClaimCanAppendExternalEvidence()throws Exception{
         var ds=new DriverManagerDataSource(System.getenv("SDD_BPMN_TEST_JDBC"),System.getenv("SDD_BPMN_TEST_USER"),System.getenv("SDD_BPMN_TEST_PASSWORD"));
         var tx=new DataSourceTransactionManager(ds);
