@@ -249,6 +249,30 @@ public class BpmnRuntimeController {
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256");
         return runtime.dispatch(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)));
     }
+    @PostMapping("/instances/{id}/work/{taskId}/handoff")
+    public BpmnProcessRuntime.Detail handoff(@PathVariable String teamId,@PathVariable UUID id,
+                                              @PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,false);
+        var body=Input.read(request,mapper);
+        Input.only(body,"inputSha256");
+        return runtime.takeOver(a,teamId,id,Input.identifier(taskId),hash(Input.text(body,"inputSha256",64)));
+    }
+
+    @PostMapping("/instances/{id}/work/{taskId}/handoff/return")
+    public BpmnProcessRuntime.Detail acceptReturn(@PathVariable String teamId,@PathVariable UUID id,
+                                                 @PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,false);
+        var body=Input.read(request,mapper,64<<20);
+        Input.only(body,"inputSha256","artifact","base","head","issued","signature","feedback");
+        if(!body.path("issued").isIntegralNumber()||!body.path("issued").canConvertToLong())
+            throw ApiError.invalid("handoff-invalid-proof");
+        var proof=new BpmnProcessRuntime.SignedReturn(Input.text(body,"base",64),Input.text(body,"head",64),
+            body.path("issued").longValue(),Input.text(body,"signature",128));
+        return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(body,"inputSha256",64)),
+            optional(body,"artifact",BpmnProductRuntimeSupport.ARTIFACT_LIMIT),"APPROVE",
+            optional(body,"feedback",1000),proof);
+    }
+
     @PostMapping("/instances/{id}/work/{taskId}/complete")
     public BpmnProcessRuntime.Detail complete(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,false);var b=Input.read(request,mapper,64<<20);Input.only(b,"inputSha256","artifact","decision","feedback");
