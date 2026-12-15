@@ -51,7 +51,7 @@ class MemoryMcpTest {
     @Test void sandboxRulesFollowExecutionProfile(){
         for(String stage:List.of("code","automated-tests")){
             String rules=BpmnAgentExecutor.sandboxContract(stage);
-            for(String token:List.of("3.5.8","32768","160000","@param","PMD","360","1280"))
+            for(String token:List.of("3.5.8","снимка","@param","PMD","360","1280"))
                 assertTrue(rules.contains(token),token);
         }
         assertTrue(BpmnAgentExecutor.sandboxContract("automated-tests").contains("src/test/browser/ui.json"));

@@ -13,8 +13,8 @@ import org.sdd.orchestrator.bpmn.BpmnProductEvidence.Accepted;
  * No model invocation, second workflow, implicit approval or CLI/network dependency.
  */
 public final class BpmnOpenSpec {
-    static final int MAX_PROJECTION_FILE_BYTES=512*1024;
-    private static final int MAX_PROJECTION_BYTES=4*1024*1024;
+    static final int MAX_PROJECTION_FILE_BYTES=32<<20;
+    private static final int MAX_PROJECTION_BYTES=64<<20;
     public static final List<String> DESIGN=List.of("requirements","implementation-plan","architecture","architecture-model","api","test-plan","contract-tests");
     private final ObjectMapper mapper;
     private final String service;

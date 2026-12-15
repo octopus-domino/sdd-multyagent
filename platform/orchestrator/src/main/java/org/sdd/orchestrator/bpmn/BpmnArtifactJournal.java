@@ -57,7 +57,7 @@ public final class BpmnArtifactJournal {
             jdbc.update("""
                 INSERT INTO orchestration.bpmn_artifact_revision(scope,team_id,instance_id,id,artifact_type,revision_no,source_task_id,content,sha256,author,metadata)
                 VALUES(?,?,?,?,?,?,?,?,?,?,CAST(? AS jsonb))
-                """,scope,team,run,BpmnProductRuntimeSupport.operationId(run,work.taskId()),type,version,work.taskId(),content,sha,author,json(indexed));
+                """,scope,team,run,BpmnProductRuntimeSupport.operationId(run,work.taskId()),type,version,work.taskId(),RevisionObjects.manifest(mapper,content),sha,author,json(indexed));
             new ObjectLedger(jdbc,mapper,scope,team,run).append(BpmnProductRuntimeSupport.operationId(run,work.taskId()),content);
             return;
         }

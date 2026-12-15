@@ -28,7 +28,36 @@ export const instances=(c:AuthoringConnection)=>api<Instance[]>(c.token,base(c)+
 export const projects=(c:AuthoringConnection)=>api<Project[]>(c.token,base(c)+"/projects");
 export const stories=(c:AuthoringConnection,project:string,page:number)=>api<StoryPage>(c.token,base(c)+"/projects/"+encodeURIComponent(project)+"/stories?page="+page);
 export const start=(c:AuthoringConnection,id:string,publicationId:string,storyId:string,passport?:{id:string;version:number})=>api<Detail>(c.token,base(c)+"/instances",{id,publicationId,storyId,...(passport?{projectId:passport.id,version:passport.version}:{})});
-export const detail=(c:AuthoringConnection,id:string)=>api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id));
+// Keep only the current authenticated view in memory. Navigation or sign-out releases the cache.
+const materials=new WeakMap<AuthoringConnection,{path:string;values:Map<string,string>}>();
+export async function detail(c:AuthoringConnection,id:string):Promise<Detail>{
+ const path=base(c)+"/instances/"+encodeURIComponent(id);
+ const view=await api<Detail>(c.token,path+"/snapshot");
+ const cached=materials.get(c);
+ const values=cached?.path===path?cached.values:new Map<string,string>();
+ const refs=new Map(view.artifacts.map(({revision:r})=>[r.id,r.sha256]));
+ const pending=new Map<string,(()=>void)[]>();
+ for(const work of view.work)for(const fields of [work.inputs,work.result]){
+  for(const [key,value] of Object.entries(fields)){
+   if(!value||typeof value!=="object"||!("revisionRef" in value)||!("sha256" in value))continue;
+   const ref=String(value.revisionRef),sha=String(value.sha256);
+   if(refs.get(ref)!==sha||!/^([a-f0-9-]{36})$/.test(ref)||!/^[a-f0-9]{64}$/.test(sha))throw new Error("Некорректная ссылка на редакцию");
+   if(!pending.has(ref))pending.set(ref,[]);
+   pending.get(ref)!.push(()=>{fields[key]=values.get(sha)!;});
+  }
+ }
+ const ids=[...pending.keys()];
+ for(let i=0;i<ids.length;i+=4)await Promise.all(ids.slice(i,i+4).map(async ref=>{
+  const sha=refs.get(ref)!;
+  if(!values.has(sha)){
+   const result=await api<{content:string}>(c.token,path+"/revisions/"+ref+"/"+sha);
+   values.set(sha,result.content);
+  }
+  pending.get(ref)!.forEach(fill=>fill());
+ }));
+ materials.set(c,{path,values});
+ return view;
+}
 const workPath=(c:AuthoringConnection,id:string,task:string)=>base(c)+"/instances/"+encodeURIComponent(id)+"/work/"+encodeURIComponent(task);
 export const dispatch=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Detail>(c.token,workPath(c,id,task)+"/dispatch",{inputSha256});
 export const complete=(c:AuthoringConnection,id:string,task:string,inputSha256:string,artifact:string,decision="",feedback="")=>api<Detail>(c.token,workPath(c,id,task)+"/complete",{inputSha256,artifact,decision,feedback});

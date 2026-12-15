@@ -373,8 +373,8 @@ def main():
     if len(sys.argv) == 2 and sys.argv[1] == "--policy-sha256":
         print(policy_digest())
         return 0
-    raw = sys.stdin.buffer.read(160001)
-    if len(raw) > 160000:
+    raw = sys.stdin.buffer.read((32 << 20) + 1)
+    if len(raw) > (32 << 20):
         return 125
     if len(sys.argv) == 2 and sys.argv[1] == "--megalinter-experiment":
         report_obj = Report(raw)

@@ -1,11 +1,63 @@
 openapi: 3.0.3
 info:
   title: Локальный шлюз инженерных инструментов
-  version: 0.1.0
+  version: 0.2.0
   description: Проверки синтетических исходников в изолированной среде. Не принимает команды, URL, хостовые пути или параметры контейнера.
 servers:
   - url: http://127.0.0.1:8089
 paths:
+  /v1/tools/stage-validation:
+    post:
+      operationId: stageValidation
+      security: [{validationToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/Block'}
+                - type: object
+                  properties:
+                    profile: {type: string, enum: [artifact-verify]}
+      responses:
+        '200':
+          description: Блок доступен в обоих кэшах при present=true
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sha256, present]
+                properties:
+                  sha256: {$ref: '#/components/schemas/Digest'}
+                  present: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/tools/stage:
+    post:
+      operationId: stageExecution
+      security: [{executeToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/Block'}
+                - type: object
+                  properties:
+                    profile: {type: string, enum: [maven-verify]}
+      responses:
+        '200':
+          description: Блок доступен в обоих кэшах при present=true
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sha256, present]
+                properties:
+                  sha256: {$ref: '#/components/schemas/Digest'}
+                  present: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
   /v1/tools/execute:
     post:
       operationId: execute
@@ -14,7 +66,14 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/Execution'}
+            schema:
+              oneOf:
+                - {$ref: '#/components/schemas/Execution'}
+                - allOf:
+                    - {$ref: '#/components/schemas/Snapshot'}
+                    - type: object
+                      properties:
+                        profile: {type: string, enum: [maven-verify]}
       responses:
         '200':
           description: Квитанция фактической попытки, включая неуспех или ранее зарегистрированную попытку
@@ -30,7 +89,14 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/ValidationExecution'}
+            schema:
+              oneOf:
+                - {$ref: '#/components/schemas/ValidationExecution'}
+                - allOf:
+                    - {$ref: '#/components/schemas/Snapshot'}
+                    - type: object
+                      properties:
+                        profile: {type: string, enum: [artifact-verify]}
       responses:
         '200':
           description: Квитанция проверки и нормализованный отчёт
@@ -68,6 +134,31 @@ components:
     validationToken: {type: http, scheme: bearer}
   schemas:
     Digest: {type: string, pattern: '^[a-f0-9]{64}$'}
+    Block:
+      type: object
+      additionalProperties: false
+      required: [runId, profile, sha256, data]
+      properties:
+        runId: {type: string, format: uuid}
+        profile: {type: string, enum: [artifact-verify, maven-verify]}
+        sha256: {$ref: '#/components/schemas/Digest'}
+        data: {type: string, format: byte, nullable: true, description: 'null проверяет наличие. Иначе base64 до 131072 байт после декодирования.'}
+    Snapshot:
+      type: object
+      additionalProperties: false
+      required: [requestId, runId, snapshotSha256, profile, resource, manifest]
+      properties:
+        requestId: {type: string, format: uuid}
+        runId: {type: string, format: uuid}
+        snapshotSha256: {$ref: '#/components/schemas/Digest'}
+        profile: {type: string, enum: [artifact-verify, maven-verify]}
+        resource: {type: string, enum: [small, standard, large]}
+        manifest:
+          type: array
+          description: Упорядоченные SHA-256 блоков JSON-индекса. Каждому пути в индексе соответствует массив SHA-256 блоков файла.
+          minItems: 1
+          maxItems: 8192
+          items: {$ref: '#/components/schemas/Digest'}
     Execution:
       type: object
       additionalProperties: false

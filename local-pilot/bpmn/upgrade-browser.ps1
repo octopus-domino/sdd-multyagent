@@ -32,19 +32,27 @@ try {
     $branch=(git branch --show-current).Trim()
     $changes=@(git status --porcelain --untracked-files=no -- platform local-pilot schemas standards)
     if($LASTEXITCODE -ne 0 -or $changes.Count -or $branch -cnotin @('main','candidate/bpmn-product-runtime-p0')){throw 'Use a clean admitted branch.'}
-    if($ValidatorOnly){
-        if($oldPolicy -cnotin @('d10fe5dcd03c42da2691de723f34b16b9ecd438d7e625e1205388c2c0321c5a1','2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e')){throw 'Validator-only upgrade requires the admitted browser installation.'}
-    }elseif($oldPolicy -cne '81a2b81bfc3f50a64c3c39fb3df2b7a18c9ed8208c6091c2df8d635e5fb18c77'){
-        throw 'Expected the pre-browser policy. For an already upgraded installation use restart-bpmn-pilot.ps1.'
-    }
+    if($ValidatorOnly){throw 'Snapshot transport requires rebuilding both images. Use -ReuseJavaBase.'}
+    if($oldPolicy -cne '242473931f03c82282e7e085f2008729d461b8cb2bf3ca31c8ef3f51f66c521b'){throw 'Upgrade requires an admitted object workspace. No changes made.'}
     Read-Session $names
     foreach($name in $names){Require-Token $name}
     Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe,wsl.exe -ErrorAction Stop|Out-Null
     Assert-RefreshIdle
+    $adapterHash=(Get-FileHash .\local-pilot\codex-adapter\adapter.py -Algorithm SHA256).Hash
+    $gatewayHash=(Get-FileHash .\local-pilot\codex-adapter\gateway.yml -Algorithm SHA256).Hash
+    $oldHashes=@("E3F8FB4DB28712E81FD477AEDC2E9FF51DC711938589DF4C6361246E1B81FF04","96D85BBE90E6CD3DFDA78142AB533F72911941EA9E752E21A918233C4436D9E1") | ForEach-Object {
+        $parts=@($adapterHash,$gatewayHash,$_,'codex-cli-0.170.0-pilot1',[string]$env:SDD_CODEX_MODEL) -join '|'
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try { ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($parts)))).Replace('-','').ToLowerInvariant() }
+        finally { $sha.Dispose() }
+    }
+    foreach($pin in $data.modelPins.PSObject.Properties){
+        if($pin.Value.sha256 -cnotin $oldHashes){throw 'Adapter/model fingerprint differs from the admitted predecessor. No services stopped.'}
+    }
     $exportPolicy = & python.exe -B .\local-pilot\orchestrator\policy-hash.py --check-export
     if($LASTEXITCODE -ne 0 -or $exportPolicy -cnotmatch '^[a-f0-9]{64}$'){throw 'Validator Git export check failed before build.'}
     Write-Host "PASS: validator Git export matches committed policy $exportPolicy"
-    if($ValidatorOnly -and $exportPolicy -cne '242473931f03c82282e7e085f2008729d461b8cb2bf3ca31c8ef3f51f66c521b'){throw 'Unexpected target validator policy.'}
+    if($exportPolicy -cne 'e3ee33656359390ed661b561f6bef0f7c1c91985f17db56a3f08b8e8df8acb18'){throw 'Unexpected target validator policy.'}
     $prefix=if($ValidatorOnly){'validator-'}else{'browser-'}
     $state=Join-Path $dir ($prefix+$head.Substring(0,12))
     New-Item -ItemType Directory -Force -Path $state|Out-Null
@@ -64,7 +72,7 @@ try {
     if($LASTEXITCODE -ne 0 -or $head -cne (git rev-parse HEAD).Trim() -or $new.sourceCommit -cne $head -or $policy -cne $new.policySha256 -or
        $new.javaImageId -cnotmatch '^sha256:[a-f0-9]{64}$' -or $new.validationImageId -cnotmatch '^sha256:[a-f0-9]{64}$' -or
        (($new.javaImageId -ceq $oldJava) -ne [bool]$ValidatorOnly) -or $new.javaImageId -ceq $new.validationImageId){throw 'Build admission mismatch.'}
-    if(!$ValidatorOnly){$data|Add-Member -NotePropertyName browserUpgradeFrom -NotePropertyValue $oldJava}
+    $data|Add-Member -NotePropertyName snapshotUpgradeFrom -NotePropertyValue $oldJava
     $data.sandboxImageId=$new.javaImageId
     $data.admissionPolicySha256=$policy
     $next=Join-Path $state ('product-'+[guid]::NewGuid().ToString('N')+'.json')

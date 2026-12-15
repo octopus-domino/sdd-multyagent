@@ -7,6 +7,7 @@ import selectors
 import subprocess
 import sys
 import time
+from snapshots import Snapshots
 from protocol import Handler, LocalServer, Rejected, canonical, decode, digest, execution, secret, validation_report
 
 PODMAN = "/usr/bin/podman"
@@ -192,14 +193,17 @@ def main():
     token = secret("SDD_SANDBOX_TOKEN")
     sandbox = Sandbox(os.environ["SDD_SANDBOX_IMAGE_ID"], os.environ["SDD_ARTIFACT_VALIDATION_IMAGE_ID"])
 
+    snapshots = Snapshots()
     class Api(Handler):
         """Разрешён единственный внутренний метод."""
 
         def dispatch(self):
             self.authorize(token)
+            if self.path == "/internal/v1/stage":
+                return 200, snapshots.stage(self.read_body())
             if self.path != "/internal/v1/execute":
                 raise Rejected(404, "not-found")
-            return 200, sandbox.execute(self.read_body())
+            return 200, sandbox.execute(snapshots.resolve(self.read_body()))
 
     LocalServer(("127.0.0.1", 8093), Api).serve_forever()
 

@@ -59,7 +59,21 @@ public class BpmnProcessRuntime {
     private record ConsultationCall(BpmnProductService.Context context,Consultation existing,List<Map<String,Object>> conversation){}
     private record Bound(Publication publication,Map<String,Node> nodes){}
     private record Claim(BpmnProductService.Context context,UUID token,int attempt,String operation,boolean productMode){}
-    private record Ready(UUID run,String task,String inputHash){}
+    record Ready(UUID run,String task,String inputHash,String repository,String board,String lane){}
+    // One claim per run, Git repository, Kaneo project and serial backend per local polling cycle.
+    static List<Ready> independent(List<Ready> queue){
+        var batch=new ArrayList<Ready>();
+        for(var item:queue){
+            if(item.repository()==null||item.board()==null){
+                if(batch.isEmpty())batch.add(item);
+                break;
+            }
+            if(batch.stream().noneMatch(r->r.run().equals(item.run())||r.repository().equalsIgnoreCase(item.repository())
+                    ||r.board().equals(item.board())||r.lane().equals(item.lane())))batch.add(item);
+            if(batch.size()==3)break;
+        }
+        return batch;
+    }
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final ObjectMapper mapper;
@@ -102,8 +116,8 @@ public class BpmnProcessRuntime {
             AND c.relrowsecurity AND c.relforcerowsecurity AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)
             """,Integer.class);
         if(!Boolean.TRUE.equals(safe)||!Integer.valueOf(15).equals(count))throw new IllegalStateException("Restricted BPMN runtime schema required");
-        Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no','assembly','recovery_checkpoint','attempt_log')",Integer.class);
-        if(!Integer.valueOf(9).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
+        Integer queueColumns=jdbc.queryForObject("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_work_order' AND column_name IN ('attempt_count','next_attempt_at','claim_token','lease_until','failure_code','completion_no','assembly','assembly_body','recovery_checkpoint','attempt_log')",Integer.class);
+        if(!Integer.valueOf(10).equals(queueColumns))throw new IllegalStateException("BPMN durable dispatch migration required");
     }
     private <T> T scoped(Access.Identity actor,String team,Supplier<T> operation){
         return tx.execute(status->{
@@ -139,9 +153,9 @@ public class BpmnProcessRuntime {
         return new Instance(rs.getObject("id",UUID.class),rs.getObject("publication_id",UUID.class),rs.getString("engine_id"),
             rs.getString("story_id"),rs.getString("creator"),rs.getString("state"),rs.getTimestamp("updated_at").toInstant().toString(),rs.getString("story_title"));
     }
-    private Work work(java.sql.ResultSet rs)throws java.sql.SQLException{
+    private Work work(java.sql.ResultSet rs,RevisionObjects refs,Map<String,String> cache)throws java.sql.SQLException{
         return new Work(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getString(5),rs.getString(6),
-            decode(rs.getString(7)),rs.getString(8),decode(rs.getString(9)),rs.getString(10),rs.getInt(11),rs.getString(12));
+            refs.expand(decode(rs.getString(7)),cache),rs.getString(8),refs.expand(decode(rs.getString(9)),cache),rs.getString(10),rs.getInt(11),rs.getString(12));
     }
     private Bound bound(String scope,String team,UUID id){
         var rows=jdbc.query("SELECT "+PUB+",contract::text AS contract_text FROM orchestration.bpmn_publication WHERE scope=? AND team_id=? AND id=?",
@@ -155,7 +169,7 @@ public class BpmnProcessRuntime {
     }
     private Work work(String scope,String team,UUID id,String taskId){
         var rows=jdbc.query("SELECT "+WORK+" FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND task_id=?",
-            (rs,i)->work(rs),scope,team,id,taskId);
+            (rs,i)->work(rs,new RevisionObjects(jdbc,mapper,scope,team,id),new HashMap<>()),scope,team,id,taskId);
         if(rows.isEmpty())throw missing();return rows.getFirst();
     }
     private boolean productTeam(Access.Identity actor,String team){
@@ -232,6 +246,14 @@ public class BpmnProcessRuntime {
     }
     public List<Instance> instances(Access.Identity actor,String team){
         return scoped(actor,team,()->jdbc.query("SELECT "+RUN+" FROM orchestration.bpmn_instance WHERE scope=? AND team_id=? ORDER BY updated_at DESC LIMIT 200",(rs,i)->inst(rs),actor.scope(),team));
+    }
+    String revision(Access.Identity actor,String team,UUID id,UUID revision,String sha){
+        return scoped(actor,team,()->{
+            instance(actor.scope(),team,id);
+            try{
+                return new RevisionObjects(jdbc,mapper,actor.scope(),team,id).resolve(RevisionObjects.pin(revision,sha),new HashMap<>());
+            }catch(org.springframework.dao.EmptyResultDataAccessException missing){throw missing();}
+        });
     }
     public Detail detail(Access.Identity actor,String team,UUID id){
         return scoped(actor,team,()->detailIn(actor,team,id));
@@ -356,8 +378,10 @@ public class BpmnProcessRuntime {
         });
     }
     private List<Work> history(Access.Identity actor,String team,UUID id){
+        var refs=new RevisionObjects(jdbc,mapper,actor.scope(),team,id);
+        var cache=new HashMap<String,String>();
         return jdbc.query("SELECT "+WORK+" FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? ORDER BY CASE WHEN state='COMPLETE' THEN 0 ELSE 1 END,completion_no NULLS FIRST,updated_at,task_id",
-            (rs,i)->work(rs),actor.scope(),team,id);
+            (rs,i)->work(rs,refs,cache),actor.scope(),team,id);
     }
     private TeamPractice practice(Access.Identity actor,String team){
         return new TeamPractice(jdbc,mapper,actor.scope(),team);
@@ -467,6 +491,10 @@ public class BpmnProcessRuntime {
             public List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){
                 return scoped(actor,team,()->new ObjectLedger(jdbc,mapper,actor.scope(),team,id).snapshot(context,data));
             }
+            public ProjectRegistry.Settings module(UUID project,int version){
+                return scoped(actor,team,()->projects.list(project).stream().filter(r->r.version()==version)
+                    .findFirst().orElseThrow(()->ApiError.invalid("bpmn-module-project")).settings());
+            }
             public TeamPractice.Revision practice(){return guidance;}
             public EffectJournal effects(){
                 if(claim==null)return EffectJournal.NONE;
@@ -493,7 +521,7 @@ public class BpmnProcessRuntime {
                     }
                     public String load(){
                         return scoped(actor,team,()->jdbc.queryForObject("""
-                            SELECT assembly::text FROM orchestration.bpmn_work_order
+                            SELECT coalesce(assembly_body,assembly::text) FROM orchestration.bpmn_work_order
                             WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED'
                             AND claim_token=? AND lease_until>now()
                             """,String.class,actor.scope(),team,id,task,claim));
@@ -615,23 +643,36 @@ public class BpmnProcessRuntime {
         activeTask(row,work,bound);
         Node node=bound.nodes().get(work.activityId());
         if(node==null||!node.outputs().keySet().equals(output.keySet()))throw ApiError.invalid("bpmn-output-contract");
-        Map<String,Object> vars=new HashMap<>();
-        node.outputs().forEach((port,variable)->{
-            Object value=output.get(port);
-            if(!(value instanceof String s)||s.length()>(Set.of("artifact","artifactRevision","resultRef").contains(port)?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:24000))throw ApiError.invalid("bpmn-output-contract");
-            vars.put(variable,value);
-        });
         Map<String,Object> recordedEvidence=EffectJournal.preserve(work.result(),BpmnAgentRetry.preserve(work.result(),evidence));
-        String raw=encode(recordedEvidence.isEmpty()?output:BpmnProductRuntimeSupport.storedResult(output,recordedEvidence));
         Long sequence=jdbc.queryForObject("SELECT coalesce(max(completion_no),0)+1 FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=?",
             Long.class,actor.scope(),team,row.id());
         if(sequence==null)throw conflict();
+        var stored=new LinkedHashMap<>(output);
+        if(productProfile(actor,team,bound.publication())&&evidence.containsKey("artifactType")){
+            artifactJournal.append(actor.scope(),team,row.id(),work,actor.id(),sequence,output,recordedEvidence);
+            for(String port:List.of("artifact","artifactRevision","resultRef")){
+                if(!(output.get(port) instanceof String text)||!text.startsWith("{"))continue;
+                String sha=Workflow.hash(text);
+                var ids=jdbc.queryForList("""
+                    SELECT id FROM orchestration.bpmn_artifact_revision
+                    WHERE scope=? AND team_id=? AND instance_id=? AND sha256=? ORDER BY revision_no DESC LIMIT 1
+                    """,UUID.class,actor.scope(),team,row.id(),sha);
+                if(!ids.isEmpty())stored.put(port,RevisionObjects.pin(ids.getFirst(),sha));
+            }
+        }
+        Map<String,Object> vars=new HashMap<>();
+        node.outputs().forEach((port,variable)->{
+            Object value=output.get(port);
+            if(!(value instanceof String s)||s.length()>(Set.of("artifact","artifactRevision","resultRef","taskIds").contains(port)?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:24000))throw ApiError.invalid("bpmn-output-contract");
+            vars.put(variable,"taskIds".equals(port)&&s.length()>24000&&"kaneo.task.createMany".equals(work.operation())
+                ?RevisionObjects.cards(work.taskId(),s):stored.get(port));
+        });
+        String raw=encode(recordedEvidence.isEmpty()?stored:BpmnProductRuntimeSupport.storedResult(stored,recordedEvidence));
         int changed=jdbc.update("""
             UPDATE orchestration.bpmn_work_order SET state='COMPLETE',assembly=NULL,result_data=CAST(? AS jsonb),actor=?,updated_at=clock_timestamp(),claim_token=NULL,lease_until=NULL,failure_code=NULL,completion_no=?
             WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state=?
             """,raw,actor.id(),sequence,actor.scope(),team,row.id(),work.taskId(),requiredState);
         if(changed!=1)throw conflict();
-        if(productProfile(actor,team,bound.publication()))artifactJournal.append(actor.scope(),team,row.id(),work,actor.id(),sequence,output,recordedEvidence);
         tasks.complete(work.taskId(),vars);
         synchronize(actor,team,row,bound);
         if("artifact.validate".equals(work.operation())&&"FAIL".equals(output.get("verdict"))&&
@@ -671,7 +712,7 @@ public class BpmnProcessRuntime {
         var target=repairNode(bound.nodes(),bound.nodes().get(w.activityId()));
         var task=activeTask(row,w,bound);
         String raw=(String)w.inputs().get("artifact");
-        if(target==null||!raw.equals(tasks.getVariable(task.getId(),target.inputs().get("previousRevision"))))throw conflict();
+        if(target==null||!raw.equals(new RevisionObjects(jdbc,mapper,actor.scope(),team,row.id()).resolve((String)tasks.getVariable(task.getId(),target.inputs().get("previousRevision")),new HashMap<>())))throw conflict();
         var model=repository.getBpmnModel(bound.publication().definitionId());
         var element=model.getMainProcess().getFlowElement(target.activityId());
         if(!(element instanceof org.flowable.bpmn.model.FlowNode action)||action.getOutgoingFlows().size()!=1)throw conflict();
@@ -867,20 +908,28 @@ public class BpmnProcessRuntime {
         });
         if(!product.automaticDispatch())return;
         var ready=scoped(actor,team,()->jdbc.query("""
-            SELECT w.instance_id,w.task_id,w.input_sha256
+            SELECT w.instance_id,w.task_id,w.input_sha256,
+                   s.document::jsonb#>>'{settings,github,repository}',s.document::jsonb#>>'{settings,kaneo,projectId}',
+                   CASE WHEN w.executor_kind='AGENT' THEN 'model'
+                        WHEN w.operation IN ('artifact.validate','sandbox.test') THEN 'sandbox' ELSE 'service' END
             FROM orchestration.bpmn_work_order w
+            LEFT JOIN orchestration.bpmn_project_snapshot s ON (s.scope,s.team_id,s.instance_id)=(w.scope,w.team_id,w.instance_id)
             JOIN orchestration.bpmn_instance i ON i.scope=w.scope AND i.team_id=w.team_id AND i.id=w.instance_id
             JOIN orchestration.bpmn_publication p ON p.scope=i.scope AND p.team_id=i.team_id AND p.id=i.publication_id
             WHERE w.scope=? AND w.team_id=? AND i.state='ACTIVE' AND p.profile=ANY(string_to_array(?,','))
               AND w.state='PENDING' AND w.executor_kind IN ('SERVICE','AGENT') AND w.next_attempt_at<=now()
               AND NOT EXISTS (SELECT 1 FROM orchestration.bpmn_work_order b WHERE b.scope=w.scope AND b.team_id=w.team_id
                 AND b.instance_id=w.instance_id AND b.state IN ('CLAIMED','UNKNOWN'))
-            ORDER BY w.next_attempt_at,w.created_at,w.task_id LIMIT 1
-            """,(rs,n)->new Ready(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3)),actor.scope(),team,product.dispatchProfiles()));
-        if(!ready.isEmpty()){
-            var r=ready.getFirst();
-            try{dispatchInternal(actor,team,r.run(),r.task(),r.inputHash(),true);}
-            catch(ApiError expected){/* Stable state and safe error code are persisted by dispatchInternal. */}
+            ORDER BY w.next_attempt_at,w.created_at,w.task_id LIMIT 64
+            """,(rs,n)->new Ready(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),rs.getString(5),rs.getString(6)),actor.scope(),team,product.dispatchProfiles()));
+        var batch=independent(ready);
+        if(batch.isEmpty())return;
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(batch.size())){
+            var futures=batch.stream().map(r->java.util.concurrent.CompletableFuture.runAsync(()->{
+                try{dispatchInternal(actor,team,r.run(),r.task(),r.inputHash(),true);}
+                catch(ApiError expected){/* dispatchInternal persisted the failure. */}
+            },pool)).toList();
+            java.util.concurrent.CompletableFuture.allOf(futures.toArray(java.util.concurrent.CompletableFuture[]::new)).join();
         }
     }
     enum Repair { READ, VALIDATE, CARDS, RESTORE, RESUME, TEST }

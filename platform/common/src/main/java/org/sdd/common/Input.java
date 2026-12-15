@@ -20,16 +20,22 @@ public final class Input {
 
     /** Читает не более установленного предела; одинаково для Content-Length и chunked. */
     public static ObjectNode read(HttpServletRequest request, ObjectMapper mapper) {
+        return read(request,mapper,MAX_BYTES);
+    }
+
+    /** Larger body only after authentication on the artifact editing route. */
+    public static ObjectNode read(HttpServletRequest request, ObjectMapper mapper, int limit) {
+        if(limit<1||limit>(64<<20))throw new IllegalArgumentException("Invalid body budget");
         String contentType = request.getContentType();
         if (contentType == null || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
             throw new ApiError(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "json-required");
         }
-        if (request.getContentLengthLong() > MAX_BYTES) {
+        if (request.getContentLengthLong() > limit) {
             throw new ApiError(HttpStatus.PAYLOAD_TOO_LARGE, "body-too-large");
         }
         try {
-            byte[] data = request.getInputStream().readNBytes(MAX_BYTES + 1);
-            if (data.length > MAX_BYTES) throw new ApiError(HttpStatus.PAYLOAD_TOO_LARGE, "body-too-large");
+            byte[] data = request.getInputStream().readNBytes(limit + 1);
+            if (data.length > limit) throw new ApiError(HttpStatus.PAYLOAD_TOO_LARGE, "body-too-large");
             try (JsonParser parser = mapper.getFactory().createParser(data)) {
                 parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
                 JsonNode node = mapper.readTree(parser);

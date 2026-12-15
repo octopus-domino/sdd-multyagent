@@ -24,12 +24,15 @@ public final class RunPassport {
         default List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){
             throw ApiError.unavailable("memory-store-unavailable");
         }
+        default ProjectRegistry.Settings module(UUID project,int version){throw ApiError.invalid("bpmn-module-project");}
         default TeamPractice.Revision practice(){return TeamPractice.BASE;}
         default EffectJournal effects(){return EffectJournal.NONE;}
         default DocumentAssembly.Store assembly(){return null;}
     }
     static boolean rejected(Work w){
         String code=Objects.toString(w.failureCode(),"");
+        if("snapshot-capacity".equals(code)&&"SERVICE".equals(w.kind())&&"UNKNOWN".equals(w.state())
+                &&Set.of("sandbox.test","artifact.validate").contains(w.operation()))return true;
         return "AGENT".equals(w.kind())&&"UNKNOWN".equals(w.state())&&w.attempts()>0&&
             (code.startsWith("bpmn-assembly-")||BpmnAgentOutputBudget.oversized(code)||
              Set.of("bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit").contains(code));

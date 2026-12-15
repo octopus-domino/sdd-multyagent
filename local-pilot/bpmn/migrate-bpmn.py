@@ -136,6 +136,12 @@ def main():
         pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
         print("PASS: 018-bpmn-object-memory.sql")
     validate(objects)
+    if pg.sql(pg.DATABASE,"SELECT count(*) FROM pg_attribute WHERE attrelid='orchestration.bpmn_work_order'::regclass AND attname='assembly_body' AND NOT attisdropped;")=="0":
+        if not (args.apply or args.projects):raise RuntimeError("Missing BPMN draft storage migration")
+        sql=(ROOT/"database"/"orchestrator"/"019-bpmn-draft-storage.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 019-bpmn-draft-storage.sql")
+
     practice=("bpmn_team_practice","bpmn_practice_binding")
     if count(practice)==0:
         if not (args.apply or args.projects):raise RuntimeError("Missing BPMN practice migration.")

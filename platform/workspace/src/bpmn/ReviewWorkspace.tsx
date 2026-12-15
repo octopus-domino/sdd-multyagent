@@ -15,7 +15,7 @@ function NodeEditor({node,doc,disabled,change}:{node:ArtifactNode;doc:Doc;disabl
  const [links,setLinks]=useState(node.links.join(", "));
  return <div className="review-inline-editor">
   <label>Название<input maxLength={200} disabled={disabled} value={node.title} onChange={e=>change({title:e.target.value})}/></label>
-  <label>{node.kind==="CRITERION"?"Условия и ожидаемый результат":"Формулировка"}<textarea disabled={disabled} maxLength={96000} rows={4} value={node.statement} onChange={e=>change({statement:e.target.value})}/></label>
+  <label>{node.kind==="CRITERION"?"Условия и ожидаемый результат":"Формулировка"}<textarea disabled={disabled} rows={4} value={node.statement} onChange={e=>change({statement:e.target.value})}/></label>
   {node.kind==="CRITERION"&&doc.stepId==="requirements"?<fieldset><legend>Связанные требования</legend>{doc.nodes.filter(n=>n.kind==="REQUIREMENT").map(r=><label className="check" key={r.id}><input disabled={disabled} type="checkbox" checked={node.links.includes(r.id)} onChange={e=>change({links:e.target.checked?[...node.links,r.id]:node.links.filter(id=>id!==r.id)})}/>{r.title||r.id}</label>)}</fieldset>:<label>Ссылки на инженерные объекты (ID через запятую)<textarea disabled={disabled} rows={2} value={links} onChange={e=>{setLinks(e.target.value);change({links:e.target.value.split(/[\s,;]+/).filter(Boolean)});}}/></label>}
   {node.kind==="INTERFACE"||typeof node.operationId==="string"?<label>operationId<input disabled={disabled} maxLength={128} value={node.operationId??""} onChange={e=>change({operationId:e.target.value})}/></label>:null}
   {["ARCH_MODEL","IMPLEMENTATION","AUTOTEST","DEPLOYMENT"].includes(node.kind)||typeof node.file==="string"?<label>Файл<select disabled={disabled} value={node.file??""} onChange={e=>change({file:e.target.value})}><option value="">Выберите файл</option>{Object.keys(doc.files).map(f=><option key={f}>{f}</option>)}</select></label>:null}
@@ -113,7 +113,7 @@ export function ReviewWorkspace({repairAvailable,failed,targets,summary,dialog,p
     <Readable content={node.statement}/>{node.links.length>0&&<small>Связи: <Names ids={node.links}/></small>}
     {node.operationId&&<p className="tiny">operationId: {node.operationId}</p>}{node.file&&<p className="tiny">Файл: {node.file}</p>}
    </>}
-   {actions(node.id,original,node.kind==="REQUIREMENT"&&canEdit&&doc.stepId==="requirements"?<button type="button" disabled={busy||doc.nodes.length>=128} onClick={()=>{const next=addCriterion(doc,node.id);change(next);setExpanded(old=>[...old,next.nodes.at(-1)!.id]);reveal(next.nodes.at(-1)!.id);}}>＋ Критерий</button>:null)}
+   {actions(node.id,original,node.kind==="REQUIREMENT"&&canEdit&&doc.stepId==="requirements"?<button type="button" disabled={busy} onClick={()=>{const next=addCriterion(doc,node.id);change(next);setExpanded(old=>[...old,next.nodes.at(-1)!.id]);reveal(next.nodes.at(-1)!.id);}}>＋ Критерий</button>:null)}
    {remarkForm(node.id)}
    {added&&canEdit&&<button type="button" disabled={busy} onClick={()=>{const ids=new Set([node.id,...doc.nodes.filter(n=>n.kind==="CRITERION"&&!base.nodes.some(b=>b.id===n.id)&&n.links.includes(node.id)).map(n=>n.id)]);change({...doc,nodes:doc.nodes.filter(n=>!ids.has(n.id))});setExpanded(old=>old.filter(id=>!ids.has(id)));}}>Убрать новый пункт</button>}
   </section>;

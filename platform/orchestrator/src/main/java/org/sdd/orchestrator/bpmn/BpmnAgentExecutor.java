@@ -128,7 +128,7 @@ public final class BpmnAgentExecutor {
             Не меняй pom.xml. Без Lombok и дополнительных библиотек. Пакет с @SpringBootApplication охватывает компоненты.
             Checkstyle и PMD для Java, включая тесты: Javadoc типов, полей, конструкторов и методов, даже private и @Test,
             с @param, @return, @throws по применимости. Сложность метода ≤15, класса ≤50. Без пустых catch и неиспользуемых private методов.
-            Общая сборка вместе с pom и тестами ≤32 файлов, ≤32768 байт UTF-8 каждый, суммарно ≤160000 байт.
+            Сборка из снимка включает pom, исходники и тесты. Передавай большие файлы частями.
             """;
         return switch(type){
             case "code","automated-tests" -> javaRules+webFormat(type);

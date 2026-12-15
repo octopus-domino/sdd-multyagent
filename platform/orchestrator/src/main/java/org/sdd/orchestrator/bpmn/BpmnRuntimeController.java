@@ -1,6 +1,7 @@
 package org.sdd.orchestrator.bpmn;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.*;
 import org.sdd.common.*;
@@ -204,6 +205,29 @@ public class BpmnRuntimeController {
     public BpmnProcessRuntime.Detail detail(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         return runtime.detail(actor(request,teamId,false),teamId,id);
     }
+    @GetMapping("/instances/{id}/revisions/{revision}/{sha}")
+    public Map<String,String> material(@PathVariable String teamId,@PathVariable UUID id,@PathVariable UUID revision,
+            @PathVariable String sha,HttpServletRequest request){
+        return Map.of("content",runtime.revision(actor(request,teamId,false),teamId,id,revision,hash(sha)));
+    }
+    @GetMapping("/instances/{id}/snapshot")
+    public JsonNode snapshot(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var detail=runtime.detail(actor(request,teamId,false),teamId,id);
+        var pins=new HashMap<String,UUID>();
+        for(var item:detail.artifacts())pins.put(item.revision().sha256(),item.revision().id());
+        JsonNode view=mapper.valueToTree(detail);
+        var seen=new IdentityHashMap<String,String>();
+        for(var task:view.path("work"))for(String field:List.of("inputs","result")){
+            var values=(com.fasterxml.jackson.databind.node.ObjectNode)task.path(field);
+            for(String key:List.of("artifact","artifactRevision","resultRef","previousRevision","decomposition","inputs","revision","changes","tests")){
+                String text=values.path(key).textValue();
+                if(text==null||!text.startsWith("{"))continue;
+                String sha=seen.computeIfAbsent(text,org.sdd.orchestrator.Workflow::hash);
+                if(pins.containsKey(sha))values.putObject(key).put("revisionRef",pins.get(sha).toString()).put("sha256",sha);
+            }
+        }
+        return view;
+    }
     /** Read-only preview from the exact stored work material, including unapproved drafts. */
     @GetMapping("/instances/{id}/work/{taskId}/openspec")
     public Map<String,Object> openSpecPreview(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
@@ -226,7 +250,7 @@ public class BpmnRuntimeController {
     }
     @PostMapping("/instances/{id}/work/{taskId}/complete")
     public BpmnProcessRuntime.Detail complete(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
-        var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","artifact","decision","feedback");
+        var a=actor(request,teamId,false);var b=Input.read(request,mapper,64<<20);Input.only(b,"inputSha256","artifact","decision","feedback");
         return runtime.human(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),optional(b,"artifact",BpmnProductRuntimeSupport.ARTIFACT_LIMIT),optional(b,"decision",32),optional(b,"feedback",24000));
     }
     @GetMapping("/instances/{id}/work/{taskId}/consultations")

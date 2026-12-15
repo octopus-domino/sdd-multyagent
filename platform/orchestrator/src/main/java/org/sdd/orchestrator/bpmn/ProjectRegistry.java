@@ -100,7 +100,7 @@ public final class ProjectRegistry {
                 Input.id(body,"doneStatus"),people);
             var reviewers=new TreeSet<>(Arrays.asList(Input.text(body,"reviewers",410).strip().split("[,\\s]+")));
             var git=product.resolveRepository(repo,branch,reviewers);
-            Map<String,String> memory=body.has("memory")?strings(body.path("memory"),600):Map.of();
+            Map<String,String> memory=body.has("memory")?strings(body.path("memory"),4096):Map.of();
             if(!memory.isEmpty())RunPassport.validate(memory);
             var settings=new Settings(name,service,query,publication,board,git,selected,focus,practice,memory);
             product.forProject(settings).verifyTarget();

@@ -91,7 +91,7 @@ final class ObjectWorkspace {
             String path=file(text(chunk.path("file")));
             check(!path.endsWith(".json")&&!files.has(path)&&chunk.path("last").isBoolean()&&chunk.path("text").isTextual());
             String value=open.path(path).asText()+chunk.path("text").asText();
-            check(!chunk.path("text").asText().isEmpty()&&Input.utf8Bytes(value)<=32768);
+            check(!chunk.path("text").asText().isEmpty()&&value.length()<=BpmnProductRuntimeSupport.ARTIFACT_LIMIT);
             if(chunk.path("last").asBoolean()){files.put(path,value);open.remove(path);}
             else open.put(path,value);
         }
@@ -242,14 +242,22 @@ final class ObjectWorkspace {
             root=cache.path("requestHash").asText();
         }
         int resumed=page;
-        while(page<224){
+        while(page<8192){
             var workspace=new ObjectWorkspace(mapper,type,patch,state);
             workspace.base=previousFiles;
             var request=body.deepCopy();
             if(page>0){
                 ObjectNode user=(ObjectNode)request.at("/messages/1");
                 var packet=(ObjectNode)BpmnReviewFeedback.parse(mapper,user.path("content").asText());
-                packet.set("savedObjects",workspace.index());
+                var index=workspace.index();
+                if(Input.utf8Bytes(index.toString())>16384){
+                    var summary=mapper.createObjectNode().put("lookup","find_objects(stage=draft, offset=...)");
+                    for(String key:List.of("nodes","files","resolutions","unfinished"))
+                        summary.put(key+"Count",index.path(key).size());
+                    if(index.has("unfinished"))summary.set("unfinished",index.get("unfinished"));
+                    index=summary;
+                }
+                packet.set("savedObjects",index);
                 packet.put("batch",page+1);
                 user.put("content",packet.toString());
             }
@@ -261,7 +269,7 @@ final class ObjectWorkspace {
             page++;
             metrics.put("objectBatches",page);
             if(done)return new DocumentAssembly.Result(workspace.render(),revision,sha,page,resumed,bytes,page-1,root);
-            if(page==224)throw ApiError.invalid("bpmn-assembly-part-count");
+            if(page==8192)throw ApiError.invalid("bpmn-assembly-part-count");
             String draft=state.toString();
             store.save(mapper.createObjectNode().put("protocol",VERSION).put("binding",hash).put("draft",draft)
                 .put("hash",Workflow.hash(draft)).put("filled",page).put("total",page+1).put("bytes",bytes)

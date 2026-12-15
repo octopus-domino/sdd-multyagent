@@ -47,5 +47,5 @@ test("recover a stopped review with missing binding and multiple oversized links
  assert.equal(repairDescriptions(make("слово")),null);
  const tail=" Текст".repeat(200);
  assert.equal(repairDescriptions(make(tail))!.nodes[0].statement,`Состав\nСвязь 1 (APP → SVC):${tail}\nСвязь 2 (SVC → CLI):${tail}`);
- assert.equal(repairDescriptions(make(" Текст".repeat(8100))),null);
+ assert.ok(repairDescriptions(make(" Текст".repeat(8100))));
 });

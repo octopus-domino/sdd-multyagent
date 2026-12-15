@@ -76,7 +76,7 @@ public final class BpmnGitHubExecutor {
             if(body==null)b.method(method,HttpRequest.BodyPublishers.noBody());else b.header("Content-Type","application/json").method(method,HttpRequest.BodyPublishers.ofString(body.toString()));
             var response=http.send(b.build(),HttpResponse.BodyHandlers.ofInputStream());
             try(InputStream in=response.body()){
-                byte[] raw=in.readNBytes(2097153);
+                byte[] raw=in.readNBytes((48<<20)+1);
                 if(response.statusCode()==404&&optional404)return null;
                 int status=response.statusCode();
                 if(status<200||status>=300){
@@ -84,7 +84,7 @@ public final class BpmnGitHubExecutor {
                         ||response.headers().firstValue("Retry-After").isPresent());
                     throw ApiError.unavailable(gitFailure(method,path,limited?"limit":status==403?forbiddenReason(mapper,raw):Integer.toString(status)));
                 }
-                if(raw.length>2097152)throw ApiError.unavailable(gitFailure(method,path,"large"));
+                if(raw.length>(48<<20))throw ApiError.unavailable(gitFailure(method,path,"large"));
                 JsonNode result=mapper.readTree(raw);if(result==null)throw ApiError.unavailable("bpmn-git-response");return result;
             }
         }catch(InterruptedException e){Thread.currentThread().interrupt();throw ApiError.unavailable("bpmn-git-interrupted");}
@@ -141,7 +141,7 @@ public final class BpmnGitHubExecutor {
             if(!old.isEmpty()&&(!doc.files().keySet().containsAll(old.keySet())||
                 !get("/git/commits/"+parent).path("message").asText().strip().endsWith("OpenSpec "+run+" "+StageDocument.signature(old))))
                 throw ApiError.invalid("bpmn-document-conflict");
-            if(current.path("tree").size()>495)throw ApiError.invalid("bpmn-git-tree-incomplete");
+            if(current.path("tree").size()>16384)throw ApiError.invalid("bpmn-git-tree-incomplete");
             var change=mapper.createObjectNode().put("base_tree",hash(current));
             var entries=change.putArray("tree");
             doc.files().forEach((path,content)->{if(!StageDocument.blob(content).equals(old.get(path)))entries.addObject().put("path",path)
@@ -271,12 +271,12 @@ public final class BpmnGitHubExecutor {
                     var file=iter.next();String name=file.getKey();
                     String prefix=item.getKey().equals("code")?"src/main/":"src/test/";
                     if(!sourcePath(name)||!name.startsWith(prefix)||!file.getValue().isTextual()||file.getValue().asText().isBlank()||
-                        Input.utf8Bytes(file.getValue().asText())>32768||!folded.add(name.toLowerCase(Locale.ROOT)))throw ApiError.invalid("bpmn-git-file");
+                        !folded.add(name.toLowerCase(Locale.ROOT)))throw ApiError.invalid("bpmn-git-file");
                     Input.rejectKeyMaterial(file.getValue().asText());files.put(name,file.getValue().asText());
                 }
             }
             validateBuild(files);files.put("pom.xml",trustedPom);
-            if(files.size()>32||files.values().stream().mapToInt(Input::utf8Bytes).sum()>160000)throw ApiError.invalid("bpmn-git-file-limit");
+            if(files.size()>8192||files.values().stream().mapToLong(Input::utf8Bytes).sum()>(32<<20))throw ApiError.invalid("bpmn-git-file-limit");
             return files;
         }catch(java.io.IOException invalid){throw ApiError.invalid("bpmn-git-artifact");}
     }
@@ -286,7 +286,7 @@ public final class BpmnGitHubExecutor {
         if(!commit.equals(row.path("sha").asText()))throw ApiError.unavailable("bpmn-git-commit-readback");
         String tree=hash(row.path("tree"));
         JsonNode data=get("/git/trees/"+tree+"?recursive=1");
-        if(!tree.equals(data.path("sha").asText())||data.path("truncated").asBoolean(true)||!data.path("tree").isArray()||data.path("tree").size()>500)
+        if(!tree.equals(data.path("sha").asText())||data.path("truncated").asBoolean(true)||!data.path("tree").isArray()||data.path("tree").size()>16384)
             throw ApiError.unavailable("bpmn-git-tree-incomplete");
         return data;
     }
@@ -332,13 +332,13 @@ public final class BpmnGitHubExecutor {
             if(!id.equals(blob.path("sha").asText())||!"base64".equals(blob.path("encoding").asText()))throw ApiError.unavailable("bpmn-git-blob");
             byte[] data;
             try{data=Base64.getMimeDecoder().decode(blob.path("content").asText());}catch(IllegalArgumentException ex){throw ApiError.unavailable("bpmn-git-blob");}
-            if(data.length>32768||data.length!=blob.path("size").asInt(-1))throw ApiError.invalid("bpmn-git-file-limit");
+            if(data.length!=blob.path("size").asInt(-1))throw ApiError.invalid("bpmn-git-file-limit");
             String text=new String(data,StandardCharsets.UTF_8);
             if(!Arrays.equals(data,text.getBytes(StandardCharsets.UTF_8)))throw ApiError.invalid("bpmn-git-file-encoding");
             files.put(path,text);
         }
         validateBuild(files);
-        if(!trustedPom.equals(files.get("pom.xml"))||files.size()>32||files.values().stream().mapToInt(Input::utf8Bytes).sum()>160000)
+        if(!trustedPom.equals(files.get("pom.xml"))||files.size()>8192||files.values().stream().mapToLong(Input::utf8Bytes).sum()>(32<<20))
             throw ApiError.invalid("bpmn-git-build-policy");
         return Map.copyOf(files);
     }

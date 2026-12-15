@@ -28,17 +28,31 @@ class ValidationRecoveryTest {
     private BpmnProductService gateway()throws Exception{
         history.add(new Work("source","source","agent.execute","AGENT","analyst","COMPLETE",Map.of(),"hash",
             Map.of("artifact",raw,"_sdd",Map.of("artifactType","requirements")),"actor"));
+        var staged=new HashMap<String,byte[]>();
         when(client.post(anyString(),anyString(),any(),anyString(),anyInt())).thenAnswer(call->{
             JsonNode req=call.getArgument(2);
             String path=call.getArgument(1);
+            if("/v1/tools/stage-validation".equals(path)){
+                String digest=req.required("sha256").asText();
+                if(req.hasNonNull("data")){
+                    byte[] data=Base64.getDecoder().decode(req.required("data").asText());
+                    assertEquals(digest,Workflow.hash(new String(data,java.nio.charset.StandardCharsets.UTF_8)));
+                    staged.put(digest,data);
+                }
+                HttpResponse<JsonNode> response=mock(HttpResponse.class);
+                when(response.body()).thenReturn(json.createObjectNode().put("sha256",digest).put("present",staged.containsKey(digest)));
+                return response;
+            }
             if("/v1/tools/validate".equals(path)){
+                assertFalse(req.has("files"));
+                var index=json.readTree(staged.get(req.at("/manifest/0").asText()));
                 String key=req.path("requestId").asText();
                 submissions.add(key);
                 var receipt=json.createObjectNode().put("receiptId",key).put("runId",run.toString()).put("profile","artifact-verify")
                     .put("snapshotSha256",req.path("snapshotSha256").asText()).put("inputSha256",policy).put("status","PASS");
                 var checks=receipt.putObject("result").put("exitCode",0).put("status","PASS").put("inputSha256",policy)
                     .putObject("validationReport").put("policySha256",policy).put("status","PASS")
-                    .put("bundleSha256",Workflow.hash(req.at("/files/bundle.json").asText())).putArray("checks");
+                    .put("bundleSha256",index.at("/bundle.json/0").asText()).putArray("checks");
                 for(String rule:List.of("TRC-GRAPH","TRC-SPHINX"))checks.addObject().put("ruleId",rule).put("status","PASS");
                 receipts.put(key,receipt);
                 throw ApiError.unavailable("tool-timeout");

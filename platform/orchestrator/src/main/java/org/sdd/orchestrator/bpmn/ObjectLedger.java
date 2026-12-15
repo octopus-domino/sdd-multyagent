@@ -26,6 +26,7 @@ record ObjectLedger(JdbcTemplate db,ObjectMapper json,String scope,String team,U
         var args=new ArrayList<Object[]>();
         values.forEach((id,body)->{
             var node=objects.get(id);
+            if(node!=null)body=node.toString();
             args.add(new Object[]{scope,team,run,revision,id,node==null?"FILE":node.path("kind").asText(),body,
                 Workflow.hash(body),node!=null&&node.path("links").isArray()?node.path("links").toString():"[]"});
         });
@@ -65,11 +66,13 @@ record ObjectLedger(JdbcTemplate db,ObjectMapper json,String scope,String team,U
                 """,rs->{
                     String id=rs.getString(2),body=rs.getString(4);
                     if(!expected.containsKey(id))return; // Transitive dependencies exclude source files.
-                    if(!body.equals(expected.remove(id))||!Workflow.hash(body).equals(rs.getString(5)))
+                    if(!Workflow.hash(body).equals(rs.getString(5)))throw new IllegalStateException("Object digest mismatch");
+                    if(!id.startsWith("FILE:"))body=TeamObjectMemory.canonical(BpmnReviewFeedback.parse(json,body));
+                    if(!body.equals(expected.remove(id)))
                         throw new IllegalStateException("Memory object mismatch");
                     var links=new ArrayList<String>();
                     for(var ref:BpmnReviewFeedback.parse(json,"{\"links\":"+rs.getString(6)+"}").path("links"))links.add(ref.asText());
-                    result.add(new Entry(stage,rs.getInt(1),id,rs.getString(3),body,rs.getString(5),links));
+                    result.add(new Entry(stage,rs.getInt(1),id,rs.getString(3),body,Workflow.hash(body),links));
                 },scope,team,run,task,stage);
             if(!expected.isEmpty())throw new IllegalStateException("Missing object version");
         }

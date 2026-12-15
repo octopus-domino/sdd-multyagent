@@ -13,7 +13,7 @@ export function FileSource({name,value,onChange,disabled}:{name:string;value:str
   return ()=>observer.disconnect();
  },[visible,name]);
  if(!name.toLowerCase().endsWith(".json"))return onChange?
-  <textarea rows={12} maxLength={96000} disabled={disabled} value={value} onChange={e=>onChange(e.target.value)}/>:<pre>{value}</pre>;
+  <textarea rows={12} disabled={disabled} value={value} onChange={e=>onChange(e.target.value)}/>:<pre>{value}</pre>;
  if(!visible)return <div ref={marker} className="muted">JSON</div>;
  return <Suspense fallback={<p>Загрузка редактора JSON…</p>}>
   <JsonCode name={name} value={value} onChange={onChange} disabled={disabled}/>

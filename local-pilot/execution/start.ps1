@@ -47,7 +47,7 @@ try {
     # unittest writes ordinary progress to stderr; Windows PowerShell 5.1
     # treats native stderr as an error under Stop. Merge streams in cmd.exe,
     # then enforce the actual native exit code without weakening error handling.
-    $testCmd = "wsl.exe -d Ubuntu-24.04 -u sddgateway --cd $gatewayDir --exec /usr/bin/python3 -B -m unittest -v test_execution 2>&1"
+    $testCmd = "wsl.exe -d Ubuntu-24.04 -u sddgateway --cd $gatewayDir --exec /usr/bin/python3 -B -m unittest -v test_execution test_snapshots 2>&1"
     cmd.exe /d /c $testCmd
     if ($LASTEXITCODE -ne 0) { throw 'Execution unit tests failed.' }
     & wsl.exe -d Ubuntu-24.04 -u sddgateway --cd $gatewayDir --exec /usr/bin/python3 -B -c "from receipt_store import Receipts; Receipts()"

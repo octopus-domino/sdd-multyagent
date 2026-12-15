@@ -70,6 +70,35 @@ class PublishedProcessPostgresTest {
             assertThrows(IllegalStateException.class,()->new ObjectLedger(db,json,"demo",team,UUID.randomUUID()).snapshot(context,source));
             assertEquals("CLAIMED",db.queryForObject("SELECT state FROM orchestration.bpmn_work_order WHERE instance_id=?",String.class,id));
             assertEquals(2,db.queryForObject("SELECT count(*) FROM orchestration.bpmn_memory_object WHERE instance_id=?",Integer.class,id));
+            var large=json.createObjectNode().put("stepId","requirements");
+            var nodes=large.putArray("nodes");
+            for(int i=0;i<1000;i++)nodes.addObject().put("kind","REQUIREMENT").put("id","REQ_"+i).put("statement","я".repeat(200));
+            var files=large.putObject("files");
+            for(int i=0;i<500;i++)files.put("test"+i+".txt","данные".repeat(80));
+            var raw=large.toString();
+            UUID rev=UUID.randomUUID();
+            String sha=org.sdd.orchestrator.Workflow.hash(raw);
+            String template=RevisionObjects.manifest(json,raw);
+            assertFalse(template.contains("данные"));
+            db.update("""
+                INSERT INTO orchestration.bpmn_work_order(scope,team_id,instance_id,task_id,activity_id,operation,executor_kind,assignee,state,input_data,input_sha256)
+                VALUES ('demo',?,?,'t2','a','agent.execute','AGENT','worker','COMPLETE','{}','hash')
+                """,team,id);
+            db.update("""
+                INSERT INTO orchestration.bpmn_artifact_revision(scope,team_id,instance_id,id,artifact_type,revision_no,source_task_id,content,sha256,author,metadata)
+                VALUES ('demo',?,?,?,'requirements',2,'t2',?,?,'analyst','{}')
+                """,team,id,rev,template,sha);
+            ledger.append(rev,raw);
+            db.update("UPDATE orchestration.bpmn_work_order SET assembly=jsonb_build_object('protocol','objects-1','filled',5,'total',6,'draft',?::text) WHERE instance_id=? AND task_id='t'",raw,id);
+            assertEquals(5,db.queryForObject("SELECT (assembly->>'filled')::int FROM orchestration.bpmn_work_order WHERE instance_id=? AND task_id='t'",Integer.class,id));
+            assertEquals(raw,db.queryForObject("SELECT assembly_body::jsonb->>'draft' FROM orchestration.bpmn_work_order WHERE instance_id=? AND task_id='t'",String.class,id));
+            db.update("UPDATE orchestration.bpmn_work_order SET assembly=NULL WHERE instance_id=? AND task_id='t'",id);
+            assertNull(db.queryForObject("SELECT assembly_body FROM orchestration.bpmn_work_order WHERE instance_id=? AND task_id='t'",String.class,id));
+            var refs=new RevisionObjects(db,json,"demo",team,id);
+            var ref=RevisionObjects.pin(rev,sha);
+            assertEquals(raw,refs.resolve(ref,new java.util.HashMap<>()));
+            assertEquals(doc,refs.resolve(doc,new java.util.HashMap<>()));
+            assertThrows(org.springframework.dao.EmptyResultDataAccessException.class,()->new RevisionObjects(db,json,"demo",team,UUID.randomUUID()).resolve(ref,new java.util.HashMap<>()));
             db.execute("SET LOCAL sdd.team = 'unrelated'");
             assertEquals(0,db.queryForObject("SELECT count(*) FROM orchestration.bpmn_memory_object WHERE instance_id=?",Integer.class,id));
         });
@@ -108,6 +137,14 @@ class PublishedProcessPostgresTest {
             assertEquals("model-gateway-timeout",db.queryForObject("SELECT attempt_log#>>'{0,code}' FROM orchestration.bpmn_work_order WHERE instance_id=?",String.class,id));
             assertTrue(db.queryForObject("SELECT jsonb_array_length(attempt_log)=3 AND recovery_checkpoint IS NULL AND NOT has_column_privilege(current_user,'orchestration.bpmn_work_order','attempt_log','UPDATE') FROM orchestration.bpmn_work_order WHERE instance_id=?",Boolean.class,id));
             assertEquals(2,db.queryForObject("SELECT jsonb_array_length(result_data#>'{_sdd,effects}') FROM orchestration.bpmn_work_order WHERE instance_id=?",Integer.class,id));
+            String cards="x".repeat(30000);
+            db.update("""
+                INSERT INTO orchestration.bpmn_work_order(scope,team_id,instance_id,task_id,activity_id,operation,executor_kind,assignee,state,input_data,input_sha256,result_data,actor,completion_no)
+                VALUES ('demo',?,?,'cards','cards1','kaneo.task.createMany','SERVICE','worker','COMPLETE','{}','hash',jsonb_build_object('taskIds',CAST(? AS text)),'worker',1)
+                """,team,id,cards);
+            var refs=new RevisionObjects(db,new ObjectMapper(),"demo",team,id);
+            assertEquals(cards,refs.expand(Map.of("taskIds",RevisionObjects.cards("cards",cards)),new HashMap<>()).get("taskIds"));
+            assertThrows(IllegalStateException.class,()->refs.expand(Map.of("taskIds",RevisionObjects.cards("cards","changed")),new HashMap<>()));
         });
     }
     @Test void archivedPublicationRemainsReadableAndOnlyAnEditorCanForkItsExactPackage()throws Exception{

@@ -30,7 +30,7 @@ final class DocumentAssembly {
         Иначе верни структуру со всеми ID, названиями, метаданными, связями и решениями.
         Для длинного текста используй "statement":{"$part":true}. Для файла в files используй "путь":{"$part":true}.
         Не создавай список parts. Сервер запросит тексты отдельно по ID и связям. Для set сразу дай готовый текст.
-        Для связанных файлов опиши общий контракт в summary. Итоговый JSON до 96000 символов.
+        Для связанных файлов опиши общий контракт в summary.
         """;
     static final String API_STRUCTURE="""
 
@@ -321,7 +321,7 @@ final class DocumentAssembly {
                         +PAGE_ONLY.formatted(page);
                 }
                 if(Set.of("code","automated-tests").contains(type))
-                    instruction+="\nПредел Sandbox для исполняемого исходника — 32768 байт UTF-8 на файл, включая все его части.";
+                    instruction+="\nДлинный исходник передавай последовательными частями.";
                 system.put("content",instruction);
             }
             ((ObjectNode)next.at("/messages/1")).put("content",packet.toString());

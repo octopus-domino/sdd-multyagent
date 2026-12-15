@@ -35,5 +35,5 @@ test("document capacity is separate from individual model replies and sandbox by
   files:{"openapi.json":file}};
  assert.equal(reviewEditIssue(doc,JSON.stringify(doc)),"");
  const code={...doc,stepId:"code",files:{"src/main/java/Example.java":"я".repeat(17000)}};
- assert.match(reviewEditIssue(code,JSON.stringify(code)),/Sandbox/);
+ assert.equal(reviewEditIssue(code,JSON.stringify(code)),"");
 });

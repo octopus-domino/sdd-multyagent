@@ -16,10 +16,10 @@ public final class BpmnSandboxExecutor {
         if(token==null||token.length()<32||image==null||!image.matches("sha256:[a-f0-9]{64}"))throw new IllegalArgumentException("Sandbox admission");
     }
     public Evidence execute(UUID operation,UUID run,String snapshot,String sha,Map<String,String> files){
-        return execute(operation,run,snapshot,sha,files,false);
+        return execute(operation,run,snapshot,sha,files,false,null);
     }
     public Evidence reconcile(UUID operation,UUID run,String snapshot,String sha,Map<String,String> files){
-        return execute(operation,run,snapshot,sha,files,true);
+        return execute(operation,run,snapshot,sha,files,true,null);
     }
     private JsonNode lookup(UUID operation,UUID run,String snapshot){
         JsonNode row=client.post(settings.toolEndpoint(),"/v1/tools/evidence",
@@ -40,12 +40,12 @@ public final class BpmnSandboxExecutor {
             return last;
         }catch(ApiError e){if("tool-http-404".equals(e.code()))return last;throw e;}
     }
-    private Evidence execute(UUID operation,UUID run,String snapshot,String sha,Map<String,String> files,boolean readOnly){
-        if(!BpmnGitHubExecutor.sha(sha)||!snapshot.matches("[a-f0-9]{64}")||files.isEmpty()||files.size()>32)throw ApiError.invalid("bpmn-sandbox-input");
+    Evidence execute(UUID operation,UUID run,String snapshot,String sha,Map<String,String> files,boolean readOnly,String resource){
+        if(!BpmnGitHubExecutor.sha(sha)||!snapshot.matches("[a-f0-9]{64}")||files.isEmpty())throw ApiError.invalid("bpmn-sandbox-input");
         var request=mapper.createObjectNode().put("requestId",operation.toString()).put("runId",run.toString())
             .put("snapshotSha256",snapshot).put("profile","maven-verify");
         request.set("files",mapper.valueToTree(new TreeMap<>(files)));
-        if(Input.utf8Bytes(request.toString())>Input.MAX_BYTES)throw ApiError.invalid("bpmn-sandbox-input");
+        if(!readOnly&&resource!=null)new SnapshotTransfer(client,settings.toolEndpoint(),token,resource).stage(request);
         JsonNode actual=null;
         if(!readOnly){
             try{actual=client.executeSandbox(settings.toolEndpoint(),request,token,125).body();}

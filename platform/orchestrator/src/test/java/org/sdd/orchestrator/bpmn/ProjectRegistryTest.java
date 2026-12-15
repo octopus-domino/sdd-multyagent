@@ -41,7 +41,17 @@ class ProjectRegistryTest {
             gatewaySha==null?"r1":null,gatewaySha==null?"a".repeat(64):null,"sha256:"+((policy.equals(SPECTRAL)||policy.equals(BpmnProductService.OBJECT_POLICY))?BROWSER:policy),
             board,git,humans,policy,true,gatewaySha==null?null:pins);
         return new BpmnProductService(settings,new Access.Settings(clients),client,json,mock(KaneoStoryProvider.class),
-            previous==null?json.writeValueAsString(cfg):((com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(cfg)).put("browserUpgradeFrom",previous).toString(),"K".repeat(32),"G".repeat(32),"S".repeat(32));
+            previous==null?json.writeValueAsString(cfg):((com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(cfg)).put(policy.equals(BpmnProductService.SNAPSHOT_POLICY)?"snapshotUpgradeFrom":"browserUpgradeFrom",previous).toString(),"K".repeat(32),"G".repeat(32),"S".repeat(32));
+    }
+    @Test void snapshotSwitchPreservesPinnedProjectAndRejectsAnotherModel()throws Exception{
+        String old="32b6387e749f8d65e0077bb915abaf94be030b7e6b53994a9a719d0e0d89d93e";
+        String current="53224b20e56a70cbafd98f58b0f4d4531366a26a77772b4a641251f1d18e3613";
+        var prior=product(BpmnProductService.OBJECT_POLICY,null,old);
+        var upgraded=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,current);
+        assertTrue(upgraded.matches("team",prior.profile()));
+        assertFalse(upgraded.matches("team",product(BpmnProductService.OBJECT_POLICY,null,"f".repeat(64)).profile()));
+        assertTrue(BpmnProductService.acceptsPredecessor(BpmnProductService.SNAPSHOT_POLICY,BpmnProductService.OBJECT_POLICY));
+        assertThrows(IllegalArgumentException.class,()->BpmnProductService.previousTransport(current,"other"));
     }
     @Test void launchUsesImmutableProjectRolesAndNoServiceSecrets()throws Exception{
         var root=product();

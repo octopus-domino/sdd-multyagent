@@ -95,7 +95,7 @@ const kindByStep:Record<string,string>={"architecture":"ADR","architecture-model
 export function addTypedNode(doc:ArtifactDocument):ArtifactDocument{
  if(doc.stepId==="requirements")return addRequirement(doc);
  const kind=doc.stepId==="api"&&doc.apiChange==="NONE"?"REVIEW":kindByStep[doc.stepId];
- if(!kind||doc.nodes.length>=128)return doc;
+ if(!kind)return doc;
  const prefix=doc.stepId.replaceAll("-","_").toUpperCase();
  const node:ArtifactNode={id:newId(prefix,doc.nodes),kind,title:"",statement:"",links:[]};
  if(kind==="INTERFACE")node.operationId="";
@@ -126,7 +126,7 @@ export const planOwners:Readonly<Record<string,string>>={
 export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
  const issue=artifactIssue(doc);
  if(issue)return issue;
- if(doc.title.length>200||doc.summary.length>3000||doc.nodes.length>128||doc.nodes.some(n=>n.title.length>200||n.statement.length>96000||
+ if(doc.title.length>200||doc.summary.length>3000||doc.nodes.some(n=>n.title.length>200||
    n.links.length>20||new Set(n.links).size!==n.links.length||n.links.some(id=>!/^[A-Z][A-Z0-9_]{2,63}$/.test(id))))
   return "Проверьте длину формулировок, число пунктов и формат ссылок (ID заглавными латинскими буквами).";
  if(doc.nodes.some(n=>n.kind==="INTERFACE"&&(!n.operationId||!/^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(n.operationId))))
@@ -139,14 +139,10 @@ export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
   if(doc.nodes.some(n=>n.kind!=="TASK"||!Object.hasOwn(planOwners,String(n.artifactType))||planOwners[String(n.artifactType)]!==n.role))
    return "Проверьте этап приёмки и роль исполнителя каждой работы.";
  }
- if(Object.keys(doc.files).length>64||Object.values(doc.files).some(s=>!s.trim()||s.length>96000))return "Заполните содержимое файлов в пределах допустимого размера.";
+ if(Object.values(doc.files).some(s=>!s.trim()))return "Заполните содержимое файлов в пределах допустимого размера.";
  for(const [name,text] of Object.entries(doc.files)){
-  if(["code","automated-tests"].includes(doc.stepId)&&new TextEncoder().encode(text).length>32768)
-   return "Sandbox принимает исходники до 32 КиБ каждый. Разделите файл "+name+".";
   if(name.toLowerCase().endsWith(".json"))try{JSON.parse(text);}catch{return "Проверьте синтаксис JSON в файле "+name;}
  }
- if(raw.length>96000)
-  return "Новая редакция превышает транспортный предел текущего пилота (96 000 символов). Ничего не обрезано.";
  return "";
 }
 

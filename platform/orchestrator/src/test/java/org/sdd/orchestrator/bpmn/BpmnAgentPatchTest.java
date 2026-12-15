@@ -78,12 +78,7 @@ class BpmnAgentPatchTest {
             String previous=doc.toString();
             var scope=BpmnReviewFeedback.read(mapper,"Update",previous);
             String delta=patch("["+nodes.get(0)+"]").replace(Workflow.hash(base),Workflow.hash(previous)).replace("Add numbers","Sum numbers");
-            if(size>96000){
-                var err=assertThrows(ApiError.class,()->BpmnAgentPatch.apply(mapper,previous,delta,scope,BpmnArtifactProtection.Locks.empty(),"requirements"));
-                assertEquals("bpmn-agent-assembled-artifact-limit",err.code());
-                assertFalse(BpmnDispatchPolicy.retry("collective.integrate",1,err));
-                assertFalse(BpmnAgentPatch.correction(err.code()).isEmpty());
-            }else{
+            {
                 var result=BpmnAgentPatch.apply(mapper,previous,delta,scope,BpmnArtifactProtection.Locks.empty(),"requirements");
                 assertEquals(previous.replace("Add numbers","Sum numbers"),result.content());
                 assertTrue(KaneoTaskExecutor.comments(java.util.UUID.randomUUID(),java.util.UUID.randomUUID(),"Result",result.content()).size()>1);

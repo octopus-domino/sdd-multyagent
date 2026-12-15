@@ -9,6 +9,9 @@ import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 MAX_BODY = 262144
+# Resource envelopes apply to a single isolated execution, independently of HTTP frame size.
+RESOURCES = {"small": 2 << 20, "standard": 8 << 20, "large": 32 << 20}
+MAX_JOB = 80 << 20
 MAX_FILES = 32
 MAX_FILE_BYTES = 32768
 MAX_TOTAL_BYTES = 160000
@@ -113,9 +116,12 @@ def browser_cases(content):
     return cases
 
 
-def validate_files(profile, files):
+def validate_files(profile, files, resource=None):
     """Проверяет текстовые файлы без архивов, ссылок, скрытых путей и специальных имён."""
-    if not isinstance(profile, str) or profile not in PROFILES or not isinstance(files, dict) or not 1 <= len(files) <= MAX_FILES:
+    if resource is not None and (not isinstance(resource,str) or resource not in RESOURCES):
+        raise Rejected(400, "invalid-resource")
+    capacity = RESOURCES.get(resource, MAX_TOTAL_BYTES)
+    if not isinstance(profile, str) or profile not in PROFILES or not isinstance(files, dict) or not 1 <= len(files) <= (8192 if resource else MAX_FILES):
         raise Rejected(400, "invalid-profile-or-files")
     if profile == "artifact-verify" and set(files) != {"bundle.json"}:
         raise Rejected(400, "validation-bundle-required")
@@ -132,7 +138,7 @@ def validate_files(profile, files):
         except UnicodeError:
             raise Rejected(400, "invalid-text") from None
         total += size
-        if size > (MAX_TOTAL_BYTES if profile == "artifact-verify" else MAX_FILE_BYTES) or total > MAX_TOTAL_BYTES or PRIVATE_KEY.search(content):
+        if size > (capacity if resource or profile == "artifact-verify" else MAX_FILE_BYTES) or total > capacity or PRIVATE_KEY.search(content):
             raise Rejected(400, "file-limit-or-key-material")
         if profile == "artifact-verify":
             continue
@@ -161,11 +167,12 @@ def validate_files(profile, files):
 
 def execution(value):
     """Проверяет привязку запроса к истории и снимку, а также неизменяемому набору файлов."""
-    exact(value, ("requestId", "runId", "snapshotSha256", "profile", "files"))
+    fields = ("requestId", "runId", "snapshotSha256", "profile", "files")
+    exact(value, fields + ("resource",) if isinstance(value,dict) and value.get("resource") is not None else fields)
     uuid_text(value["requestId"])
     uuid_text(value["runId"])
     sha(value["snapshotSha256"])
-    validate_files(value["profile"], value["files"])
+    validate_files(value["profile"], value["files"], value.get("resource"))
     return value
 
 

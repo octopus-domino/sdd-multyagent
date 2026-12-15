@@ -19,7 +19,7 @@ import org.springframework.http.HttpStatus;
 /** Ограниченный клиент внутреннего HTTP API: без внешнего прокси, redirects и автоматических повторов приложения. */
 public final class LocalJsonClient {
     /** Максимум байтов ответа, включая ошибочные ответы. */
-    private static final int RESPONSE_LIMIT = 2 * 1024 * 1024;
+    private static final int RESPONSE_LIMIT = 4 * 1024 * 1024;
     /** Один общий клиент с запретом redirects. */
     private final HttpClient client = HttpClient.newBuilder().proxy(ProxySelector.of(null))
             .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
@@ -32,7 +32,7 @@ public final class LocalJsonClient {
     /** Возвращает JSON и заголовки только успешного ответа, с ограниченным временем ожидания. */
     public HttpResponse<JsonNode> post(String endpoint, String path, JsonNode body, String token, int seconds) {
         URI base = LocalEndpoint.validate(endpoint);
-        if (!List.of("/v1/chat/completions", "/v1/embeddings", "/v1/context-packages", "/v1/tools/evidence", "/v1/tools/validate").contains(path)) {
+        if (!List.of("/v1/chat/completions", "/v1/embeddings", "/v1/context-packages", "/v1/tools/evidence", "/v1/tools/validate", "/v1/tools/stage", "/v1/tools/stage-validation").contains(path)) {
             throw new IllegalArgumentException("Unsupported internal path");
         }
         HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path))

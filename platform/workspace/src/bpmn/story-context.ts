@@ -107,5 +107,5 @@ export function rejectedDraft(w:Work){
 export function configurationOpen(availability:string,steps:Work[]){
  const pending=steps.filter(w=>!["COMPLETE","CANCELLED"].includes(w.state));
  return ["READY","ENABLED"].includes(availability)&&pending.length>0&&pending.every(w=>
-  w.kind==="HUMAN"&&w.state==="PENDING"||budgetPause(w)||pending.length===1&&rejectedDraft(w));
+  w.kind==="HUMAN"&&w.state==="PENDING"||budgetPause(w)||pending.length===1&&(rejectedDraft(w)||w.kind==="SERVICE"&&w.state==="UNKNOWN"&&w.failureCode==="snapshot-capacity"&&["sandbox.test","artifact.validate"].includes(w.operation)));
 }

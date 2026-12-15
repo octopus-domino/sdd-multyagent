@@ -6,6 +6,7 @@ import os
 import urllib.request
 from urllib.error import HTTPError, URLError
 import psycopg
+from snapshots import Snapshots
 from receipt_store import Receipts
 from protocol import (Handler, LocalServer, Rejected, canonical, decode, digest, exact,
                       execution, secret, sha, validation_report)
@@ -21,10 +22,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
-def sandbox_call(payload, token, policy_sha=None):
+def sandbox_call(payload, token, policy_sha=None, wire=None):
     """Вызывает только фиксированный адрес; ответ ограничен и проверен."""
     request = urllib.request.Request("http://127.0.0.1:8093/internal/v1/execute",
-                                     data=canonical(payload), headers={"Content-Type": "application/json",
+                                     data=canonical(wire or payload), headers={"Content-Type": "application/json",
                                      "Authorization": "Bearer " + token})
     try:
         with OPENER.open(request, timeout=225 if payload["profile"] == "artifact-verify" else 105) as response:
@@ -67,6 +68,7 @@ def main():
     if len({execute_token, evidence_token, sandbox_token, validation_token}) != 4:
         raise RuntimeError("Distinct service credentials required")
     receipts = Receipts()
+    snapshots = Snapshots()
 
     def reap():
         import time
@@ -87,13 +89,30 @@ def main():
                 raise Rejected(503, "receipt-store-unavailable") from None
 
         def handle_tool(self):
+            if self.path in ("/v1/tools/stage", "/v1/tools/stage-validation"):
+                validation = self.path.endswith("-validation")
+                self.authorize(validation_token if validation else execute_token)
+                item = self.read_body()
+                if item.get("profile") != ("artifact-verify" if validation else "maven-verify"):
+                    raise Rejected(403, "snapshot-profile")
+                local = snapshots.stage(item)
+                req = urllib.request.Request("http://127.0.0.1:8093/internal/v1/stage", data=canonical(item),
+                    headers={"Content-Type": "application/json", "Authorization": "Bearer " + sandbox_token})
+                try:
+                    with OPENER.open(req, timeout=15) as response:
+                        remote = decode(response.read(1024))
+                except (OSError, HTTPError, URLError):
+                    raise Rejected(503, "snapshot-stage-unavailable") from None
+                local["present"] = local["present"] and remote == local
+                return 200, local
             if self.path == "/v1/tools/execute":
                 self.authorize(execute_token)
-                payload = execution(self.read_body())
+                wire = self.read_body()
+                payload = snapshots.resolve(wire)
                 if payload["profile"] == "artifact-verify":
                     raise Rejected(403, "validation-profile-forbidden")
                 def execute_files():
-                    result = sandbox_call(payload, sandbox_token)
+                    result = sandbox_call(payload, sandbox_token, wire=wire)
                     # Хеш каждого реально переданного файла вычисляется доверенным шлюзом, не кодом в Sandbox.
                     result["fileSha256"] = {name: hashlib.sha256(text.encode("utf-8")).hexdigest()
                                             for name, text in payload["files"].items()}
@@ -101,10 +120,11 @@ def main():
                 return 200, receipts.execute_once(payload, execute_files)
             if self.path == "/v1/tools/validate":
                 self.authorize(validation_token)
-                payload = execution(self.read_body())
+                wire = self.read_body()
+                payload = snapshots.resolve(wire)
                 if payload["profile"] != "artifact-verify":
                     raise Rejected(403, "execution-profile-forbidden")
-                return 200, receipts.execute_once(payload, lambda: sandbox_call(payload, sandbox_token, policy_sha))
+                return 200, receipts.execute_once(payload, lambda: sandbox_call(payload, sandbox_token, policy_sha, wire))
             if self.path == "/v1/tools/evidence":
                 self.authorize(evidence_token)
                 return 200, receipts.evidence(self.read_body())

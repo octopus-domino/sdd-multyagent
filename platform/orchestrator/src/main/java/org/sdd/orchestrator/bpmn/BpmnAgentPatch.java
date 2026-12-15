@@ -26,7 +26,7 @@ public final class BpmnAgentPatch {
         Map.entry("partial","Скопируй изменяемый пункт целиком из previousArtifact.nodes со всеми его свойствами."),
         Map.entry("scope","Меняй только разрешённые пункты. Новый пункт должен ссылаться на разрешённый через links."),
         Map.entry("file","Укажи относительный путь и полный непустой текст файла в пределах бюджета документа."),
-        Map.entry("capacity","Максимум 128 пунктов и 64 файла в итоговой редакции. Дополни существующие."),
+        Map.entry("capacity","Проверь вместимость редактора и дубли объектов."),
         Map.entry("no-change","Внеси обоснованную правку в пределах замечаний вместо пустого PATCH.")
     );
     static String correction(String code){
@@ -61,7 +61,7 @@ public final class BpmnAgentPatch {
         return """
             ВАЖНО: это доработка существующей редакции. Последняя инструкция определяет транспортный формат ответа вместо полного JSON из паспорта.
             Верни один JSON по образцу patchTemplate. Передай все три поля fields, nodes и files. Оставь пустыми только разделы без изменений. Версию и хеш добавляет сервер.
-            Каждый пункт nodes содержит id, kind, title, statement и массив links. Максимум 128 пунктов и 64 файла после сборки.
+            Каждый пункт nodes содержит id, kind, title, statement и массив links.
             При wholeDocument=false оставь fields пустым. writableTargets перечисляет цели до применения protectedHumanContent.
             fields: только изменённые title/summary/apiChange, если разрешено областью замечаний.
             nodes: для изменения текста существующего пункта передай {"id":"ID","set":{"statement":"новый текст"}}.

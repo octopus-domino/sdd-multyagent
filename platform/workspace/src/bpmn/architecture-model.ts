@@ -86,7 +86,7 @@ export function repairDescriptions(doc:ArtifactDocument) {
  if(statement===owners[0].statement||modelIssue(model))return null;
  const raw=JSON.stringify(model);
  const result={...next,nodes:next.nodes.map(n=>n===owners[0]?{...n,statement}:n),files:{[modelFile]:raw}};
- return raw.length<=96000&&JSON.stringify(result).length<=96000?result:null;
+ return result;
 }
 
 const requiredFields={systems:["id","name"],services:["id","name","system"],interfaces:["id","name","from","to"],relationships:["from","to","description"]} as const;

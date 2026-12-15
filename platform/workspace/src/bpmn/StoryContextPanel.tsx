@@ -26,7 +26,7 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
     <option value="ROLE">По роли</option><option value="SHADOW">Сравнить с графом без второго вызова</option><option value="GRAPH">Объектная память по связям, если запрос меньше</option>
     {(live||project||settings.strategy==="OBJECT")&&<option value="OBJECT">Объектная сборка · все этапы SDLC</option>}
    </select></label>}
-   {settings.strategy==="OBJECT"&&<p className="notice">Агент добавляет пункты и части файлов в черновик. Сервер сохраняет готовые порции и собирает редакцию перед проверкой. Полный контекст отдельных этапов отключён. Лимит готовой редакции — 96 000 символов.</p>}
+   {settings.strategy==="OBJECT"&&<p className="notice">Агент добавляет пункты и части файлов в черновик. Сервер сохраняет готовые порции и собирает редакцию перед проверкой. Полный контекст отдельных этапов отключён.</p>}
    {(live||project||settings.mcpReads!=null)&&<>
     <label>Доступ Codex к объектам через MCP<select value={String(settings.mcpReads??"")} onChange={e=>change("mcpReads",e.target.value)}>
       <option value="" disabled={settings.strategy==="OBJECT"}>Выключен</option>
@@ -61,7 +61,15 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
    {(live||project)&&settings.strategy!=="OBJECT"&&<><label>Пунктов за один запрос при сборке<select value={String(settings.batchNodes??8)} onChange={e=>change("batchNodes",e.target.value)}>
      {choices("batchNodes",[1,2,4,8]).map(n=><option key={n}>{n}</option>)}
    </select></label>
-   <small>Для длинных пунктов уменьшите размер группы. Каждый файл запрашивается отдельно и может поступать по частям. Меньшие группы увеличивают число запросов. Лимит редакции — 96 000 символов, пакета проверки — 160 000 байт.</small></>}
+   <small>Для длинных пунктов уменьшите размер группы. Каждый файл запрашивается отдельно и может поступать по частям. Меньшие группы увеличивают число запросов.</small></>}
+   {(live||project)&&<label>Снимок Sandbox на одну проверку<select value={String(settings.sandboxResource??"standard")} onChange={e=>change("sandboxResource",e.target.value)}>
+     <option value="small">Малый · 2 МиБ</option><option value="standard">Обычный · 8 МиБ</option><option value="large">Большой · 32 МиБ</option>
+   </select></label>}
+   {(live||project)&&<details><summary>Модули и связанные репозитории</summary>
+     <label>По одному модулю на строку<textarea rows={5} maxLength={4096} placeholder={"core org.example.core\nweb org.example.web core"}
+       value={String(settings.buildModules??"")} onChange={event=>change("buildModules",event.target.value)}/></label>
+     <small>Укажите имя, Java-пакет и имена зависимостей через пробел. Для отдельного репозитория вместо пакета укажите ID проекта команды, версию паспорта и SHA коммита через двоеточие. Каждый пакет должен содержать код и тесты. Пустое поле оставляет только общую проверку. Перед PR весь основной проект проверяется целиком.</small>
+   </details>}
    <label>Лимит запроса, байт UTF-8<select value={String(settings.inputBytes??defaults.inputBytes)} onChange={e=>change("inputBytes",e.target.value)}>
     {choices("inputBytes",[32000,64000,120000,180000,240000]).map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}
    </select></label>

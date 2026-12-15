@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from protocol import MAX_BODY, decode, execution, canonical, WEB_SUITE
+from protocol import MAX_JOB, decode, execution, canonical, WEB_SUITE
 
 WORK = Path("/work")
 JAVA = "/usr/bin/java"
@@ -19,8 +19,8 @@ def invoke(args):
 
 def main():
     """Создаёт новый набор файлов в tmpfs, компилирует и выполняет проверку."""
-    raw = sys.stdin.buffer.read(MAX_BODY + 1)
-    if len(raw) > MAX_BODY:
+    raw = sys.stdin.buffer.read(MAX_JOB + 1)
+    if len(raw) > MAX_JOB:
         return 2
     job = execution(decode(raw))
     if job["profile"] == "artifact-verify":

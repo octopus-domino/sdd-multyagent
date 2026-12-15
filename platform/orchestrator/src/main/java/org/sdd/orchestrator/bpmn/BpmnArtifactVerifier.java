@@ -57,6 +57,9 @@ public final class BpmnArtifactVerifier {
     }
 
     Evidence verify(UUID operationId,UUID runId,String snapshot,String storyId,String service,String type,List<String> dependencies,String candidate,boolean readOnly,EffectJournal log){
+        return verify(operationId,runId,snapshot,storyId,service,type,dependencies,candidate,readOnly,log,null);
+    }
+    Evidence verify(UUID operationId,UUID runId,String snapshot,String storyId,String service,String type,List<String> dependencies,String candidate,boolean readOnly,EffectJournal log,String resource){
         if(!snapshot.matches("[a-f0-9]{64}")||!BpmnProductOperations.artifactType(type))throw ApiError.invalid("bpmn-artifact-contract");
         try{
             ObjectNode bundle=mapper.createObjectNode().put("schemaVersion","3.0").put("storyId",storyId).put("service",service).put("expectedStep",type).put("architectureReviewRequired",true);
@@ -66,10 +69,10 @@ public final class BpmnArtifactVerifier {
             var artifact=parse(candidate);if(!type.equals(artifact.path("stepId").asText()))throw ApiError.invalid("bpmn-artifact-type");
             items.add(artifact);
             String raw=mapper.writeValueAsString(bundle),bundleHash=Workflow.hash(raw);
-            if(Input.utf8Bytes(raw)>160000)throw ApiError.invalid("bpmn-artifact-size");
+
             ObjectNode request=mapper.createObjectNode().put("requestId",operationId.toString()).put("runId",runId.toString()).put("snapshotSha256",snapshot).put("profile","artifact-verify");
             request.putObject("files").put("bundle.json",raw);
-            if(Input.utf8Bytes(request.toString())>Input.MAX_BYTES)throw ApiError.invalid("bpmn-artifact-size");
+            if(!readOnly&&resource!=null)new SnapshotTransfer(client,settings.toolEndpoint(),settings.artifactValidateToken(),resource).stage(request);
             JsonNode response=null;
             String submitFailure="";
             if(!readOnly){

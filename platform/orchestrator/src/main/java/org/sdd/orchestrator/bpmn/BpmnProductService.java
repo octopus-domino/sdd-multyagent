@@ -37,6 +37,7 @@ public final class BpmnProductService {
         public Result{outputs=Map.copyOf(outputs);evidence=Map.copyOf(evidence);}
     }
     private final Config config;private final ObjectMapper mapper;private final BpmnAgentExecutor agents;
+    private RunPassport.Account runAccount;
     private EffectJournal effects=EffectJournal.NONE;
     private final BpmnArtifactVerifier verifier;private final KaneoTaskExecutor tracker;
     private final BpmnGitHubExecutor git;private final BpmnSandboxExecutor sandbox;private final KaneoStoryProvider story;
@@ -62,6 +63,8 @@ public final class BpmnProductService {
         try{
             var submitted=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(raw);
             var priorImage=submitted.remove("browserUpgradeFrom");
+            var snapshotImage=submitted.remove("snapshotUpgradeFrom");
+            var snapshotModel=submitted.remove("snapshotModel");
             config=mapper.treeToValue(submitted,Config.class);
             if(!"demo".equals(config.scope())||!settings.scope().equals(config.scope())||!"calculator".equals(config.service())||
                 !config.teamId().equals(config.kaneo().teamId())||!config.projectId().equals(config.kaneo().projectId())||
@@ -112,6 +115,20 @@ public final class BpmnProductService {
             String oldImage=priorImage==null?null:priorImage.asText();
             var priorPins=new HashMap<>(browserPinTransitions(canonical,manifest,oldImage));
             priorPins.putAll(memoryTransitions(canonical,manifest,oldImage));
+            if(snapshotImage!=null){
+                String image=snapshotImage.asText();
+                if(!SNAPSHOT_POLICY.equals(config.admissionPolicySha256())||!image.matches("sha256:[a-f0-9]{64}")||image.equals(config.sandboxImageId()))
+                    throw new IllegalArgumentException("Snapshot upgrade mismatch");
+                var pin=pins.values().iterator().next();
+                if(!"reasoning".equals(pin.profile())||!"codex-cli-0.170.0-pilot1".equals(pin.revision())||
+                   !pins.values().stream().allMatch(pin::equals))throw new IllegalArgumentException("Mixed model upgrade");
+                String previous=previousTransport(pin.sha256(),snapshotModel==null?"":snapshotModel.asText());
+                var prior=manifest.deepCopy().put("sandboxImageId",image).put("admissionPolicySha256",OBJECT_POLICY);
+                prior.path("modelPins").forEach(item->((com.fasterxml.jackson.databind.node.ObjectNode)item).put("sha256",previous));
+                var old=new ModelPin(pin.profile(),pin.revision(),previous);
+                for(String profile:admittedProfiles(canonical,prior,oldImage))priorPins.put(profile,old);
+                priorPins.putAll(memoryTransitions(canonical,prior,oldImage));
+            }
             priorBrowserPins=Map.copyOf(priorPins);
             var allowed=new TreeSet<>(admittedProfiles(canonical,manifest,oldImage));
             allowed.addAll(priorBrowserPins.keySet());
@@ -174,7 +191,7 @@ public final class BpmnProductService {
     private BpmnProductService(BpmnProductService base,ProjectRegistry.Settings p,RunPassport.Activation memory,
                                java.util.function.Consumer<RunPassport.Meter> meter){
         activation=memory;projectMemory=p.memory();
-        if(meter instanceof RunPassport.Account account)effects=account.effects();
+        if(meter instanceof RunPassport.Account account){effects=account.effects();runAccount=account;}
         mapper=base.mapper;story=base.story;client=base.client;settings=base.settings;
         integrations=base.integrations;
         gitToken=integrations.github(p.github().repository());
@@ -211,6 +228,20 @@ public final class BpmnProductService {
             "teamContract",roleRegistry.teamContract(),"teamContractSha256",Workflow.hash(roleRegistry.teamContract()));
     }
     public String team(){return config.teamId();}
+    private BuildModules.Unit readModule(BuildModules.Module module){
+        if(runAccount==null)throw ApiError.invalid("bpmn-module-project");
+        var parts=module.source().split(":");
+        var project=runAccount.module(UUID.fromString(parts[0]),Integer.parseInt(parts[1]));
+        if(!team().equals(project.kaneo().teamId())||project.github().repository().equalsIgnoreCase(config.github().repository()))
+            throw ApiError.invalid("bpmn-module-project");
+        var repo=new BpmnGitHubExecutor(project.github(),integrations.github(project.github().repository()),mapper,
+            buildPom.replace("<artifactId>calculator</artifactId>","<artifactId>"+project.service()+"</artifactId>"));
+        repo.verifyRepository();
+        return new BuildModules.Unit(parts[2],repo.readFiles(parts[2]));
+    }
+    private String resource(){
+        return (activation==null?projectMemory:activation.policy()).getOrDefault("sandboxResource","standard");
+    }
     public String scope(){return config.scope();}
     public boolean automaticDispatch(){return config.automaticDispatch();}
     public String profile(){return PROFILE+":"+admissionDigest;}
@@ -237,11 +268,27 @@ public final class BpmnProductService {
     }
     private static final String BROWSER_POLICY="2876975ac578a7402774a71d7b9f6bd32f8eeab39b102691b9d5007fb1b94f9e";
     private static final String QUIET_SPECTRAL_POLICY="d10fe5dcd03c42da2691de723f34b16b9ecd438d7e625e1205388c2c0321c5a1";
+    static final String SNAPSHOT_POLICY="e3ee33656359390ed661b561f6bef0f7c1c91985f17db56a3f08b8e8df8acb18";
+    // Recompute the exact pair used in start-gateway.ps1. Only the execution protocol may differ.
+    static String previousTransport(String current,String model){
+        if(!model.matches("[A-Za-z0-9._-]{0,100}"))throw new IllegalArgumentException("Invalid model");
+        var protocol=List.of("91CCD62383A722B4D13F83C8C34F4D2447E7D885604D3C97BD7BEB811CB42005","AA63A21D069D834596D1AA9DB5DFB2E3AF5144C8FE2AE42D3A14905087FA3AB7");
+        var previous=List.of("E3F8FB4DB28712E81FD477AEDC2E9FF51DC711938589DF4C6361246E1B81FF04","96D85BBE90E6CD3DFDA78142AB533F72911941EA9E752E21A918233C4436D9E1");
+        for(String adapter:List.of("10EA96295E7D2E4E7903237F77AF740F0EFAF885AB5FBD29D045D4EE993278B1","ECB8A6E80EA4FBD6234B254FC3FBE0E64E7ED7D64E5F13FE61BDE3F21E1C4A66"))
+            for(String gateway:List.of("AC9715E0882993BAC6BC314809A0246945333D67C1DD10B584A37AF31A4FBEFE","0283887B88E3817FE2ED5C29F23AD3D6B4A95F0218CACE29CC42B86AB1108E42"))
+                for(int i=0;i<protocol.size();i++){
+                    String prefix=adapter+"|"+gateway+"|";
+                    String suffix="|codex-cli-0.170.0-pilot1|"+model;
+                    if(Workflow.hash(prefix+protocol.get(i)+suffix).equals(current))
+                        return Workflow.hash(prefix+previous.get(i)+suffix);
+                }
+        throw new IllegalArgumentException("Unknown snapshot transport");
+    }
     static final String OBJECT_POLICY="242473931f03c82282e7e085f2008729d461b8cb2bf3ca31c8ef3f51f66c521b";
     // Only the structural capacity was relaxed. Proof for an already accepted predecessor
     // remains valid in this direction. New checks still require the installed policy exactly.
     static boolean acceptsPredecessor(String active,String recorded){
-        return active.equals(recorded)||OBJECT_POLICY.equals(active)&&QUIET_SPECTRAL_POLICY.equals(recorded);
+        return active.equals(recorded)||SNAPSHOT_POLICY.equals(active)&&Set.of(OBJECT_POLICY,QUIET_SPECTRAL_POLICY).contains(recorded)||OBJECT_POLICY.equals(active)&&QUIET_SPECTRAL_POLICY.equals(recorded);
     }
     /** Historical fingerprints only. No archived instruction is loaded into the model. */
     static Set<String> admittedProfiles(ObjectMapper canonical,com.fasterxml.jackson.databind.node.ObjectNode current,String image)
@@ -340,7 +387,7 @@ public final class BpmnProductService {
             DraftProcessCompiler.variable("reqTitle"),"Подготовить ТЗ",DraftProcessCompiler.variable("planTitle"),"Декомпозиция согласованного ТЗ");
     }
     private static String value(Map<String,Object> input,String key){
-        Object v=input.get(key);if(!(v instanceof String s)||s.isBlank()||s.length()>(Set.of("artifact","previousRevision","decomposition","inputs","revision","changes","tests").contains(key)?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:24000))throw ApiError.invalid("bpmn-work-input");return s;
+        Object v=input.get(key);if(!(v instanceof String s)||s.isBlank()||s.length()>(Set.of("artifact","previousRevision","decomposition","inputs","revision","changes","tests","taskIds").contains(key)?BpmnProductRuntimeSupport.ARTIFACT_LIMIT:24000))throw ApiError.invalid("bpmn-work-input");return s;
     }
     private JsonNode json(String text){try{return mapper.readTree(text);}catch(Exception invalid){throw ApiError.invalid("bpmn-work-json");}}
     private String encode(Object value){try{return mapper.writeValueAsString(value);}catch(Exception invalid){throw ApiError.invalid("bpmn-work-json");}}
@@ -604,7 +651,7 @@ public final class BpmnProductService {
             if(projected)effects.append(id,"GRAPH_V1",pins);
             effects.append(x.operation(),"VALIDATION_ID",id.toString());
         }
-        var checked=verifier.verify(id,x.run(),snapshot,x.story(),config.service(),type,selected.documents(),material,readOnly,effects);
+        var checked=verifier.verify(id,x.run(),snapshot,x.story(),config.service(),type,selected.documents(),material,readOnly,effects,resource());
         if("ERROR".equals(checked.status()))throw ApiError.unavailable("bpmn-validation-executor-error");
         Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,material,""));
         m.put("receipt",checked);m.put("dependencies",evidence.hashes(deps));m.put("verifiedPredecessors",selected.receipts());
@@ -1121,15 +1168,35 @@ public final class BpmnProductService {
                 String snapshot=Workflow.hash(x.run()+"|"+sha);
                 requireOpenSpec(x,sha);
                 var exactFiles=git.readFiles(sha);
+                var modules=BuildModules.parse((activation==null?projectMemory:activation.policy()).get("buildModules"));
+                var proofs=BuildModules.run(modules,new BuildModules.Unit(sha,exactFiles),
+                    config.sandboxImageId()+"|"+config.admissionPolicySha256()+"|"+resource(),this::readModule,(module,unit,digest)->{
+                        UUID root=BpmnProductRuntimeSupport.operationId(x.run(),"module|"+digest);
+                        String prior=effects.last(root,"MODULE_ID");
+                        UUID moduleKey=prior.isEmpty()?root:UUID.fromString(prior);
+                        if(resume)moduleKey=sandbox.next(root,moduleKey,x.run(),digest);
+                        if(!reconcile)effects.append(root,"MODULE_ID",moduleKey.toString());
+                        BpmnSandboxExecutor.Evidence proof;
+                        try{proof=sandbox.reconcile(moduleKey,x.run(),digest,unit.commit(),unit.files());}
+                        catch(ApiError missing){
+                            if(reconcile||!"tool-http-404".equals(missing.code()))throw missing;
+                            proof=sandbox.execute(moduleKey,x.run(),digest,unit.commit(),unit.files(),false,resource());
+                        }
+                        return new BuildModules.Proof(module.name(),digest,proof.receiptId(),proof.status());
+                    });
+                if(!proofs.isEmpty()&&!"PASS".equals(proofs.getLast().status()))
+                    return result(Map.of("receipt",proofs.getLast().receiptId(),"verdict","FAIL"),
+                        Map.of("commitSha",sha,"modules",proofs,"failedModule",proofs.getLast().name()));
                 String latest=effects.last(x.operation(),"SANDBOX_ID");
                 UUID sandboxKey=latest.isEmpty()?x.operation():UUID.fromString(latest);
                 if(resume)sandboxKey=sandbox.next(x.operation(),sandboxKey,x.run(),snapshot);
                 if(!reconcile)effects.append(x.operation(),"SANDBOX_ID",sandboxKey.toString());
                 var checked=reconcile?sandbox.reconcile(sandboxKey,x.run(),snapshot,sha,exactFiles)
-                    :sandbox.execute(sandboxKey,x.run(),snapshot,sha,exactFiles);
+                    :sandbox.execute(sandboxKey,x.run(),snapshot,sha,exactFiles,false,resource());
                 effects.append(sandboxKey,"VERIFIED",checked.status());
                 var resultMeta=new LinkedHashMap<String,Object>();
                 resultMeta.put("commitSha",sha);resultMeta.put("receipt",checked);
+                if(!proofs.isEmpty())resultMeta.put("modules",proofs);
                 if(exactFiles.containsKey(BpmnGitHubExecutor.UI_TEST)){
                     resultMeta.put("browserSuite",BpmnGitHubExecutor.UI_TEST);
                     if("PASS".equals(checked.status())){
