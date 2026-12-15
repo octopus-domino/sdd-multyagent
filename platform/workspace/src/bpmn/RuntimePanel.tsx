@@ -1,3 +1,4 @@
+import {GitHandoff} from "./GitHandoff";
 import {AttemptHistory} from "./AttemptHistory";
 import {effectsOf} from "./service-recovery";
 import {ServiceRecovery} from "./ServiceRecovery";
@@ -261,6 +262,10 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {teamReview&&w.state==="PENDING"&&(review||decide)&&<details><summary>Посмотреть обсуждение агентов</summary><TeamOpinions work={active.work} raw={originalRaw} role={step?.role??""}/></details>}
   {["agent.review","collective.review"].includes(w.operation)&&w.state==="COMPLETE"&&<details><summary>Заключение цифрового специалиста</summary><StoredOpinion work={w}/></details>}
   {!!policy&&!inlineReview&&w.state==="PENDING"&&(review||decide)&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} disabled/>}
+  {inlineReview&&<GitHandoff key={active.instance.id+w.taskId+w.inputSha256}
+    team={connection.team.id} run={active.instance.id} work={w} busy={busy||consultBusy}
+    start={()=>void action(()=>R.startHandoff(connection,active.instance.id,w))}
+    accept={(packet,feedback)=>void action(()=>R.returnHandoff(connection,active.instance.id,w,packet,feedback))}/>}
   {inlineReview&&<ReviewWorkspace repairAvailable={review&&report?.status==="FAIL"&&active.technicalRepairs?.includes(w.taskId)} failed={!!report&&report.status!=="PASS"} targets={decide&&planRow?.inputs.artifact===originalRaw?reviewTargets(planMeta?.approvalPlan,step?.role??""):undefined} pending={pending} summary={dirty=>policy&&<CollectiveResults replies={active.passport?.replies} work={active.work} raw={originalRaw} type={step!.artifactType} policy={policy} revision={revision}
     disabled={busy||consultBusy||dirty} onDiscuss={consultation?.work.taskId===w.taskId?text=>setTopic({task:w.taskId,text}):undefined}
     destinations={active.route?.handoffTargets?.[step!.artifactType]} onHandoff={review&&receipt?.status==="PASS"?feedback=>action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,originalRaw,"APPROVE",feedback),true):undefined}
