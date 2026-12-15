@@ -7,7 +7,7 @@ import {bindModel,modelFile,modelIssue,readModel,repairDescriptions} from "./arc
 import {useId,useLayoutEffect,useState,type ReactNode} from "react";
 import {Names,Readable,ChangePreview,useGraphRemark} from "./GraphReader";
 import {ArtifactDiff} from "./ArtifactReview";
-import {planOwners,oversizedStatements,parseArtifact,requirementGroups,addCriterion,addTypedNode,editNodeFields,documentDiff,reviewEditIssue,
+import {planOwners,parseArtifact,requirementGroups,addCriterion,addTypedNode,editNodeFields,documentDiff,reviewEditIssue,
  remarkFeedback,validFeedback,type ArtifactDocument as Doc,type ArtifactNode,type Remark} from "./artifact-document";
 
 const labels:Record<string,string>={REQUIREMENT:"Требование",CRITERION:"Критерий приёмки",ADR:"Архитектурное решение",ARCH_MODEL:"Архитектурная модель",INTERFACE:"Интерфейс",SCENARIO:"Тестовый сценарий",TASK:"Задача",IMPLEMENTATION:"Реализация",CONTRACT_TEST:"Контрактная проверка",AUTOTEST:"Автотест",REVIEW:"Ревью",DEPLOYMENT:"Поставка",RUNBOOK:"Инструкция"};
@@ -47,7 +47,6 @@ export function ReviewWorkspace({repairAvailable,failed,targets,summary,dialog,p
  },[editorId,focusRemark]);
  const base=parseArtifact(raw),doc=parseArtifact(draft);
  if(!base||!doc)return <p className="notice error">Не удалось открыть документ для структурированного ревью.</p>;
- const over=oversizedStatements(doc);
  const groups=requirementGroups(doc),changes=documentDiff(base,doc),changed=changes.length>0;
  const prior=previousApproved?parseArtifact(previousApproved):null;
  const priorChanges=prior&&prior.stepId===doc.stepId?documentDiff(prior,base):[];
@@ -119,14 +118,6 @@ export function ReviewWorkspace({repairAvailable,failed,targets,summary,dialog,p
   </section>;
  };
  return <section className="artifact-document review-workspace" aria-label="Ревью документа по пунктам">
-  {over.map(row=><div key={row.id} className="notice">
-   <strong>{row.id} · {row.title}</strong>
-   <p>Формулировка содержит {row.size} символов − это больше ориентира для чтения. Сокращение необязательно.</p>
-   <button type="button" disabled={busy||changed||Object.hasOwn(remarks,row.id)} onClick={()=>{
-    setShowAll(true);setRemarks(old=>({...old,[row.id]:row.text}));reveal(row.id);
-   }}>Подготовить замечание для сокращения</button>
-   {Object.hasOwn(remarks,row.id)&&<p>Проверьте замечание и нажмите «Вернуть на доработку».</p>}
-  </div>)}
   {summary?.(changed||hasRemarks)}
   {dialog}
   <div className="review-heading"><div><span className="eyebrow">{owner?"Ревью владельца документа":"Согласование документа"}</span><h2>{doc.title}</h2><p className="muted tiny">Несохранённые правки видны только вам.</p></div><div className="review-counts"><strong>{changes.length} правок</strong><strong>{comments.length} замечаний</strong></div></div>

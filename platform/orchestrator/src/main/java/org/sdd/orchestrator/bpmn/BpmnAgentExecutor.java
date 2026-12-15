@@ -505,7 +505,7 @@ public final class BpmnAgentExecutor {
             metrics.put("expansionBytes",Input.utf8Bytes(next.toString()));
             return send.call(next,"context.expand");
         },singleTarget?1:shared==null?8:shared.policy().batchNodes(),splitRetry);
-        String roleInstruction=(splitRetry?"После превышения размера сократи формулировки и повторы, сохрани все условия. ":"")+"Ты "+node.role()+". Только текст. Запрещены инструменты, команды, секреты и вымышленные доказательства. "+
+        String roleInstruction=(splitRetry?"После превышения размера передавай результат по частям, сохрани все условия и подробности. ":"")+"Ты "+node.role()+". Только текст. Запрещены инструменты, команды, секреты и вымышленные доказательства. "+
             BpmnAgentOutputBudget.WRITING+"\n"+(practice().document().roles().containsKey(node.role())?practice().standard(node.role(),role.contract()):"")+"\n"+node.instruction()+"\n"+skill(original,node.role(),type,collectiveIssues!=null?"integration":rework?"rework":"produce");
         var assembled=objectMode?ObjectWorkspace.run(mapper,store,dispatch,body,binding,type,rework,
             collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
