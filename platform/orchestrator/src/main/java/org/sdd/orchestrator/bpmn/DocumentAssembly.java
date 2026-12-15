@@ -42,7 +42,18 @@ final class DocumentAssembly {
         Верни только самостоятельный JSON OpenAPI 3.0.3. Без обёртки, экранирования всего файла, Markdown и пояснений.
         Ориентир до 14000 символов за ответ. Компактный JSON. Не повторяй схемы, используй локальные $ref и components.schemas.
         """;
-    private static final String API_RULES="""
+    static final String API_RULES="""
+        Проверяй итоговый OpenAPI 3.0.3 по spectral:oas и правилам проекта. Для NEW/MODIFIED только openapi.json.
+        info.title, info.version, info.description, servers с url, paths обязательны. Согласуй параметры пути с шаблоном.
+        operationId уникальны и точно совпадают с моделью и INTERFACE. Операции имеют теги и явную security.
+        Только локальные ссылки. Не добавляй соседние поля к $ref. Для nullable используй синтаксис OAS 3.0.
+        Для каждого media type выбери example или examples, никогда оба. В examples каждое имя содержит value.
+        oas3-valid-media-example: разверни $ref и проверь каждый пример по его собственной схеме запроса или ответа:
+        типы JSON без приведения, required, enum, pattern, format, границы, nullable, additionalProperties, oneOf/allOf.
+        Десятичное число типа string записывай строкой. Ошибочный ввод перенеси в негативные тесты, для 4xx/5xx
+        приведи корректное тело ошибки. Не ослабляй схемы, не удаляй примеры ради прохождения проверки.
+        Для параметров, заголовков и свойств тоже проверь примеры. Используй только объявленные securitySchemes.
+        В начале файла предпочитай components.schemas перед paths. Следующие страницы используют те же имена и типы.
         Сохрани operationId всех переданных INTERFACE, условия и ограничения модели. Укажи info.title/version/description,
         servers, paths. Каждая локальная ссылка $ref должна разрешаться в этом же файле с точным совпадением регистра.
         Учитывай declaredComponents и pendingRefs из предыдущих страниц. До конца файла определи все цели, не дублируй ключи.
@@ -181,6 +192,17 @@ final class DocumentAssembly {
             // A page may end inside a string. Only the complete document is validated.
         }
         needed.removeAll(declared);
+        // Preserve the schema constraints for media examples even when the tail has moved on.
+        try(var parser=mapper.getFactory().createParser(prefix)){
+            while(parser.nextToken()!=null){
+                if(parser.currentToken()==com.fasterxml.jackson.core.JsonToken.START_OBJECT&&
+                   "/components/schemas".equals(parser.getParsingContext().pathAsPointer().toString())){
+                    JsonNode schemas=mapper.readTree(parser);
+                    if(schemas!=null&&schemas.toString().length()<=16000)packet.set("schemaConstraints",schemas);
+                    break;
+                }
+            }
+        }catch(java.io.IOException incomplete){/* Continue with the compact index. */}
         var pending=packet.putArray("pendingRefs");
         var defined=packet.putArray("declaredComponents");
         needed.stream().limit(40).forEach(pending::add);

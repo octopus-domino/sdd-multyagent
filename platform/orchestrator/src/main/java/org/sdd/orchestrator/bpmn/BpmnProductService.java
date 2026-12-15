@@ -548,6 +548,29 @@ public final class BpmnProductService {
         return verifier.verify(operation,x.run(),Workflow.hash(operation+"|"+Workflow.hash(material)+"|"+encode(evidence.revisions(deps))),
             x.story(),config.service(),type,VerifiedDependencies.read(mapper,x.run(),settings.validationPolicySha256(),type,deps,history).documents(),material);
     }
+    TechnicalRepair.Plan technicalPlan(List<Work> history,String type,String raw){
+        try{
+            int current=evidence.currentIndex(history,type,raw);
+            Work source=history.get(current);
+            if(!Set.of("agent.execute","agent.rework","collective.integrate","agent.integrate").contains(source.operation())
+                ||evidence.meta(source).path("humanEditApplied").asBoolean())return null;
+            // Do not reopen an existing human decision, or repeat a repair in this stage.
+            for(var item:history)if("agent.rework".equals(item.operation())&&"COMPLETE".equals(item.state())&&
+                type.equals(evidence.type(item))&&evidence.meta(item).has("technicalRepair"))return null;
+            for(int i=history.size()-1;i>current;i--){
+                Work w=history.get(i);
+                if(!"COMPLETE".equals(w.state()))continue;
+                if(!"artifact.validate".equals(w.operation())||!"FAIL".equals(w.result().get("verdict"))||
+                   !raw.equals(w.inputs().get("artifact"))||!type.equals(evidence.type(w)))return null;
+                var meta=evidence.meta(w);
+                var deps=evidence.dependencies(history,type);
+                if(!mapper.valueToTree(evidence.hashes(deps)).equals(meta.path("dependencies"))||
+                   !evidence.revisions(deps).equals(evidence.revisions(evidence.dependencies(history.subList(0,i),type))))return null;
+                return TechnicalRepair.plan(mapper,raw,meta.path("receipt"),deps.size(),locks(history,type));
+            }
+        }catch(RuntimeException unsupported){return null;}
+        return null;
+    }
     public Result dispatch(Context x){return execute(x,false);}
     Result revalidate(Context x){
         if(!"artifact.validate".equals(x.node().operationKey())||!config.teamId().equals(x.team())||x.node().kind()!=Kind.SERVICE)throw blocked();
@@ -968,7 +991,13 @@ public final class BpmnProductService {
                     .map(w->w.result().get("story")).filter(String.class::isInstance).map(String.class::cast).findFirst().orElseThrow(BpmnProductService::blocked);
                 var facts=new LinkedHashMap<>(factualEvidence(history,type));
                 if("agent.rework".equals(key)){
-                    var answers=HumanDecisionLedger.messages(history,type,value(in,"feedback"));
+                    String before=value(in,"previousRevision"),feedback=value(in,"feedback");
+                    if(TechnicalRepair.ACTOR.equals(BpmnReviewFeedback.read(mapper,feedback,before).actor())){
+                        var plan=technicalPlan(history,type,before);
+                        if(plan==null||!feedback.equals(plan.feedback(mapper,before,n.role())))throw blocked();
+                        facts.put("technicalRepair",plan);
+                    }
+                    var answers=HumanDecisionLedger.messages(history,type,feedback);
                     if(!answers.isEmpty())facts.put("previousHumanAnswers",answers);
                     // A human return creates a new producer. Bind the prior review to the actual return input.
                     for(int i=history.size()-1;i>=0;i--){
@@ -991,6 +1020,8 @@ public final class BpmnProductService {
                 }
                 var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencyContent(history,type),locks(history,type),pin.revision(),pin.sha256(),withCorrection(x,facts),originalStory,null,SharedStoryContext.snapshot(mapper,evidence,history,ctx,type,activation));
                 Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
+                if(facts.get("technicalRepair") instanceof TechnicalRepair.Plan repair)
+                    m.put("technicalRepair",Map.of("source",repair.hash(),"rules",repair.edits().stream().map(TechnicalRepair.Edit::rule).distinct().toList()));
                 return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
             }
             case "artifact.validate":return validateArtifact(x,reconcile,false);

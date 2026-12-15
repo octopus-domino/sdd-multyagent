@@ -44,6 +44,17 @@ public final class TeamPractice {
             }
             if(!guidance.isEmpty())data.set("teamPractice",guidance);
         }
+        // Project the pinned team revision into the read-only run snapshot. No duplicate mutable copies.
+        List<ObjectLedger.Entry> passports(PracticeCatalog.Project project){
+            return project.roles().keySet().stream().sorted()
+                .filter(key->!key.equals("frontend")||project.extras().contains(key)&&!document.disabled().contains(key))
+                .map(key->{
+                    var passport=org.sdd.orchestrator.RoleRegistry.passports().get(key);
+                    String text=standard(key,passport.contract());
+                    if(document.roles().containsKey(key))text+="\n\nТребования команды к роли\n"+document.roles().get(key);
+                    return new ObjectLedger.Entry("passports",version,"ROLE:"+key,"PASSPORT",text,Workflow.hash(text),List.of());
+                }).toList();
+        }
         String fingerprint(String base){return version==0?base:Workflow.hash(base+"|team-practice:"+version);}
     }
     static final Revision BASE=new Revision(0,"","",new Document("",Map.of(),Map.of(),List.of(),List.of()));

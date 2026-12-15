@@ -28,7 +28,7 @@ function NodeEditor({node,doc,disabled,change}:{node:ArtifactNode;doc:Doc;disabl
  </div>;
 }
 
-export function ReviewWorkspace({failed,targets,summary,dialog,pending,raw,previousApproved,owner,canEdit,busy,onSubmit}:{failed?:boolean;targets?:{pending:string[];retained:string[]};summary?:(dirty:boolean)=>ReactNode;dialog?:ReactNode;pending?:boolean;raw:string;previousApproved?:string;owner:boolean;canEdit:boolean;busy:boolean;onSubmit:(artifact:string,decision:string,feedback:string)=>void}){
+export function ReviewWorkspace({repairAvailable,failed,targets,summary,dialog,pending,raw,previousApproved,owner,canEdit,busy,onSubmit}:{repairAvailable?:boolean;failed?:boolean;targets?:{pending:string[];retained:string[]};summary?:(dirty:boolean)=>ReactNode;dialog?:ReactNode;pending?:boolean;raw:string;previousApproved?:string;owner:boolean;canEdit:boolean;busy:boolean;onSubmit:(artifact:string,decision:string,feedback:string)=>void}){
  const editorId=useId();
  const [showAll,setShowAll]=useState(false);
  const [draft,setDraft]=useState(raw),[expanded,setExpanded]=useState<string[]>([]),[remarks,setRemarks]=useState<Record<string,string>>({}),[note,setNote]=useState("");
@@ -143,7 +143,12 @@ export function ReviewWorkspace({failed,targets,summary,dialog,pending,raw,previ
    Обнаружен файл модели без привязки к инженерным объектам. Содержимое файла сохранится.
    <button type="button" disabled={busy} onClick={()=>change(bound)}>Привязать architecture-model.json</button>
   </div>}
-  {!!missing.length&&!changed&&<div className="notice">
+  {repairAvailable&&!changed&&!hasRemarks&&<div className="notice">
+   <strong>Адресное исправление</strong>
+   <p>Агент получит замечания валидатора и исправит только указанные места. Новую редакцию проверит валидатор. Согласование остаётся за вами.</p>
+   <button type="button" disabled={busy||pending} onClick={()=>onSubmit("","REPAIR","")}>Исправить и проверить</button>
+  </div>}
+  {!!missing.length&&(!repairAvailable||hasRemarks)&&!changed&&<div className="notice">
    <strong>Исправление ссылок OpenAPI</strong>
    {!Object.hasOwn(remarks,apiTarget)?<button type="button" disabled={busy} onClick={()=>setRemarks(old=>({...old,[apiTarget]:referenceRemark(missing)}))}>Подготовить замечание к openapi.json</button>:
     <><p>Проверьте текст и нажмите «Вернуть на доработку».</p>{remarkForm(apiTarget)}</>}

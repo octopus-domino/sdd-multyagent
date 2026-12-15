@@ -180,4 +180,45 @@ class BpmnTeamReviewFlowableTest {
             for(var entry:live.entrySet())assertEquals(entry.getValue(),rt.getVariable(run.getId(),entry.getKey()));
         }finally{engine.close();}
     }
+    @Test void technicalFailureUsesExistingOwnerAndRevalidatesWithoutHumanDecision()throws Exception{
+        var v=compile("SDD_Pilot_Context_Overview","RepairFlow");
+        var owners=v.nodes().values().stream().filter(n->"human.review".equals(n.operationKey())).toList();
+        assertEquals(16,owners.stream().map(n->n.settings().get("artifactType")).distinct().count());
+        for(var owner:owners)assertNotNull(BpmnProcessRuntime.repairNode(v.nodes(),owner),owner.activityId());
+        var cfg=new StandaloneInMemProcessEngineConfiguration();
+        cfg.setJdbcUrl("jdbc:h2:mem:repair-"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
+        cfg.setDatabaseSchemaUpdate("true");cfg.setAsyncExecutorActivate(false);
+        var engine=cfg.buildProcessEngine();
+        try{
+            var dep=engine.getRepositoryService().createDeployment().addString("repair.bpmn20.xml",v.xml()).deploy();
+            var def=engine.getRepositoryService().createProcessDefinitionQuery().deploymentId(dep.getId()).singleResult();
+            var rt=engine.getRuntimeService();var tasks=engine.getTaskService();
+            Map<String,Object> initial=new HashMap<>();
+            for(String input:BpmnProductRuntimeSupport.START_INPUTS)initial.put(DraftProcessCompiler.variable(input),input);
+            var run=rt.startProcessInstanceById(def.getId(),UUID.randomUUID().toString(),initial);
+            for(int i=0;i<30;i++){
+                var task=tasks.createTaskQuery().processInstanceId(run.getId()).singleResult();
+                var node=v.nodes().get(task.getTaskDefinitionKey());
+                if("human.review".equals(node.operationKey())){
+                    var target=BpmnProcessRuntime.repairNode(v.nodes(),node);
+                    BpmnProcessRuntime.redirectRepair(rt,task,target,"bound-feedback");
+                    var repair=tasks.createTaskQuery().processInstanceId(run.getId()).singleResult();
+                    assertEquals(target.activityId(),repair.getTaskDefinitionKey());
+                    assertEquals(material,tasks.getVariable(repair.getId(),target.inputs().get("previousRevision")));
+                    assertEquals("bound-feedback",tasks.getVariable(repair.getId(),target.inputs().get("feedback")));
+                    tasks.complete(repair.getId(),Map.of(target.outputs().get("artifact"),"fixed",target.outputs().get("outcome"),"COMPLETED"));
+                    var retry=tasks.createTaskQuery().processInstanceId(run.getId()).singleResult();
+                    var check=v.nodes().get(retry.getTaskDefinitionKey());
+                    assertEquals("artifact.validate",check.operationKey());
+                    assertEquals("fixed",tasks.getVariable(retry.getId(),check.inputs().get("artifact")));
+                    return;
+                }
+                Map<String,Object> vars=new HashMap<>();node.outputs().forEach((port,key)->vars.put(key,port));
+                if("agent.execute".equals(node.operationKey()))vars.put(node.outputs().get("artifact"),material);
+                if("artifact.validate".equals(node.operationKey()))vars.put(node.outputs().get("verdict"),"FAIL");
+                tasks.complete(task.getId(),vars);
+            }
+            fail("Missing owner wait");
+        }finally{engine.close();}
+    }
 }

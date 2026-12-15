@@ -22,6 +22,42 @@ class MemoryMcpTest {
     private JsonNode call(String name,String id)throws Exception{
         return json.readTree(send(secret,"tools/call",Map.of("name",name,"arguments",Map.of("id",id))).body()).path("result");
     }
+    @Test void scopedPassportsAndTeamRevision()throws Exception{
+        var project=PracticeCatalog.bind("test","web",List.of("frontend"));
+        var revision=new TeamPractice.Revision(12,"","",new TeamPractice.Document("",Map.of("qa","team-specific"),
+            Map.of(),List.of("frontend"),List.of()));
+        var rows=revision.passports(project);
+        assertEquals(9,TeamPractice.BASE.passports(project).size());
+        assertEquals(8,rows.size());
+        assertTrue(rows.stream().allMatch(row->row.version()==12&&row.sha().equals(org.sdd.orchestrator.Workflow.hash(row.body()))));
+        assertTrue(rows.stream().anyMatch(row->row.id().equals("ROLE:qa")&&row.body().contains("team-specific")));
+        assertFalse(TeamPractice.BASE.passports(project).toString().contains("team-specific"));
+        try(var session=new MemoryMcp(json,rows,2)){
+            var wire=json.createObjectNode();
+            wire.putArray("messages").addObject().put("content","prompt");
+            session.attach(wire);
+            var file=Path.of(System.getProperty("user.home"),".sdd-memory-"+wire.at("/messages/0/content").asText().split("[ \n]")[1]);
+            String[] parts=Files.readString(file).split(" ");
+            uri=URI.create("http://127.0.0.1:"+parts[0]+"/mcp");secret=parts[1];
+            assertFalse(wire.toString().contains("team-specific"));
+            assertTrue(call("read_object","ROLE:frontend").path("isError").asBoolean());
+            var result=json.readTree(call("read_object","ROLE:architect").at("/content/0/text").asText());
+            assertEquals(12,result.path("version").asInt());
+            assertEquals(64,result.path("sha256").asText().length());
+            assertTrue(result.path("text").asText().contains("Версия"));
+        }
+    }
+    @Test void sandboxRulesFollowExecutionProfile(){
+        for(String stage:List.of("code","automated-tests")){
+            String rules=BpmnAgentExecutor.sandboxContract(stage);
+            for(String token:List.of("3.5.8","32768","160000","@param","PMD","360","1280"))
+                assertTrue(rules.contains(token),token);
+        }
+        assertTrue(BpmnAgentExecutor.sandboxContract("automated-tests").contains("src/test/browser/ui.json"));
+        assertTrue(BpmnAgentExecutor.sandboxContract("requirements").isEmpty());
+        var custom=new PracticeCatalog.Skill("1.0","qa","custom",false);
+        assertSame(custom,PracticeCatalog.effectiveSkill("test-plan",custom));
+    }
     @Test void scopedToolsAndBudget()throws Exception{
         var rows=List.of(new ObjectLedger.Entry("requirements",3,"REQ_A","REQUIREMENT","private requirement","",List.of()),
             new ObjectLedger.Entry("architecture",1,"ADR_A","ADR","protected text","",List.of("REQ_A")));

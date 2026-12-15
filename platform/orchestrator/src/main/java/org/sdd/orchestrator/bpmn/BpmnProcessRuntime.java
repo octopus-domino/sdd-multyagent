@@ -51,7 +51,7 @@ public class BpmnProcessRuntime {
     public record MigrationPreview(UUID sourcePublicationId,UUID targetPublicationId,String oldActivityId,String targetActivityId,
                                    String oldTaskId,String reviewTaskId,String validationTaskId,String artifactSha256,String kaneoTaskId,
                                    int completedCount,String nextRole,String initiator,String token){}
-    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport,Map<String,List<BpmnArtifactVerifier.Evidence>> validationRetries,int practiceVersion,int latestPracticeVersion,Map<String,RecoveryPolicy.View> recovery){}
+    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport,Map<String,List<BpmnArtifactVerifier.Evidence>> validationRetries,int practiceVersion,int latestPracticeVersion,Map<String,RecoveryPolicy.View> recovery,Set<String> technicalRepairs){}
     private record MigrationCheck(Instance row,Bound source,Bound target,BpmnMigrationCheckpoint.Proof proof,Node destination,
                                   List<Work> history,MigrationPreview preview){}
 
@@ -272,9 +272,13 @@ public class BpmnProcessRuntime {
                 if(item!=null)recovery.put(task,RecoveryPolicy.view(item,rs.getBoolean(2),
                     rs.getTimestamp(3)==null?"":rs.getTimestamp(3).toInstant().toString()));
             },actor.scope(),team,id);
+        Set<String> repairs=new HashSet<>();
+        if(passport!=null&&product.matches(team,publication.profile())&&product.automaticDispatch())
+            for(Work w:items)if("PENDING".equals(w.state())&&"human.review".equals(w.operation())&&
+                actor.id().equals(w.assignee())&&repairPlan(b,w,items)!=null)repairs.add(w.taskId());
         return new Detail(row,publication,items,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
             artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items,b.nodes()),migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport,passport==null?Map.of():memory.checks(actor.scope(),team,id),
-            passport==null?0:practice(actor,team).pinned(id),passport==null?0:practice(actor,team).latest(),Map.copyOf(recovery));
+            passport==null?0:practice(actor,team).pinned(id),passport==null?0:practice(actor,team).latest(),Map.copyOf(recovery),Set.copyOf(repairs));
     }
     /** Only the existing pin may be read. Never resolve a new package or accept an arbitrary context UUID. */
     public List<RunPassport.Knowledge> knowledge(Access.Identity actor,String team,UUID id){
@@ -626,7 +630,58 @@ public class BpmnProcessRuntime {
         if(productProfile(actor,team,bound.publication()))artifactJournal.append(actor.scope(),team,row.id(),work,actor.id(),sequence,output,recordedEvidence);
         tasks.complete(work.taskId(),vars);
         synchronize(actor,team,row,bound);
+        if("artifact.validate".equals(work.operation())&&"FAIL".equals(output.get("verdict"))&&
+            RuntimeAdmission.WORKER.equals(actor.id())&&product!=null&&product.automaticDispatch()){
+            var all=history(actor,team,row.id());
+            for(var wait:all)if("PENDING".equals(wait.state())&&"human.review".equals(wait.operation())&&
+                work.inputs().get("artifact").equals(wait.inputs().get("artifact"))){
+                var plan=repairPlan(bound,wait,all);
+                if(plan!=null)startRepair(actor,team,row,bound,wait,plan);
+                break;
+            }
+        }
         jdbc.update("UPDATE orchestration.bpmn_instance SET updated_at=now() WHERE scope=? AND team_id=? AND id=?",actor.scope(),team,row.id());
+    }
+    static Node repairNode(Map<String,Node> nodes,Node review){
+        if(review==null||!"human.review".equals(review.operationKey()))return null;
+        String type=review.settings().get("artifactType");
+        String material=review.inputs().get("artifact");
+        var matches=nodes.values().stream().filter(n->n.kind()==Kind.AGENT&&"agent.rework".equals(n.operationKey())
+            &&n.role().equals(review.role())&&type!=null&&type.equals(n.settings().get("artifactType"))
+            &&material!=null&&material.equals(n.inputs().get("previousRevision"))&&material.equals(n.outputs().get("artifact"))
+            &&n.inputs().get("feedback")!=null&&n.inputs().get("feedback").equals(review.outputs().get("feedback"))).toList();
+        return matches.size()==1?matches.getFirst():null;
+    }
+    private TechnicalRepair.Plan repairPlan(Bound bound,Work w,List<Work> items){
+        var target=repairNode(bound.nodes(),bound.nodes().get(w.activityId()));
+        if(target==null||items.stream().anyMatch(x->!x.taskId().equals(w.taskId())&&Set.of("PENDING","CLAIMED","UNKNOWN").contains(x.state())))return null;
+        return product.technicalPlan(items,target.settings().get("artifactType"),(String)w.inputs().get("artifact"));
+    }
+    // Cancel only an unapproved FAIL wait. No synthesized user decision or external card write.
+    static void redirectRepair(RuntimeService runtime,Task wait,Node target,String feedback){
+        runtime.createChangeActivityStateBuilder().processInstanceId(wait.getProcessInstanceId())
+            .moveExecutionToActivityId(wait.getExecutionId(),target.activityId())
+            .processVariable(target.inputs().get("feedback"),feedback).changeState();
+    }
+    private void startRepair(Access.Identity actor,String team,Instance row,Bound bound,Work w,TechnicalRepair.Plan plan){
+        var target=repairNode(bound.nodes(),bound.nodes().get(w.activityId()));
+        var task=activeTask(row,w,bound);
+        String raw=(String)w.inputs().get("artifact");
+        if(target==null||!raw.equals(tasks.getVariable(task.getId(),target.inputs().get("previousRevision"))))throw conflict();
+        var model=repository.getBpmnModel(bound.publication().definitionId());
+        var element=model.getMainProcess().getFlowElement(target.activityId());
+        if(!(element instanceof org.flowable.bpmn.model.FlowNode action)||action.getOutgoingFlows().size()!=1)throw conflict();
+        Node check=bound.nodes().get(action.getOutgoingFlows().getFirst().getTargetRef());
+        if(check==null||!"artifact.validate".equals(check.operationKey())||
+           !target.settings().get("artifactType").equals(check.settings().get("artifactType"))||
+           !target.outputs().get("artifact").equals(check.inputs().get("artifact")))throw conflict();
+        String audit=encode(Map.of("technicalRepair",plan.hash(),"rules",plan.edits().stream().map(TechnicalRepair.Edit::rule).distinct().toList()));
+        if(jdbc.update("""
+            UPDATE orchestration.bpmn_work_order SET state='CANCELLED',actor=?,updated_at=now(),result_data=CAST(? AS jsonb)
+            WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='PENDING' AND input_sha256=?
+            """,actor.id(),audit,actor.scope(),team,row.id(),w.taskId(),w.inputSha256())!=1)throw conflict();
+        redirectRepair(runtime,task,target,plan.feedback(mapper,raw,target.role()));
+        synchronize(actor,team,row,bound);
     }
     public Detail human(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,String artifact){
         return human(actor,team,id,taskId,expectedHash,artifact,"","");
@@ -638,6 +693,14 @@ public class BpmnProcessRuntime {
             checkHumanWork(w, actor.id(), expectedHash);
             if(productProfile(actor,team,bound.publication())){
                 noClaim(actor,team,id);
+                if("REPAIR".equals(decision)){
+                    if(!artifact.isEmpty()||!feedback.isEmpty()||!product.automaticDispatch()||!"human.review".equals(w.operation()))throw conflict();
+                    actor.require("approve:"+bound.nodes().get(w.activityId()).role());
+                    var plan=repairPlan(bound,w,history(actor,team,id));
+                    if(plan==null)throw conflict();
+                    startRepair(actor,team,row,bound,w,plan);
+                    return detailIn(actor,team,id);
+                }
                 if("human.decide".equals(w.operation())&&!artifact.isBlank()&&!artifact.equals(w.inputs().get("artifact"))&&
                     !BpmnHumanEdit.supported(bound.nodes().get(w.activityId()),bound.nodes().values()))
                     throw ApiError.invalid("bpmn-human-edit-route-not-supported");

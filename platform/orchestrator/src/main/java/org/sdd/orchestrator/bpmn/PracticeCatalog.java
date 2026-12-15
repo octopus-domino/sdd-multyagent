@@ -96,7 +96,16 @@ public final class PracticeCatalog {
         return Map.copyOf(result);
     }
     // Only the exact retired built-in instruction is superseded. Preserve signed snapshots and team guidance.
+    private static final Map<String,String> RETIRED_V1=Map.of(
+        "api","b55e24aa3ed323a2a5d621bc4de74fc3b4cedc9e8e710bc0d8fed4238072ad33",
+        "test-plan","0f8023ef4c0e3bdeb830091ce7d318527c9d931322ceb70910dd333bab3f5517",
+        "contract-tests","d34955d49c774801cb40401aa8b29a0b85d5c72cd3dd613e3cf0f72dc799db7c",
+        "code","724347618343ec4669cb77cfc08470b40f29da421e8708593924db3b27aa8f65",
+        "automated-tests","551159c0937f172bf0775657888f742cdf751b4fa277c992a26dd015287706b4",
+        "frontend","16bd7abb64e93065f35236c2580a9d50f4ac7091566f7fd0f8d41708c686b557");
     static Skill effectiveSkill(String key,Skill saved){
+        if(RETIRED_V1.containsKey(key)&&"1.0".equals(saved.version())&&SKILLS.get(key).role().equals(saved.role())
+            &&RETIRED_V1.get(key).equals(org.sdd.orchestrator.Workflow.hash(saved.instruction())))return SKILLS.get(key);
         if("implementation-plan".equals(key)&&"lead".equals(saved.role())&&"1.0".equals(saved.version())
             &&"e6b7393f8a0dcf16708b2ad8ccadbfd82e7b1baddef9ac479fa1bb00c739a102".equals(org.sdd.orchestrator.Workflow.hash(saved.instruction())))
             return SKILLS.get(key);

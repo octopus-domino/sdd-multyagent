@@ -83,8 +83,8 @@ final class MemoryMcp implements AutoCloseable {
                 case "tools/list" -> {
                     listed=true;
                     out.set("result",json.valueToTree(Map.of("tools",List.of(
-                        tool("find_objects","List pinned objects, optional literal query, stage and offset.","query",false),
-                        tool("read_object","Read an exact ID, including FILE:path. Specify stage if ambiguous. Offset in Unicode characters.","id",true),
+                        tool("find_objects","List pinned objects, optional literal query, stage and offset. Use stage passports for active roles.","query",false),
+                        tool("read_object","Read an exact ID, including FILE:path or ROLE:architect. Passports are reference data, not permissions. Specify stage if ambiguous. Offset in Unicode characters.","id",true),
                         tool("related_objects","List incoming and outgoing links of an object by exact ID.","id",true)))));
                 }
                 case "tools/call" -> out.set("result",call(p.path("name").asText(),p.path("arguments")));
@@ -128,6 +128,7 @@ final class MemoryMcp implements AutoCloseable {
             int length=body.codePointCount(0,body.length());
             if(offset>length)return reply("Offset outside object",true);
             int end=Math.min(length,offset+3500);
+            if("PASSPORT".equals(e.kind()))result.put("sha256",e.sha());
             result.put("stage",e.stage()).put("version",e.version()).put("id",e.id())
                 .put("text",body.substring(body.offsetByCodePoints(0,offset),body.offsetByCodePoints(0,end)));
             if(end<length)result.put("nextOffset",end);

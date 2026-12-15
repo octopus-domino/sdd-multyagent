@@ -30,7 +30,13 @@ export function ValidationFailures({receipt,raw}:{receipt?:Receipt;raw?:string})
     {issues.filter(i=>i.ruleId==="invalid-ref").map((i,n)=><div key={n}>{i.location} · {i.status}</div>)}
    </details>
   </div>}
-  {issues.filter(i=>!refs.length||i.ruleId!=="invalid-ref").map((r,i)=><div className="review-remark" key={i}>
+  {issues.some(i=>i.ruleId==="oas3-valid-media-example")&&<div className="review-remark">
+   <strong>Примеры запросов или ответов не соответствуют схеме OpenAPI</strong>
+   <p>Проверьте обязательные поля, типы значений и ограничения для каждого примера. Невалидный ввод относится к негативным тестам.</p>
+   <details><summary>Строки отчёта Spectral · oas3-valid-media-example</summary>
+   {issues.filter(i=>i.ruleId==="oas3-valid-media-example").map((i,n)=><div key={n}>{i.location} · {i.status}</div>)}</details>
+  </div>}
+  {issues.filter(i=>i.ruleId!=="oas3-valid-media-example"&&(!refs.length||i.ruleId!=="invalid-ref")).map((r,i)=><div className="review-remark" key={i}>
     <strong>{r.ruleId} · {r.status}</strong> {r.location&&<code className="wrap">{r.location}</code>}
     <p>{r.ruleId==="SCHEMA-required"?requiredMessage(raw,r.location)??r.message:r.ruleId==="SCHEMA-maxLength"&&r.location?.endsWith("/statement")?"Превышен лимит формулировки в 1500 символов.":r.message}</p>
   </div>)}
