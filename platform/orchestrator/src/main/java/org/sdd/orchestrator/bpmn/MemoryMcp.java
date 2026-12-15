@@ -118,7 +118,7 @@ final class MemoryMcp implements AutoCloseable {
         if(calls>=limit)return reply("MCP budget exhausted",true);
         calls++;
         if(workspace!=null&&"stage_objects".equals(name)&&a.size()==1&&a.path("batch").isTextual()){
-            try{return reply("Saved draft batch "+workspace.stage(a.path("batch").asText()),false);}
+            try{return reply("Saved draft batch "+workspace.stage(a.path("batch").asText())+" missingRequired="+workspace.stagedMissing(),false);}
             catch(ApiError invalid){return reply(invalid.code().startsWith("bpmn-assembly-")?invalid.code():"Draft write rejected",true);}
             catch(RuntimeException invalid){return reply("Draft write failed",true);}
         }

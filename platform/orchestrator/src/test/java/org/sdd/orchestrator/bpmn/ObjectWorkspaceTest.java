@@ -197,4 +197,53 @@ class ObjectWorkspaceTest {
             return reply("{\"done\":false}");
         })).code());
     }
+
+    @Test void earlyDoneRequestsOnlyMissingMetadataAcrossAllStages()throws Exception{
+        for(String type:BpmnProductOperations.artifactTypes()){
+            var store=new Store();
+            int[] calls={0};
+            var result=ObjectWorkspace.run(json,store,(req,op,w)->{
+                if(++calls[0]==1){
+                    w.stage(START.replace(",\"apiChange\":\"NONE\"",""));
+                    assertEquals(List.of("meta.apiChange"),w.stagedMissing());
+                    return reply("{\"done\":true}");
+                }
+                assertEquals(2,calls[0]);
+                assertTrue(store.raw.contains("OBJ_A"));
+                var packet=BpmnReviewFeedback.parse(json,req.at("/messages/1/content").asText());
+                assertTrue(packet.path("completionRequest").asBoolean());
+                assertEquals("[\"meta.apiChange\"]",packet.path("missingRequired").toString());
+                return reply("{\"apiChange\":\"NONE\",\"done\":true}");
+            },request(),"pin",type,false,"agent.execute",new HashMap<>());
+            var doc=json.readTree(result.content());
+            assertEquals(7,doc.size());
+            assertEquals(1,doc.path("nodes").size());
+            assertEquals("NONE",doc.path("apiChange").asText());
+        }
+    }
+    @Test void missingNodesSurviveInterruptedCompletion()throws Exception{
+        var store=new Store();
+        assertThrows(IllegalStateException.class,()->run(store,(req,op,w)->{
+            if(op.equals("artifact.part"))throw new IllegalStateException("interrupted");
+            return reply("{\"meta\":{\"title\":\"T\",\"summary\":\"S\",\"apiChange\":\"NEW\"},\"done\":true}");
+        }));
+        var result=run(store,(req,op,w)->{
+            var packet=BpmnReviewFeedback.parse(json,req.at("/messages/1/content").asText());
+            assertTrue(packet.path("completionRequest").asBoolean());
+            assertEquals("[\"nodes\"]",packet.path("missingRequired").toString());
+            return reply("{\"nodes\":[{\"id\":\"OBJ_A\",\"statement\":\"s\",\"links\":[]}],\"done\":true}");
+        });
+        assertEquals("NEW",json.readTree(result.content()).path("apiChange").asText());
+    }
+    @Test void repeatedPrematureDoneStopsWithExactMissingFields(){
+        var store=new Store();
+        int[] calls={0};
+        var failure=assertThrows(ApiError.class,()->run(store,(req,op,w)->{
+            assertTrue(++calls[0]<=2);
+            return reply("{\"title\":\"T\",\"done\":true}");
+        }));
+        assertEquals("bpmn-assembly-object-missing-summary-apichange-nodes",failure.code());
+        assertEquals(2,calls[0]);
+        assertNotNull(store.raw);
+    }
 }

@@ -136,6 +136,11 @@ export function failureMessage(code:string){
    "part-length":"При сборке превышен действовавший на момент попытки предел размера части. Проверьте сохранённый прогресс.",
    "part-count":"Исчерпан лимит запросов на сборку документа."
   };
+  if(code.startsWith("bpmn-assembly-object-missing-")){
+   const fields:Record<string,string>={title:"заголовок",summary:"описание",apichange:"тип изменения API",nodes:"пункты документа"};
+   const missing=code.slice("bpmn-assembly-object-missing-".length).split("-").map(k=>fields[k]).filter(Boolean);
+   if(missing.length)return "После дозапроса по-прежнему отсутствуют "+missing.join(", ")+". Черновик сохранён.";
+  }
   return reason[code.slice("bpmn-assembly-".length)]??"Сборка остановлена до проверки.";
  }
  if(code==="bpmn-assembly-invalid")return "Состав или формат частей не совпал с заданием. Неполная редакция не отправлена на проверку.";

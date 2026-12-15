@@ -15,6 +15,10 @@ final class ObjectWorkspace {
         ОБЪЕКТНЫЙ РЕЖИМ. Предыдущие требования к документу или PATCH описывают итог сервера.
         Твой ответ — только JSON очередной порции. Пример формы:
         {"meta":{"title":"…","summary":"…","apiChange":"NONE"},"nodes":[],"files":{},"sections":[],"done":false}
+        Для нового документа до done=true сохрани meta.title, meta.summary, meta.apiChange (NONE, NEW или MODIFIED)
+        и хотя бы один полный пункт в nodes. Файл не заменяет пункт. Не повторяй сохранённое.
+        После stage_objects проверь missingRequired. Недостающее добавь через MCP или прямо в ответ с done.
+        Если получен completionRequest, дополни только перечисленные поля и верни done=true.
         Для PATCH вместо meta передавай fields и при коллективной правке resolutions по patchTemplate.
         schemaVersion и stepId добавляет сервер. Не передавай $part. Необязательные пустые разделы можно опустить.
         Добавляй готовые узлы с уникальными id, не повторяй сохранённое. Для короткого результата сразу done=true.
@@ -40,6 +44,16 @@ final class ObjectWorkspace {
     private final ObjectNode state;
     private final List<ObjectNode> staged=new ArrayList<>();
     private boolean closed;
+    private List<String> stagedMissing=List.of();
+    synchronized List<String> stagedMissing(){return stagedMissing;}
+    private List<String> missing(){
+        if(patch)return List.of();
+        var result=new ArrayList<String>();
+        for(String key:List.of("title","summary","apiChange"))
+            if(!state.path("meta").has(key))result.add("meta."+key);
+        if(state.path("nodes").isEmpty())result.add("nodes");
+        return result;
+    }
     private java.util.function.Consumer<ObjectNode> checkpoint;
     synchronized void closeWrites(){closed=true;}
     record Pin(String revision,String sha,String priorBinding,String priorSha){}
@@ -75,9 +89,9 @@ final class ObjectWorkspace {
         if(!patch){
             if(batch.has("schemaVersion")&&"1.0".equals(batch.path("schemaVersion").textValue()))batch.remove("schemaVersion");
             if(type.equals(batch.path("stepId").textValue()))batch.remove("stepId");
-            if(!batch.has("meta")&&batch.has("title")&&batch.has("summary")&&batch.has("apiChange")){
+            if(!batch.has("meta")&&(batch.has("title")||batch.has("summary")||batch.has("apiChange"))){
                 var header=batch.putObject("meta");
-                for(String f:List.of("title","summary","apiChange"))header.set(f,batch.remove(f));
+                for(String f:List.of("title","summary","apiChange"))if(batch.has(f))header.set(f,batch.remove(f));
             }
         }
         keys(batch,"meta","fields","nodes","files","sections","chunks","resolutions","replacements","done");
@@ -194,10 +208,11 @@ final class ObjectWorkspace {
             preview.state.remove("next");
             checkpoint.accept(preview.state);
         }
+        stagedMissing=preview.missing();
         staged.add(batch);
         return staged.size();
     }
-    synchronized boolean finish(String raw){
+    private synchronized boolean finish(String raw){
         closed=true;
         var batch=parse(raw);
         if(!batch.path("done").isBoolean())throw ApiError.invalid("bpmn-assembly-object-end");
@@ -217,7 +232,6 @@ final class ObjectWorkspace {
         boolean done=batch.get("done").asBoolean();
         if(done){
             if(!state.path("open").isEmpty())throw ApiError.invalid("bpmn-assembly-object-open");
-            if(!patch&&!(!state.path("nodes").isEmpty()&&state.path("meta").has("title")&&state.path("meta").has("summary")&&state.path("meta").has("apiChange")))throw ApiError.invalid("bpmn-assembly-object-incomplete");
         }else if(before.equals(state.toString()))throw ApiError.invalid("bpmn-assembly-object-stalled");
         state.remove("next");
         if(!done&&next!=null)state.set("next",next);
@@ -306,6 +320,9 @@ final class ObjectWorkspace {
             root=cache.path("requestHash").asText();
         }
         int resumed=page;
+        // A premature done is a request to check completeness. Allow one focused
+        // follow-up per execution through the same metered, pinned dispatch.
+        boolean completing=false;
         while(page<8192){
             var workspace=new ObjectWorkspace(mapper,type,patch,state);
             workspace.base=previousFiles;
@@ -340,6 +357,16 @@ final class ObjectWorkspace {
                     index=summary;
                 }
                 packet.set("savedObjects",index);
+                var missing=workspace.missing();
+                if(!missing.isEmpty()){
+                    packet.set("missingRequired",mapper.valueToTree(missing));
+                    if(completing||state.path("completionPending").asBoolean()){
+                        packet.put("completionRequest",true);
+                        task.put("goal","Дополни только missingRequired. Поля meta передай внутри meta. Сохранённые объекты не повторяй.");
+                        task.putArray("ids").add("assignment/workOrder");
+                        completing=true;
+                    }
+                }
                 packet.put("batch",page+1);
                 user.put("content",packet.toString());
             }
@@ -358,6 +385,15 @@ final class ObjectWorkspace {
             if(page>0)bytes+=Input.utf8Bytes(request.toString());
             page++;
             metrics.put("objectBatches",page);
+            var missing=workspace.missing();
+            if(done&&!missing.isEmpty()){
+                state.put("completionPending",true);
+                save(store,state,hash,page,bytes,revision,sha,root,0);
+                if(completing)throw ApiError.invalid("bpmn-assembly-object-missing-"+String.join("-",missing).replace("meta.","").toLowerCase(Locale.ROOT));
+                completing=true;
+                continue;
+            }
+            if(missing.isEmpty())state.remove("completionPending");
             if(done)return new DocumentAssembly.Result(workspace.render(),revision,sha,page,resumed,bytes,page-1,root);
             if(page==8192)throw ApiError.invalid("bpmn-assembly-part-count");
             save(store,state,hash,page,bytes,revision,sha,root,0);

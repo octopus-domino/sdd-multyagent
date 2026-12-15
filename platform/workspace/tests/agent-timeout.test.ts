@@ -12,3 +12,10 @@ test("only confirmed adapter stops allow changing deadlines on an interrupted ta
  assert.equal(p.stageTimeouts,"test-plan=900");
  assert.equal(p.mcpReads,"16");
 });
+
+import {failureMessage} from "../src/bpmn/decision-model.ts";
+test("incomplete draft reports only missing fields",()=>{
+ const message=failureMessage("bpmn-assembly-object-missing-summary-apichange-nodes");
+ assert.match(message,/описание, тип изменения API, пункты документа/);
+ assert.doesNotMatch(message,/заголовок/);
+});
