@@ -103,7 +103,8 @@ public final class BpmnAgentRetry {
         return rows;
     }
     static boolean splitRetry(Map<String,Object> result){
-        return currentWindow(result).stream().anyMatch(entry->entry instanceof Map<?,?> row&&
+        // Reset correction hints at rebuild, but retain the observed transport limit for this task.
+        return previous(result).stream().anyMatch(entry->entry instanceof Map<?,?> row&&
             BpmnAgentOutputBudget.oversized(Objects.toString(row.get("failureCode"),"")));
     }
     static String correction(Map<String,Object> result){

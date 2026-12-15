@@ -40,7 +40,7 @@ class BpmnAgentRetryTest {
 
     @Test void ownerRecoveryIsExplicitBoundedAndPreservesThreeAttempts(){
         var policy=BpmnAgentRetry.Policy.read(Map.of());
-        for(String code:java.util.List.of("bpmn-assembly-placeholder","codex-timeout","bpmn-claim-expired","bpmn-agent-protected-human-content")){
+        for(String code:java.util.List.of("bpmn-assembly-placeholder","model-gateway-http-502-codex-adapter-http-502-codex-answer-too-long","codex-timeout","bpmn-claim-expired","bpmn-agent-protected-human-content")){
             var work=new Work("t","a","agent.execute","AGENT","worker","UNKNOWN",Map.of(),"a".repeat(64),
                 Map.of("_sdd",Map.of("agentRetryHistory",java.util.List.of(Map.of("previousAttempt",1,"failureCode","codex-answer-too-long"),Map.of("previousAttempt",2,"failureCode","bpmn-assembly-invalid")))),null,3,code);
             var view=BpmnAgentRetry.view(work,policy);
@@ -51,14 +51,14 @@ class BpmnAgentRetryTest {
                 var resumed=BpmnAgentRetry.record(work,"operator","Подтверждена остановка адаптера",policy);
                 assertFalse(BpmnAgentRetry.allowed(work("AGENT","agent.execute",4,resumed),policy));
             }
-            if(!"bpmn-assembly-placeholder".equals(code)){
+            if(!"bpmn-assembly-placeholder".equals(code)&&!code.endsWith("codex-answer-too-long")){
                 assertFalse(view.canRebuild());
                 assertThrows(org.sdd.common.ApiError.class,()->BpmnAgentRetry.rebuild(work,policy,"operator"));
                 continue;
             }
             assertTrue(view.canRebuild());
             var next=BpmnAgentRetry.rebuild(work,policy,"operator");
-            assertFalse(BpmnAgentRetry.splitRetry(next));
+            assertTrue(BpmnAgentRetry.splitRetry(next));
             assertTrue(BpmnAgentRetry.correction(next).isEmpty());
             assertEquals(3,((java.util.List<?>)BpmnAgentRetry.preserve(next,Map.of()).get("agentRetryHistory")).size());
             for(int i=4;i<=6;i++){

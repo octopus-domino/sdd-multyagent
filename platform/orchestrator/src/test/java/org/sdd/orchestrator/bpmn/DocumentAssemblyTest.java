@@ -48,6 +48,35 @@ class DocumentAssemblyTest {
     private DocumentAssembly.Result run(DocumentAssembly engine,String type,String key){
         return engine.run(request(),source(),key,type,false,BpmnArtifactProtection.Locks.empty(),"role","agent.execute",new HashMap<>());
     }
+    @Test void exhaustedApiRetryPagesExistingFileAndResumesWithoutRepeatingStructure(){
+        var store=new Store();
+        var draft=skeleton("api",1).put("apiChange","NEW");
+        var first=new DocumentAssembly(json,store,(body,op)->{
+            if(op.equals("agent.execute"))return reply(draft.toString());
+            if(body.at("/messages/1/content").asText().contains("targets"))return reply("{\"OBJ_0\":\"REST interface\"}");
+            throw ApiError.unavailable("codex-answer-too-long");
+        });
+        try{run(first,"api","binding");throw new AssertionError();}
+        catch(ApiError ex){check(ex.code().equals("codex-answer-too-long"));}
+        String file="{\"openapi\":\"3.0.3\",\"description\":\""+"x".repeat(18000)+"\"}";
+        int[] calls={0};
+        DocumentAssembly.Inference pages=(body,op)->{
+            check(op.equals("artifact.part"));
+            var input=BpmnReviewFeedback.parse(json,body.at("/messages/1/content").asText());
+            int page=++calls[0];
+            check(input.path("page").asInt()==page&&input.path("filePath").asText().equals("openapi.json"));
+            String system=body.at("/messages/0/content").asText();
+            check(system.contains("$chunk")&&!system.contains("Верни только самостоятельный"));
+            check(!input.has("responseShape")&&body.path("max_tokens").asInt()==3072);
+            int start=(page-1)*4000,end=Math.min(file.length(),start+4000);
+            if(page>1)check(input.path("savedTail").asText().equals(file.substring(start-1200,start)));
+            return reply(json.createObjectNode().put("$chunk",file.substring(start,end)).put("page",page)
+                .put("last",end==file.length()).toString());
+        };
+        var result=run(new DocumentAssembly(json,store,pages,8,true),"api","binding");
+        check(calls[0]==5&&result.resumed()==1&&result.parts()==2);
+        check(file.equals(BpmnReviewFeedback.parse(json,result.content()).at("/files/openapi.json").asText()));
+    }
     @Test void apiResumesRawFileAfterInterruptedCall(){
         var store=new Store();
         var draft=skeleton("api",1).put("apiChange","NEW");
