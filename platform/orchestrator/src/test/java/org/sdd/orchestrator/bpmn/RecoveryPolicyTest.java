@@ -10,6 +10,7 @@ class RecoveryPolicyTest {
     @Test void wrappedSizeRejectionIsNotADisconnection(){
         assertEquals("OUTPUT_SIZE",RecoveryPolicy.category("model-gateway-http-502-codex-adapter-http-502-codex-answer-too-long"));
         assertEquals("OUTPUT_SIZE",RecoveryPolicy.category("codex-answer-too-long"));
+        assertEquals("CODEX_EVENT",RecoveryPolicy.category("model-gateway-http-502-codex-adapter-http-502-unexpected-codex-event"));
         assertEquals("TRANSPORT",RecoveryPolicy.category("model-gateway-http-502"));
     }
     @Test @SuppressWarnings("unchecked")

@@ -109,6 +109,7 @@ def read_events(raw, final, memory=False):
     """
     completed = []
     last = None
+    started = False
     for line in raw.splitlines():
         if not line.strip():
             continue
@@ -117,8 +118,23 @@ def read_events(raw, final, memory=False):
         except Rejected:
             raise Rejected(502, "invalid-codex-events") from None
         kind = event.get("type")
-        if kind in ("thread.started", "turn.started"):
+        if completed:
+            raise Rejected(502, "codex-result-unconfirmed")
+        if kind == "thread.started" and not started:
             continue
+        if kind == "turn.started" and not started:
+            started = True
+            last = None
+            continue
+        # A transient disconnect can be followed by a successful CLI reconnect.
+        # Require a fresh final message after the last retry, never reuse partial text.
+        if kind == "error" and started and set(event) == {"type", "message"}:
+            message = event["message"]
+            match = isinstance(message, str) and re.fullmatch(
+                r"Reconnecting\.\.\. ([1-9][0-9]?)/([1-9][0-9]?)(?: \(.+\))?", message)
+            if match and int(match[1]) <= int(match[2]):
+                last = None
+                continue
         if kind == "turn.completed":
             completed.append(event)
             continue

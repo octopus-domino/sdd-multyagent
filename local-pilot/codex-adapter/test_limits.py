@@ -88,3 +88,29 @@ class DeadlineTest(unittest.TestCase):
                 d.check(195*i,f)
             with self.assertRaisesRegex(adapter.Rejected,"codex-timeout"):
                 d.check(600,f)
+
+
+class Reconnect(unittest.TestCase):
+    start = b'{"type":"turn.started"}'
+    retry = b'{"type":"error","message":"Reconnecting... 1/5 (stream disconnected before completion: stream closed before response.completed)"}'
+    answer = b'{"type":"item.completed","item":{"type":"agent_message","text":"OK"}}'
+    end = b'{"type":"turn.completed","usage":{"input_tokens":42}}'
+
+    def test_recovered_stream(self):
+        raw = b"\n".join([self.start, self.retry, self.retry.replace(b"1/5", b"2/5"), self.answer, self.end])
+        self.assertEqual(adapter.read_events(raw, "OK"), {"input_tokens": 42})
+        with self.assertRaises(adapter.Rejected):
+            adapter.read_events(raw, "different")
+
+    def test_fail_closed(self):
+        for event in (b'{"type":"error","message":"fatal"}', b'{"type":"turn.failed"}',
+                      b'{"type":"unknown"}', self.retry.replace(b"1/5", b"6/5"),
+                      b'{"type":"item.completed","item":{"type":"command_execution"}}'):
+            with self.subTest(event=event), self.assertRaises(adapter.Rejected):
+                adapter.read_events(b"\n".join([self.start, self.retry, event, self.answer, self.end]), "OK", True)
+        for events in ([self.start, self.answer, self.retry, self.end],
+                       [self.start, self.retry, self.answer], [self.retry, self.answer, self.end],
+                       [self.start, self.answer, self.end, self.retry],
+                       [self.start, self.answer, self.end, self.end]):
+            with self.assertRaises(adapter.Rejected):
+                adapter.read_events(b"\n".join(events), "OK")
