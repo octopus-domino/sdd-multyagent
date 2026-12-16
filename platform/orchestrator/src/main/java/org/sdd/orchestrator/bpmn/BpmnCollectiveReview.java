@@ -91,6 +91,14 @@ public final class BpmnCollectiveReview {
             case "bpmn-collective-reply-findings" -> "Не более четырёх findings. Проверь target по текущему документу, значения severity и формат topic.";
             case "bpmn-collective-reply-length" -> "Непустое summary до 500 символов, observation и recommendation до 240 символов каждое.";
             case "bpmn-collective-reply-format" -> "Верни ровно один JSON по opinionTemplate без пояснений и дополнительных полей.";
+            case "bpmn-collective-reply-checks-shape" -> "В checks нужен массив проверок. Каждая строка должна быть объектом с id, status и reason.";
+            case "bpmn-collective-reply-checks-id" -> "В проверке отсутствует строковый id замечания. Скопируй id из opinionTemplate.checks.";
+            case "bpmn-collective-reply-checks-duplicate" -> "В checks повторяется id замечания. Оставь по одной строке для каждого id из verifyIds.";
+            case "bpmn-collective-reply-checks-unknown" -> "В checks указан чужой или неизвестный id. Используй только id из verifyIds, без идентификаторов документа и задачи.";
+            case "bpmn-collective-reply-checks-status" -> "Недопустимый статус проверки. В status укажи VERIFIED или OPEN. APPLIED относится к ответу автора.";
+            case "bpmn-collective-reply-checks-reason" -> "Нет обоснования проверки. Заполни reason непустой строкой с подтверждением или оставшимся риском.";
+            case "bpmn-collective-reply-checks-length" -> "Обоснование проверки слишком длинное. Сократи reason до 240 символов.";
+            case "bpmn-collective-reply-checks-fields" -> "В строке checks есть лишние поля. Оставь только id, status и reason.";
             case "bpmn-collective-reply-checks" -> "Для checks используй ID из verifyIds, статус VERIFIED или OPEN и непустую reason до 240 символов.";
             default -> "";
         };

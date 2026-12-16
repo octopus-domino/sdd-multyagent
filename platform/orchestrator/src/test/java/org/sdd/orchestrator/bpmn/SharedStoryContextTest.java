@@ -317,6 +317,9 @@ class SharedStoryContextTest {
             assertEquals("Project quality rule",data.at("/project/focus").asText());
             assertEquals(data.path("artifactType"),data.at("/sharedStory/stage"));
             assertEquals("qa-1",data.at("/verifyIds/0").asText());
+            assertEquals(data.at("/verifyIds/0"),data.at("/opinionTemplate/checks/0/id"));
+            assertEquals("",data.at("/opinionTemplate/checks/0/status").textValue());
+            assertEquals("",data.at("/opinionTemplate/checks/0/reason").textValue());
             assertFalse(data.path("opinionTemplate").has("artifactSha256"));
             return response;
         });

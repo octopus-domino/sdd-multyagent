@@ -48,9 +48,11 @@ final class CollaborationEngine {
     }
     static String instruction(List<Issue> checks) {
         if(checks.isEmpty()) return "";
-        return "\nДобавь к JSON поле checks. Для каждого ID из verifyIds проверь устранение в текущей редакции. "+
-            "Формат [{\"id\":\"qa-1\",\"status\":\"VERIFIED\",\"reason\":\"конкретное подтверждение до 240 символов\"}]. "+
-            "Если исправление не подтверждено, укажи OPEN. Не считай APPLIED доказательством.";
+        return "\nДаже если findings пуст, заполни все строки opinionTemplate.checks. "+
+            "Сохрани каждый id из verifyIds ровно один раз. Не подставляй target, topic, ID задачи или чужие замечания. "+
+            "Сверь замечание OWNER_INTEGRATION с текущей редакцией. Для status выбери VERIFIED только при доказанном исправлении, "+
+            "иначе OPEN. APPLIED не доказывает исправление. В reason укажи конкретное подтверждение или оставшийся риск "+
+            "одной фразой до 240 символов. Только поля id, status, reason.";
     }
 
     /** Normalize to the v4 opinion schema, preserving separate, auditable verification receipts. */
@@ -62,12 +64,30 @@ final class CollaborationEngine {
         expected.forEach(i->remaining.put(i.id(),i));
         List<Map<String,String>> results=new ArrayList<>();
         if(checks!=null) {
-            if(!checks.isArray()) throw invalid();
+            // Accept an exact ID-keyed mapping too. Never infer identity from array order or target.
+            if(checks.isObject()){
+                var rows=mapper.createArrayNode();
+                checks.fields().forEachRemaining(e->{
+                    if(!(e.getValue() instanceof ObjectNode item)||item.has("id"))throw rejected("shape");
+                    rows.add(item.deepCopy().put("id",e.getKey()));
+                });
+                checks=rows;
+            }
+            if(!checks.isArray())throw rejected("shape");
+            Set<String> seen=new HashSet<>();
             for(JsonNode check:checks) {
-                Issue issue=remaining.remove(check.path("id").asText());
-                String status=check.path("status").asText(), reason=check.path("reason").asText().strip();
-                if(issue==null || check.size()!=3 || !Set.of("VERIFIED","OPEN").contains(status)
-                    || !check.path("reason").isTextual() || reason.isEmpty() || reason.length()>240) throw invalid();
+                if(!check.isObject())throw rejected("shape");
+                String id=check.path("id").textValue();
+                if(id==null||id.isBlank())throw rejected("id");
+                if(!seen.add(id))throw rejected("duplicate");
+                Issue issue=remaining.remove(id);
+                if(issue==null)throw rejected("unknown");
+                String status=check.path("status").asText("").strip();
+                if(!Set.of("VERIFIED","OPEN").contains(status))throw rejected("status");
+                String reason=check.path("reason").asText("").strip();
+                if(!check.path("reason").isTextual()||reason.isEmpty())throw rejected("reason");
+                if(reason.length()>240)throw rejected("length");
+                if(check.size()!=3)throw rejected("fields");
                 results.add(receipt(issue,status,reason));
             }
         }
@@ -78,6 +98,7 @@ final class CollaborationEngine {
         return Map.of("id",i.id(),"sourceTaskId",i.sourceTaskId(),"from",i.from(),"target",i.target(),
             "status",status,"reason",reason,"recommendation",i.recommendation(),"topic",Objects.toString(i.topic(),""));
     }
+    private static ApiError rejected(String cause){return ApiError.invalid("bpmn-collective-reply-checks-"+cause);}
     private static ApiError invalid(){return ApiError.invalid("bpmn-change-verification");}
 
     /** An unconfirmed change is a blocker for the next owner pass or a human decision at the round limit. */

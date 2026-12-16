@@ -96,7 +96,15 @@ const collectiveErrors:Record<string,string>={
  "bpmn-collective-reply-findings":"Проверьте структуру замечаний, ссылки на пункты и количество замечаний в заключении.",
  "bpmn-collective-reply-length":"Текст заключения или замечания пуст либо превышает ограничение длины.",
  "bpmn-collective-reply-format":"Заключение двойника не соответствует ожидаемой структуре.",
- "bpmn-collective-reply-checks":"Проверка ранее внесённых правок не соответствует списку замечаний."
+ "bpmn-collective-reply-checks-shape":"В checks нужен массив проверок.",
+ "bpmn-collective-reply-checks-id":"В проверке отсутствует строковый id замечания.",
+ "bpmn-collective-reply-checks-duplicate":"В checks повторяется id замечания.",
+ "bpmn-collective-reply-checks-unknown":"В checks указан чужой или неизвестный id.",
+ "bpmn-collective-reply-checks-status":"В поле status проверки допустимы только VERIFIED и OPEN.",
+ "bpmn-collective-reply-checks-reason":"В проверке отсутствует непустая строка reason.",
+ "bpmn-collective-reply-checks-length":"Поле reason в проверке превышает 240 символов.",
+ "bpmn-collective-reply-checks-fields":"Строка checks допускает только id, status и reason.",
+ "bpmn-collective-reply-checks":"Ответ по ранее внесённым правкам отклонён. В этой попытке подробная причина ошибки checks не сохранена."
 };
 export function patchRejected(code?:string|null){
  return !!code&&code!=="bpmn-agent-patch-source"&&(code.startsWith("bpmn-collective-reply-")||code==="bpmn-collective-resolution-unproven"||code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");

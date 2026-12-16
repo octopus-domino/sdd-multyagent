@@ -3,7 +3,7 @@ import type {AuthoringConnection} from "./authoring-api";
 import {attempts,checkService,type Attempt,type Recovery,type Work} from "./runtime-api";
 
 const labels:Record<string,string>={CLAIMED:"Начато",COMPLETE:"Завершено",PENDING:"В очереди",UNKNOWN:"Остановлено",CANCELLED:"Отменено"};
-const categories:Record<string,string>={CODEX_EVENT:"Codex завершил работу. Адаптер отклонил ответ из-за неожиданного события в журнале. Повтор вызовет модель заново.",OUTPUT_SIZE:"Ответ получен, но превышает лимит длины",INTERRUPTED:"Исполнение прервано",STORAGE:"Не удалось сохранить результат",ACCESS:"Нет доступа",ACTIVE:"Проверка ещё выполняется",TIMEOUT:"Ответ не получен вовремя",LIMIT:"Достигнут лимит",TRANSPORT:"Не подтверждён ответ сервиса",UNCERTAIN:"Нужна сверка результата",CONFLICT:"Данные изменились",CONTENT:"Нужно проверить содержимое",UNCLASSIFIED:"Причину установить не удалось"};
+const categories:Record<string,string>={REVIEW_RESPONSE:"Ответ получен. Заключение не прошло проверку формата.",CODEX_EVENT:"Codex завершил работу. Адаптер отклонил ответ из-за неожиданного события в журнале. Повтор вызовет модель заново.",OUTPUT_SIZE:"Ответ получен, но превышает лимит длины",INTERRUPTED:"Исполнение прервано",STORAGE:"Не удалось сохранить результат",ACCESS:"Нет доступа",ACTIVE:"Проверка ещё выполняется",TIMEOUT:"Ответ не получен вовремя",LIMIT:"Достигнут лимит",TRANSPORT:"Не подтверждён ответ сервиса",UNCERTAIN:"Нужна сверка результата",CONFLICT:"Данные изменились",CONTENT:"Нужно проверить содержимое",UNCLASSIFIED:"Причину установить не удалось"};
 export function AttemptHistory({connection,id,w,info,canCheck}:{connection:AuthoringConnection;id:string;w:Work;info?:Recovery;canCheck:boolean}){
  const [rows,setRows]=useState<Attempt[]>(),[more,setMore]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[health,setHealth]=useState("");
  const kind=info?.component==="PostgreSQL"?"postgres":info?.component==="GitHub"?"github":info?.component==="Kaneo"?"kaneo":w.kind==="AGENT"?"models":w.operation==="knowledge.pin"?"knowledge":["artifact.validate","sandbox.test"].includes(w.operation)?"tools":"postgres";
@@ -25,7 +25,7 @@ export function AttemptHistory({connection,id,w,info,canCheck}:{connection:Autho
  return <>
  {info&&w.state==="UNKNOWN"&&<div className="notice" role="status">
   <strong>{info.component} · {categories[info.category]??"Операция прервана"}</strong>
-  {canCheck&&<button type="button" disabled={busy} onClick={()=>void check()}>Проверить подключение</button>}
+  {canCheck&&info.category!=="REVIEW_RESPONSE"&&<button type="button" disabled={busy} onClick={()=>void check()}>Проверить подключение</button>}
   {health&&<p>{health}</p>}
  </div>}
  <details onToggle={e=>{if(e.currentTarget.open&&!busy)void load(0);}}>

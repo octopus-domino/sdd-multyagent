@@ -88,7 +88,10 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
         if(!consult){
             var template=data.putObject("opinionTemplate").put("summary","");
             template.putArray("findings");
-            if(!checks.isEmpty())template.putArray("checks");
+            if(!checks.isEmpty()){
+                var rows=template.putArray("checks");
+                for(var issue:checks)rows.addObject().put("id",issue.id()).put("status","").put("reason","");
+            }
             instruction+="\nЗаполни opinionTemplate. Роль и редакцию добавляет сервер.";
             if(hint instanceof String correction)instruction+="\nИсправь ошибку прошлой попытки. "+correction;
         }

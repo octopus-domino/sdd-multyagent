@@ -143,4 +143,28 @@ class ModelResponseProcessorTest {
         files.put(file,model.toString());
         assertEquals(doc.toString(),ModelResponseProcessor.artifact(mapper,doc.toString(),type,empty));
     }
+    @Test void reviewerOwnsTheExactCheckAndNeverInheritsAnExample(){
+        var requested=List.of(new BpmnCollectiveReview.Issue("developer-2","task","developer","lead","REQ_SUM","MAJOR","Precision","Clarify"));
+        assertFalse(CollaborationEngine.instruction(requested).contains("qa-1"));
+        var result=ModelResponseProcessor.opinion(mapper,"""
+            {"summary":"Confirmed","findings":[],"checks":{"developer-2":{"status":"VERIFIED","reason":"2+3=5"}}}
+            """,requested,base,"requirements","developer");
+        assertEquals("developer-2",result.checks().getFirst().get("id"));
+        assertEquals("task",result.checks().getFirst().get("sourceTaskId"));
+        var missing=ModelResponseProcessor.opinion(mapper,"{\"summary\":\"Review\",\"findings\":[]}",requested,base,"requirements","developer");
+        assertEquals("OPEN",missing.checks().getFirst().get("status"));
+    }
+    @Test void checkDiagnosticsPreserveRejectionAndNeverEchoModelText(){
+        String row="{\"id\":\"qa-1\",\"status\":\"VERIFIED\",\"reason\":\"evidence\"}";
+        Map.of("unknown","["+row.replace("qa-1","other")+"]","duplicate","["+row+","+row+"]",
+            "status","["+row.replace("VERIFIED","APPLIED")+"]","length","["+row.replace("evidence","x".repeat(241))+"]",
+            "reason","["+row.replace("evidence"," ")+"]","shape","null","id","[{}]",
+            "fields","["+row.replace("evidence\"","evidence\",\"extra\":1")+"]").forEach((cause,checks)->{
+            String raw="{\"summary\":\"Test\",\"findings\":[],\"checks\":"+checks+"}";
+            var rejected=assertThrows(Rejected.class,()->ModelResponseProcessor.opinion(mapper,raw,issues,base,"requirements","qa"));
+            assertEquals("bpmn-collective-reply-checks-"+cause,rejected.error.code());
+            assertFalse(BpmnCollectiveReview.correction(rejected.error.code()).isBlank());
+            assertFalse(rejected.diagnostic.toString().contains("evidence"));
+        });
+    }
 }
