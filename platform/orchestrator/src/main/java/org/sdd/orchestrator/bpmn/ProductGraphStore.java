@@ -77,7 +77,7 @@ record ProductGraphStore(JdbcTemplate db,ObjectMapper json,String scope,String t
             if(open.size()>=24)throw ApiError.invalid("graph-inbox-full");
             var patch=request.path("patch");
             if(!base.equals(patch.path("base").asText())||!project.toString().equals(patch.path("project").asText()))throw RunStore.conflict();
-            g.external(patch);
+            ProductModel.validate(g,patch);
             if(Input.utf8Bytes(TeamObjectMemory.canonical(json.valueToTree(shared(g))))>2_000_000)
                 throw ApiError.invalid("graph-share-capacity");
             body=TeamObjectMemory.canonical(patch);
@@ -90,7 +90,7 @@ record ProductGraphStore(JdbcTemplate db,ObjectMapper json,String scope,String t
             if(actor.id().equals(proposal.author()))throw ApiError.invalid("graph-self-review");
             if(kind.equals("APPROVE")){
                 if(!base.equals(proposal.base()))throw RunStore.conflict();
-                g.external(proposal.patch());
+                ProductModel.validate(g,proposal.patch());
             }
             id=proposal.id();
         }
@@ -117,7 +117,7 @@ record ProductGraphStore(JdbcTemplate db,ObjectMapper json,String scope,String t
             var links=n.links().stream().map(ProductGraph.Edge::target).filter(k->g.nodes.containsKey(k)&&
                 g.nodes.get(k).share()&&!g.stale.containsKey(k)).toList();
             String text=n.title()+"\n"+n.body();
-            entries.add(new ObjectLedger.Entry("product",n.version(),n.key(),"REFERENCE",text,Workflow.hash(text),links));
+            entries.add(new ObjectLedger.Entry("product",n.version(),n.key(),"Model".equals(n.source())?n.kind():"REFERENCE",text,Workflow.hash(text),links));
         }
         return entries;
     }

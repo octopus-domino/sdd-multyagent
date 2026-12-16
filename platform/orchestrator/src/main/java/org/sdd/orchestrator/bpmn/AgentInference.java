@@ -87,6 +87,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         try(var session=new MemoryMcp(mapper,rows,context.policy().mcpReads(),workspace,AdaptiveContext.enabled(this,context))){
             var wire=request.deepCopy();
             session.attach(wire);
+            ModelContext.attach(wire,rows,source,stage,context.policy().inputBytes(),metrics);
             if(Input.utf8Bytes(wire.toString())>context.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");
             return post(wire,context,metrics,session,role,stage,operation,revision,pin);
         }catch(java.io.IOException e){throw ApiError.unavailable("memory-mcp-unavailable");}

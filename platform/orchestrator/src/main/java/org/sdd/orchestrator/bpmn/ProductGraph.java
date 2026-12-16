@@ -117,7 +117,8 @@ final class ProductGraph {
                 if(!nodes.containsKey(k)||!removed.add(k))throw invalid();
                 continue;
             }
-            only(n,"id","title","body","share","file","links");
+            if(n.has("kind"))only(n,"id","title","body","share","file","links","kind","expected");
+            else only(n,"id","title","body","share","file","links");
             if(n.has("file")&&!n.path("file").isTextual())throw invalid();
             var edges=new ArrayList<Edge>();
             if(!n.path("links").isArray()||n.path("links").size()>100)throw invalid();
@@ -129,7 +130,10 @@ final class ProductGraph {
             }
             String file=n.path("file").asText("");
             if(file.length()>500||!n.path("share").isBoolean())throw invalid();
-            put(batch,k,id,field(n,"title",200),"NOTE","Markdown",field(n,"body",32000),edges,file,n.path("share").booleanValue());
+            String kind=n.has("kind")?field(n,"kind",24):"NOTE";
+            String body=field(n,"body",32000);
+            if(n.has("kind"))body=ProductModel.normalize(kind,body);
+            put(batch,k,id,field(n,"title",200),kind,n.has("kind")?"Model":"Markdown",body,edges,file,n.path("share").booleanValue());
         }
         for(var n:batch.values()){
             if(removed.contains(n.key()))throw invalid();
