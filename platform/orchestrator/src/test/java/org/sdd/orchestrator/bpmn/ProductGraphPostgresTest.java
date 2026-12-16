@@ -81,6 +81,23 @@ class ProductGraphPostgresTest {
             assertTrue(ProductGraphStore.pinned(db,json,"demo",team,id).isEmpty());
             graph.capture(id);
             assertEquals("review\nmemo",ProductGraphStore.pinned(db,json,"demo",team,id).getFirst().body());
+            var stable=graph.view(-1);
+            data.put("base",stable.head());
+            var item=data.putArray("notes").addObject().put("id","R").put("title","Rule").put("kind","TABLE")
+                .put("baseVersion",stable.version()).put("body",ProductModelTest.TABLE).put("share",true);
+            item.putArray("links");
+            graph.submit(actor,1,patch);
+            var firstProposal=graph.view(-1).pending().getFirst().id().toString();
+            item.put("id","S");
+            graph.submit(actor,1,patch);
+            graph.submit(architect,1,approve.put("id",firstProposal));
+            var changed=graph.view(-1);
+            approve.put("id",changed.pending().getFirst().id().toString());
+            assertThrows(ApiError.class,()->graph.submit(architect,1,approve));
+            graph.submit(architect,1,approve.put("reviewedHead",changed.head()));
+            assertEquals(5,graph.view(-1).nodes().size());
+            assertEquals(3,graph.view(stable.version()).nodes().size());
+            assertEquals(1,ProductGraphStore.pinned(db,json,"demo",team,id).size());
             db.queryForObject("SELECT set_config('sdd.team','other',true)",String.class);
             assertTrue(ProductGraphStore.pinned(db,json,"demo",team,id).isEmpty());
             assertTrue(graph.view(-1).nodes().isEmpty());

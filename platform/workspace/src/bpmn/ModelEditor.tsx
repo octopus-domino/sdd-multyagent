@@ -1,0 +1,79 @@
+import {useState} from "react";
+import {relations,type Frame,type Vertex,type Patch,type Edge} from "./product-network";
+import {combinations,encode,kinds,spec,type Spec} from "./model";
+
+function Grid({initial,machine}:{initial?:Spec;machine:boolean}){
+ const [cols,columns]=useState(initial?.fields??(machine?["Состояние","Событие"]:[""]));
+ const [values,set]=useState(initial?.domains.map(d=>d.join(", "))??cols.map(()=>""));
+ const [start,first]=useState(initial?.initial??"");
+ const [data,update]=useState<Record<string,string[]>>(()=> {
+  const result:Record<string,string[]>={};
+  for(const [i,rows] of [initial?.rows,initial?.examples].entries())
+   for(const row of rows??[])(result[JSON.stringify(row.slice(0,-1))]??=["",""])[i]=row.at(-1)!;
+  return result;
+ });
+ const domains=values.map(v=>v.split(",").map(x=>x.trim()).filter(Boolean));
+ let keys:string[][]=[],error="";
+ try{keys=combinations(domains);}catch(e){error=(e as Error).message;}
+ const rows:string[][]=[],examples:string[][]=[];
+ for(const key of keys){
+  const [out,expected]=data[JSON.stringify(key)]??["",""];
+  rows.push([...key,out.trim()]);
+  if(expected.trim())examples.push([...key,expected.trim()]);
+ }
+ return <fieldset><legend>{machine?"Переходы":"Условия"}</legend>
+  {cols.map((c,i)=><div className="pn-diff" key={i}>
+    <label>Поле {i+1}<input required maxLength={128} readOnly={machine} value={c} onChange={e=>columns(cols.map((x,j)=>i===j?e.target.value:x))}/></label>
+    <label>Значения через запятую<input required maxLength={4096} placeholder={machine?i?"ввод, сброс":"ввод, ошибка":"да, нет"} value={values[i]} onChange={e=>set(values.map((x,j)=>i===j?e.target.value:x))}/></label>
+  </div>)}
+  {!machine&&<div className="pn-tools"><button type="button" disabled={cols.length>=8} onClick={()=>{columns([...cols,""]);set([...values,""]);}}>Добавить поле</button>
+    <button type="button" disabled={cols.length===1} onClick={()=>{columns(cols.slice(0,-1));set(values.slice(0,-1));}}>Убрать поле</button></div>}
+  {machine&&<label>Начальное состояние<select required value={start} onChange={e=>first(e.target.value)}><option value="">Выберите</option>{domains[0].map((x,i)=><option key={i}>{x}</option>)}</select></label>}
+  {error?<small>{error}</small>:<>
+   <p>Заполните все результаты и хотя бы один независимый контрольный пример.</p>
+   <div className="model-scroll"><table><thead><tr>{[...cols,"Результат","Ожидается"].map((x,i)=><th key={i}>{x}</th>)}</tr></thead>
+    <tbody>{keys.map((key,i)=>{
+     const id=JSON.stringify(key),pair=data[id]??["",""];
+     return <tr key={id}>{key.map((v,j)=><td key={j}>{v}</td>)}{pair.map((v,j)=>{
+      const props={"aria-label":(j?"Ожидается ":"Результат ")+key.join(" "),required:!j,value:v,
+       onChange:(e:{target:{value:string}})=>update({...data,[id]:pair.map((x,k)=>k===j?e.target.value:x)})};
+      return <td key={j}>{machine?<select {...props}><option value="">—</option>{domains[0].map(x=><option key={x}>{x}</option>)}</select>:<input maxLength={128} {...props}/>}</td>;
+     })}</tr>;
+    })}</tbody></table></div></>}
+  <input type="hidden" name="body" value={keys.length&&examples.length?encode({fields:cols.map(c=>c.trim()),domains,initial:machine?start:undefined,rows,examples}):""}/>
+ </fieldset>;
+}
+
+export function ModelEditor({f,n,submit,cancel}:{f:Frame;n?:Vertex;submit:(p:Patch)=>void;cancel:()=>void}){
+ const [kind,pick]=useState(n?.kind??"REQUIREMENT"),[error,fail]=useState(""),[links,connect]=useState<Edge[]>(n?.links??[]);
+ const [term,search]=useState(""),[relation,select]=useState("depends");
+ const index=new Map(f.nodes.map(v=>[v.key,v]));
+ const patch={project:f.project,base:f.head,ref:"product-model",paths:[]};
+ return <div className="pn-editor"><form onSubmit={e=>{
+  e.preventDefault();
+  const data=new FormData(e.currentTarget);
+  const get=(k:string)=>String(data.get(k)??"").trim();
+  const id=get("id"),body=get("body");
+  if(!n&&index.has("note:"+id))return fail("Этот ID уже занят.");
+  if(!body)return fail("Заполните поля, результаты и хотя бы один контрольный пример.");
+  if(kind==="TEST"&&!links.some(e=>e.type==="verifies"))return fail("Укажите связь «проверяет».");
+  submit({...patch,notes:[{id,kind,expected:n?.sha,baseVersion:f.version,title:get("title"),body,file:get("file"),share:data.has("share"),links}]});
+ }}>
+  <div className="pn-diff"><label>Тип<select value={kind} disabled={!!n} onChange={e=>pick(e.target.value)}>{Object.entries(kinds).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
+   <label>ID<input name="id" required maxLength={80} pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" defaultValue={n?.id} readOnly={!!n}/></label></div>
+  <label>Название<input name="title" required maxLength={200} defaultValue={n?.title}/></label>
+  {kind==="TABLE"||kind==="MACHINE"?<Grid key={kind} initial={n&&spec(n)} machine={kind==="MACHINE"}/>:<label>Содержание<textarea name="body" required rows={4} maxLength={32000} defaultValue={n?.body}/></label>}
+  <label>Связанный путь в Git<input name="file" maxLength={500} defaultValue={n?.file}/></label>
+  <fieldset><legend>Связи</legend>
+   {links.map((e,i)=><p key={i}>{relations[e.type]} → {index.get(e.target)?.title??e.target} <button type="button" onClick={()=>connect(links.filter((_,k)=>k!==i))}>Убрать</button></p>)}
+   <select aria-label="Тип связи" value={relation} onChange={e=>select(e.target.value)}>{Object.entries(relations).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+   <input aria-label="Поиск связи" placeholder="Поиск по названию или ID" value={term} onChange={e=>search(e.target.value)}/>
+   {term&&f.nodes.filter(x=>x.key!==n?.key&&!f.stale[x.key]&&(x.id+" "+x.title).toLowerCase().includes(term.toLowerCase())).slice(0,12).map(x=>
+    <button type="button" key={x.key} disabled={links.some(l=>l.type===relation&&l.target===x.key)} onClick={()=>{connect([...links,{type:relation,target:x.key}]);search("");}}>{x.id} · {x.title} · {x.source}</button>)}
+  </fieldset>
+  <label><input type="checkbox" name="share" defaultChecked={n?.share}/> Открыть агентам новых запусков через MCP после согласования</label>
+  {error&&<p role="alert">{error}</p>}
+  <div className="pn-tools"><button>Посмотреть изменения</button><button type="button" onClick={cancel}>Отмена</button>
+   {n&&<button type="button" onClick={()=>submit({...patch,notes:[{id:n.id,delete:true} as Patch["notes"][number]]})}>Предложить удаление</button>}</div>
+ </form></div>;
+}

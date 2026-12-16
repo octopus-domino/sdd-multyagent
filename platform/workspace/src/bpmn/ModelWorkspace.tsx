@@ -1,0 +1,55 @@
+import {useMemo,useState} from "react";
+import {type Frame,type Patch,type Vertex,type Note,indexGraph,impact} from "./product-network";
+import {documentText,kinds,spec,statement,trace,save} from "./model";
+import {ModelEditor} from "./ModelEditor";
+
+export function ModelBody({n,previous}:{n:Pick<Note,"kind"|"body">;previous?:Pick<Note,"kind"|"body">}){
+ const s=spec(n),old=previous&&spec(previous);
+ if(!s)return <pre>{n.body}</pre>;
+ const prior=new Map(old?.rows.map(r=>[JSON.stringify(r.slice(0,-1)),r.at(-1)]));
+ return <div className="model-scroll">
+  {s.initial&&<p>Начальное состояние · <strong>{s.initial}</strong></p>}
+  <table><thead><tr>{[...s.fields,s.initial?"Переход в":"Результат"].map((x,i)=><th key={i}>{x}</th>)}</tr></thead>
+  <tbody>{s.rows.map((r,i)=>{
+   const before=prior.get(JSON.stringify(r.slice(0,-1))),change=!!old&&before!==r.at(-1);
+   return <tr key={i} data-change={change}>{r.map((v,j)=><td key={j}>{change&&j===r.length-1&&(before?<><del>{before}</del> → </>:"+ ")}{v}</td>)}</tr>;
+  })}</tbody></table>
+  <details><summary>Контрольные примеры · {s.examples.length}</summary>{s.examples.map((r,i)=><p key={i}>{r.join(" → ")}</p>)}</details>
+ </div>;
+}
+
+export function ModelWorkspace({f,edit,submit,choose}:{f:Frame;edit:boolean;submit:(p:Patch)=>void;choose:(key:string)=>void}){
+ const [draft,open]=useState<Vertex|null>(),[filter,pick]=useState(""),[query,search]=useState(""),[error,fail]=useState("");
+ const [limit,more]=useState(25),[gaps,only]=useState(false);
+ const {nodes,reverse}=useMemo(()=>indexGraph(f),[f]);
+ const uncovered=useMemo(()=>new Set(trace(f).filter(r=>!r.tests.length).map(r=>r.n.key)),[f]);
+ const items=f.nodes.filter(n=>n.kind!=="FILE"&&(!gaps||uncovered.has(n.key)));
+ const shown=items.filter(n=>(!filter||filter===n.kind)&&(n.id+" "+n.title).toLowerCase().includes(query.toLowerCase()));
+ function exportDoc(full:boolean){
+  try{save(documentText(f,full),(full?"product":"requirements")+"-v"+f.version+".md");fail("");}catch(e){fail((e as Error).message);}
+ }
+ if(draft!==undefined&&edit)return <ModelEditor f={f} n={draft??undefined} submit={submit} cancel={()=>open(undefined)}/>;
+ return <>
+  <div className="pn-tools">{edit&&<button onClick={()=>open(null)}>Добавить элемент</button>}
+   <button onClick={()=>exportDoc(false)}>Скачать ТЗ</button><button onClick={()=>exportDoc(true)}>Полная спецификация</button>
+  </div>
+  {error&&<p role="alert">{error}</p>}
+  <div className="pn-tools">
+   <input aria-label="Поиск элемента" placeholder="Название или ID" value={query} onChange={e=>search(e.target.value)}/>
+   <select aria-label="Тип элемента" value={filter} onChange={e=>pick(e.target.value)}><option value="">Все типы</option>
+    {[...new Set(f.nodes.map(n=>n.kind))].filter(k=>k!=="FILE").map(k=><option key={k} value={k}>{kinds[k]??k}</option>)}</select>
+   <label><input type="checkbox" checked={gaps} onChange={e=>only(e.target.checked)}/> Без связи с проверкой · {uncovered.size}</label>
+  </div>
+  {!shown.length&&<p>В этом срезе нет элементов. Принятые документы появятся здесь автоматически.</p>}
+  {shown.slice(0,limit).map(n=><details key={n.key} className="model-item">
+   <summary data-stale={!!f.stale[n.key]}><strong>{n.title}</strong> · {n.id} · {kinds[n.kind]??n.kind} · v{n.version}{f.stale[n.key]?" · пересмотреть":""}</summary>
+   <div className="pn-tools"><button onClick={()=>choose(n.key)}>Открыть на графе</button>
+    {edit&&n.source==="Model"&&<button onClick={()=>open(n)}>Изменить</button>}</div>
+   {n.source==="Model"?<ModelBody n={n}/>:<pre>{statement(n)}</pre>}
+   <details onToggle={e=>{if(e.currentTarget.open)e.currentTarget.querySelector("p")!.textContent=
+    [...impact(reverse,[n.key])].slice(1).map(k=>nodes.get(k)?.title??k).join(" · ")||"Нет зависимых объектов";}}>
+    <summary>На что повлияет изменение</summary><p/></details>
+  </details>)}
+  {shown.length>limit&&<button onClick={()=>more(limit+25)}>Показать ещё</button>}
+ </>;
+}

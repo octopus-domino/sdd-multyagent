@@ -1,3 +1,4 @@
+import {ModelWorkspace,ModelBody} from "./ModelWorkspace";
 import {GraphOrbit} from "./GraphOrbit";
 import {useEffect,useMemo,useState} from "react";
 import type {AuthoringConnection} from "./authoring-api";
@@ -12,6 +13,7 @@ function download(f:Frame){
  setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 function Body({n}:{n:Vertex}){
+ if(n.source==="Model")return <ModelBody n={n}/>;
  let text=n.body;
  if(n.kind!=="NOTE"&&n.kind!=="FILE")try{text=JSON.stringify(JSON.parse(text),null,2);}catch{/* plain text */}
  return <pre>{text}</pre>;
@@ -33,8 +35,14 @@ function Proposal({patch,f}:{patch:Patch;f:Frame}){
   {!!paths.size&&<pre>{patch.paths.join("\n")}</pre>}
   {patch.notes.map(n=><article key={n.id}><strong>{n.delete?"Удалить":n.title} · {n.id} {n.share?" · передавать через MCP":""}</strong>
     <div>{n.file}</div>{n.links?.map((e,i)=><div key={i}>{relations[e.type]} → {nodes.get(e.target)?.title??e.target}</div>)}
-    <div className="pn-diff"><pre>{nodes.get("note:"+n.id)?.body??"Новая заметка"}</pre><pre>{n.body}</pre></div>
+    <div className="pn-diff">{[nodes.get("note:"+n.id),n].map((v,i)=><div key={i}><b>{i?"После":"До"}</b>
+      {v&&!v.delete?<><p>{v.title} · {v.kind??"NOTE"} · {v.file} · MCP {v.share?"да":"нет"}</p>
+      {v.links.map((e,j)=><p key={j}>{relations[e.type]} → {nodes.get(e.target)?.title??e.target}</p>)}
+      <ModelBody n={v} previous={i?nodes.get("note:"+n.id):undefined}/></>:<p>{i?"Удаление":"Новый объект"}</p>}</div>)}</div>
   </article>)}</div>;
+}
+function canRefresh(p:Patch){
+ return p.notes.length===1&&!!p.notes[0].kind&&p.notes[0].baseVersion!==undefined&&!p.paths.length;
 }
 const reasons:Record<string,string>={dependency:"изменена зависимость",git:"изменение в Git",missing:"ссылка не найдена",revision:"версия зависимости устарела"};
 export default function ProductNetwork({connection,id,actor}:{connection:AuthoringConnection;id:string;actor:Identity}){
@@ -69,15 +77,16 @@ export default function ProductNetwork({connection,id,actor}:{connection:Authori
    <button disabled={busy} onClick={()=>load()}>Обновить граф</button>
    <button onClick={()=>download(f)}>Экспорт для Obsidian</button></header>
   <p>Принятые версии документов и согласованные заметки. Экспорт JSON преобразуется в Markdown командой <code>vault.py export</code>.</p>
-  <div className="pn-tools">{["Граф","Реестр","Изменения","Согласование"].map(t=><button key={t} aria-pressed={t===mode} onClick={()=>tab(t)}>{t}{t==="Согласование"&&f.pending.length?" · "+f.pending.length:""}</button>)}
+  <div className="pn-tools">{["Модель","Граф","Реестр","Изменения","Согласование"].map(t=><button key={t} aria-pressed={t===mode} onClick={()=>tab(t)}>{t}{t==="Согласование"&&f.pending.length?" · "+f.pending.length:""}</button>)}
    <select aria-label="Версия графа" disabled={busy} value={f.version} onChange={e=>load(+e.target.value===f.history.length?-1:+e.target.value)}><option value={0}>v0 · начало</option>{options}</select>
   </div>
   {error&&<p role="alert">{error}</p>}
-  {mode==="Изменения"?<>
+  {mode==="Модель"?<ModelWorkspace key={f.head} f={f} edit={latest&&actor.permissions.includes("projects:manage")} choose={choose}
+    submit={p=>{prepare(p);tab("Согласование");}}/>:mode==="Изменения"?<>
    <label>Сравнить текущий срез с версией <select disabled={busy} value={before?.version??""} onChange={e=>load(+e.target.value,undefined,true)}><option disabled value="">Выберите версию</option><option value={0}>v0 · начало</option>{options}</select></label>
    {before&&<p>v{before.version} → v{f.version} · отличий {changes.length}</p>}
    {changes.map(c=><details key={c.key}><summary>{c.state} · {(c.b??c.a)?.title}</summary>
-    <div className="pn-diff">{[c.a,c.b].map((n,i)=><div key={i}>{n&&<><b>{i?flags(n):before?.stale[n.key]?.join(", ")??"Актуально"}</b><Body n={n}/><pre>{JSON.stringify({file:n.file,title:n.title,share:n.share,links:n.links},null,2)}</pre></>}</div>)}</div>
+    <div className="pn-diff">{[c.a,c.b].map((n,i)=><div key={i}>{n&&<><b>{i?flags(n):before?.stale[n.key]?.join(", ")??"Актуально"}</b>{n.source==="Model"?<ModelBody n={n} previous={i?c.a:undefined}/>:<Body n={n}/>}<pre>{JSON.stringify({file:n.file,title:n.title,share:n.share,links:n.links},null,2)}</pre></>}</div>)}</div>
    </details>)}
    <h3>История версий</h3>{f.history.slice().reverse().map(h=><p key={h.version}>v{h.version} · {h.source} · {h.actor} · {new Date(h.at).toLocaleString("ru")}</p>)}
   </>:mode==="Согласование"?<>
@@ -119,12 +128,12 @@ export default function ProductNetwork({connection,id,actor}:{connection:Authori
        prepare(p);
       }catch{fail("Нужен пакет vault.py для текущего проекта и версии, до 512 КБ.");}
     }}/></label>}
-   {proposal&&<><h3>На согласование уйдёт этот пакет</h3><Proposal patch={proposal} f={f}/><button disabled={busy} onClick={()=>load(-1,{action:"PROPOSE",patch:proposal})}>Передать архитектору</button></>}
+   {proposal&&<><h3>На согласование уйдёт этот пакет</h3><Proposal patch={proposal} f={f}/><button disabled={busy} onClick={()=>load(-1,{action:"PROPOSE",patch:proposal})}>Передать архитектору</button><button disabled={busy} onClick={()=>prepare(undefined)}>Снять с просмотра</button></>}
    {!f.pending.length&&<p>Нет ожидающих предложений</p>}
    {f.pending.map(p=><article key={p.id}><h3>Предложение · {p.author}</h3><Proposal patch={p.patch} f={f}/>
-    {p.base!==f.head&&<p>Основа устарела. Нужен свежий экспорт.</p>}
+    {p.base!==f.head&&<p>{canRefresh(p.patch)?"Граф обновился. Проверьте влияние ещё раз. Сервер разрешит приём только при неизменных связях и содержании затронутых объектов.":"Основа устарела. Нужен свежий экспорт."}</p>}
     {actor.permissions.includes("approve:architect")&&p.author!==actor.id&&<>
-      <button disabled={busy||p.base!==f.head} onClick={()=>load(-1,{action:"APPROVE",id:p.id})}>Принять в граф</button>
+      <button disabled={busy||p.base!==f.head&&!canRefresh(p.patch)} onClick={()=>load(-1,{action:"APPROVE",id:p.id,reviewedHead:f.head})}>{p.base===f.head?"Принять в граф":"Проверить независимость и принять"}</button>
       <button disabled={busy} onClick={()=>load(-1,{action:"REJECT",id:p.id})}>Отклонить</button></>}
    </article>)}</>}
   </>:<>

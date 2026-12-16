@@ -117,7 +117,7 @@ final class ProductGraph {
                 if(!nodes.containsKey(k)||!removed.add(k))throw invalid();
                 continue;
             }
-            if(n.has("kind"))only(n,"id","title","body","share","file","links","kind","expected");
+            if(n.has("kind"))only(n,"id","title","body","share","file","links","kind","expected","baseVersion");
             else only(n,"id","title","body","share","file","links");
             if(n.has("file")&&!n.path("file").isTextual())throw invalid();
             var edges=new ArrayList<Edge>();

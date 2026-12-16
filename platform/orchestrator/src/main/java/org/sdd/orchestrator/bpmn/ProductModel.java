@@ -105,6 +105,7 @@ final class ProductModel {
                 require(old.kind().equals(n.path("kind").asText("NOTE")),"kind");
             if(n.has("kind")){
                 require(KINDS.contains(n.path("kind").asText()),"kind");
+                if(n.has("baseVersion"))require(n.path("baseVersion").isInt()&&n.path("baseVersion").intValue()>=0,"version");
                 if(old!=null)require(old.sha().equals(n.path("expected").asText()),"version");
             }
         }

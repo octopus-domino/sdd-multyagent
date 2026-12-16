@@ -22,3 +22,11 @@
 .pn-editor :is(textarea,select,input:not([type=checkbox])){display:block;width:100%;margin-top:5px}
 .pn-editor input[type=checkbox]{width:auto}
 .pn-editor select[multiple]{min-height:120px}
+.model-item{padding:14px 0;border-bottom:1px solid #c9dadd}
+.model-item summary{cursor:pointer;line-height:1.55}
+.pn fieldset,.pn-diff>div,.model-scroll{min-width:0}
+.model-scroll{overflow:auto;max-height:420px}
+.pn .model-scroll table{table-layout:auto;background:#fff}
+.model-scroll :is(input,select){min-width:105px}
+.model-scroll thead{position:sticky;top:0;background:#e4f1f3}
+.model-scroll tr[data-change=true]{background:#ffefbd}

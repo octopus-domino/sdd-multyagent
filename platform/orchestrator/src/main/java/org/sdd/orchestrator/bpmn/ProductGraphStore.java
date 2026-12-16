@@ -89,8 +89,14 @@ record ProductGraphStore(JdbcTemplate db,ObjectMapper json,String scope,String t
             var proposal=open.stream().filter(x->x.id().toString().equals(request.path("id").asText())).findFirst().orElseThrow(RunStore::conflict);
             if(actor.id().equals(proposal.author()))throw ApiError.invalid("graph-self-review");
             if(kind.equals("APPROVE")){
-                if(!base.equals(proposal.base()))throw RunStore.conflict();
+                if(!base.equals(proposal.base())){
+                    // The reviewer must explicitly acknowledge the current graph and see its impact.
+                    if(!base.equals(request.path("reviewedHead").asText())||!independent(g,proposal))
+                        throw RunStore.conflict();
+                }
                 ProductModel.validate(g,proposal.patch());
+                if(Input.utf8Bytes(TeamObjectMemory.canonical(json.valueToTree(shared(g))))>2_000_000)
+                    throw ApiError.invalid("graph-share-capacity");
             }
             id=proposal.id();
         }
@@ -98,6 +104,32 @@ record ProductGraphStore(JdbcTemplate db,ObjectMapper json,String scope,String t
             INSERT INTO orchestration.bpmn_graph_event(scope,team_id,project_id,project_version,proposal,kind,actor,base,body)
             VALUES(?,?,?,?,?,?,?,?,?)
             """,scope,team,project,version,id,kind,actor.id(),base,body);
+    }
+    /** A single typed change can survive unrelated commits. Compare both closures and their content. */
+    private boolean independent(ProductGraph current,Pending proposal){
+        var patch=proposal.patch();
+        if(patch.path("notes").size()!=1||!patch.path("paths").isEmpty()||!patch.at("/notes/0/kind").isTextual())
+            return false;
+        int at=patch.at("/notes/0/baseVersion").asInt(-1);
+        if(at<0||at>=current.history.size()||!head(current,at).equals(proposal.base()))return false;
+        var prior=replay(at);
+        return footprint(prior,patch).equals(footprint(current,patch));
+    }
+    static Map<String,ProductGraph.Node> footprint(ProductGraph graph,JsonNode patch){
+        String key="note:"+patch.at("/notes/0/id").asText();
+        var affected=ProductGraph.impact(graph.nodes.values(),List.of(key));
+        patch.at("/notes/0/links").forEach(e->affected.add(e.path("target").asText()));
+        var queue=new ArrayDeque<>(affected);
+        var result=new TreeMap<String,ProductGraph.Node>();
+        while(!queue.isEmpty()){
+            var k=queue.remove();
+            var node=graph.nodes.get(k);
+            if(node==null)continue;
+            if(graph.stale.containsKey(k))throw RunStore.conflict();
+            result.put(k,node);
+            for(var edge:node.links())if(affected.add(edge.target()))queue.add(edge.target());
+        }
+        return result;
     }
     /** Only explicitly shared, current notes enter a new run. No retrospective change to existing MCP sessions. */
     void capture(UUID run){

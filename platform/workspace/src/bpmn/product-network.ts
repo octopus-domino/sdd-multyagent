@@ -1,5 +1,5 @@
 export type Edge={type:string;target:string};
-export type Note={id:string;title:string;body:string;links:Edge[];file:string;share:boolean;delete?:boolean};
+export type Note={kind?:string;expected?:string;baseVersion?:number;id:string;title:string;body:string;links:Edge[];file:string;share:boolean;delete?:boolean};
 export type Vertex=Note&{key:string;kind:string;source:string;version:number;sha:string};
 export type Patch={base:string;project:string;notes:Note[];paths:string[];ref:string};
 export type Frame={nodes:Vertex[];head:string;version:number;project:string;stale:Record<string,string[]>;
