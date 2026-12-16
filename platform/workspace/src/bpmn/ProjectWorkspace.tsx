@@ -1,8 +1,10 @@
 import {StorySettings} from "./StoryContextPanel";
 import {artifactNames} from "./RuntimeRoute";
 import { ProjectSummary } from "./ProjectSummary";
-import { useEffect, useState } from "react";
-import { errorText } from "../api";
+import { useEffect, useState, useRef } from "react";
+import {createPortal} from "react-dom";
+import {projectIssue,type ProjectIssue} from "./project-errors";
+import { ApiFailure, errorText } from "../api";
 import { roleNames } from "../view-model";
 import { listDrafts, type AuthoringConnection } from "./authoring-api";
 import * as R from "./runtime-api";
@@ -221,8 +223,28 @@ function Editor({
   const [f, set] = useState(() => P.formOf(item.settings)),
     [pub, choose] = useState(pubs.find((p) => p.id === item.settings.publicationId)?.id ?? "");
   const [busy, wait] = useState(false),
-    [error, fail] = useState(""),
+    [error, fail] = useState<ProjectIssue>(),
     [confirmed, confirm] = useState(false);
+  const form=useRef<HTMLFormElement>(null);
+  const [anchor,setAnchor]=useState<HTMLElement|null>(null);
+  useEffect(()=>{
+    if(!error||busy||!form.current)return;
+    const target=Array.from(form.current.querySelectorAll<HTMLElement>("[data-field]"))
+      .find(node=>node.dataset.field===error.field);
+    if(!target){form.current.querySelector<HTMLElement>('[role="alert"]')?.focus();return;}
+    for(let el=target.parentElement;el;el=el.parentElement)if(el instanceof HTMLDetailsElement)el.open=true;
+    target.setAttribute("aria-invalid","true");
+    target.setAttribute("aria-describedby","project-error");
+    setAnchor(target.closest("label")??target.parentElement);
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"center"});
+    return ()=>{
+      target.removeAttribute("aria-invalid");
+      target.removeAttribute("aria-describedby");
+    };
+  },[error,busy]);
+  function clearIssue(){fail(undefined);setAnchor(null);}
+  const notice=error&&<span tabIndex={-1} role="alert" id="project-error" className="project-error">{error.message}</span>;
   const profiles = [...new Set(Object.values(data.defaults.models).map((p) => p.profile))];
   function field(
     key:
@@ -244,6 +266,7 @@ function Editor({
         <input
           required
           maxLength={max}
+          data-field={key}
           pattern={key === "service" ? "[a-z][a-z0-9\\-]{0,62}" : undefined}
           value={f[key]}
           onChange={(e) => set({ ...f, [key]: e.target.value })}
@@ -251,23 +274,34 @@ function Editor({
       </label>
     );
   }
-  async function submit() {
-    wait(true);
-    fail("");
-    try {
-      saved(await P.save(c, item.id, item.version, pub, f, confirmed));
-    } catch (e) {
-      fail(errorText(e));
-    } finally {
-      wait(false);
+  async function submit(){
+    clearIssue();
+    if(!pub)return fail(projectIssue("passport-publicationId-required",""));
+    if(!boards.some(b=>b.id===f.projectId))return fail(projectIssue("passport-projectId-required",""));
+    if(!confirmed)return fail(projectIssue("passport-synthetic-required",""));
+    const seen=new Set<string>();
+    for(const [index,check] of f.checks.entries()){
+      const pair=check.role+"."+check.stage;
+      if(seen.has(pair))return fail({field:"stage."+index,message:"Проверка №"+(index+1)+" — для этой роли уже задана проверка на выбранном этапе."});
+      if(!check.instruction.trim())return fail({field:"instruction."+index,message:"Проверка №"+(index+1)+" — заполните поле «Что проверить»."});
+      seen.add(pair);
     }
+    wait(true);
+    try{
+      saved(await P.save(c,item.id,item.version,pub,f,confirmed));
+    }catch(e){
+      fail(projectIssue(e instanceof ApiFailure?e.code:"",errorText(e)));
+    }finally{wait(false);}
   }
   return (
     <form
+      ref={form}
+      noValidate
       className="projects"
+      onChange={clearIssue}
       onSubmit={(e) => {
         e.preventDefault();
-        void submit();
+        if(!busy)void submit();
       }}
     >
       <header className="page-heading">
@@ -295,7 +329,7 @@ function Editor({
             {field("service", "Код сервиса в базе знаний", 63)}
             <label>
               Проект Kaneo
-              <select required value={f.projectId} onChange={(e) => set({ ...f, projectId: e.target.value })}>
+              <select required data-field="projectId" value={f.projectId} onChange={(e) => set({ ...f, projectId: e.target.value })}>
                 <option value="">Выберите проект</option>
                 {boards.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -306,7 +340,7 @@ function Editor({
             </label>
             <label>
               Опубликованный процесс
-              <select required value={pub} onChange={(e) => choose(e.target.value)}>
+              <select required data-field="publicationId" value={pub} onChange={(e) => choose(e.target.value)}>
                 <option value="">Выберите схему</option>
                 {pubs.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -315,8 +349,8 @@ function Editor({
                 ))}
               </select>
             </label>
-            <label>Продукт и границы проекта<textarea required rows={4} maxLength={1200} value={f.purpose} onChange={e=>set({...f,purpose:e.target.value})}/></label>
-            <label>Технологии и ограничения<textarea required rows={3} maxLength={600} value={f.technology} onChange={e=>set({...f,technology:e.target.value})}/></label>
+            <label>Продукт и границы проекта<textarea required rows={4} maxLength={1200} data-field="purpose" value={f.purpose} onChange={e=>set({...f,purpose:e.target.value})}/></label>
+            <label>Технологии и ограничения<textarea required rows={3} maxLength={600} data-field="technology" value={f.technology} onChange={e=>set({...f,technology:e.target.value})}/></label>
             {field("query", "Запрос к базе знаний", 500)}
           </div>
           <p className="muted">
@@ -343,7 +377,7 @@ function Editor({
         <section className="panel">
           <h2>Навыки команды · Skills</h2>
           <p>Основной навык выбирается по заданию BPMN. Дополнительные навыки получает указанная роль, когда выполняет задание. Технологии проекта не меняют допуск стенда.</p>
-          <label><input type="checkbox" checked={f.extras.includes("frontend")} onChange={e=>{
+          <label><input data-field="extras" type="checkbox" checked={f.extras.includes("frontend")} onChange={e=>{
             confirm(false);
             set({...f,extras:e.target.checked?[...f.extras,"frontend"]:f.extras.filter(k=>k!=="frontend")});
           }}/> Фронтенд-разработчик · специализация разработчика</label>
@@ -360,15 +394,15 @@ function Editor({
             const change=(patch:Partial<typeof check>)=>set({...f,checks:f.checks.map((x,j)=>i===j?{...x,...patch}:x)});
             return <fieldset key={i}>
               <div className="project-fields">
-                <label>Роль<select value={check.role} onChange={e=>change({role:e.target.value})}>
+                <label>Роль<select data-field={"role."+i} value={check.role} onChange={e=>change({role:e.target.value})}>
                   {Object.keys(f.profiles).map(k=><option key={k} value={k}>{roleNames[k]??k}</option>)}
                 </select></label>
-                <label>Этап<select value={check.stage} onChange={e=>change({stage:e.target.value})}>
+                <label>Этап<select data-field={"stage."+i} value={check.stage} onChange={e=>change({stage:e.target.value})}>
                   {Object.entries(artifactNames).map(([k,name])=><option key={k} value={k}>{name}</option>)}
                 </select></label>
               </div>
               <label>Что проверить<textarea required rows={2} maxLength={500} placeholder="Например, после деления на ноль следующее вычисление доступно без перезагрузки."
-                value={check.instruction} onChange={e=>change({instruction:e.target.value})}/></label>
+                data-field={"instruction."+i} value={check.instruction} onChange={e=>change({instruction:e.target.value})}/></label>
               <button type="button" onClick={()=>{confirm(false);set({...f,checks:f.checks.filter((_,j)=>i!==j)})}}>Удалить проверку</button>
             </fieldset>;
           })}
@@ -395,7 +429,7 @@ function Editor({
                   <label>
                     Профиль модели
                     <select
-                      value={f.profiles[key]}
+                      data-field={"profiles."+key} value={f.profiles[key]}
                       onChange={(e) => set({ ...f, profiles: { ...f.profiles, [key]: e.target.value } })}
                     >
                       {profiles.map((p) => (
@@ -408,7 +442,7 @@ function Editor({
                     <textarea
                       maxLength={600}
                       rows={3}
-                      value={f.focus[key] ?? ""}
+                      data-field={"focus."+key} value={f.focus[key] ?? ""}
                       onChange={(e) => set({ ...f, focus: { ...f.focus, [key]: e.target.value } })}
                     />
                   </label>
@@ -425,7 +459,7 @@ function Editor({
                 <label key={key}>
                   {roleNames[key] ?? key} · ID пользователя
                   <input
-                    value={value}
+                    data-field={"assignees."+key} value={value}
                     onChange={(e) => set({ ...f, assignees: { ...f.assignees, [key]: e.target.value } })}
                   />
                 </label>
@@ -434,20 +468,16 @@ function Editor({
           </details>
         </section>
         <label className="project-confirm">
-          <input required type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
+          <input required data-field="synthetic" type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
           Подтверждаю, что проект учебный, содержит только синтетические данные и разрешён для обработки через
           Codex.
         </label>
-        {error && (
-          <p role="alert" className="notice error">
-            {error}
-          </p>
-        )}
+        {anchor&&notice?createPortal(notice,anchor):notice}
         <div className="actions">
           <button
             type="submit"
             className="primary"
-            disabled={!confirmed || !pub || !boards.some((b) => b.id === f.projectId)}
+            disabled={busy}
           >
             {busy ? "Проверяем подключения…" : "Проверить и сохранить"}
           </button>

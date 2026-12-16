@@ -75,8 +75,9 @@ public class BpmnRuntimeController {
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);
         Input.only(b,"id","expectedVersion","publicationId","settings","synthetic");
         int version=Input.integer(b,"expectedVersion",-1,0,10000);
-        if(version<0||!b.path("synthetic").isBoolean()||!b.path("synthetic").asBoolean()||!b.path("settings").isObject())
-            throw ApiError.invalid("project-invalid");
+        if(version<0||!b.path("settings").isObject())throw ApiError.invalid("passport-form-structure");
+        if(!b.path("synthetic").isBoolean()||!b.path("synthetic").asBoolean())
+            throw ApiError.invalid("passport-synthetic-required");
         return runtime.saveProject(a,teamId,uuid(Input.text(b,"id",36)),version,
             uuid(Input.text(b,"publicationId",36)),b.path("settings"));
     }

@@ -21,6 +21,10 @@ STORY = """Как пользователь хочу выполнять слож�
 Поддержать отрицательные и дробные числа. Понятно объяснять пустой ввод, неверное число и деление на ноль. Согласовать точность, округление и диапазоны в ТЗ.
 Для приёмки нужны расчёт с клавиатуры, доступные сообщения об ошибках и повтор после исправления. В Chromium проверить мобильную и настольную ширину и совпадение ответов UI и API, включая 8 / 2 и 8 / 0. Одного макета недостаточно."""
 
+OBJECT_MEMORY = dict(contextMode="COMPACT",strategy="OBJECT",mcpReads="16",
+                     reuse="true",targetedReview="true",verifyChanges="true")
+
+
 def require(ok, message):
     if not ok:
         raise RuntimeError(message)
@@ -52,9 +56,9 @@ def api(key,path,body=None):
         except (ValueError,RuntimeError,AttributeError):
             code="request-failed"
         error_type=Rejected if exc.code in (400,401,403,422) else RuntimeError
-        raise error_type(f"{key} {req.method} {path}: HTTP {exc.code} {code}") from None
+        raise error_type(f"{key} {req.get_method()} {path}: HTTP {exc.code} {code}") from None
     except (TimeoutError,URLError,OSError):
-        raise RuntimeError(f"{key} {req.method} {path}: connection failed. Resume with the SAME key.") from None
+        raise RuntimeError(f"{key} {req.get_method()} {path}: connection failed. Resume with the SAME key.") from None
 
 def save(path,value):
     temp=path.with_suffix(".tmp")
@@ -101,10 +105,10 @@ def prepare(folder,key,source,preview=False):
     if not state:
         require(not matches,"Project already exists. Choose a new key.")
         if preview:
-            print("Preview only. New board, one story, BPMN v6, COMPACT + GRAPH, new passport v1.")
+            print("Preview only. New board, one story, BPMN v6, COMPACT + OBJECT, MCP 16, new passport v1.")
             return
         state={k:str(uuid4()) for k in ("draft","publication","passport","run")}
-        state.update(source=str(source),team=team,key=key,original=config["projectId"],templateRevision=6)
+        state.update(source=str(source),team=team,key=key,original=config["projectId"],templateRevision=6,objectMemory=True)
         save(journal,state)
     require(state["source"]==str(source) and state["original"]==config["projectId"] and state["team"]==team
             and state["key"]==key,"Unexpected source or key")
@@ -223,12 +227,16 @@ def runtime(folder,start=False):
                       extras=practice["extras"],checks=[],repository=REPO,branch=git["baseBranch"],
                       reviewers=", ".join(git["reviewers"]),focus=default["focus"],
                       profiles={k:v["profile"] for k,v in default["models"].items()})
+        if state.get("objectMemory"):
+            settings["memory"]=OBJECT_MEMORY.copy()
         for k in ("projectId","openStatus","reworkStatus","doneStatus","assignees"):
             settings[k]=default["kaneo"][k]
         project=rt("/passports",dict(id=passport,expectedVersion=0,publicationId=pub,settings=settings,synthetic=True))
     require(project and project["version"]==1 and project["id"]==passport and
             project["settings"]["publicationId"]==pub and project["settings"]["kaneo"]==default["kaneo"]
             and project["settings"]["github"]==git,"Missing or modified passport. Check the project.")
+    if state.get("objectMemory"):
+        require(project["settings"].get("memory")==OBJECT_MEMORY,"Unexpected object memory policy. Start blocked.")
     print("SDLC v%d. Passport v1:" % revision,passport,"Publication:",pub)
     if not start:
         return
@@ -245,16 +253,35 @@ def runtime(folder,start=False):
             result["project"]["snapshot"]["projectId"]==passport,"Run readback mismatch")
     print("Run:",run,row["state"],"Automatic dispatch:",result["automaticDispatch"])
 
+def sso_runtime(folder,start):
+    # Isolated Python (-I) excludes the trusted sibling modules from sys.path.
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    import local_keycloak as kc
+    seed=kc.read_seed()
+    require(kc.owned(seed),"Local Keycloak must be running")
+    token=kc.login(seed,"operator")
+    prior=os.environ.get(OP)
+    try:
+        os.environ[OP]=token
+        runtime(folder,start)
+    finally:
+        if prior is None:
+            os.environ.pop(OP,None)
+        else:
+            os.environ[OP]=prior
+
+
 if __name__=="__main__":
     try:
-        mode,directory,key,source=sys.argv[1:]
+        mode,directory,key,source,*options=sys.argv[1:]
+        require(not options or (options==["--local-sso"] and mode in ("passport","start")),"Invalid options")
         require(re.fullmatch("[A-Z][A-Z0-9]{2,7}",key),"Invalid project key")
         folder=Path(directory)
         if mode in ("prepare","preview"):
             prepare(folder,key,Path(source),mode=="preview")
         else:
             require(mode in ("passport","start") and read(folder/"run.json")["key"]==key,"Unexpected command")
-            runtime(folder,mode=="start")
+            (sso_runtime if options else runtime)(folder,mode=="start")
     except RuntimeError as error:
         print("ERROR:",error)
         sys.exit(1)

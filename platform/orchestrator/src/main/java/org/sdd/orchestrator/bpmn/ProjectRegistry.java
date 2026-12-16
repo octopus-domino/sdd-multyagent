@@ -45,7 +45,20 @@ public final class ProjectRegistry {
         this.db=db;this.json=json;this.product=product;
     }
     static ApiError stale(){return new ApiError(HttpStatus.CONFLICT,"project-version-conflict");}
-    private static ApiError invalid(){return ApiError.invalid("project-invalid");}
+    // Field and reason are contract identifiers. Never echo a submitted value or an exception.
+    private static ApiError issue(String field,String reason){
+        return ApiError.invalid("passport-"+field+"-"+reason);
+    }
+    private static String text(JsonNode body,String field,int limit){
+        JsonNode value=body.path(field);
+        if(!value.isTextual()||value.asText().isBlank())throw issue(field,"required");
+        if(value.asText().length()>limit)throw issue(field,"length");
+        return value.asText();
+    }
+    private static String identifier(JsonNode body,String field){
+        String value=text(body,field,128);
+        try{return Input.identifier(value);}catch(ApiError ex){throw issue(field,"identifier");}
+    }
     Settings defaults(UUID publication){
         var c=product.defaults();
         return new Settings("Calculator",c.service(),c.query(),publication,c.kaneo(),c.github(),product.pins(),Map.of());
@@ -54,58 +67,88 @@ public final class ProjectRegistry {
         var s=defaults(publication);
         return new Settings(s.name(),s.service(),s.query(),publication,s.kaneo(),s.github(),s.models(),s.focus(),PracticeCatalog.calculator());
     }
-    private static Map<String,String> strings(JsonNode node,int max){
-        if(!node.isObject()||node.size()>20)throw invalid();
+    private static Map<String,String> strings(JsonNode body,String field,int max,Set<String> allowed){
+        var node=body.path(field);
+        if(!node.isObject()||node.size()>20)throw issue(field,"structure");
         Map<String,String> result=new TreeMap<>();
         node.fields().forEachRemaining(e->{
-            if(!e.getValue().isTextual()||e.getValue().textValue().length()>max)throw invalid();
-            result.put(Input.identifier(e.getKey()),e.getValue().textValue().strip());
+            String key=e.getKey();
+            if(!allowed.contains(key))throw issue(field,"unknown");
+            if(!e.getValue().isTextual())throw issue(field,"type-"+key);
+            if(e.getValue().textValue().length()>max)throw issue(field,"length-"+key);
+            result.put(Input.identifier(key),e.getValue().textValue().strip());
         });
         return result;
     }
     static void validateTarget(String repo,String service,String project,BpmnProductService.Config base){
-        if(!service.matches("[a-z][a-z0-9-]{0,62}")||!repo.matches("[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9][a-zA-Z0-9._-]*")
-            ||repo.contains("..")||repo.equalsIgnoreCase("octopus-domino/sdd-multyagent"))throw invalid();
-        // Never allow a new project to send material to the public CALC repository.
-        if(base.github().repository().equalsIgnoreCase(repo)&&
-            (!base.projectId().equals(project)||!base.service().equals(service)))throw invalid();
+        if(!service.matches("[a-z][a-z0-9-]{0,62}"))throw issue("service","format");
+        if(!repo.matches("[a-zA-Z0-9][a-zA-Z0-9-]{0,99}/[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}")||repo.contains(".."))
+            throw issue("repository","format");
+        if(repo.equalsIgnoreCase("octopus-domino/sdd-multyagent"))throw issue("repository","platform");
+        if(base.github().repository().equalsIgnoreCase(repo)){
+            if(!base.projectId().equals(project))throw issue("projectId","bound");
+            if(!base.service().equals(service))throw issue("service","bound");
+        }
+    }
+    private static Map<String,String> memory(JsonNode body){
+        if(!body.has("memory"))return Map.of();
+        var values=strings(body,"memory",4096,SharedStoryContext.Policy.KEYS);
+        if(values.isEmpty())return values;
+        try{
+            if("LEGACY".equals(SharedStoryContext.Policy.read(values).mode()))throw issue("contextMode","inactive");
+        }catch(IllegalArgumentException ex){
+            String key=ex.getMessage();
+            if(key!=null&&SharedStoryContext.Policy.KEYS.contains(key))throw issue(key,"policy");
+            throw issue("memory","structure");
+        }
+        return values;
     }
     Settings prepare(String team,UUID publication,JsonNode body){
         Input.only((com.fasterxml.jackson.databind.node.ObjectNode)body,"name","service","query","projectId","openStatus","reworkStatus","doneStatus",
             "assignees","repository","branch","reviewers","profiles","focus","purpose","technology","extras","checks","memory");
         Input.rejectKeyMaterial(body.toString());
-        String name=Input.text(body,"name",120).strip(),service=Input.text(body,"service",63);
-        String query=Input.text(body,"query",500).strip(),project=Input.id(body,"projectId");
-        String repo=Input.text(body,"repository",201),branch=Input.text(body,"branch",81);
+        String name=text(body,"name",120).strip(),service=text(body,"service",63);
+        String query=text(body,"query",500).strip(),project=identifier(body,"projectId");
+        String repo=text(body,"repository",201),branch=text(body,"branch",81);
         validateTarget(repo,service,project,product.defaults());
-        if(!branch.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}")||branch.contains(".."))throw invalid();
+        if(!branch.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}")||branch.contains(".."))throw issue("branch","format");
         var extras=new ArrayList<String>();
         if(body.has("extras")){
-            if(!body.path("extras").isArray())throw invalid();
-            for(var key:body.path("extras")){if(!key.isTextual())throw invalid();extras.add(key.asText());}
+            if(!body.path("extras").isArray())throw issue("extras","structure");
+            for(var key:body.path("extras")){if(!key.isTextual())throw issue("extras","structure");extras.add(key.asText());}
         }
-        var practice=PracticeCatalog.extend(PracticeCatalog.bind(body.has("purpose")?Input.text(body,"purpose",1200):name,
-            body.has("technology")?Input.text(body,"technology",600):"По допуску текущего стенда",extras),body.path("checks"));
-        var people=strings(body.path("assignees"),128);
-        var profiles=strings(body.path("profiles"),128);
-        var focus=strings(body.path("focus"),600);
+        var practice=PracticeCatalog.extend(PracticeCatalog.bind(body.has("purpose")?text(body,"purpose",1200):name,
+            body.has("technology")?text(body,"technology",600):"По допуску текущего стенда",extras),body.path("checks"));
+        var roles=product.defaults().kaneo().assignees().keySet();
+        var people=strings(body,"assignees",128,roles);
+        for(String role:roles){
+            if(!people.containsKey(role))throw issue("assignees","missing-"+role);
+            try{Input.identifier(people.get(role));}catch(ApiError ex){throw issue("assignees","identifier-"+role);}
+        }
         var pins=product.pins();
-        if(!people.keySet().equals(product.defaults().kaneo().assignees().keySet())||
-           !profiles.keySet().equals(pins.keySet())||!pins.keySet().containsAll(focus.keySet()))throw invalid();
+        var profiles=strings(body,"profiles",128,pins.keySet());
+        var focus=strings(body,"focus",600,pins.keySet());
         var selected=new TreeMap<String,ModelPin>();
-        profiles.forEach((role,profile)->selected.put(role,pins.values().stream()
-            .filter(p->p.profile().equals(profile)).findFirst().orElseThrow(ProjectRegistry::invalid)));
-        try{
-            var board=new KaneoTaskExecutor.Config(team,project,Input.id(body,"openStatus"),Input.id(body,"reworkStatus"),
-                Input.id(body,"doneStatus"),people);
-            var reviewers=new TreeSet<>(Arrays.asList(Input.text(body,"reviewers",410).strip().split("[,\\s]+")));
-            var git=product.resolveRepository(repo,branch,reviewers);
-            Map<String,String> memory=body.has("memory")?strings(body.path("memory"),4096):Map.of();
-            if(!memory.isEmpty())RunPassport.validate(memory);
-            var settings=new Settings(name,service,query,publication,board,git,selected,focus,practice,memory);
-            product.forProject(settings).verifyTarget();
-            return settings;
-        }catch(IllegalArgumentException ex){throw invalid();}
+        for(String role:pins.keySet()){
+            if(!profiles.containsKey(role))throw issue("profiles","missing-"+role);
+            selected.put(role,pins.values().stream().filter(pin->pin.profile().equals(profiles.get(role)))
+                .findFirst().orElseThrow(()->issue("profiles","unavailable-"+role)));
+        }
+        String open=identifier(body,"openStatus"),rework=identifier(body,"reworkStatus"),done=identifier(body,"doneStatus");
+        if(done.equals(open))throw issue("doneStatus","open");
+        if(done.equals(rework))throw issue("doneStatus","rework");
+        var board=new KaneoTaskExecutor.Config(team,project,open,rework,done,people);
+        var reviewers=new TreeSet<>(Arrays.asList(text(body,"reviewers",410).strip().split("[,\\s]+")));
+        if(reviewers.isEmpty()||reviewers.size()>10||reviewers.stream().anyMatch(x->!x.matches("[A-Za-z0-9-]{1,39}")))
+            throw issue("reviewers","format");
+        var memory=memory(body);
+        BpmnGitHubExecutor.Config git;
+        try{git=product.resolveRepository(repo,branch,reviewers);}
+        catch(IllegalArgumentException ex){throw ApiError.invalid("passport-github-config");}
+        var settings=new Settings(name,service,query,publication,board,git,selected,focus,practice,memory);
+        try{product.forProject(settings).verifyTarget();}
+        catch(IllegalArgumentException ex){throw ApiError.invalid("passport-runtime-config");}
+        return settings;
     }
     private String encode(Object obj){
         try{return json.writeValueAsString(obj);}catch(Exception ex){throw new IllegalStateException("Project serialization",ex);}

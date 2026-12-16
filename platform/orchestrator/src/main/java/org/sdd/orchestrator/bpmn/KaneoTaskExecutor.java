@@ -53,8 +53,13 @@ public final class KaneoTaskExecutor {
             if(!col.path("isFinal").isBoolean())throw ApiError.unavailable("kaneo-board-invalid");
             columns.put(col.path("slug").asText(),col.path("isFinal").booleanValue());
         }
-        if(!Boolean.FALSE.equals(columns.get(config.openStatus()))||!Boolean.FALSE.equals(columns.get(config.reworkStatus()))||
-                !Boolean.TRUE.equals(columns.get(config.doneStatus())))throw ApiError.invalid("bpmn-kaneo-columns");
+        checkColumn(columns,"openStatus",config.openStatus(),false);
+        checkColumn(columns,"reworkStatus",config.reworkStatus(),false);
+        checkColumn(columns,"doneStatus",config.doneStatus(),true);
+    }
+    static void checkColumn(Map<String,Boolean> columns,String field,String slug,boolean terminal){
+        if(!columns.containsKey(slug))throw ApiError.invalid("passport-"+field+"-absent");
+        if(columns.get(slug)!=terminal)throw ApiError.invalid("passport-"+field+(terminal?"-final":"-active"));
     }
     public void verifyType(UUID run,String id,String type){
         String description=owned(run,id).path("description").asText("");

@@ -63,3 +63,6 @@
   line-height: 1.55;
   font-size: 14px;
 }
+
+.projects [aria-invalid="true"] {outline: 2px solid #b3362d; outline-offset: 2px;}
+.projects .project-error {display:block; margin: 8px 0; color:#9c261d; font-size:14px; line-height:1.45; font-weight:600;}

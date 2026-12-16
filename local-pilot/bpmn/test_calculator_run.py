@@ -70,7 +70,7 @@ class CalculatorRun(unittest.TestCase):
                          query="calculatorpilot",models={},focus={})
             if body is None:return dict(projects=self.passports,defaults=default,profile="pilot")
             self.assertEqual(body["settings"]["projectId"],"new")
-            self.passports.append(dict(id=body["id"],version=1,settings=dict(default,publicationId=body["publicationId"])))
+            self.passports.append(dict(id=body["id"],version=1,settings=dict(default,publicationId=body["publicationId"],memory=body["settings"].get("memory",{}))))
             return self.passports[-1]
         versions={draft:self.root["version"] if self.root else 0,"child":self.child_version}
         if route=="drafts/"+draft+"/check":return dict(ready=True,versions=versions)
@@ -145,6 +145,31 @@ class CalculatorRun(unittest.TestCase):
         c.runtime(self.folder)
         clone=next(body for _,path,body in self.calls if path=="team/clone")
         self.assertEqual((clone["templateId"],clone["templateRevision"]),("SDD_Pilot_Decisions_Overview",5))
+
+    def test_fresh_calc7_uses_own_passport_and_sso_without_starting_agents(self):
+        import local_keycloak as kc
+        c.prepare(self.folder,"CALC7",self.source)
+        with patch.object(kc,"read_seed",return_value=bytes(32)),patch.object(kc,"owned",return_value=True), \
+                patch.object(kc,"login",return_value="fixture") as login,patch.dict(c.os.environ,{c.OP:"prior"}):
+            c.sso_runtime(self.folder,False)
+            login.assert_called_once_with(bytes(32),"operator")
+            self.assertEqual(c.os.environ[c.OP],"prior")
+        self.assertEqual(self.passports[0]["settings"]["memory"],c.OBJECT_MEMORY)
+        self.assertEqual(self.projects[0]["slug"],"CALC7")
+        self.assertFalse(self.instances)
+        self.passports[0]["settings"]["memory"]={}
+        with self.assertRaisesRegex(RuntimeError,"object memory"):
+            c.runtime(self.folder,True)
+        self.assertFalse(self.instances)
+
+    def test_prior_journal_keeps_inherited_policy(self):
+        self.prepare()
+        path=self.folder/"run.json"
+        state=c.read(path)
+        del state["objectMemory"]
+        c.save(path,state)
+        c.runtime(self.folder)
+        self.assertEqual(self.passports[0]["settings"]["memory"],{})
 
     def test_existing_name_blocks_adoption(self):
         self.projects.append(dict(name="Other",slug="CALC3"))

@@ -44,27 +44,28 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         static Policy read(Map<String,String> s) {
             AgentTiming.read(s,"");
             BuildModules.parse(s.get("buildModules"));
-            if(!SnapshotTransfer.CAPACITY.containsKey(s.getOrDefault("sandboxResource","standard")))throw new IllegalArgumentException("Invalid sandbox resource");
+            if(!SnapshotTransfer.CAPACITY.containsKey(s.getOrDefault("sandboxResource","standard")))throw new IllegalArgumentException("sandboxResource");
             String mode = s.getOrDefault("contextMode","LEGACY");
             if (!Set.of("LEGACY","FULL","COMPACT").contains(mode) || !KEYS.containsAll(s.keySet()))
-                throw new IllegalArgumentException("Invalid context policy");
+                throw new IllegalArgumentException("contextMode");
             if ("LEGACY".equals(mode) && s.keySet().stream().anyMatch(k -> !"contextMode".equals(k)))
-                throw new IllegalArgumentException("Inactive context policy");
+                throw new IllegalArgumentException("contextMode");
             if (s.containsKey("fullStages")) {
                 var stages=List.of(s.get("fullStages").split(",",-1));
                 if (!"COMPACT".equals(mode) || !BpmnProductOperations.artifactTypes().containsAll(stages)
-                    || new HashSet<>(stages).size()!=stages.size()) throw new IllegalArgumentException("Invalid full stages");
+                    || new HashSet<>(stages).size()!=stages.size()) throw new IllegalArgumentException("fullStages");
             }
             String strategy=s.getOrDefault("strategy","ROLE");
             if(!Set.of("ROLE","GRAPH","SHADOW","OBJECT").contains(strategy)||!"COMPACT".equals(mode)&&!"ROLE".equals(strategy))
-                throw new IllegalArgumentException("Invalid strategy");
+                throw new IllegalArgumentException("strategy");
             int reads=0;
             if(s.containsKey("mcpReads")){
                 if(!Set.of("4","8","16","32").contains(s.get("mcpReads"))||s.containsKey("expand")&&flag(s,"expand"))
-                    throw new IllegalArgumentException("Invalid MCP budget");
+                    throw new IllegalArgumentException("mcpReads");
                 reads=Integer.parseInt(s.get("mcpReads"));
             }
-            if("OBJECT".equals(strategy)&&(reads==0||s.containsKey("fullStages")))throw new IllegalArgumentException("Invalid object mode");
+            if("OBJECT".equals(strategy)&&s.containsKey("fullStages"))throw new IllegalArgumentException("fullStages");
+            if("OBJECT".equals(strategy)&&reads==0)throw new IllegalArgumentException("mcpReads");
             return new Policy(mode, number(s,"inputBytes",240000,16000,240000),
                 number(s,"reviewTokens",2048,512,8192), flag(s,"verifyChanges"), flag(s,"targetedReview"),strategy,
                 s.containsKey("tokenBudget")?number(s,"tokenBudget",64000,1000,240000):0,flag(s,"reuse"),

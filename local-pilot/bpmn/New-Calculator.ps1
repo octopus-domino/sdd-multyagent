@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidatePattern('^[A-Z][A-Z0-9]{2,7}$')][string]$Key='CALC3',
+    [ValidatePattern('^[A-Z][A-Z0-9]{2,7}$')][string]$Key='CALC7',
     [ValidateSet('Preview','Prepare','Start','Restore')][string]$Action='Preview',
     [string]$ProductManifest=''
 )
@@ -22,6 +22,19 @@ function Invoke-CalculatorPhase([string]$Phase) {
     if($LASTEXITCODE -ne 0){throw "Calculator $Phase failed. Resume with the same -Key $Key."}
 }
 function Invoke-CalculatorOperator([string]$Phase) {
+    $auth=Invoke-RestMethod -Uri 'http://127.0.0.1:5180/v1/auth/config' -MaximumRedirection 0 -TimeoutSec 5
+    if($auth.mode -ceq 'keycloak'){
+        if($auth.issuer -cne 'http://127.0.0.1:5190/realms/sdd' -or $auth.clientId -cne 'sdd-workspace'){
+            throw 'Unexpected Keycloak configuration.'
+        }
+        . "$PSScriptRoot\keycloak-session.ps1"
+        $OutputEncoding=[Text.Encoding]::ASCII
+        Get-LocalRealmSeed | & python.exe -I -B -X utf8 $program $Phase $folder $Key $source --local-sso
+        if($LASTEXITCODE -ne 0){throw "Calculator $Phase failed. Resume with the same -Key $Key."}
+        Write-Host 'Open http://127.0.0.1:5180/bpmn-pilot.html and sign in as operator.'
+        return
+    }
+    if($auth.mode -cne 'pilot'){throw 'Unknown authentication mode.'}
     $operatorSession=Get-BpmnSession
     $env:SDD_BPMN_OPERATOR_TOKEN=[string]$operatorSession.operator
     try { Invoke-CalculatorPhase $Phase }
@@ -54,7 +67,7 @@ try{
     $env:SDD_LOCAL_INFRA='podman'
     if($Action -ne 'Preview'){
         $branch=(& git.exe branch --show-current)
-        if($LASTEXITCODE -ne 0 -or $branch -cnotin @('candidate/bpmn-product-runtime-p0','main')){throw 'Use the pilot candidate or main checkout.'}
+        if($LASTEXITCODE -ne 0 -or $branch -cnotin @('candidate/bpmn-product-runtime-p0','main','feature/independent-sdlc-controls')){throw 'Use the pilot candidate, independent SDLC controls or main checkout.'}
         if(@(& git.exe status --porcelain --untracked-files=no).Count -or $LASTEXITCODE -ne 0){throw 'Tracked sources changed.'}
         Get-Command python.exe,mvn.cmd,java.exe,node.exe,npm.cmd,codex.cmd | Out-Null
         Assert-RefreshIdle

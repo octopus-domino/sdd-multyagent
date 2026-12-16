@@ -96,6 +96,55 @@ class ProjectRegistryTest {
         assertThrows(ApiError.class,()->ProjectRegistry.validateTarget("org/demo","../bad","orders",base));
         assertDoesNotThrow(()->ProjectRegistry.validateTarget("org/demo","orders","orders",base));
     }
+    @Test void passportRejectsTheSpecificFieldWithoutEchoingSubmittedData()throws Exception{
+        var root=product();
+        var registry=new ProjectRegistry(null,json,root);
+        var body=json.createObjectNode().put("name","CALC7").put("service","calculator")
+            .put("query","calculatorpilot").put("projectId","calc").put("repository","org/calc")
+            .put("branch","main").put("openStatus","todo").put("reworkStatus","todo")
+            .put("doneStatus","done").put("reviewers","reviewer");
+        var people=body.putObject("assignees");
+        root.defaults().kaneo().assignees().forEach(people::put);
+        var profiles=body.putObject("profiles");
+        root.pins().forEach((role,pin)->profiles.put(role,pin.profile()));
+        body.putObject("focus");
+        var memory=body.putObject("memory").put("contextMode","COMPACT").put("strategy","OBJECT").put("mcpReads","16");
+        java.util.function.Supplier<String> reason=()->assertThrows(ApiError.class,()->registry.prepare("team",publication,body)).code();
+        body.put("projectId","prior");
+        assertEquals("passport-projectId-bound",reason.get());
+        body.put("projectId","calc").put("service","wrong");
+        assertEquals("passport-service-bound",reason.get());
+        body.put("service","calculator");
+        people.put("analyst","private value");
+        assertEquals("passport-assignees-identifier-analyst",reason.get());
+        people.put("analyst","user");
+        profiles.put("developer","missing");
+        assertEquals("passport-profiles-unavailable-developer",reason.get());
+        profiles.put("developer","reasoning");
+        body.put("doneStatus","todo");
+        assertEquals("passport-doneStatus-open",reason.get());
+        body.put("doneStatus","done");
+        memory.put("mcpReads","99");
+        assertEquals("passport-mcpReads-policy",reason.get());
+        memory.put("mcpReads","16").put("privateValue","hidden");
+        assertEquals("passport-memory-unknown",reason.get());
+        memory.remove("privateValue");
+        var live=mock(BpmnProductService.class);
+        var isolated=spy(root);
+        doReturn(live).when(isolated).forProject(any());
+        var saved=new ProjectRegistry(null,json,isolated).prepare("team",publication,body);
+        assertEquals("OBJECT",saved.memory().get("strategy"));
+        verify(live).verifyTarget();
+    }
+    @Test void identifiesTheRejectedBoardColumn(){
+        var columns=Map.of("todo",false,"done",true);
+        assertEquals("passport-doneStatus-final",assertThrows(ApiError.class,
+            ()->KaneoTaskExecutor.checkColumn(columns,"doneStatus","todo",true)).code());
+        assertEquals("passport-reworkStatus-absent",assertThrows(ApiError.class,
+            ()->KaneoTaskExecutor.checkColumn(columns,"reworkStatus","missing",false)).code());
+        assertEquals("passport-openStatus-active",assertThrows(ApiError.class,
+            ()->KaneoTaskExecutor.checkColumn(columns,"openStatus","done",false)).code());
+    }
     @Test void operatorCannotInjectCredentialsOrReplaceInfrastructure()throws Exception{
         var registry=new ProjectRegistry(null,json,product());
         for(String field:List.of("token","gatewayEndpoint","sandboxImageId","humans","modelPins","baseSha","acceptance")){
