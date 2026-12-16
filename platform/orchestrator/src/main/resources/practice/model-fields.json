@@ -1,0 +1,18 @@
+{
+ "GOAL":{"actor":"Участник","outcome":"Цель","measure":"Показатель"},
+ "REQUIREMENT":{"actor":"Участник","when":"Условие","action":"Действие","result":"Результат"},
+ "CRITERION":{"given":"Дано","when":"Когда","then":"Тогда"},
+ "CONSTRAINT":{"field":"Поле","operator":"Сравнение","value":"Значение","error":"Код ошибки"},
+ "DECISION":{"context":"Контекст","choice":"Решение","reason":"Основание","impact":"Последствия"},
+ "COMPONENT":{"system":"Система","responsibility":"Ответственность","boundary":"Граница"},
+ "API":{"method":"Метод","path":"Путь","operation":"Операция","request":"Тип запроса","response":"Тип ответа","status":"Код успеха","access":"Доступ","description":"Описание"},
+ "DATA":{"entity":"Сущность","field":"Поле","type":"Тип","required":"Обязательное","key":"Ключ"},
+ "SCREEN":{"screen":"Экран","event":"Событие","next":"Следующий экран","result":"Результат"},
+ "TEST":{"given":"Дано","when":"Когда","then":"Тогда"},
+ "DELIVERY":{"unit":"Компонент","environment":"Среда","check":"Проверка","rollback":"Откат"},
+ "OPERATION":{"signal":"Сигнал","action":"Действие","check":"Проверка","escalation":"Эскалация"},
+ "TASK":{"action":"Действие","result":"Результат","dependency":"Зависимость","check":"Проверка"},
+ "INTERFACE":{"operation":"Операция","input":"Вход","result":"Результат","errors":"Ошибки"},
+ "IMPLEMENTATION":{"unit":"Компонент","responsibility":"Ответственность","check":"Проверка"},
+ "REVIEW":{"subject":"Объект","observation":"Наблюдение","risk":"Риск","action":"Действие"}
+}

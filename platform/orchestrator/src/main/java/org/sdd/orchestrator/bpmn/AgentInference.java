@@ -56,6 +56,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         if(session!=null){
             for(String key:List.of("mcpCalls","mcpBytes"))metrics.merge(key,delta.get(key),(a,b)->(int)a+(int)b);
             metrics.put("mcpObjects",delta.get("mcpObjects"));
+            ModelExchange.record(metrics,"readRefs",session.readRefs());
         }
         return response;
     }
@@ -68,6 +69,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         var rows=new ArrayList<>(account.objects(context,source));
         if(modular())rows.addAll(practice().passports(project.practice()));
         if("OBJECT".equals(context.policy().strategy())){
+            if(context.board().containsKey("modelPin"))rows.addAll(ModelExchange.canonical(rows,source));
             rows.addAll(ObjectTasks.entries(source));
             if(workspace!=null)rows.addAll(workspace.entries(1+((Number)metrics.getOrDefault("objectBatches",0)).intValue()));
             if(modular())rows.addAll(practice().skills(project.practice()));

@@ -116,3 +116,7 @@ export type Evaluation={head:string;key:string;sha:string;output:string;combinat
  files:Record<string,string>;hashes:Record<string,string>};
 export const evaluateProduct=(c:AuthoringConnection,id:string,version:number,head:string,key:string,input:string[],language:string)=>
  api<Evaluation>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/product-graph/evaluate",{version,head,key,input,language});
+
+export type GeneratedBundle={head:string;files:Record<string,string>;hashes:Record<string,string>;warnings:string[];sources:string[]};
+export const generateModel=(c:AuthoringConnection,id:string,version:number,head:string)=>
+ api<GeneratedBundle>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/product-graph/generate",{version,head});

@@ -1,3 +1,4 @@
+import {ChangeTable} from "./FormalView";
 import {readableFeedback} from "./decision-model";
 import {Names,Readable as SafeMarkdown} from "./GraphReader";
 import {documentDiff,parseArtifact,parseRemarks,parseHumanEditRef,remarkFeedback,type Remark,type ArtifactNode} from "./artifact-document";
@@ -36,6 +37,7 @@ export function ArtifactDiff({before,after}:{before:string;after:string}){
  const changes=documentDiff(a,b);
  return <section className="artifact-document artifact-diff"><div className="panel-heading"><h3>Что изменилось</h3><span>{changes.length} изменений</span></div>
  <p className="muted tiny">Сравнение по стабильным ID, включая поля документа, связи и файлы. Неизменённые пункты не дублируются.</p>
+ <ChangeTable before={a} after={b} roots={changes.map(c=>c.target)}/>
  {!changes.length?<p>Содержимое совпадает.</p>:changes.map(change=><article className="requirement-card" key={change.target}><div className="artifact-node-head"><strong>{change.title}</strong><small>{change.target} · {change.kind==="ADDED"?"Добавлено":change.kind==="REMOVED"?"Удалено":"Изменено"}</small></div>
  <div className="artifact-diff-grid"><div className="diff-before"><h4>До</h4><Value value={change.before}/></div><div className="diff-after"><h4>После</h4><Value value={change.after}/></div></div></article>)}
  </section>;

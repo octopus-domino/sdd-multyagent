@@ -84,7 +84,9 @@ class MemoryMcpTest {
         }
         assertFalse(Files.exists(file));
     }
-    @Test @SuppressWarnings("unchecked") void objectModeUsesRealMcpForEveryProducerAndReadsOnlyPinnedJson()throws Exception{
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+    @SuppressWarnings("unchecked") void objectModeUsesRealMcpForEveryProducerAndReadsOnlyPinnedJson(boolean formal)throws Exception{
         var settings=mock(org.sdd.orchestrator.OrchestratorSettings.class);
         when(settings.maxOutputTokens()).thenReturn(8192);
         var roles=mock(org.sdd.orchestrator.RoleRegistry.class);
@@ -133,6 +135,21 @@ class MemoryMcpTest {
                 n.put("kind","TASK").put("role","developer").put("artifactType","code");
                 n.withArray("links").add("REQ_ONE");
             }
+            if(formal){
+                assertTrue(prompt.contains("MODEL/1"));
+                String kind=switch(stage){
+                    case "requirements"->"REQUIREMENT";case "implementation-plan"->"TASK";
+                    case "architecture"->"ADR";case "architecture-model"->"ARCH_MODEL";
+                    case "api"->"INTERFACE";case "test-plan"->"SCENARIO";
+                    case "contract-tests"->"CONTRACT_TEST";case "automated-tests"->"AUTOTEST";
+                    case "deployment"->"DEPLOYMENT";case "runbook"->"RUNBOOK";case "code"->"IMPLEMENTATION";
+                    default->"REVIEW";
+                };
+                n.put("kind",kind);n.remove("statement");
+                if(kind.equals("INTERFACE"))n.put("operationId","example");
+                var f=n.putObject("facts");
+                ModelFacts.SCHEMA.path(ModelFacts.type(kind)).fieldNames().forEachRemaining(k->f.put(k,"example"));
+            }
             var result=json.readTree(send(secret,"tools/call",Map.of("name","stage_objects","arguments",Map.of("batch",batch.toString()))).body());
             assertFalse(result.at("/result/isError").asBoolean(true),result.toString());
             return response;
@@ -142,7 +159,14 @@ class MemoryMcpTest {
             var node=new BpmnOperationContract.Node("task",BpmnOperationContract.Kind.AGENT,role,"agent.execute",1,Map.of(),Map.of(),
                 "Prepare",Map.of("artifactType",stage),"EXISTING");
             var result=exec.execute(node,"STORY","orders",context,Map.of(),List.of(),BpmnArtifactProtection.Locks.empty(),
-                version,hash,Map.of(),"Story",null,new SharedStoryContext(policy,"v",Map.of("stage",stage)));
+                version,hash,Map.of(),"Story",null,new SharedStoryContext(policy,"v",formal?Map.of("stage",stage,"modelPin","launch"):Map.of("stage",stage)));
+            if(formal){
+                var receipt=json.valueToTree(result.inference()).path("context");
+                assertEquals(1,receipt.path("formalCount").asInt());
+                assertTrue(receipt.path("modelChanges").get(0).asText().startsWith("CREATE OBJ_ONE@"));
+                assertTrue(receipt.path("readRefs").toString().contains("openapi.json"));
+                assertFalse(receipt.path("readRefs").toString().contains("#/secret"));
+            }
             assertEquals(stage,json.readTree(result.content()).path("stepId").asText());
         }
     }

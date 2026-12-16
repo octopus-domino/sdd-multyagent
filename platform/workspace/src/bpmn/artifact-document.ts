@@ -1,3 +1,4 @@
+import {decode} from "./formal.ts";
 /** Non-executing view of both draft and validated typed artifacts. Keep unknown fields intact. */
 export type ArtifactNode={id:string;kind:string;title:string;statement:string;links:string[];operationId?:string;file?:string;[key:string]:unknown};
 export type ArtifactDocument={schemaVersion:string;stepId:string;title:string;summary:string;nodes:ArtifactNode[];files:Record<string,string>;apiChange:string;[key:string]:unknown};
@@ -33,6 +34,7 @@ export function addCriterion(doc:ArtifactDocument,id:string):ArtifactDocument{
 }
 export function artifactIssue(doc:ArtifactDocument):string{
  if(!doc.title.trim()||!doc.summary.trim()||doc.nodes.some(n=>!n.title.trim()||!n.statement.trim()))return "Заполните название, описание и формулировки.";
+ if(doc.nodes.some(n=>Object.values(decode(n.kind,n.statement)??{}).some(v=>!v.trim())))return "Заполните все поля модели.";
  if(doc.stepId==="requirements"){
   const {groups,remaining}=requirementGroups(doc);
   if(!groups.length||groups.some(g=>!g.criteria.length)||remaining.length)return "Каждое требование должно иметь критерий, а критерии — ссылку на существующее требование.";

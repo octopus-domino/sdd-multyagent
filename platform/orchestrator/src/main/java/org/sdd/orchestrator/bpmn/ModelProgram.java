@@ -46,14 +46,21 @@ record ModelProgram(List<String> fields,String initial,List<Case> rows,List<Case
     }
     static Result run(ProductGraphStore.Frame f,String head,String key,JsonNode input,String language){
         if(!head.equals(f.head()))throw RunStore.conflict();
-        var n=f.nodes().stream().filter(v->v.key().equals(key)&&v.source().equals("Model")).findFirst()
+        var n=f.nodes().stream().filter(v->v.key().equals(key)).findFirst()
             .orElseThrow(()->ApiError.invalid("model-kind"));
         if(f.stale().containsKey(key))throw ApiError.invalid("model-stale");
-        var p=compile(n.kind(),n.body());
+        String kind=n.kind(),body=n.body();
+        if(!n.source().equals("Model")){
+            if(!n.source().endsWith("/requirements")||!n.kind().equals("CRITERION"))throw ApiError.invalid("model-kind");
+            var facts=ModelFacts.parse(n.kind(),BpmnReviewFeedback.parse(JSON,n.body()).path("statement").asText());
+            if(facts==null||!facts.has("rule"))throw ApiError.invalid("model-kind");
+            kind=facts.path("rule").asText();body=TeamObjectMemory.canonical(facts.path("spec"));
+        }
+        var p=compile(kind,body);
         String output=p.apply(strings(input));
-        var files=ModelSources.generate(p,key,Workflow.hash(n.body()),language);
+        var files=ModelSources.generate(p,n.source().equals("Model")?key:"rule:"+n.id(),Workflow.hash(body),language);
         var hashes=new TreeMap<String,String>();
-        files.forEach((name,body)->hashes.put(name,Workflow.hash(body)));
+        files.forEach((name,text)->hashes.put(name,Workflow.hash(text)));
         return new Result(head,key,n.sha(),output,p.rows.size(),p.examples.size(),files,hashes);
     }
 }

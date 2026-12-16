@@ -42,6 +42,13 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         }
         static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages","strategy","tokenBudget","reuse","stageBudget","storyBudget","expand","mcpReads","batchNodes","sandboxResource","buildModules","idleSeconds","stageTimeouts","adaptive","operationBudget");
         static Policy read(Map<String,String> s) {
+            // A run-only checkpoint, never accepted in a publication or in project defaults.
+            if(s.containsKey("modelPin")){
+                if(!"OBJECT".equals(s.get("strategy"))||!"launch".equals(s.get("modelPin"))&&!s.get("modelPin").matches("(0|[1-9][0-9]{0,8}):[a-f0-9]{64}"))
+                    throw new IllegalArgumentException("modelPin");
+                var copy=new TreeMap<>(s);copy.remove("modelPin");
+                return read(copy);
+            }
             AgentTiming.read(s,"");
             limit(s,"operationBudget");
             if(s.containsKey("adaptive")&&flag(s,"adaptive")&&!"COMPACT".equals(s.get("contextMode")))
@@ -118,6 +125,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         var inherited=HumanDecisionLedger.inherited(history,dependencies);
         if(!inherited.isEmpty())board.put("priorDecisions",inherited);
         board.put("stage",type);
+        if(settings.containsKey("modelPin"))board.put("modelPin",settings.get("modelPin"));
         board.put("acceptedRevisions",new TreeMap<>(evidence.revisions(dependencies)));
         var decisions=new TreeMap<String,String>();
         var progress=new TreeMap<String,String>();

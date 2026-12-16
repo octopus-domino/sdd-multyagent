@@ -295,6 +295,14 @@ public class BpmnProcessRuntime {
                 var a=current.agentStatus().get(w.taskId());
                 return a!=null&&(a.total()>0||a.parked());
             }).toList();
+            if(!Objects.equals(policy.get("modelPin"),view.policy().get("modelPin"))){
+                if(!drafts.isEmpty())throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
+                if(policy.containsKey("modelPin")&&!"launch".equals(policy.get("modelPin"))){
+                    var receipt=projects.receipt(actor.scope(),team,id);
+                    if(receipt==null||receipt.snapshot().projectId()==null)throw conflict();
+                    new ProductGraphStore(jdbc,mapper,actor.scope(),team,receipt.snapshot().projectId()).bind(policy.get("modelPin"),true);
+                }
+            }
             if(change&&!drafts.isEmpty()){
                 if(pending.size()!=1||!drafts.getFirst().taskId().equals(switchTask))
                     throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");

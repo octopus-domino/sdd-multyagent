@@ -20,7 +20,7 @@ final class AdaptiveContext {
         boolean delta=review&&!data.path("retainedObjects").isEmpty();
         var rows=p.mcpReads()==0?List.<ObjectLedger.Entry>of():((RunPassport.Account)gateway.meter()).objects(story,data);
         // Keep the write protocol for every producer, including partially written documents.
-        boolean required=object&&!review||rows.stream().anyMatch(e->"product".equals(e.stage()));
+        boolean required=story.board().containsKey("modelPin")||object&&!review||rows.stream().anyMatch(e->"product".equals(e.stage()));
         Integer inlineBytes=null;
         if(!required){
             var input=data.deepCopy();
@@ -51,7 +51,7 @@ final class AdaptiveContext {
         var m=new LinkedHashMap<>(ContextManager.prepare(story,body,data,role,review));
         if(inlineBytes!=null)m.put("inlineBytes",inlineBytes);
         m.put("route",delta?"DELTA_MCP":"MCP");
-        if(object)prefetch(rows,body,data,m,p.inputBytes());
+        if(object&&!story.board().containsKey("modelPin"))prefetch(rows,body,data,m,p.inputBytes());
         return m;
     }
     static void prefetch(List<ObjectLedger.Entry> rows,ObjectNode body,ObjectNode data,Map<String,Object> metrics,int limit){

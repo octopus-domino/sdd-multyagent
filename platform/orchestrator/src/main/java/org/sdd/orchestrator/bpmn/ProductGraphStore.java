@@ -131,7 +131,16 @@ record ProductGraphStore(JdbcTemplate db,ObjectMapper json,String scope,String t
         }
         return result;
     }
-    /** Only explicitly shared, current notes enter a new run. No retrospective change to existing MCP sessions. */
+    /** Validate the operator selection once, then replay that exact approved snapshot per task. */
+    List<ObjectLedger.Entry> bind(String pin,boolean requireCurrent){
+        int at=Integer.parseInt(pin.split(":",2)[0]);
+        var graph=replay(at);
+        if(!pin.equals(at+":"+head(graph,at))||requireCurrent&&graph.history.size()!=at)throw RunStore.conflict();
+        var rows=shared(graph);
+        if(Input.utf8Bytes(TeamObjectMemory.canonical(json.valueToTree(rows)))>2_000_000)
+            throw ApiError.invalid("graph-share-capacity");
+        return rows;
+    }
     void capture(UUID run){
         if(!Boolean.TRUE.equals(db.queryForObject("""
             SELECT EXISTS(SELECT FROM orchestration.bpmn_graph_event

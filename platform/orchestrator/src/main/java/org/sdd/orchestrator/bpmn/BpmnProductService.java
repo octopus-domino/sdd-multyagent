@@ -500,7 +500,9 @@ public final class BpmnProductService {
         var in=x.input();
         if(!x.team().equals(value(in,"team")))throw ApiError.invalid("bpmn-work-team");
         var ctx=agents.pin(x.story(),config.service(),config.query(),x.operation());
-        var policy=projectMemory.isEmpty()?n.settings():projectMemory;
+        var policy=new java.util.TreeMap<>(projectMemory.isEmpty()?n.settings():projectMemory);
+        // Existing knowledge.pin receipts are immutable. Only new object runs opt in here.
+        if("OBJECT".equals(policy.get("strategy")))policy.put("modelPin","launch");
         return result(Map.of("contextPackage",ctx.id().toString()),policy.isEmpty()?Map.of("contextId",ctx.id().toString()):Map.of("contextId",ctx.id().toString(),"storySettings",policy));
     }
 

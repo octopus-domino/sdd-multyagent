@@ -41,7 +41,7 @@ public final class BpmnAgentRetry {
         String code=Objects.toString(w.failureCode(),"");
         if(!"AGENT".equals(w.kind())||!"UNKNOWN".equals(w.state())||w.attempts()!=limit(w,policy)||rebuilt(w.result()))return false;
         if(Set.of("collective.review","collective.integrate","agent.integrate","agent.rework").contains(w.operation())
-            &&(code.startsWith("bpmn-collective-reply-")||!BpmnAgentPatch.correction(code).isEmpty()
+            &&(code.equals("bpmn-assembly-object-facts")||code.startsWith("bpmn-collective-reply-")||!BpmnAgentPatch.correction(code).isEmpty()
                ||"bpmn-collective-resolution-unproven".equals(code)||BpmnAgentOutputBudget.oversized(code)))return true;
         return "agent.execute".equals(w.operation())&&(BpmnAgentOutputBudget.oversized(code)||code.startsWith("bpmn-assembly-object-")||Set.of("bpmn-assembly-invalid","bpmn-assembly-placeholder",
                 "bpmn-assembly-placeholder-empty","bpmn-assembly-placeholder-shape","bpmn-assembly-placeholder-length",
@@ -134,6 +134,10 @@ public final class BpmnAgentRetry {
         for(Object entry:currentWindow(result))if(entry instanceof Map<?,?> row){
             String code=Objects.toString(row.get("failureCode"),"");
             if(BpmnAgentOutputBudget.oversized(code)){oversized++;continue;}
+            if(code.equals("bpmn-assembly-object-facts")){
+                hints.add("Укажи facts вместо statement. Используй все ключи текущего kind из MODEL/1, без лишних полей и переносов. Проверь примеры и полноту таблицы.");
+                continue;
+            }
             if(code.startsWith("bpmn-assembly-"))hints.add("Верни ровно один JSON. Для незаполненного statement используй \"statement\":{\"$part\":true}. Подсказка не нужна. Сохрани уникальные id, типы и массивы links. Для файлов используй такие же объекты в files. Не добавляй список parts.");
             if("bpmn-agent-plan-invalid".equals(code))hints.add("Проверь уникальность id задач, заголовок, statement, допустимые role и artifactType каждой работы.");
             hints.add(BpmnAgentPatch.correction(code));

@@ -26,6 +26,8 @@ final class MemoryMcp implements AutoCloseable {
     // An offset is reusable only within this exact inference and immutable source.
     private record Page(String stage,int version,String id,String sha,int offset){}
     private final Set<Page> delivered=new HashSet<>();
+    private final Set<String> readRefs=new TreeSet<>();
+    synchronized List<String> readRefs(){return List.copyOf(readRefs);}
     private final Set<String> transmitted=new TreeSet<>();
     synchronized String pageHashes(){return String.join(",",transmitted);}
     synchronized RunPassport.Trace trace(){
@@ -252,6 +254,7 @@ final class MemoryMcp implements AutoCloseable {
         String text=(batch?json.createObjectNode().set("objects",out):out.get(0)).toString();
         int size=text.getBytes(UTF_8).length;
         if(size>24000||bytes+size>65536)return reply("Memory byte budget exhausted. Reduce batch size.",true);
+        for(var p:pending)if(readRefs.size()<96)readRefs.add(p.stage()+"/"+p.id()+"@"+p.version());
         delivered.addAll(pending);transmitted.addAll(sent);
         reads+=ids.size();repeats+=duplicate;avoided+=saved;bytes+=size;
         if(batch)batches++;

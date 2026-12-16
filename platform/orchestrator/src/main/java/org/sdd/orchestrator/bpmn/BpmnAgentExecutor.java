@@ -160,13 +160,15 @@ public final class BpmnAgentExecutor {
             "\nПлатформа добавит базовые проверки формата для следующих ответов. Не дублируй их. Подготовь конкретные входы, ожидаемые значения и негативные проверки по сценариям. Оставь префикс CT_AUTO_ платформе. "+
             matrix.stream().map(row->row.path("title").asText()).toList());
         if(objectMode)systemMessage.put("content",systemMessage.path("content").asText().replace("Запрещены команды, сетевые обращения,","Кроме team_memory запрещены команды, сетевые обращения,")+ObjectWorkspace.RULES);
+        boolean formal=objectMode&&shared.board().containsKey("modelPin");
+        if(formal)systemMessage.put("content",systemMessage.path("content").asText()+ModelFacts.instruction(type));
         messages.addObject().put("role","user").put("content",data.toString());
         var original=data.deepCopy();
         var metrics=new LinkedHashMap<>(AdaptiveContext.prepare(inferenceGateway,shared,body,data,node.role(),false));
         if(data.has("sharedStory"))original.set("sharedStory",data.get("sharedStory"));
         // Stable across retry hints and budget increases. Rebind on any change to source objects or pins.
         java.util.function.Function<String,String> bind=transport->Workflow.hash("parts-1|"+DocumentAssembly.CHECKPOINT_PROTOCOL+"|"+type+"|"+node.role()+"|"+contextId+"|"+roleHash(node.role())+"|"+
-            pinnedModelRevision+"|"+transport+"|"+node.instruction()+"|"+TeamObjectMemory.canonical(original));
+            pinnedModelRevision+"|"+transport+"|"+node.instruction()+"|"+(formal?"MODEL/1|"+shared.board().get("modelPin")+"|":"")+TeamObjectMemory.canonical(original));
         String binding=bind.apply(pinnedModelHash);
         // Diagnostics belong to this attempt only. They must not invalidate an existing draft.
         if(previousShape!=null){
@@ -264,6 +266,17 @@ public final class BpmnAgentExecutor {
             try{PlanTasks.read(draft);}
             catch(ApiError invalid){throw new ModelResponseProcessor.Rejected(
                 ApiError.invalid("bpmn-agent-plan-invalid"),answer,(ObjectNode)draft,List.of());}
+        }
+        if(formal){
+            var output=BpmnReviewFeedback.parse(mapper,content);
+            var prior=original.path("previousArtifact");
+            var changes=ModelFacts.changes(prior,output);
+            metrics.put("modelChanges",changes.stream().limit(120).toList());
+            metrics.put("changeCount",changes.size());
+            metrics.put("modelPin",shared.board().get("modelPin"));
+            metrics.put("formalCount",java.util.stream.StreamSupport.stream(output.path("nodes").spliterator(),false)
+                .filter(n->ModelFacts.parse(n.path("kind").asText(),n.path("statement").asText())!=null).count());
+            metrics.put("nodeCount",output.path("nodes").size());
         }
         var confirmed=knowledge.read(contextId,storyId);
         if(!context.items().equals(confirmed.items()))throw ApiError.unavailable("context-package-changed");

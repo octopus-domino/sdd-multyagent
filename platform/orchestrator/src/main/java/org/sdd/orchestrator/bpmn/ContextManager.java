@@ -37,11 +37,25 @@ final class ContextManager {
             metrics.put("objectCount",objectCount);
         }
         if("OBJECT".equals(policy.strategy())&&policy.mcpReads()>0){
-            ObjectTasks.prepare(data,role,review);
+            boolean typed=story.board().containsKey("modelPin");
+            ObjectTasks.prepare(data,role,review,typed);
+            if(typed)ModelExchange.prepare(data,metrics,story.board().get("modelPin").toString());
             ((ObjectNode)body.at("/messages/1")).put("content",data.toString());
             if(Input.utf8Bytes(body.toString())>policy.inputBytes()){
                 // Optional inline cards can always be retrieved by their pinned IDs.
-                for(var doc:data.path("acceptedDependencies"))if(doc instanceof ObjectNode item&&item.has("cards")){
+                for(var doc:data.path("acceptedDependencies"))if(doc instanceof ObjectNode item&&(item.has("cards")||item.has("objects"))){
+                    if(item.has("objects")){
+                        var refs=new ArrayList<String>();
+                        for(var card:item.path("objects")){
+                            item.withArray("objectIds").add(card.path("id").asText());
+                            refs.add(item.path("stepId").asText()+"/"+card.path("id").asText());
+                        }
+                        ModelExchange.record(metrics,"indexRefs",refs);
+                        metrics.put("indexedNodes",(int)metrics.get("indexedNodes")+refs.size());
+                        item.remove("objects");
+                        metrics.remove("inlineRefs");
+                        metrics.put("refsTruncated",true);
+                    }
                     item.remove("cards");
                     item.put("projection","INDEX_ONLY");
                 }

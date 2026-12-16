@@ -65,7 +65,7 @@ public final class BpmnAgentPatch {
             При wholeDocument=false оставь fields пустым. writableTargets перечисляет цели до применения protectedHumanContent.
             fields: только изменённые title/summary/apiChange, если разрешено областью замечаний.
             nodes: для изменения текста существующего пункта передай {"id":"ID","set":{"statement":"новый текст"}}.
-            В set допустимы только изменённые statement и title. Для новых пунктов и изменения связей передай полный объект со всеми свойствами.
+            В set допустимы только изменённые statement и title (в MODEL/1 вместо statement обязателен facts). Для новых пунктов и изменения связей передай полный объект со всеми свойствами.
             files: только изменённые или новые файлы, каждый целиком, не удаляй файлы. Сохрани корректность ссылок.
             Для адресного замечания изменяй только указанные пункты, связанные с ними критерии приёмки/ссылки, либо указанные файлы.
             Не затрагивай пункты, защищённые человеком. Для DOCUMENT исправляй только необходимое по замечаниям.
@@ -98,6 +98,32 @@ public final class BpmnAgentPatch {
         Set<String> seen=new HashSet<>();
         for(JsonNode node:delta.path("nodes")){
             String id=node.path("id").asText();
+            if(node instanceof ObjectNode item&&Set.of("CREATE","UPDATE").contains(item.path("op").asText())){
+                boolean create="CREATE".equals(item.path("op").asText());
+                if(create==oldNodes.containsKey(id))throw reject("node");
+                item.remove("op");
+            }
+            if(node.has("op")){
+                if(!id.matches("[A-Z][A-Z0-9_]{2,63}")||!(oldNodes.get(id) instanceof ObjectNode original)||
+                    !scope.whole()&&!allowed.contains(id))throw reject("scope");
+                String op=node.path("op").asText();
+                if(op.equals("DELETE")){
+                    // A directed human whole-document rework only. Never delete on team initiative.
+                    if(!scope.whole()||!scope.targets().contains(id)||scope.legacy()||"team-review".equals(scope.actor())||node.size()!=2||
+                        !seen.add(id)||locks.nodes().containsKey(id))throw reject("scope");
+                    nextNodes.remove(id);changed.add(id);continue;
+                }
+                String target=node.path("target").asText();
+                if(node.size()!=3||!target.matches("[A-Z][A-Z0-9_]{2,63}")||id.equals(target)||
+                    !Set.of("LINK","UNLINK").contains(op)||!original.path("links").isArray())throw reject("node");
+                var updated=original.deepCopy();
+                var links=updated.withArray("links");
+                int count=links.size();links.removeIf(v->target.equals(v.asText()));
+                boolean removed=count!=links.size();
+                if(removed!=op.equals("UNLINK"))throw reject("node");
+                if(!removed)links.add(target);
+                node=updated;
+            }
             if(node.has("set")){
                 var fieldsToSet=node.path("set");
                 if(node.size()!=2||!fieldsToSet.isObject()||fieldsToSet.isEmpty()||
@@ -107,6 +133,12 @@ public final class BpmnAgentPatch {
                 while(entries.hasNext()){
                     var entry=entries.next();
                     String key=entry.getKey(),text=entry.getValue().asText("");
+                    if(key.equals("facts")){
+                        if(fieldsToSet.has("statement"))throw reject("field");
+                        var typed=original.deepCopy();typed.remove("statement");typed.set("facts",entry.getValue());
+                        try{ModelFacts.materialize(typed);}catch(ApiError malformed){throw reject("node");}
+                        updated.set("statement",typed.get("statement"));continue;
+                    }
                     if(!Set.of("statement","title").contains(key)||!entry.getValue().isTextual()||text.isBlank()||
                         text.codePointCount(0,text.length())>("title".equals(key)?200:BpmnProductRuntimeSupport.ARTIFACT_LIMIT))throw reject("node");
                     updated.put(key,text);
@@ -130,6 +162,9 @@ public final class BpmnAgentPatch {
             }
             nextNodes.put(id,node.deepCopy());changed.add(id);
         }
+        if(nextNodes.isEmpty()&&!oldNodes.isEmpty())throw reject("node");
+        for(var remaining:nextNodes.values())for(var link:remaining.path("links"))
+            if(oldNodes.containsKey(link.asText())&&!nextNodes.containsKey(link.asText()))throw reject("node");
         if(nextNodes.size()>BpmnProductRuntimeSupport.MAX_NODES)throw reject("capacity");
         var array=next.putArray("nodes");nextNodes.values().forEach(array::add);
         var nextFiles=(ObjectNode)next.path("files");

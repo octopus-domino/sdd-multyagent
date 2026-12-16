@@ -125,9 +125,30 @@ final class IncrementalReview {
         "IMPLEMENTATION","AUTOTEST","REVIEW","DEPLOYMENT","RUNBOOK","INTERFACE","COMPONENT","ARCH_MODEL");
     private static boolean directed(JsonNode node){return CONSUMERS.contains(node.path("kind").asText());}
 
+    // Never use this exception for whole-opinion reuse, deletions, evidence or contract changes.
+    static List<String> additions(JsonNode before,JsonNode after){
+        if(!(after instanceof ObjectNode obj)||!before.path("nodes").isArray()||!after.path("nodes").isArray()||
+            before.path("nodes").size()>=after.path("nodes").size())return List.of();
+        var copy=obj.deepCopy();
+        var ids=new HashSet<String>();
+        var changes=new LinkedHashSet<String>();
+        var kept=copy.putArray("nodes");
+        for(var n:after.path("nodes")){
+            String id=n.path("id").asText(),kind=n.path("kind").asText();
+            if(id.isBlank()||!ids.add(id))return List.of();
+            if(kept.size()<before.path("nodes").size()&&n.equals(before.path("nodes").get(kept.size()))){kept.add(n);continue;}
+            if(!Set.of("CRITERION","TASK","SCENARIO").contains(kind)||n.has("file")||n.has("operationId")||
+                !n.path("links").isArray()||n.path("links").isEmpty()||ModelFacts.parse(kind,n.path("statement").asText())==null)return List.of();
+            changes.add(id);
+            n.path("links").forEach(l->changes.add(l.asText()));
+        }
+        return copy.equals(before)?List.copyOf(changes):List.of();
+    }
+
     /** A local receipt covers only disconnected, byte-stable objects. Global edits invalidate the set. */
     static Map<String,String> retained(JsonNode before,JsonNode after,Set<String> required){
         var delta=delta(before,after);
+        if(delta.contains("DOCUMENT"))delta=additions(before,after);
         if(delta.isEmpty()||delta.contains("DOCUMENT"))return Map.of();
         var graph=new HashMap<String,Set<String>>();
         var digests=new TreeMap<String,String>();

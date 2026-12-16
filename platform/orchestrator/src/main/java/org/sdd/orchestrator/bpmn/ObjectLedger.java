@@ -58,7 +58,7 @@ record ObjectLedger(JdbcTemplate db,ObjectMapper json,String scope,String team,U
             if(task.isBlank())throw new IllegalStateException("Missing dependency pin");
             var expected=bodies(dep);
             db.query("""
-                SELECT r.revision_no,o.object_id,o.kind,o.body,o.sha256,o.links::text
+                SELECT r.revision_no,o.object_id,o.kind,o.body,o.sha256,o.links::text,(r.metadata->'modelV1'->o.object_id)::text
                 FROM orchestration.bpmn_artifact_revision r JOIN orchestration.bpmn_memory_object o
                 ON (o.scope,o.team_id,o.instance_id,o.revision_id)=(r.scope,r.team_id,r.instance_id,r.id)
                 WHERE r.scope=? AND r.team_id=? AND r.instance_id=? AND r.source_task_id=? AND r.artifact_type=?
@@ -67,7 +67,15 @@ record ObjectLedger(JdbcTemplate db,ObjectMapper json,String scope,String team,U
                     String id=rs.getString(2),body=rs.getString(4);
                     if(!expected.containsKey(id))return; // Transitive dependencies exclude source files.
                     if(!Workflow.hash(body).equals(rs.getString(5)))throw new IllegalStateException("Object digest mismatch");
-                    if(!id.startsWith("FILE:"))body=TeamObjectMemory.canonical(BpmnReviewFeedback.parse(json,body));
+                    if(!id.startsWith("FILE:")){
+                        var node=(com.fasterxml.jackson.databind.node.ObjectNode)BpmnReviewFeedback.parse(json,body);
+                        String typed=rs.getString(7);
+                        if(typed!=null){
+                            String rendered=ModelFacts.render(node.path("kind").asText(),BpmnReviewFeedback.parse(json,typed));
+                            if(!rendered.equals(node.path("statement").asText()))throw new IllegalStateException("Model projection mismatch");
+                        }
+                        body=TeamObjectMemory.canonical(node);
+                    }
                     if(!body.equals(expected.remove(id)))
                         throw new IllegalStateException("Memory object mismatch");
                     var links=new ArrayList<String>();

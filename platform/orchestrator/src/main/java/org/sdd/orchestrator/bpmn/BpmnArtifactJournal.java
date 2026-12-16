@@ -53,7 +53,14 @@ public final class BpmnArtifactJournal {
                     !"EXACT_HUMAN_EDIT_NO_MODEL".equals(meta.path("executionMode").asText()))throw invalid();
             }
             var indexed=new LinkedHashMap<>(evidence);
-            indexed.put("objectVersions",TeamObjectMemory.versions(BpmnReviewFeedback.parse(mapper,content)));
+            var document=BpmnReviewFeedback.parse(mapper,content);
+            indexed.put("objectVersions",TeamObjectMemory.versions(document));
+            var typed=mapper.createObjectNode();
+            for(var node:document.path("nodes")){
+                var facts=ModelFacts.parse(node.path("kind").asText(),node.path("statement").asText());
+                if(facts!=null)typed.set(node.path("id").asText(),facts);
+            }
+            if(!typed.isEmpty())indexed.put("modelV1",typed);
             jdbc.update("""
                 INSERT INTO orchestration.bpmn_artifact_revision(scope,team_id,instance_id,id,artifact_type,revision_no,source_task_id,content,sha256,author,metadata)
                 VALUES(?,?,?,?,?,?,?,?,?,?,CAST(? AS jsonb))

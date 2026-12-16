@@ -207,6 +207,11 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
     <summary>{artifactNames[c.type]??c.type} · {roles[c.role]??c.role} · {n(c.requestBytes)} Б {c.checks.length>0&&"· проверок "+c.checks.length}</summary>
     <p>{c.mode==="FULL"?"Полный":"Компактный"} · снимок {c.storyRevision.slice(0,12)} · исходный запрос {n(c.originalBytes)} Б · лимит ответа {c.outputBudget} токенов</p>
     <p>Пунктов в индексе · {c.indexedNodes} · решений из принятых этапов · {c.inheritedDecisions??0}{c.boardBytes!==undefined&&<> · общие данные {n(c.boardBytes)} Б</>}</p>
+    {(c.modelPin||c.readRefs?.length||c.productRefs?.length)?<details open={!!c.modelPin}><summary>Обмен объектами {c.modelPin==="launch"?"· модель запуска":c.modelPin?"· модель v"+c.modelPin.split(":")[0]:"· MCP"}</summary>
+     {c.formalCount!=null&&<p>С формальными полями · {c.formalCount} из {c.nodeCount}</p>}
+     {([["Поля в запросе",c.inlineRefs],["Адреса объектов",c.indexRefs],["Карточки модели",c.productRefs],["Чтения MCP",c.readRefs],["Изменения",c.modelChanges]] as const).map(([label,ids])=>!!ids?.length&&<details key={label}><summary>{label} · {ids.length}</summary><ul>{ids.map(id=><li key={id}>{id}</li>)}</ul></details>)}
+     {(c.refsTruncated||(c.changeCount??0)>120)&&<small>Показана часть журнала.</small>}
+    </details>:null}
     {c.objectCount!==undefined&&<p>Объекты команды · с полным текстом {c.objectCount-c.indexedNodes} из {c.objectCount}</p>}
     {!!c.partCount&&<p>Собрано частей · {c.partCount} · из сохранённой работы {c.resumedParts??0} · дополнительных вызовов {c.partCalls} · {n(c.partBytes??0)} Б</p>}
     {c.delta&&<p>{c.delta.includes("DOCUMENT")?"Проверяется весь документ после изменения структуры, общих полей или файлов.":`Изменено пунктов · ${c.delta.length}. Осталось в индексе текущего документа · ${c.indexedLocal?.length??0}.`}</p>}

@@ -1,3 +1,6 @@
+import {ModelReport} from "./ModelReport";
+import {decode,vertexFacts,finiteRule} from "./formal";
+import {FactTable} from "./FormalView";
 import {RuleRunner} from "./RuleRunner";
 import type {AuthoringConnection} from "./authoring-api";
 import {useMemo,useState} from "react";
@@ -7,6 +10,8 @@ import {ModelEditor} from "./ModelEditor";
 
 export function ModelBody({n,previous}:{n:Pick<Note,"kind"|"body">;previous?:Pick<Note,"kind"|"body">}){
  const s=spec(n),old=previous&&spec(previous);
+ const facts=decode(n.kind??"",n.body);
+ if(facts)return <FactTable kind={n.kind!} facts={facts} prior={previous&&decode(previous.kind??"",previous.body)}/>;
  if(!s)return <pre>{n.body}</pre>;
  const prior=new Map(old?.rows.map(r=>[JSON.stringify(r.slice(0,-1)),r.at(-1)]));
  return <div className="model-scroll">
@@ -20,6 +25,11 @@ export function ModelBody({n,previous}:{n:Pick<Note,"kind"|"body">;previous?:Pic
  </div>;
 }
 
+function executable(n:Vertex){
+ if(n.source==="Model")return spec(n);
+ const rule=n.kind==="CRITERION"&&finiteRule(statement(n));
+ return rule?spec(rule):undefined;
+}
 export function ModelWorkspace({f,edit,submit,choose,connection,id}:{connection:AuthoringConnection;id:string;f:Frame;edit:boolean;submit:(p:Patch)=>void;choose:(key:string)=>void}){
  const [draft,open]=useState<Vertex|null>(),[filter,pick]=useState(""),[query,search]=useState(""),[error,fail]=useState("");
  const [limit,more]=useState(25),[gaps,only]=useState(false);
@@ -35,6 +45,7 @@ export function ModelWorkspace({f,edit,submit,choose,connection,id}:{connection:
   <div className="pn-tools">{edit&&<button onClick={()=>open(null)}>Добавить элемент</button>}
    <button onClick={()=>exportDoc(false)}>Скачать ТЗ</button><button onClick={()=>exportDoc(true)}>Полная спецификация</button>
   </div>
+  <ModelReport f={f} id={id} connection={connection} choose={choose}/>
   {error&&<p role="alert">{error}</p>}
   <div className="pn-tools">
    <input aria-label="Поиск элемента" placeholder="Название или ID" value={query} onChange={e=>search(e.target.value)}/>
@@ -42,13 +53,14 @@ export function ModelWorkspace({f,edit,submit,choose,connection,id}:{connection:
     {[...new Set(f.nodes.map(n=>n.kind))].filter(k=>k!=="FILE").map(k=><option key={k} value={k}>{kinds[k]??k}</option>)}</select>
    <label><input type="checkbox" checked={gaps} onChange={e=>only(e.target.checked)}/> Без связи с проверкой · {uncovered.size}</label>
   </div>
+  <p>С формальными полями или правилами · {items.filter(n=>!!vertexFacts(n)||!!executable(n)).length} из {items.length}. Остальные формулировки сохранены в исходном виде.</p>
   {!shown.length&&<p>В этом срезе нет элементов. Принятые документы появятся здесь автоматически.</p>}
   {shown.slice(0,limit).map(n=><details key={n.key} className="model-item">
    <summary data-stale={!!f.stale[n.key]}><strong>{n.title}</strong> · {n.id} · {kinds[n.kind]??n.kind} · v{n.version}{f.stale[n.key]?" · пересмотреть":""}</summary>
    <div className="pn-tools"><button onClick={()=>choose(n.key)}>Открыть на графе</button>
     {edit&&n.source==="Model"&&<button onClick={()=>open(n)}>Изменить</button>}</div>
-   {n.source==="Model"?<ModelBody n={n}/>:<pre>{statement(n)}</pre>}
-   {n.source==="Model"&&spec(n)&&<RuleRunner connection={connection} id={id} f={f} n={n} s={spec(n)!}/>}
+   {n.source==="Model"?<ModelBody n={n}/>:executable(n)?<ModelBody n={finiteRule(statement(n))!}/>:vertexFacts(n)?<FactTable kind={n.kind} facts={vertexFacts(n)!}/>:<pre>{statement(n)}</pre>}
+   {executable(n)&&<RuleRunner connection={connection} id={id} f={f} n={n} s={executable(n)!}/>}
    <ImpactList root={n.key} nodes={nodes} reverse={reverse}/>
   </details>)}
   {shown.length>limit&&<button onClick={()=>more(limit+25)}>Показать ещё</button>}

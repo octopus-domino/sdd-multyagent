@@ -38,11 +38,16 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
             var store=runStore.practice(actor,team);
             return store.get(store.pinned(id));
         });
+        // Resolve once per claimed operation. An edit elsewhere cannot mutate the in-flight model.
+        var modelPin=activation==null?null:activation.policy().get("modelPin");
+        var bound=modelPin==null||modelPin.equals("launch")?null:runStore.scoped(actor,team,()->
+            new ProductGraphStore(jdbc,mapper,actor.scope(),team,receipt.snapshot().projectId()).bind(modelPin,false));
         return product.forRun(settings,activation,new RunPassport.Account(){
             public List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){
                 return runStore.scoped(actor,team,()->{
                     var rows=new ArrayList<>(new ObjectLedger(jdbc,mapper,actor.scope(),team,id).snapshot(context,data));
-                    if(receipt!=null&&receipt.snapshot().projectId()!=null)
+                    if(bound!=null&&modelPin.equals(context.board().get("modelPin")))rows.addAll(bound);
+                    else if(receipt!=null&&receipt.snapshot().projectId()!=null)
                         rows.addAll(ProductGraphStore.pinned(jdbc,mapper,actor.scope(),team,id));
                     return rows;
                 });

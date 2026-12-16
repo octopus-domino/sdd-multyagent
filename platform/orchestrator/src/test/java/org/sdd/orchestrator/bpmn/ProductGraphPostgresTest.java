@@ -96,6 +96,12 @@ class ProductGraphPostgresTest {
             assertThrows(ApiError.class,()->graph.submit(architect,1,approve));
             graph.submit(architect,1,approve.put("reviewedHead",changed.head()));
             assertEquals(5,graph.view(-1).nodes().size());
+            var newHead=graph.view(-1);
+            String newPin=newHead.version()+":"+newHead.head(),oldPin=stable.version()+":"+stable.head();
+            assertEquals(3,graph.bind(newPin,true).size());
+            assertEquals(1,graph.bind(oldPin,false).size());
+            assertThrows(ApiError.class,()->graph.bind(oldPin,true));
+            assertThrows(ApiError.class,()->graph.bind(stable.version()+":"+newHead.head(),false));
             assertEquals(3,graph.view(stable.version()).nodes().size());
             assertEquals(1,ProductGraphStore.pinned(db,json,"demo",team,id).size());
             db.queryForObject("SELECT set_config('sdd.team','other',true)",String.class);

@@ -1,0 +1,18 @@
+.formal{margin:1rem 0;min-width:0;color:var(--ink,#19324a)}
+.formal header,.formal-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem}
+.formal h3{margin:0 0 .25rem}.formal small,.formal-table small{display:block;color:#546a7a;font-size:.78rem}
+.formal input[type=search]{max-width:100%;width:15rem}
+.formal-flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2rem;margin:1rem 0;align-items:center}
+.formal-flow>div{display:grid;gap:.35rem;background:#f3f6fa;padding:.8rem;border:1px solid #dce5eb;border-radius:10px;overflow-wrap:anywhere;position:relative;max-height:14rem}
+.formal-flow>div:nth-child(2){background:#e2f5f2;border-color:#76b9b0}
+.formal-flow>div:not(:nth-child(2)){overflow:auto}
+.formal-flow>div:nth-child(2):before,.formal-flow>div:nth-child(2):after{position:absolute;top:calc(50% - .8rem);content:"→";color:#087b74;font-size:1.35rem}
+.formal-flow>div:nth-child(2):before{left:-1.7rem}.formal-flow>div:nth-child(2):after{right:-1.7rem}
+.formal-scroll{max-height:25rem;overflow:auto;max-width:100%;margin:.8rem 0;border:1px solid #dce5eb;border-radius:10px}
+.formal-table{width:100%;border-collapse:collapse;font-size:.88rem;text-align:left;background:white}
+.formal-table tr[data-selected=true]{background:#eaf8f6}.formal-table th,.formal-table td{padding:.65rem;overflow-wrap:anywhere;vertical-align:top;border-bottom:1px solid #e1e9ee}
+.formal-table th{background:#f3f6fa;color:#425b72}.formal-table thead th{position:sticky;top:0;z-index:1}
+.formal-table button,.formal-flow button{color:#006f69;white-space:normal;text-align:left;overflow-wrap:anywhere;min-width:0;height:auto}
+.formal-table td:first-child{min-width:8rem}.fact-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));gap:.6rem}
+.fact-fields label{min-width:0;display:grid;gap:.3rem}.fact-fields input,.fact-fields select{min-width:0;width:100%}
+@media(max-width:680px){.formal-flow{grid-template-columns:1fr}.formal-flow>div:nth-child(2):before,.formal-flow>div:nth-child(2):after{left:50%;right:auto;content:"↓";top:-1.9rem}.formal-flow>div:nth-child(2):after{top:auto;bottom:-1.9rem}.formal-table{font-size:.8rem}}

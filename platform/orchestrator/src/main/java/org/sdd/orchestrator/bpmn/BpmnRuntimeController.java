@@ -52,6 +52,15 @@ public class BpmnRuntimeController {
         var identity=actor(request,teamId,false);
         return runtime.graph(identity,teamId,id,-1,Input.read(request,mapper,540000));
     }
+    @PostMapping("/instances/{id}/product-graph/generate")
+    public Object generateModel(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var identity=actor(request,teamId,false);
+        var body=Input.read(request,mapper,1024);
+        Input.only(body,"version","head");
+        int version=Input.integer(body,"version",-1,0,Integer.MAX_VALUE);
+        if(version<0)throw ApiError.invalid("model-version");
+        return DomainCompiler.from(runtime.graph(identity,teamId,id,version,null),Input.text(body,"head",64));
+    }
     @PostMapping("/instances/{id}/product-graph/evaluate")
     public Object evaluateModel(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var identity=actor(request,teamId,false);

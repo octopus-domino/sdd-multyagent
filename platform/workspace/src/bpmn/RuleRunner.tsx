@@ -1,3 +1,4 @@
+import {decisionXml} from "./formal";
 import {useState} from "react";
 import type {Frame,Vertex} from "./product-network";
 import type {AuthoringConnection} from "./authoring-api";
@@ -24,6 +25,9 @@ export function RuleRunner({connection,id,f,n,s}:{connection:AuthoringConnection
  }
  if(f.stale[n.key])return <p>Перед исполнением актуализируйте зависимости.</p>;
  return <fieldset><legend>Проверить правило · v{n.version}</legend>
+  {s.initial&&<details><summary>Переходы по состояниям</summary>
+   <div className="formal-flow"><div>{input[0]}</div><div>{input[1]}</div><div>{s.rows.find(r=>r[0]===input[0]&&r[1]===input[1])?.[2]}</div></div></details>}
+  <button type="button" onClick={()=>save(decisionXml(n.title,s.fields,s.rows),n.id+".dmn")}>Скачать таблицу DMN</button>
   <div className="pn-tools">{s.fields.map((field,i)=><label key={i}>{field} <select disabled={busy} value={input[i]}
    onChange={e=>{change(input.map((v,j)=>i===j?e.target.value:v));show(undefined);}}>
    {s.domains[i].map(v=><option key={v}>{v}</option>)}</select></label>)}

@@ -38,6 +38,7 @@ function Documents({connection,id,pin}:{connection:AuthoringConnection;id:string
  </details>;
 }
 export function RunPassport({detail,connection,busy,editable,canManage=false,onUpdated}:{canManage?:boolean;detail:R.Detail;connection:AuthoringConnection;busy:boolean;editable:boolean;onUpdated:(d:R.Detail)=>void}){
+ const [preview,selectModel]=useState<{pin:string;shared:number;legacy:number}>();
  const [config,set]=useState<Record<string,unknown>>({...defaults,contextMode:"COMPACT",strategy:"SHADOW"});
  const [pending,wait]=useState(false),[error,fail]=useState(""),[show,toggle]=useState(false);
  const [confirmed,confirmDraft]=useState("");
@@ -67,6 +68,14 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
  const completed=detail.work.filter(w=>w.state==="COMPLETE").length;
  const cycle=reviewCycle(detail.work,detail.route?.steps??[]);
  const policies=collaboration(detail.route?.steps??[]);
+ async function previewModel(){
+  wait(true);fail("");
+  try{
+   const f=await R.productGraph(connection,detail.instance.id);
+   selectModel({pin:f.version+":"+f.head,shared:f.nodes.filter(n=>n.share&&!f.stale[n.key]).length,
+    legacy:f.nodes.filter(n=>n.source.startsWith(detail.instance.id+"/")&&n.kind!=="FILE").length});
+  }catch{fail("Не удалось прочитать модель этого проекта.");}finally{wait(false);}
+ }
  async function activate(){
   if(!p||pending||busy||!editable)return;
   wait(true);fail("");
@@ -103,10 +112,22 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
     !configurable?<p className="notice">Доступен просмотр. Изменения разрешены при ожидании человека, остановке по бюджету или подтверждённом отклонении ответа агента.</p>:
     <button type="button" disabled={busy||pending} aria-expanded={updating} onClick={()=>{
       if(!show)set(legacy?{...defaults,contextMode:"COMPACT",strategy:"GRAPH"}:{...defaults,...p.policy});
-      confirmDraft("");toggle(!show);fail("");
+      selectModel(undefined);confirmDraft("");toggle(!show);fail("");
     }}>{updating?"Отменить правки":legacy?"Включить общую память":"Изменить настройки памяти"}</button>}
    {pendingSteps.some(rejectedDraft)&&<p className="notice">Ответ отклонён. Изменение настроек не расходует попытку. Для продолжения отдельно подтвердите повтор на вкладке «Сейчас».</p>}
    {(!legacy||updating)&&<fieldset disabled={!updating||busy||pending} className="memory-controls">
+    {p.policy.modelPin&&<p>Подключена модель · {p.policy.modelPin==="launch"?"исходный снимок":"v"+p.policy.modelPin.split(":")[0]+" · "+p.policy.modelPin.split(":")[1].slice(0,12)}</p>}
+    {updating&&snapshot?.projectId&&config.strategy==="OBJECT"&&<section className="notice">
+     <strong>Формальная модель продукта</strong>
+     {partial?<p>Сначала завершите сохранённый черновик.</p>:<>
+      <p>Новые этапы получают объекты из принятых зависимостей. Справочные правила проекта фиксируются на выбранной версии. Редакции и решения сохраняются.</p>
+      <button type="button" onClick={()=>void previewModel()}>Проверить модель проекта</button>
+      {preview&&<p>Версия {preview.pin.split(":")[0]} · объектов запуска {preview.legacy} · доступно через MCP из проекта {preview.shared}
+       <button type="button" onClick={()=>set({...config,modelPin:preview.pin})}>Подключить эту версию</button></p>}
+      {typeof config.modelPin==="string"&&<button type="button" onClick={()=>{const copy={...config};delete copy.modelPin;set(copy);}}>Отключить формальные поля и вернуть исходный снимок</button>}
+      {config.modelPin!==p.policy.modelPin&&<p>После сохранения · {typeof config.modelPin==="string"?config.modelPin==="launch"?"модель запуска":"модель v"+config.modelPin.split(":")[0]:"исходный снимок"}</p>}
+     </>}
+    </section>}
     <StorySettings settings={updating?config:p.policy} onChange={set} live/>
     {updating&&<>
      {pendingSteps.some(budgetPause)&&<p className="notice">После сохранения достаточного лимита автоматическое выполнение возобновится.</p>}

@@ -1,3 +1,5 @@
+import {fields,decode} from "./formal";
+import {FactInputs} from "./FormalView";
 import {useState} from "react";
 import {relations,type Frame,type Vertex,type Patch,type Edge} from "./product-network";
 import {combinations,encode,kinds,spec,checkSpec,type Spec} from "./model";
@@ -47,13 +49,19 @@ function Grid({initial,machine}:{initial?:Spec;machine:boolean}){
 export function ModelEditor({f,n,submit,cancel}:{f:Frame;n?:Vertex;submit:(p:Patch)=>void;cancel:()=>void}){
  const [kind,pick]=useState(n?.kind??"REQUIREMENT"),[error,fail]=useState(""),[links,connect]=useState<Edge[]>(n?.links??[]);
  const [term,search]=useState(""),[relation,select]=useState("depends");
+ const initial=n&&decode(kind,n.body);
+ const typed=Object.keys(fields(kind)).length>0;
  const index=new Map(f.nodes.map(v=>[v.key,v]));
  const patch={project:f.project,base:f.head,ref:"product-model",paths:[]};
  return <div className="pn-editor"><form onSubmit={e=>{
   e.preventDefault();
   const data=new FormData(e.currentTarget);
   const get=(k:string)=>String(data.get(k)??"").trim();
-  const id=get("id"),body=get("body");
+  const id=get("id"),body=typed?"MODEL/1 "+JSON.stringify(Object.fromEntries(Object.keys(fields(kind)).map(k=>[k,get("fact-"+k)]))):get("body");
+  if(typed&&Object.keys(fields(kind)).some(k=>!get("fact-"+k)))return fail("Заполните все поля.");
+  if(typed&&Object.keys(fields(kind)).reduce((sum,k)=>sum+get("fact-"+k).length,0)>1000)return fail("Сократите значения полей до 1000 знаков суммарно.");
+  if(kind==="DATA"&&get("fact-key")==="true"&&get("fact-required")!=="true")return fail("Ключ должен быть обязательным.");
+  if(kind==="API"&&(["GET","DELETE"].includes(get("fact-method"))&&get("fact-request")!=="-"||get("fact-status")==="204"&&get("fact-response")!=="-"))return fail("Для пустого тела запроса или ответа укажите дефис.");
   if(!n&&index.has("note:"+id))return fail("Этот ID уже занят.");
   if(!body)return fail("Заполните поля, результаты и хотя бы один контрольный пример.");
   if(body.length>32000)return fail("Размер элемента превышает 32 000 символов.");
@@ -69,7 +77,10 @@ export function ModelEditor({f,n,submit,cancel}:{f:Frame;n?:Vertex;submit:(p:Pat
   <div className="pn-diff"><label>Тип<select value={kind} disabled={!!n} onChange={e=>pick(e.target.value)}>{Object.entries(kinds).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
    <label>ID<input name="id" required maxLength={80} pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" defaultValue={n?.id} readOnly={!!n}/></label></div>
   <label>Название<input name="title" required maxLength={200} defaultValue={n?.title}/></label>
-  {kind==="TABLE"||kind==="MACHINE"?<Grid key={kind} initial={n&&spec(n)} machine={kind==="MACHINE"}/>:<label>Содержание<textarea name="body" required rows={4} maxLength={32000} defaultValue={n?.body}/></label>}
+  {kind==="TABLE"||kind==="MACHINE"?<Grid key={kind} initial={n&&spec(n)} machine={kind==="MACHINE"}/>:typed?<>{n&&!initial&&<details open><summary>Прежний текст для сопоставления</summary><p>{n.body}</p></details>}<FactInputs kind={kind} initial={initial} key={kind}/></>:<label>Содержание<textarea name="body" required rows={4} maxLength={32000} defaultValue={n?.body}/></label>}
+  {kind==="CONSTRAINT"&&<p>Задайте условие допустимого значения. Для числовой границы используйте точку. Код ошибки применяется при нарушении условия.</p>}
+  {kind==="API"&&<p>Укажите путь без параметров, уникальное имя операции, имена сущностей и код 2xx. Дефис означает отсутствие тела.</p>}
+  {kind==="DATA"&&<p>Имя поля и сущности задайте латиницей. Для каждой сущности укажите один обязательный ключ, если нужен CRUD.</p>}
   <label>Связанный путь в Git<input name="file" maxLength={500} defaultValue={n?.file}/></label>
   <fieldset><legend>Связи</legend>
    {links.map((e,i)=><p key={i}>{relations[e.type]} → {index.get(e.target)?.title??e.target} <button type="button" onClick={()=>connect(links.filter((_,k)=>k!==i))}>Убрать</button></p>)}
@@ -78,7 +89,7 @@ export function ModelEditor({f,n,submit,cancel}:{f:Frame;n?:Vertex;submit:(p:Pat
    {term&&f.nodes.filter(x=>x.key!==n?.key&&!f.stale[x.key]&&(x.id+" "+x.title).toLowerCase().includes(term.toLowerCase())).slice(0,12).map(x=>
     <button type="button" key={x.key} disabled={links.some(l=>l.type===relation&&l.target===x.key)} onClick={()=>{connect([...links,{type:relation,target:x.key}]);search("");}}>{x.id} · {x.title} · {x.source}</button>)}
   </fieldset>
-  <label><input type="checkbox" name="share" defaultChecked={n?.share}/> Открыть агентам новых запусков через MCP после согласования</label>
+  <label><input type="checkbox" name="share" defaultChecked={n?.share}/> Открыть агентам после согласования и подключения версии модели</label>
   {error&&<p role="alert">{error}</p>}
   <div className="pn-tools"><button>Посмотреть изменения</button><button type="button" onClick={cancel}>Отмена</button>
    {n&&<button type="button" onClick={()=>submit({...patch,notes:[{id:n.id,delete:true} as Patch["notes"][number]]})}>Предложить удаление</button>}</div>

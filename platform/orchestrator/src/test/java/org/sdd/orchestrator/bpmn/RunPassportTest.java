@@ -98,4 +98,23 @@ class RunPassportTest {
         items.addObject().put("documentId","guide").put("revision","1").put("content","private text");
         assertFalse(RunPassport.documents(items).toString().contains("private text"));
     }
+
+    @Test void migrateExistingObjectRunWithoutRewritingHistoryOrReusingOpinion()throws Exception{
+        var original=json.writeValueAsString(work);
+        var evidence=new BpmnProductEvidence(json);
+        var config=new HashMap<>(Map.of("contextMode","COMPACT","strategy","OBJECT","mcpReads","8"));
+        RunPassport.Activation previous=null;
+        SharedStoryContext old=null;
+        for(String pin:List.of("","2:"+"a".repeat(64),"3:"+"b".repeat(64),"")){
+            if(pin.isEmpty())config.remove("modelPin");else config.put("modelPin",pin);
+            var view=view(work,previous);
+            var next=new RunPassport.Activation(context,RunPassport.validate(config),"operator","now",view.checkpoint());
+            var snap=SharedStoryContext.snapshot(json,evidence,work,context,"requirements",next);
+            if(old!=null)assertNotEquals(old.opinionKey(json),snap.opinionKey(json));
+            assertEquals(pin,snap.board().getOrDefault("modelPin",""));
+            assertEquals(original,json.writeValueAsString(work));
+            assertNotEquals(view.checkpoint(),view(work,next).checkpoint());
+            previous=next;old=snap;
+        }
+    }
 }

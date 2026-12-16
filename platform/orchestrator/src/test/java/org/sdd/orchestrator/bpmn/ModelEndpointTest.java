@@ -34,8 +34,12 @@ class ModelEndpointTest {
         var result=json.readTree(response.getContentAsByteArray());
         assertEquals("E01",result.path("output").asText());
         assertEquals(2,result.path("files").size());
-        verify(teams).require(actor,"team",false);
-        verify(runtime).graph(actor,"team",run,3,null);
+        var generated=mvc.perform(post("/v1/bpmn/teams/team/runtime/instances/"+run+"/product-graph/generate")
+            .contentType("application/json").content("{\"version\":3,\"head\":\"head\"}")).andReturn().getResponse();
+        assertEquals(200,generated.getStatus());
+        assertEquals("head",json.readTree(generated.getContentAsByteArray()).path("head").asText());
+        verify(teams,times(2)).require(actor,"team",false);
+        verify(runtime,times(2)).graph(actor,"team",run,3,null);
         verifyNoMoreInteractions(runtime);
     }
 }

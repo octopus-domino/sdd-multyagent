@@ -21,7 +21,8 @@ final class ObjectTasks {
         return rows;
     }
     private static final Set<String> DELIVERY=Set.of("TASK","TEST","TEST_CASE","SCENARIO","CONTRACT_TEST","IMPLEMENTATION","AUTOTEST","REVIEW","DEPLOYMENT","RUNBOOK","ARCH_MODEL","INTERFACE","COMPONENT");
-    static void prepare(ObjectNode data,String role,boolean review){
+    static void prepare(ObjectNode data,String role,boolean review){prepare(data,role,review,false);}
+    static void prepare(ObjectNode data,String role,boolean review,boolean typed){
         var task=data.putObject("objectTask").put("role",role).put("stage",data.path("artifactType").asText())
             .put("goal",data.has("question")?"Ответить на вопрос":review?"Проверить изменения и их связи":
                 data.has("previousArtifact")?"Исправить замечания в разрешённых целях":"Создать объекты этапа по заданию")
@@ -88,7 +89,7 @@ final class ObjectTasks {
                 if(cost<=room){cards.add(card);room-=cost;}
             }
             doc.path("files").fieldNames().forEachRemaining(f->refs.add("FILE:"+f));
-            if(doc.path("nodes").isArray())doc.withArray("nodes").removeIf(n->DELIVERY.contains(n.path("kind").asText()));
+            if(!typed&&doc.path("nodes").isArray())doc.withArray("nodes").removeIf(n->DELIVERY.contains(n.path("kind").asText()));
             doc.remove("files");
             if(cards.isEmpty())doc.remove("cards");
             doc.put("projection",cards.isEmpty()?"INDEX_ONLY":"BRIEF");

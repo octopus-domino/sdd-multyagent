@@ -43,7 +43,7 @@ final class ObjectWorkspace {
     private final String type;
     private final ObjectNode state;
     private final List<ObjectNode> staged=new ArrayList<>();
-    private boolean closed;
+    private boolean closed,formal;
     private List<String> stagedMissing=List.of();
     synchronized List<String> stagedMissing(){return stagedMissing;}
     private List<String> missing(){
@@ -119,8 +119,17 @@ final class ObjectWorkspace {
         for(String key:List.of("nodes","resolutions"))for(var node:batch.path(key)){
             String id=text(node.path("id"));
             check(id.length()<=256);
+            if(key.equals("nodes")&&node instanceof ObjectNode item){
+                if(!patch&&"CREATE".equals(item.path("op").asText()))item.remove("op");
+                if(!patch&&item.has("op"))throw ApiError.invalid("bpmn-assembly-object-node");
+                ModelFacts.materialize(item);
+                if(formal&&!item.has("op")&&!item.has("set")&&
+                    ModelFacts.parse(item.path("kind").asText(),item.path("statement").asText())==null)
+                    throw ApiError.invalid("bpmn-assembly-object-facts");
+                if(formal&&item.path("set").has("statement"))throw ApiError.invalid("bpmn-assembly-object-facts");
+            }
             if(key.equals("nodes")&&!(id.matches("[A-Z][A-Z0-9_]{2,63}")&&
-                (patch&&node.path("set").isObject()||node.path("links").isArray()&&node.path("statement").isTextual())))throw ApiError.invalid("bpmn-assembly-object-node");
+                (patch&&(node.path("set").isObject()||node.has("op"))||node.path("links").isArray()&&node.path("statement").isTextual())))throw ApiError.invalid("bpmn-assembly-object-node");
             insert(state.withObject("/"+key),id,node);
         }
         if(batch.has("resolutions"))state.withObject("/resolutions");
@@ -205,7 +214,7 @@ final class ObjectWorkspace {
         if(batch.path("done").isBoolean()&&!batch.get("done").asBoolean())batch.remove("done");
         check(!batch.has("done"));
         var preview=new ObjectWorkspace(mapper,type,patch,state.deepCopy());
-        preview.base=base;
+        preview.base=base;preview.formal=formal;
         for(var prior:staged)preview.apply(prior);
         preview.state.withObject("/open");preview.state.withObject("/files");
         String before=preview.state.toString();
@@ -333,7 +342,7 @@ final class ObjectWorkspace {
         boolean completing=false;
         while(page<8192){
             var workspace=new ObjectWorkspace(mapper,type,patch,state);
-            workspace.base=previousFiles;
+            workspace.base=previousFiles;workspace.formal=metrics.containsKey("modelPin");
             var request=body.deepCopy();
             if(page>0){
                 ObjectNode user=(ObjectNode)request.at("/messages/1");
@@ -389,7 +398,12 @@ final class ObjectWorkspace {
                 throw ApiError.unavailable("model-version-changed");
             if(page==0){revision=reply.revision();sha=reply.sha();}
             if(!revision.equals(reply.revision())||!sha.equals(reply.sha()))throw ApiError.unavailable("model-version-changed");
-            boolean done=workspace.finish(reply.text());
+            boolean done;
+            try{done=workspace.finish(reply.text());}
+            catch(ApiError error){
+                if(!workspace.formal||!"bpmn-assembly-object-facts".equals(error.code()))throw error;
+                throw new ModelResponseProcessor.Rejected(error,reply.text(),null,List.of());
+            }
             if(page>0)bytes+=Input.utf8Bytes(request.toString());
             page++;
             metrics.put("objectBatches",page);

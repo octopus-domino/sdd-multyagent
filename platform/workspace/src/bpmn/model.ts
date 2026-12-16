@@ -1,3 +1,4 @@
+import {vertexFacts,fields} from "./formal.ts";
 import {indexGraph,relations,type Frame,type Vertex,type Note} from "./product-network.ts";
 
 export const kinds:Record<string,string>={
@@ -63,6 +64,9 @@ export function documentText(f:Frame,full:boolean){
    lines.push("| "+s.fields.map(safe).join(" | ")+" | Результат |","|"+" --- |".repeat(s.fields.length+1));
    for(const row of s.rows)lines.push("| "+row.map(safe).join(" | ")+" |");
    lines.push("","Контрольные примеры","",...s.examples.map(r=>"- "+r.map(safe).join(" → ")));
+  }else if(vertexFacts(n)){
+   const facts=vertexFacts(n)!;
+   lines.push("| Поле | Значение |","| --- | --- |",...Object.entries(fields(n.kind)).map(([key,title])=>"| "+safe(title)+" | "+safe(facts[key])+" |"));
   }else{
    lines.push(...(full?n.body:statement(n)).split(/\r?\n/).map((s:string)=>"    "+s));
   }

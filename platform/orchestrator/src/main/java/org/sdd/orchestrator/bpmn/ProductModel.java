@@ -109,7 +109,26 @@ final class ProductModel {
                 if(old!=null)require(old.sha().equals(n.path("expected").asText()),"version");
             }
         }
+        boolean structured=false;
+        for(var n:patch.path("notes"))if(n.has("kind")&&n.path("body").asText().startsWith("MODEL/1 ")){
+            structured=true;
+            ModelFacts.render(n.path("kind").asText(),BpmnReviewFeedback.parse(JSON,n.path("body").asText().substring(8)));
+        }
         graph.external(patch);
+        if(structured){
+            var keys=new HashSet<String>();
+            for(var object:graph.nodes.values())if(object.source().equals("Model")&&object.body().startsWith("MODEL/1 ")&&!graph.stale.containsKey(object.key())){
+                var f=BpmnReviewFeedback.parse(JSON,object.body().substring(8));
+                if(object.kind().equals("API")){
+                    require(keys.add("route:"+f.path("method")+":"+f.path("path"))&&keys.add("operation:"+f.path("operation")),"duplicate");
+                }
+                if(object.kind().equals("DATA")){
+                    var prefix="data:"+f.path("entity")+":";
+                    require(keys.add(prefix+f.path("field")),"duplicate");
+                    if(f.path("key").asBoolean())require(keys.add(prefix+"#pk"),"duplicate");
+                }
+            }
+        }
         for(var n:patch.path("notes"))if(n.has("kind")){
             String key="note:"+n.path("id").asText();
             require(!graph.stale.containsKey(key),"stale");
