@@ -1,3 +1,5 @@
+import {DiagramStudio,DiagramPreview} from "./DiagramStudio";
+import {diagramMode} from "./diagrams";
 import {ModelReport} from "./ModelReport";
 import {decode,vertexFacts,finiteRule} from "./formal";
 import {FactTable} from "./FormalView";
@@ -9,6 +11,7 @@ import {documentText,kinds,spec,statement,trace,save} from "./model";
 import {ModelEditor} from "./ModelEditor";
 
 export function ModelBody({n,previous}:{n:Pick<Note,"kind"|"body">;previous?:Pick<Note,"kind"|"body">}){
+ if(diagramMode(n.body))return <DiagramPreview n={n}/>;
  const s=spec(n),old=previous&&spec(previous);
  const facts=decode(n.kind??"",n.body);
  if(facts)return <FactTable kind={n.kind!} facts={facts} prior={previous&&decode(previous.kind??"",previous.body)}/>;
@@ -35,7 +38,7 @@ export function ModelWorkspace({f,edit,submit,choose,connection,id}:{connection:
  const [limit,more]=useState(25),[gaps,only]=useState(false);
  const {nodes,reverse}=useMemo(()=>indexGraph(f),[f]);
  const uncovered=useMemo(()=>new Set(trace(f).filter(r=>!r.tests.length).map(r=>r.n.key)),[f]);
- const items=f.nodes.filter(n=>n.kind!=="FILE"&&(!gaps||uncovered.has(n.key)));
+ const items=f.nodes.filter(n=>n.kind!=="FILE"&&!diagramMode(n.body)&&(!gaps||uncovered.has(n.key)));
  const shown=items.filter(n=>(!filter||filter===n.kind)&&(n.id+" "+n.title).toLowerCase().includes(query.toLowerCase()));
  function exportDoc(full:boolean){
   try{save(documentText(f,full),(full?"product":"requirements")+"-v"+f.version+".md");fail("");}catch(e){fail((e as Error).message);}
@@ -45,6 +48,7 @@ export function ModelWorkspace({f,edit,submit,choose,connection,id}:{connection:
   <div className="pn-tools">{edit&&<button onClick={()=>open(null)}>Добавить элемент</button>}
    <button onClick={()=>exportDoc(false)}>Скачать ТЗ</button><button onClick={()=>exportDoc(true)}>Полная спецификация</button>
   </div>
+  <DiagramStudio f={f} edit={edit} submit={submit}/>
   <ModelReport f={f} id={id} connection={connection} choose={choose}/>
   {error&&<p role="alert">{error}</p>}
   <div className="pn-tools">

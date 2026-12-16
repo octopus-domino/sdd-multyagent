@@ -104,6 +104,20 @@ class ProductGraphPostgresTest {
             assertThrows(ApiError.class,()->graph.bind(stable.version()+":"+newHead.head(),false));
             assertEquals(3,graph.view(stable.version()).nodes().size());
             assertEquals(1,ProductGraphStore.pinned(db,json,"demo",team,id).size());
+            String diagram="SDD-DIAGRAM/1 ER\nH4sIAAAAAAACA7PJrXAvSizI8M1PSc2xsynKzy/Rt7PRRxEFAPaiT7gkAAAA";
+            data.put("base",newHead.head()).put("ref","diagram/ER");
+            var drawing=data.putArray("notes").addObject().put("id","ER-sample").put("title","Schema")
+                .put("body",diagram).put("share",true);
+            drawing.putArray("links").addObject().put("type","documents").put("target","note:R");
+            assertThrows(ApiError.class,()->graph.submit(actor,1,patch));
+            drawing.put("share",false);
+            graph.submit(actor,1,patch);
+            var proposed=graph.view(-1).pending().getFirst();
+            graph.submit(architect,1,approve.put("id",proposed.id().toString()).put("reviewedHead",newHead.head()));
+            var withDrawing=graph.view(-1);
+            assertTrue(withDrawing.nodes().stream().anyMatch(n->diagram.equals(n.body())&&!n.share()));
+            assertEquals(3,graph.bind(withDrawing.version()+":"+withDrawing.head(),true).size());
+            assertEquals(5,graph.view(newHead.version()).nodes().size());
             db.queryForObject("SELECT set_config('sdd.team','other',true)",String.class);
             assertTrue(ProductGraphStore.pinned(db,json,"demo",team,id).isEmpty());
             assertTrue(graph.view(-1).nodes().isEmpty());

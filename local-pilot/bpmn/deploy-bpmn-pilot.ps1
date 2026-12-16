@@ -76,6 +76,10 @@ try {
     if($LASTEXITCODE -ne 0){throw 'Local Keycloak fixture checks failed.'}
     cmd.exe /d /c 'python.exe -B local-pilot/bpmn/check-templates.py 2>&1'
     if($LASTEXITCODE -ne 0){throw 'Template checks failed.'}
+    $drawioPath=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\drawio-32.8.8.war'
+    & python.exe -B (Join-Path $PSScriptRoot 'prepare-drawio.py') $drawioPath
+    $drawioReady=($LASTEXITCODE -eq 0)
+    if(!$drawioReady){Write-Warning 'Local draw.io is unavailable. BPMN remains available. See DIAGRAMS.md.'}
     Push-Location (Join-Path $root 'platform\workspace')
     try{
         if($PrepareDependencies -or (($RefreshStack -or $Keycloak) -and (!(Test-Path 'node_modules\keycloak-js\package.json') -or !(Test-Path 'node_modules\@codemirror\lang-json\package.json') -or !(Test-Path 'node_modules\bpmn-js\package.json') -or !(Test-Path 'node_modules\.bin\vite.cmd') -or !(Test-Path 'node_modules\.bin\tsc.cmd')))){
@@ -185,6 +189,7 @@ try {
     New-Item -ItemType Directory -Force -Path $dir|Out-Null
     $stamp=[guid]::NewGuid().ToString('N')
     $args=@('-Xms128m','-Xmx512m','-Dloader.main=org.sdd.bpmnpilot.BpmnPilotApplication','-cp',('"'+$jar+'"'),'org.springframework.boot.loader.launch.PropertiesLauncher','--spring.config.location=classpath:/bpmn-pilot.yml')
+    if($drawioReady){$args=@(('"-Dsdd.drawio.path='+$drawioPath+'"'))+$args}
     $proc=Start-Process -FilePath (Get-Command java.exe).Source -ArgumentList $args -WorkingDirectory $root -RedirectStandardOutput (Join-Path $dir "$stamp.out.log") -RedirectStandardError (Join-Path $dir "$stamp.err.log") -PassThru
     Write-Host ('BPMN runtime PID: '+$proc.Id+'; logs: '+$dir)
     $deadline=(Get-Date).AddSeconds(90)

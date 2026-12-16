@@ -1,0 +1,41 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {pack,unpack,proposal,seed,diagramMode} from "../src/bpmn/diagrams.ts";
+import {documentText} from "../src/bpmn/model.ts";
+import type {Frame,Vertex} from "../src/bpmn/product-network.ts";
+const base:Vertex={kind:"COMPONENT",key:"note:c",source:"Model",id:"c",version:1,sha:"v1",title:'Calc & <sum> "X"',body:"",file:"",share:false,links:[]};
+const f:Frame={head:"head",project:"p",version:2,stale:{},pending:[],history:[],nodes:[base]};
+test("C4 escapes titles, traces source links and excludes stale nodes",()=>{
+ const other={...base,key:"note:b",links:[{type:"uses",target:base.key}]};
+ const result=seed("C4",{...f,nodes:[base,other]});
+ assert.match(result.xml,/Calc &amp; &lt;sum&gt; &quot;X&quot;/);
+ assert.match(result.xml,/source="g1" target="g0"/);
+ assert.deepEqual(seed("C4",{...f,stale:{[base.key]:["git"]}}).keys,[]);
+});
+test("ER uses confirmed field definitions, groups by entity and never infers foreign keys",()=>{
+ const field=(id:string)=>({...base,kind:"DATA",key:"note:"+id,body:"MODEL/1 "+JSON.stringify({
+  entity:"Account",field:id,type:"integer",key:String(id==="id"),required:"true"})});
+ const diagram=seed("ER",{...f,nodes:[field("id"),field("balance")]});
+ assert.equal(diagram.xml.match(/value="Account"/g)?.length,1);
+ assert.match(diagram.xml,/PK  id/);
+ assert.equal(diagram.keys.length,2);
+ assert.doesNotMatch(diagram.xml,/edge="1"/);
+});
+test("review round trip preserves UTF-8, edit ID and version without sharing payload",async()=>{
+ const raw="<mxfile>Калькулятор</mxfile>";
+ const body=await pack("C4",raw);
+ assert.equal(await unpack(body),raw);
+ assert.equal(diagramMode(body),"C4");
+ const patch=proposal(f,"C4","Карта",body,[base.key,base.key]);
+ assert.equal(patch.base,f.head);
+ assert.equal(patch.notes[0].share,false);
+ assert.equal(patch.notes[0].links.length,1);
+ const old={...base,...patch.notes[0],source:"Markdown",kind:"NOTE",key:"note:"+patch.notes[0].id};
+ const current={...f,nodes:[base,old]};
+ assert.equal(proposal(current,"C4","Новая карта",body,[],old).notes[0].id,old.id);
+ assert.throws(()=>proposal(f,"C4","Карта",body,[],old));
+ assert.throws(()=>proposal(f,"ER","Карта",body,[]));
+ assert.doesNotMatch(documentText(current,true),/SDD-DIAGRAM/);
+ await assert.rejects(pack("BPMN","<!DOCTYPE definitions>"));
+ await assert.rejects(pack("ER","x".repeat(240001)));
+});

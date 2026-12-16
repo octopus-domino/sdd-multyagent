@@ -1,0 +1,16 @@
+.ds-home {border:1px solid #c5d8dc;border-radius:12px;padding:16px;background:#f4fafb;margin:14px 0}
+.ds-home .pn-tools {margin-bottom:0}
+.ds-home>div+div {margin-top:8px}
+dialog.ds {width:98vw;height:96dvh;max-width:none;max-height:none;box-sizing:border-box;border:0;border-radius:12px;padding:10px;background:white;color:#163849;overflow:auto}
+dialog.ds[open] {display:flex;flex-direction:column;gap:8px}
+.ds::backdrop {background:#0b283cb3}
+.ds .ds-bar {display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ds .ds-bar>input {width:180px;flex:1;min-width:120px}
+.ds iframe,.ds-canvas {flex:1;min-height:320px;width:100%;border:1px solid #ccdadd;box-sizing:border-box;overflow:hidden}
+.ds .ds-file {cursor:pointer;border:1px solid #afc7cd;border-radius:7px;padding:8px 12px;font-size:14px}
+.ds-file input {position:absolute;width:1px;height:1px;opacity:0}
+.ds-links {overflow:auto;max-height:24vh}
+.ds-links label {display:block}
+.ds-links input[type=checkbox]{width:auto;margin-right:8px}
+.ds [role=alert]{color:#a12716}
+.ds-canvas .djs-palette {display:block}

@@ -99,6 +99,7 @@ final class ProductModel {
     /** Check new writes, never reinterpret old accepted documents when replaying. */
     static void validate(ProductGraph graph,JsonNode patch){
         for(var n:patch.path("notes")){
+            DiagramDocument.validate(n);
             String key="note:"+n.path("id").asText();
             var old=graph.nodes.get(key);
             if(old!=null&&!n.path("delete").asBoolean())

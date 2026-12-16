@@ -1,3 +1,4 @@
+import {diagramMode} from "./diagrams";
 import {ModelWorkspace,ModelBody} from "./ModelWorkspace";
 import {GraphOrbit} from "./GraphOrbit";
 import {useEffect,useMemo,useState} from "react";
@@ -13,7 +14,7 @@ function download(f:Frame){
  setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 function Body({n}:{n:Vertex}){
- if(n.source==="Model")return <ModelBody n={n}/>;
+ if(n.source==="Model"||diagramMode(n.body))return <ModelBody n={n}/>;
  let text=n.body;
  if(n.kind!=="NOTE"&&n.kind!=="FILE")try{text=JSON.stringify(JSON.parse(text),null,2);}catch{/* plain text */}
  return <pre>{text}</pre>;
