@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import io
 import json
+import re
 import secrets
 import subprocess
 import sys
@@ -181,16 +182,21 @@ def login(seed, role):
 
 
 def read_seed():
-    seed = bytes.fromhex(sys.stdin.readline().strip())
-    if len(seed) != 32:
-        raise ValueError("local fixture unavailable")
-    return seed
+    # Read the ASCII wire format independently of the Windows console code page.
+    line = sys.stdin.buffer.readline(70).removeprefix(b"\xef\xbb\xbf")
+    if not re.fullmatch(rb"[0-9a-f]{64}(?:\r?\n)?", line):
+        raise ValueError("invalid local seed input")
+    return bytes.fromhex(line[:64].decode("ascii"))
 
 
 if __name__ == "__main__":
     try:
         secret = read_seed()
-        if sys.argv[1:] == ["start"]:
+        if sys.argv[1:] == ["check-input"]:
+            if secret != bytes.fromhex("0123456789abcdef" * 4):
+                raise ValueError("input mismatch")
+            print("PASS: Keycloak input transport")
+        elif sys.argv[1:] == ["start"]:
             print(start(secret))
         elif sys.argv[1:] == ["stop"] and owned(secret):
             pod("stop", NAME)
@@ -200,4 +206,6 @@ if __name__ == "__main__":
         import traceback
         frame = next((f for f in reversed(traceback.extract_tb(error.__traceback__)) if f.filename == __file__), None)
         step = f"{frame.name} line {frame.lineno}" if frame else "startup"
+        if frame and frame.name == "read_seed":
+            sys.exit("Keycloak input rejected before contacting Podman. Check PowerShell stdin encoding. Keep the DPAPI file.")
         sys.exit(f"Local Keycloak failed in {step} ({type(error).__name__}). Check WSL Podman, port 5190, image and container logs.")

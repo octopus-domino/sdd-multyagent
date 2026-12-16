@@ -20,7 +20,16 @@ function Get-LocalRealmSeed {
     return $seed
 }
 
+function Test-LocalRealmInput {
+    # Use a public test vector before building, without reading or creating any DPAPI file.
+    $OutputEncoding=[Text.Encoding]::ASCII
+    $result=('0123456789abcdef' * 4) | & python.exe -B (Join-Path $PSScriptRoot 'local_keycloak.py') check-input
+    if($LASTEXITCODE -ne 0 -or $result -cne 'PASS: Keycloak input transport'){throw 'Keycloak stdin check failed before build.'}
+    Write-Host $result
+}
+
 function Start-LocalRealm {
+    $OutputEncoding=[Text.Encoding]::ASCII
     $seed=Get-LocalRealmSeed -Create
     $result=$seed | & python.exe -B (Join-Path $PSScriptRoot 'local_keycloak.py') start
     if($LASTEXITCODE -ne 0 -or !$result){throw 'Keycloak preflight failed. Existing runtime not stopped.'}
@@ -38,6 +47,7 @@ function Start-LocalRealm {
 function Test-LocalRuntime {
     $check=Join-Path $PSScriptRoot 'check-bpmn-runtime.py'
     if($env:SDD_KEYCLOAK_LOCAL -ceq 'true'){
+        $OutputEncoding=[Text.Encoding]::ASCII
         Get-LocalRealmSeed | & python.exe -B $check
     }else{
         & python.exe -B $check

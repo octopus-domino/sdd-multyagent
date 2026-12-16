@@ -11,6 +11,20 @@ import local_keycloak as kc
 
 
 class LocalRealmTest(unittest.TestCase):
+    def test_seed_transport(self):
+        value = bytes(range(32))
+        raw = value.hex().encode("ascii")
+        for line in (raw, raw+b"\n", raw+b"\r\n", b"\xef\xbb\xbf"+raw+b"\r\n"):
+            with patch.object(kc.sys, "stdin", io.TextIOWrapper(io.BytesIO(line), encoding="cp1251")):
+                self.assertEqual(kc.read_seed(), value)
+
+    def test_invalid_seed_transport(self):
+        raw = b"ab"*32
+        for line in (b"", raw[:-1], raw+b"f", b"xx"+raw[2:], raw+b" ", raw.decode().encode("utf-16")):
+            with patch.object(kc.sys, "stdin", io.TextIOWrapper(io.BytesIO(line))):
+                with self.assertRaisesRegex(ValueError, "^invalid local seed input$"):
+                    kc.read_seed()
+
     def test_isolated_profiles(self):
         spec = kc.fixture(bytes(32))
         self.assertEqual(len(spec["users"]), 12)

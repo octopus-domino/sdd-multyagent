@@ -53,6 +53,7 @@ try {
     $dirty=@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot database/orchestrator)
     if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) {throw 'Tracked sources differ. Inspect changes before deployment.'}
     Get-Command java.exe,mvn.cmd,node.exe,npm.cmd,python.exe -ErrorAction Stop|Out-Null
+    if($Keycloak){Test-LocalRealmInput}
     if($RefreshStack){
         $originalHash=(Get-FileHash -LiteralPath $ProductManifest).Hash
         Initialize-PilotRefresh $root $ProductManifest
