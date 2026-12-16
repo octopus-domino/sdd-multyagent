@@ -29,7 +29,7 @@ public final class RunPassport {
         List<Usage> totals();
         default Map<String,String> timingPolicy(){return Map.of();}
         default Runnable startTimer(org.sdd.common.CodexTiming timing){return ()->{};}
-        default String previousTransport(){return null;}
+        default java.util.Set<String> checkpointTransports(){return java.util.Set.of();}
         default void trace(UUID dispatch,Trace trace,String pages){}
         default void dispatch(UUID id,String role,String stage,String operation,String strategy,int bytes){}
         default List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){

@@ -235,8 +235,7 @@ final class DocumentAssembly {
                BpmnArtifactProtection.Locks locks,String roleInstruction,String operation,Map<String,Object> metrics,ObjectWorkspace.Pin pin){
         String saved=store==null?null:store.load();
         ObjectNode cache=saved==null?null:parse(saved,"checkpoint");
-        if(cache!=null&&pin!=null&&pin.priorBinding()!=null&&pin.priorBinding().equals(cache.path("binding").asText())
-            &&pin.revision().equals(cache.path("revision").asText())&&pin.priorSha().equals(cache.path("sha").asText()))
+        if(cache!=null&&pin!=null&&pin.accepts(cache,false))
             cache.put("binding",binding).put("sha",pin.sha());
         String revision,sha,rootHash;
         ObjectNode draft;

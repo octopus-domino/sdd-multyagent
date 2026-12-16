@@ -169,9 +169,11 @@ public final class BpmnAgentExecutor {
             data.set("previousResponseShape",mapper.valueToTree(previousShape));
             ((ObjectNode)messages.get(1)).put("content",data.toString());
         }
-        String prior=meter instanceof RunPassport.Account account?account.previousTransport():null;
+        var priorBindings=new java.util.HashMap<String,String>();
+        if(meter instanceof RunPassport.Account account)
+            for(String sha:account.checkpointTransports())priorBindings.put(sha,bind.apply(sha));
         var checkpointPin=pinnedModelRevision!=null&&pinnedModelRevision.startsWith("codex-cli-")&&pinnedModelHash!=null
-            ?new ObjectWorkspace.Pin(pinnedModelRevision,pinnedModelHash,prior==null?null:bind.apply(prior),prior):null;
+            ?new ObjectWorkspace.Pin(pinnedModelRevision,pinnedModelHash,priorBindings):null;
         int requestBytes=Input.utf8Bytes(body.toString());
         var store=meter instanceof RunPassport.Account account?account.assembly():null;
         ObjectWorkspace.Send dispatch=(request,operation,workspace)->{

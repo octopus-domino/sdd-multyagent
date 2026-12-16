@@ -190,7 +190,14 @@ try {
     $deadline=(Get-Date).AddSeconds(90)
     $healthy=$false
     do{
-        if($proc.HasExited){throw 'Candidate process exited. Inspect its own logs.'}
+        if($proc.HasExited){
+            $outPath=Join-Path $dir "$stamp.out.log"
+            $errPath=Join-Path $dir "$stamp.err.log"
+            $reason='Startup failed'
+            $match=Select-String -LiteralPath @($outPath,$errPath) -Pattern 'Product admission configuration invalid \[[a-zA-Z0-9 -]{1,90}\]' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if($match){$reason=$match.Matches[0].Value}
+            throw "BPMN PID $($proc.Id) exited ($($proc.ExitCode)). $reason. Logs: $outPath and $errPath"
+        }
         try{
             $request=[System.Net.HttpWebRequest][System.Net.WebRequest]::Create('http://127.0.0.1:5181/actuator/health')
             $request.Proxy=$null;$request.AllowAutoRedirect=$false;$request.Timeout=1500

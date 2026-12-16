@@ -38,8 +38,8 @@ public final class BpmnProductService {
     }
     private final Config config;private final ObjectMapper mapper;private final BpmnAgentExecutor agents;
     private RunPassport.Account runAccount;
-    private String previousTimingTransport;
-    String previousTimingTransport(){return previousTimingTransport;}
+    private Set<String> previousTransports=Set.of();
+    Set<String> checkpointTransports(){return previousTransports;}
     private EffectJournal effects=EffectJournal.NONE;
     private final BpmnArtifactVerifier verifier;private final KaneoTaskExecutor tracker;
     private final BpmnGitHubExecutor git;private final BpmnSandboxExecutor sandbox;private final KaneoStoryProvider story;
@@ -120,9 +120,8 @@ public final class BpmnProductService {
             var activePin=pins.values().iterator().next();
             if(SNAPSHOT_POLICY.equals(config.admissionPolicySha256())&&"reasoning".equals(activePin.profile())&&
                 "codex-cli-0.170.0-pilot1".equals(activePin.revision())&&pins.values().stream().allMatch(activePin::equals)){
-                String earlier=beforeTiming(activePin.sha256(),snapshotModel==null?"":snapshotModel.asText());
-                if(earlier!=null){
-                    previousTimingTransport=earlier;
+                previousTransports=ProductAdmission.snapshotPredecessors(activePin.sha256(),snapshotModel==null?"":snapshotModel.asText());
+                for(String earlier:previousTransports){
                     var prior=manifest.deepCopy();
                     prior.path("modelPins").forEach(item->((com.fasterxml.jackson.databind.node.ObjectNode)item).put("sha256",earlier));
                     var old=new ModelPin(activePin.profile(),activePin.revision(),earlier);
@@ -154,7 +153,11 @@ public final class BpmnProductService {
             git=new BpmnGitHubExecutor(config.github(),gitToken,mapper,pom);
             sandbox=new BpmnSandboxExecutor(settings,client,mapper,sandboxToken,config.sandboxImageId());
             evidence=new BpmnProductEvidence(mapper);
-        }catch(Exception invalid){throw new IllegalStateException("Product admission configuration invalid");}
+        }catch(Exception invalid){
+            String reason="Unknown snapshot transport".equals(invalid.getMessage())?"snapshot-transport":
+                invalid.getClass().getSimpleName()+" at "+(invalid.getStackTrace().length==0?"unknown":invalid.getStackTrace()[0].getLineNumber());
+            throw new IllegalStateException("Product admission configuration invalid ["+reason+"]");
+        }
     }
     Config defaults(){return config;}
     Map<String,ModelPin> pins(){return modelPins;}
@@ -205,7 +208,7 @@ public final class BpmnProductService {
     }
     private BpmnProductService(BpmnProductService base,ProjectRegistry.Settings p,RunPassport.Activation memory,
                                java.util.function.Consumer<RunPassport.Meter> meter){
-        previousTimingTransport=base.previousTimingTransport;
+        previousTransports=base.previousTransports;
         activation=memory;projectMemory=p.memory();
         if(meter instanceof RunPassport.Account account){effects=account.effects();runAccount=account;}
         mapper=base.mapper;story=base.story;client=base.client;settings=base.settings;
@@ -280,9 +283,7 @@ public final class BpmnProductService {
             com.fasterxml.jackson.databind.node.ObjectNode current,String image) throws java.io.IOException{
         return ProductAdmission.browserPinTransitions(canonical,current,image);
     }
-    static String beforeTiming(String current,String model)throws java.io.IOException{
-        return ProductAdmission.beforeTiming(current,model);
-    }
+
     static final String SNAPSHOT_POLICY=ProductAdmission.SNAPSHOT_POLICY;
     static final String OBJECT_POLICY=ProductAdmission.OBJECT_POLICY;
     String dispatchProfiles(){return String.join(",",admittedProfiles);}

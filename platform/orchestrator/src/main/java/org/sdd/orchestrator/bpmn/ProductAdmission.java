@@ -34,18 +34,21 @@ final class ProductAdmission {
     private static final String QUIET_SPECTRAL_POLICY="d10fe5dcd03c42da2691de723f34b16b9ecd438d7e625e1205388c2c0321c5a1";
     static final String SNAPSHOT_POLICY="e3ee33656359390ed661b561f6bef0f7c1c91985f17db56a3f08b8e8df8acb18";
     // Only the adapter changed. Preserve exact model, gateway, protocol and checkout line endings.
-    static String beforeTiming(String current,String model)throws java.io.IOException{
+    static Set<String> snapshotPredecessors(String current,String model)throws java.io.IOException{
         if(!model.matches("[A-Za-z0-9._-]{0,100}"))throw new IllegalArgumentException("Invalid model");
         try(var stream=BpmnProductService.class.getResourceAsStream("/practice/snapshot-transport.json")){
             var approved=new ObjectMapper().readTree(Objects.requireNonNull(stream));
             for(int i=0;i<approved.required("adapter").size();i++)
                 for(var gateway:approved.required("gateway"))for(var protocol:approved.required("protocol")){
                     String tail="|"+gateway.asText()+"|"+protocol.asText()+"|codex-cli-0.170.0-pilot1|"+model;
-                    if(current.equals(Workflow.hash(approved.get("adapter").get(i).asText()+tail)))
-                        return Workflow.hash(approved.required("previousAdapter").get(i).asText()+tail);
+                    String timed=Workflow.hash(approved.required("timingAdapter").get(i).asText()+tail);
+                    String earlier=Workflow.hash(approved.required("previousAdapter").get(i).asText()+tail);
+                    if(current.equals(Workflow.hash(approved.required("adapter").get(i).asText()+tail)))
+                        return Set.of(timed,earlier);
+                    if(current.equals(timed))return Set.of(earlier);
                 }
         }
-        return null;
+        return Set.of();
     }
     // The object policy was deployed with two adapters. Their bytes may differ by checkout EOL.
     static Set<String> previousTransports(String current,String model)throws java.io.IOException{
@@ -57,13 +60,13 @@ final class ProductAdmission {
         String suffix="|codex-cli-0.170.0-pilot1|"+model;
         var prior=new HashSet<String>();
         boolean verified=false;
-        for(String kind:List.of("adapter","previousAdapter","mcpAdapter"))
+        for(String kind:List.of("adapter","timingAdapter","previousAdapter","mcpAdapter"))
             for(var adapter:approved.required(kind))
                 for(var gateway:approved.required("gateway")){
                     String prefix=adapter.asText()+"|"+gateway.asText()+"|";
                     if(!kind.equals("mcpAdapter"))for(var protocol:approved.required("protocol"))
                         verified|=Workflow.hash(prefix+protocol.asText()+suffix).equals(current);
-                    if(!kind.equals("adapter"))for(var protocol:approved.required("previousProtocol"))
+                    if(kind.equals("previousAdapter")||kind.equals("mcpAdapter"))for(var protocol:approved.required("previousProtocol"))
                         prior.add(Workflow.hash(prefix+protocol.asText()+suffix));
                 }
         if(!verified)throw new IllegalArgumentException("Unknown snapshot transport");

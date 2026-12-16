@@ -48,12 +48,28 @@ class ProjectRegistryTest {
         String current="53224b20e56a70cbafd98f58b0f4d4531366a26a77772b4a641251f1d18e3613";
         String newer="ef3ab958c7968e99723fccc625b996edcd919c126593e72f0f2f2f95121bc6d0";
         var timed=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,newer);
-        assertEquals(current,timed.previousTimingTransport());
-        assertNull(BpmnProductService.beforeTiming(newer,"different"));
+        assertEquals(Set.of(current),timed.checkpointTransports());
+        assertTrue(ProductAdmission.snapshotPredecessors(newer,"different").isEmpty());
+        String fixed="fb5192543464adf160b9f6d559325287a27dae4f7d7e0944882c56b35164cfdb";
+        var recovered=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,fixed);
+        assertEquals(Set.of(current,newer),recovered.checkpointTransports());
+        assertTrue(recovered.matches("team",timed.profile()));
+        assertFalse(timed.matches("team",recovered.profile()));
+        var saved=new ProjectRegistry.Snapshot(null,0,new ProjectRegistry(null,json,timed).defaults(publication),
+            "commit",timed.profile(),"xml",timed.defaults().sandboxImageId(),BpmnProductService.SNAPSHOT_POLICY,8192,Map.of(),Map.of());
+        assertEquals(recovered.pins(),recovered.runSettings(saved).models());
+        assertEquals(timed.pins(),saved.settings().models());
+        assertThrows(IllegalArgumentException.class,()->BpmnProductService.previousTransports(fixed,"other"));
+        var windows=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,
+            "8bbd1fb9462f94070aafddef70afc08cfa2875df0833e3102184e9e1bc42f8f6");
+        assertTrue(windows.checkpointTransports().contains("7c5b612b4f281c80873dcdcc4869d3acec2c2fd960cec4f9646666fcaceefc7d"));
+        assertFalse(windows.matches("team",timed.profile()));
         var prior=product(BpmnProductService.OBJECT_POLICY,null,old);
         var upgraded=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,current);
         assertTrue(timed.matches("team",upgraded.profile()));
         assertTrue(timed.matches("team",prior.profile()));
+        assertTrue(recovered.matches("team",prior.profile()));
+        assertTrue(recovered.matches("team",upgraded.profile()));
         assertFalse(timed.matches("team",product(BpmnProductService.SNAPSHOT_POLICY,null,"c".repeat(64)).profile()));
         // A pilot installed before aadd54f still has the original MCP adapter pin.
         String mcp="c8a49c6cc736996e3724e759cbe66d52c00f4f1f9ad42a9285da188e4938be90";

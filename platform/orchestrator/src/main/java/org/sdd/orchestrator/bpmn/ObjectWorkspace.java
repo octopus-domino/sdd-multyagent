@@ -56,7 +56,17 @@ final class ObjectWorkspace {
     }
     private java.util.function.Consumer<ObjectNode> checkpoint;
     synchronized void closeWrites(){closed=true;}
-    record Pin(String revision,String sha,String priorBinding,String priorSha){}
+    record Pin(String revision,String sha,Map<String,String> priorBindings){
+        Pin{priorBindings=Map.copyOf(priorBindings);}
+        Pin(String revision,String sha,String binding,String prior){
+            this(revision,sha,prior==null?Map.of():Map.of(prior,binding));
+        }
+        boolean accepts(JsonNode cache,boolean workspace){
+            String binding=priorBindings.get(cache.path("sha").asText());
+            return binding!=null&&revision.equals(cache.path("revision").asText())
+                &&(workspace?Workflow.hash(VERSION+"|"+binding):binding).equals(cache.path("binding").asText());
+        }
+    }
     private JsonNode base=MissingNode.getInstance();
     ObjectWorkspace(ObjectMapper mapper,String type,boolean patch,ObjectNode state){
         this.mapper=mapper;this.type=type;this.patch=patch;this.state=state;
@@ -306,9 +316,7 @@ final class ObjectWorkspace {
         var state=mapper.createObjectNode();
         if(raw!=null){
             var cache=BpmnReviewFeedback.parse(mapper,raw);
-            boolean transition=pin!=null&&pin.priorBinding()!=null&&pin.priorSha().equals(cache.path("sha").asText())
-                &&pin.revision().equals(cache.path("revision").asText())
-                &&Workflow.hash(VERSION+"|"+pin.priorBinding()).equals(cache.path("binding").asText());
+            boolean transition=pin!=null&&pin.accepts(cache,true);
             if(!transition&&!hash.equals(cache.path("binding").asText()))throw ApiError.invalid("bpmn-assembly-active");
             String draft=cache.path("draft").asText();
             check(Workflow.hash(draft).equals(cache.path("hash").asText()));

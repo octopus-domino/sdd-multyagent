@@ -97,6 +97,11 @@ function Initialize-PilotRefresh([string]$Root,[string]$Path) {
     if ($Path.StartsWith($Root.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Use the existing external product manifest outside Git.'}
     $data=Read-PilotManifest $Path
     Assert-BpmnProductTarget $data $data.teamId
+    if ($data.snapshotUpgradeFrom -or $data.admissionPolicySha256 -ceq 'e3ee33656359390ed661b561f6bef0f7c1c91985f17db56a3f08b8e8df8acb18') {
+        . (Join-Path $PSScriptRoot 'snapshot-transport.ps1')
+        $null=Assert-SnapshotTarget $Root
+        Write-Host 'PASS: admitted Codex adapter, gateway and protocol files.'
+    }
     $secretFile=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\session.dpapi'
     $names=@('SDD_CODEX_ADAPTER_TOKEN','SDD_GATEWAY_CHAT_TOKEN','SDD_GATEWAY_EMBED_TOKEN','SDD_KNOWLEDGE_READ_TOKEN',
         'SDD_ARTIFACT_VALIDATE_TOKEN','SDD_TOOL_EVIDENCE_TOKEN','SDD_TOOL_EXEC_TOKEN')

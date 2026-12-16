@@ -1,6 +1,5 @@
 # The same reviewed component digests are packaged in the orchestrator.
-function Assert-SnapshotTransport([string]$Root, $Manifest, [string]$Model) {
-    if ($Model -cnotmatch '^[A-Za-z0-9._-]{0,100}$') { throw 'Invalid Codex model name.' }
+function Assert-SnapshotTarget([string]$Root) {
     $path=Join-Path $Root 'platform/orchestrator/src/main/resources/practice/snapshot-transport.json'
     $allowed=Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
     $paths=@{adapter='local-pilot/codex-adapter/adapter.py';gateway='local-pilot/codex-adapter/gateway.yml';protocol='platform/execution/protocol.py'}
@@ -8,6 +7,12 @@ function Assert-SnapshotTransport([string]$Root, $Manifest, [string]$Model) {
         $hash=(Get-FileHash -LiteralPath (Join-Path $Root $paths[$key]) -Algorithm SHA256).Hash
         if ($hash -cnotin $allowed.$key) { throw "Unrecognized target $key. No services stopped." }
     }
+    return $allowed
+}
+
+function Assert-SnapshotTransport([string]$Root, $Manifest, [string]$Model) {
+    if ($Model -cnotmatch '^[A-Za-z0-9._-]{0,100}$') { throw 'Invalid Codex model name.' }
+    $allowed=Assert-SnapshotTarget $Root
     $sha=[Security.Cryptography.SHA256]::Create()
     $known=@{}
     try {

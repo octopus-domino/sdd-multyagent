@@ -89,8 +89,8 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
             public Runnable startTimer(org.sdd.common.CodexTiming timing){
                 return AgentTiming.start(new AgentTiming.Key(actor.scope(),team,id,task),timing);
             }
-            public String previousTransport(){
-                return product.previousTimingTransport();
+            public Set<String> checkpointTransports(){
+                return product.checkpointTransports();
             }
             public void dispatch(UUID dispatch,String role,String stage,String op,String strategy,int bytes){
                 String epoch=activation==null?"initial":activation.createdAt()+"|"+activation.checkpoint();
