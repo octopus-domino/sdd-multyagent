@@ -21,9 +21,16 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             if(Input.utf8Bytes(wire.toString())>(context==null?240000:context.policy().inputBytes()))
                 throw ApiError.unavailable("context-budget-exceeded");
         }
+        if(meter instanceof RunPassport.Account a&&a.timingPolicy().containsKey("operationBudget")){
+            try{a.operationBudget(Integer.parseInt(a.timingPolicy().get("operationBudget")));}
+            catch(RunPassport.BudgetPause pause){
+                if("consultation".equals(operation))throw ApiError.invalid(pause.code);
+                throw pause;
+            }
+        }
         UUID dispatch=UUID.randomUUID();
         if(meter instanceof RunPassport.Account account)
-            account.dispatch(dispatch,role,stage,operation,context==null?"LEGACY":context.policy().strategy(),Input.utf8Bytes(wire.toString()));
+            account.dispatch(dispatch,role,stage,operation,context==null?"LEGACY":String.valueOf(metrics.getOrDefault("route",context.policy().strategy())),Input.utf8Bytes(wire.toString()));
         Runnable stop=codex&&meter instanceof RunPassport.Account a?a.startTimer(timing):()->{};
         java.net.http.HttpResponse<JsonNode> response;
         try{response=client.post(settings.gatewayEndpoint(),"/v1/chat/completions",wire,settings.gatewayToken(),
@@ -53,7 +60,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
     }
     java.net.http.HttpResponse<JsonNode> infer(ObjectNode request,SharedStoryContext context,JsonNode source,
             String revision,String pin,Map<String,Object> metrics,ObjectWorkspace workspace,String role,String stage,String operation){
-        if(context==null||context.policy().mcpReads()==0)
+        if(context==null||context.policy().mcpReads()==0||Boolean.TRUE.equals(metrics.get("inline")))
             return post(request,context,metrics,null,role,stage,operation,revision,pin);
         if(!(meter instanceof RunPassport.Account account)||revision==null||!revision.startsWith("codex-cli-"))
             throw ApiError.unavailable("memory-mcp-profile");
@@ -76,7 +83,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
                 }
             }
         }
-        try(var session=new MemoryMcp(mapper,rows,context.policy().mcpReads(),workspace)){
+        try(var session=new MemoryMcp(mapper,rows,context.policy().mcpReads(),workspace,AdaptiveContext.enabled(this,context))){
             var wire=request.deepCopy();
             session.attach(wire);
             if(Input.utf8Bytes(wire.toString())>context.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");

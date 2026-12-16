@@ -53,7 +53,10 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
    </>}
    {mode==="COMPACT"&&settings.strategy==="GRAPH"&&!settings.mcpReads&&<label><input data-field="expand" type="checkbox" checked={settings.expand==="true"}
      onChange={e=>change("expand",String(e.target.checked))}/> Разрешить автору и рецензенту запросить до 8 скрытых пунктов. Это один дополнительный вызов модели.</label>}
-   {["stageBudget","storyBudget"].map(key=><label key={key}>{key==="stageBudget"?"Лимит на каждый этап":"Лимит на весь запуск"}, токенов
+   {mode==="COMPACT"&&<label><input type="checkbox" data-field="adaptive" checked={settings.adaptive==="true"}
+     onChange={e=>change("adaptive",String(e.target.checked))}/> Адаптивная память · все этапы SDLC
+     <small>Выбор контекста по объёму и связям, проверка изменений, до одного короткого запроса для исправления синтаксиса на ответ. Формат черновика сохраняется.</small></label>}
+   {["operationBudget","stageBudget","storyBudget"].map(key=><label key={key}>{key==="operationBudget"?"Лимит на задание со всеми попытками":key==="stageBudget"?"Лимит на каждый этап":"Лимит на весь запуск"}, токенов
      <select data-field={key} value={String(settings[key]??"")} onChange={e=>{
        const next={...settings};if(e.target.value)next[key]=e.target.value;else delete next[key];onChange(next);
      }}><option value="">Без ограничения</option>
@@ -161,7 +164,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
    {s.policy.stageBudget&&totalsByStage.stages.map(([stage,value])=><p key={stage}>{artifactNames[stage]??stage} · {n(value)} из {n(Number(s.policy!.stageBudget))}</p>)}
   </section>}
   {extra>0&&<p>В завершённых заданиях с данными контекста · {s.calls.length} первичных вызовов и {extra} дополнительных. Парное сравнение учитывает только первичные запросы.</p>}
-  <p>Текущая стратегия · {s.policy.contextMode==="FULL"?"Полный контекст":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"Граф зависимостей":s.policy.strategy==="SHADOW"?"Сравнение с графом":"По роли"}</p>
+  <p>Текущая стратегия · {s.policy.adaptive==="true"?"адаптивная · ":""}{s.policy.contextMode==="FULL"?"Полный контекст":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"Граф зависимостей":s.policy.strategy==="SHADOW"?"Сравнение с графом":"По роли"}</p>
   {!usage&&<details><summary>Сравнение по этапам · с парными замерами {costs.filter(r=>r.paired).length} из {costs.length}</summary>
    <p>Размеры в байтах сравниваются для одних и тех же заданий. Отправленный объём включает дозапросы и сборку частей. Токены и вызовы учитывают все доступные показания шлюза по этапу.</p>
    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Пар</th><th>По роли</th><th>По графу</th><th>Отправлено</th><th>Вызовы</th><th>Повторы без модели</th><th>Токены</th></tr></thead>
@@ -204,7 +207,9 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
     {c.expansionBytes&&<p>Дополнительный вызов · {n(c.expansionBytes)} Б · {c.expandedIds?.join(", ")}</p>}
     {c.estimateExceeded&&<p className="notice">Оценка входа выше выбранного порога. Фактический расход см. в разделе «Расход токенов».</p>}
     {c.reason&&<p>{reasons[c.reason]??c.reason}</p>}
-    {c.baselineBytes!==undefined&&<p>По роли {n(c.baselineBytes)} Б · по графу {n(c.candidateBytes!)} Б · отправлено {c.graphApplied?"по графу":"по роли"}</p>}
+    {c.route&&<p>Маршрут · {c.route} · заранее передано объектов {c.prefetched??0} · исправлений через модель {c.repairCalls??0}
+     {c.inlineBytes!=null&&<> · без MCP {n(c.inlineBytes)} Б</>}</p>}
+    {c.baselineBytes!==undefined&&<p>По роли {n(c.baselineBytes)} Б · по графу {n(c.candidateBytes!)} Б · отправлено {c.route??(c.graphApplied?"по графу":"по роли")}</p>}
     {c.parts&&<details><summary>Состав запроса до экранирования · оценка входа {n(c.estimatedTokens??0)} токенов</summary>
      {Object.entries(c.parts).sort((a,b)=>b[1]-a[1]).map(([k,v])=><p key={k}>{parts[k]??k} · {n(v)} Б</p>)}</details>}
     {c.checks.map(v=><p key={v.id}><strong>{v.target} · {v.status==="VERIFIED"?"Подтверждено":"Открыто"}</strong> — {v.reason}</p>)}

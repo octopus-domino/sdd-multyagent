@@ -90,6 +90,9 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
             public List<RunPassport.Usage> totals(){
                 return runStore.scoped(actor,team,()->memory.usage(actor.scope(),team,id));
             }
+            public void operationBudget(int limit){
+                runStore.scoped(actor,team,()->{memory.checkOperation(actor.scope(),team,id,task,limit);return null;});
+            }
             public Map<String,String> timingPolicy(){return activation==null?settings.memory():activation.policy();}
             public Runnable startTimer(org.sdd.common.CodexTiming timing){
                 return AgentTiming.start(new AgentTiming.Key(actor.scope(),team,id,task),timing);

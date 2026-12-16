@@ -10,7 +10,7 @@ const titles:Record<string,string>={
   memory:"Общая память проекта",contextMode:"Контекст всей истории",strategy:"Стратегия подготовки запроса",
   mcpReads:"Доступ через MCP",reviewTokens:"Ответ на ревью",inputBytes:"Лимит запроса",
   idleSeconds:"Время без активности",stageTimeouts:"Время работы Codex по этапам",fullStages:"Всегда полный контекст",
-  tokenBudget:"Порог предупреждения",stageBudget:"Лимит на этап",storyBudget:"Лимит на запуск",
+  tokenBudget:"Порог предупреждения",adaptive:"Адаптивная память",operationBudget:"Лимит на задание",stageBudget:"Лимит на этап",storyBudget:"Лимит на запуск",
   buildModules:"Модули и связанные репозитории",sandboxResource:"Снимок Sandbox",batchNodes:"Пунктов за запрос",
   reuse:"Повторное использование заключений",targetedReview:"Адресное ревью",verifyChanges:"Подтверждение исправлений",
   expand:"Расширение контекста",form:"Паспорт проекта",runtime:"Конфигурация стенда",github:"Подключение GitHub"

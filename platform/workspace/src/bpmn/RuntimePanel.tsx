@@ -250,7 +250,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
       <WorkHeading detail={active} w={w} step={step} actor={identity?.id} editable={edit} revision={revision}/>}
      {!past&&step?.artifactType&&<StageDecisions work={active.work} destination={step.artifactType}/> }
      {budgetPause(w)&&<div className="notice" role="status">
-      <strong>{w.failureCode==="missing-token-usage"?"Нет полных показаний шлюза":w.failureCode==="stage-token-limit"?"Достигнут лимит токенов этапа":"Достигнут лимит токенов запуска"}</strong>
+      <strong>{w.failureCode==="missing-token-usage"?"Нет полных показаний шлюза":w.failureCode==="operation-token-limit"?"Достигнут лимит токенов задания":w.failureCode==="stage-token-limit"?"Достигнут лимит токенов этапа":"Достигнут лимит токенов запуска"}</strong>
       <p>Автоматический вызов приостановлен. Оператор может увеличить или отключить лимит. При неполных показаниях снимите соответствующий лимит.</p>
       <button onClick={()=>{go("passport");requestAnimationFrame(()=>document.getElementById("run-memory")?.scrollIntoView({block:"start"}));}}>Открыть настройки в паспорте</button></div>}
      {w.state==="UNKNOWN"&&w.failureCode?.startsWith("bpmn-assembly-")&&<div className="notice error">

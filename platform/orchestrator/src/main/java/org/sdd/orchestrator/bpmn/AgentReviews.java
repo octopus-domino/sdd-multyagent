@@ -95,6 +95,10 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
             instruction+="\nЗаполни opinionTemplate. Роль и редакцию добавляет сервер.";
             if(hint instanceof String correction)instruction+="\nИсправь ошибку прошлой попытки. "+correction;
         }
+        if(!checks.isEmpty()&&AdaptiveContext.enabled(inferenceGateway,shared)){
+            var focus=data.putArray("verifyTargets");
+            for(var issue:checks)focus.addObject().put("id",issue.id()).put("target",issue.target());
+        }
         if(!checks.isEmpty()) data.set("verifyIds",mapper.valueToTree(checks.stream().map(BpmnCollectiveReview.Issue::id).toList()));
         var body=mapper.createObjectNode().put("model",role.profile()).put("max_tokens",reviewBudget).put("stream",false);
         var messages=body.putArray("messages");
@@ -103,7 +107,7 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
         var allowed=shared!=null&&shared.policy().mcpReads()>0?data.deepCopy():null;
         var original=shared!=null&&shared.policy().expand()&&!consult&&"GRAPH".equals(shared.policy().strategy())?data.deepCopy():null;
         inferenceGateway.budget(shared,type,consult);
-        var metrics=ContextManager.prepare(shared,body,data,roleKey,true);
+        var metrics=AdaptiveContext.prepare(inferenceGateway,shared,body,data,roleKey,true);
         if(allowed!=null&&data.has("sharedStory"))allowed.set("sharedStory",data.get("sharedStory"));
         String request,revision,sha,content;
         JsonNode text;
@@ -138,6 +142,8 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
             metrics.put("expandedIds",requested.path("contextRequest"));
             metrics.put("expansionBytes",bytes);
         }
+        if(!consult)content=FormatRepair.apply(inferenceGateway,shared,body,content,roleKey,type,revision,sha,metrics);
+        if(!consult&&AdaptiveContext.enabled(inferenceGateway,shared))content=FormatRepair.checks(content,checks);
         var reviewed=consult?new CollaborationEngine.Review(content,List.of()):
             ModelResponseProcessor.opinion(mapper,content,checks,material,type,roleKey);
         content=reviewed.opinion();

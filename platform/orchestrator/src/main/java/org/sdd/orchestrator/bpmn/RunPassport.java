@@ -14,9 +14,9 @@ public final class RunPassport {
     public record Knowledge(String documentId,String revision,String approvalRef,String sha256){}
     public record Trace(int calls,int bytes,int batches,int reads,int repeats,int omittedBytes,int writes,int earlierPages){}
     public record Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls,
-        String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed,String startedAt,Trace trace){
+        String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed,String startedAt,Trace trace,String taskKey){
         public Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls){
-            this(role,stage,operation,model,input,output,cached,calls,null,null,0,0,0,0,null,null);
+            this(role,stage,operation,model,input,output,cached,calls,null,null,0,0,0,0,null,null,null);
         }
     }
     public record View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,
@@ -27,6 +27,7 @@ public final class RunPassport {
     }
     interface Account extends java.util.function.Consumer<Meter> {
         List<Usage> totals();
+        default void operationBudget(int limit){throw new BudgetPause("missing-token-usage");}
         default Map<String,String> timingPolicy(){return Map.of();}
         default Runnable startTimer(org.sdd.common.CodexTiming timing){return ()->{};}
         default java.util.Set<String> checkpointTransports(){return java.util.Set.of();}
@@ -45,7 +46,7 @@ public final class RunPassport {
         if("snapshot-capacity".equals(code)&&"SERVICE".equals(w.kind())&&"UNKNOWN".equals(w.state())
                 &&Set.of("sandbox.test","artifact.validate").contains(w.operation()))return true;
         return "AGENT".equals(w.kind())&&"UNKNOWN".equals(w.state())&&w.attempts()>0&&
-            (code.startsWith("bpmn-assembly-")||BpmnAgentOutputBudget.oversized(code)||
+            (code.startsWith("bpmn-collective-reply-")||code.startsWith("bpmn-assembly-")||BpmnAgentOutputBudget.oversized(code)||
              Set.of("bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit").contains(code));
     }
     static boolean configurable(Work w){
@@ -55,7 +56,7 @@ public final class RunPassport {
     }
     static boolean paused(Work w){
         return "AGENT".equals(w.kind())&&"PENDING".equals(w.state())&&
-            Set.of("story-token-limit","stage-token-limit","missing-token-usage").contains(Objects.toString(w.failureCode(),""));
+            Set.of("operation-token-limit","story-token-limit","stage-token-limit","missing-token-usage").contains(Objects.toString(w.failureCode(),""));
     }
     static void checkBudget(SharedStoryContext.Policy policy,String stage,List<Usage> usage){
         long total=0,local=0;

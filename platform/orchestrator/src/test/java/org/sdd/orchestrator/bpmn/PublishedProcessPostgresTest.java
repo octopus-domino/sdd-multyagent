@@ -65,9 +65,13 @@ class PublishedProcessPostgresTest {
             var dispatch=UUID.randomUUID();
             policies.dispatch("demo",team,id,"t",dispatch,"analyst","requirements","agent.execute","v1","OBJECT",350);
             assertEquals(1,policies.usage("demo",team,id).getFirst().unconfirmed());
+            assertEquals("missing-token-usage",assertThrows(RunPassport.BudgetPause.class,()->policies.checkOperation("demo",team,id,"t",100)).code);
             var usage=new RunPassport.Meter(UUID.randomUUID(),"analyst","requirements","agent.execute","reasoning",10L,20L,4L).linked(dispatch,2,63);
             policies.record("demo",team,id,usage);
             policies.record("demo",team,id,usage);
+            policies.checkOperation("demo",team,id,"other",1);
+            policies.checkOperation("demo",team,id,"t",31);
+            assertEquals("operation-token-limit",assertThrows(RunPassport.BudgetPause.class,()->policies.checkOperation("demo",team,id,"t",30)).code);
             var secondDispatch=UUID.randomUUID();
             policies.dispatch("demo",team,id,"t",secondDispatch,"analyst","requirements","agent.execute","v2","OBJECT",320);
             policies.record("demo",team,id,new RunPassport.Meter(UUID.randomUUID(),"analyst","requirements","agent.execute","reasoning",3L,5L,0L));
@@ -77,6 +81,7 @@ class PublishedProcessPostgresTest {
             policies.trace("demo",team,id,secondDispatch,trace,"a".repeat(64));
             var grouped=policies.usage("demo",team,id);
             assertEquals(3,grouped.size());
+            assertEquals(1,grouped.stream().map(RunPassport.Usage::taskKey).filter(Objects::nonNull).distinct().count());
             var first=grouped.stream().filter(r->"v1".equals(r.epoch())).findFirst().orElseThrow();
             assertEquals(1,grouped.stream().filter(r->"v2".equals(r.epoch())).findFirst().orElseThrow().trace().earlierPages());
             assertEquals(trace,first.trace());

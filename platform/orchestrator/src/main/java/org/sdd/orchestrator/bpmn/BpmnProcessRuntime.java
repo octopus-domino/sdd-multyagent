@@ -302,7 +302,9 @@ public class BpmnProcessRuntime {
             }else if(switchTask!=null)throw conflict();
             for(var w:pending)if(RunPassport.paused(w)){
                 String stage=runStore.bound(actor.scope(),team,current.publication().id()).nodes().get(w.activityId()).settings().get("artifactType");
-                try{RunPassport.checkBudget(SharedStoryContext.Policy.read(policy),Objects.toString(stage,""),view.usage());}
+                try{
+                    memory.checkOperation(actor.scope(),team,id,w.taskId(),Integer.parseInt(policy.getOrDefault("operationBudget","0")));
+                    RunPassport.checkBudget(SharedStoryContext.Policy.read(policy),Objects.toString(stage,""),view.usage());}
                 catch(RunPassport.BudgetPause ex){throw ApiError.invalid(ex.code);}
                 jdbc.update("""
                     UPDATE orchestration.bpmn_work_order SET next_attempt_at=now(),failure_code=NULL,updated_at=now()

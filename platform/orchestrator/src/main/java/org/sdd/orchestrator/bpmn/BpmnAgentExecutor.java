@@ -158,7 +158,7 @@ public final class BpmnAgentExecutor {
         if(objectMode)systemMessage.put("content",systemMessage.path("content").asText().replace("Запрещены команды, сетевые обращения,","Кроме team_memory запрещены команды, сетевые обращения,")+ObjectWorkspace.RULES);
         messages.addObject().put("role","user").put("content",data.toString());
         var original=data.deepCopy();
-        var metrics=new LinkedHashMap<>(ContextManager.prepare(shared,body,data,node.role(),false));
+        var metrics=new LinkedHashMap<>(AdaptiveContext.prepare(inferenceGateway,shared,body,data,node.role(),false));
         if(data.has("sharedStory"))original.set("sharedStory",data.get("sharedStory"));
         // Stable across retry hints and budget increases. Rebind on any change to source objects or pins.
         java.util.function.Function<String,String> bind=transport->Workflow.hash("parts-1|"+DocumentAssembly.CHECKPOINT_PROTOCOL+"|"+type+"|"+node.role()+"|"+contextId+"|"+roleHash(node.role())+"|"+
@@ -189,7 +189,7 @@ public final class BpmnAgentExecutor {
                 ||pinnedModelRevision!=null&&!pinnedModelRevision.equals(rev)||pinnedModelHash!=null&&!pinnedModelHash.equals(digest))
                 throw ApiError.unavailable("model-version-changed");
             Input.rejectKeyMaterial(text.asText());
-            return new DocumentAssembly.Reply(text.asText(),rev,digest);
+            return new DocumentAssembly.Reply(FormatRepair.apply(inferenceGateway,shared,request,text.asText(),node.role(),type,rev,digest,metrics),rev,digest);
         };
         DocumentAssembly.Inference send=(request,operation)->dispatch.send(request,operation,null);
         if(repair!=null){

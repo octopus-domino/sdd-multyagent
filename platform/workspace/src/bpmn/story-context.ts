@@ -5,7 +5,7 @@ export const defaults={inputBytes:"240000",reviewTokens:"2048",verifyChanges:"tr
 export function changePolicy(settings:Record<string,unknown>,key:string,value:string){
  if(key==="contextMode"&&value==="LEGACY")return {};
  const next:Record<string,unknown>={...defaults,...settings,[key]:value};
- if(next.contextMode!=="COMPACT")delete next.strategy;
+ if(next.contextMode!=="COMPACT"){delete next.strategy;delete next.adaptive;}
  if(key==="mcpReads"&&!value)delete next.mcpReads;
  if(next.strategy==="OBJECT"){
   if(!next.mcpReads)next.mcpReads="16";
@@ -17,7 +17,7 @@ export function changePolicy(settings:Record<string,unknown>,key:string,value:st
 }
 type Check={target:string;status:string;reason:string;id:string};
 export function budgetPause(w:Work){
- return w.state==="PENDING"&&w.kind==="AGENT"&&["story-token-limit","stage-token-limit","missing-token-usage"].includes(w.failureCode??"");
+ return w.state==="PENDING"&&w.kind==="AGENT"&&["operation-token-limit","story-token-limit","stage-token-limit","missing-token-usage"].includes(w.failureCode??"");
 }
 export function budgetTotals(rows:Usage[]){
  const stages=new Map<string,number>();
@@ -30,7 +30,7 @@ export function budgetTotals(rows:Usage[]){
  }
  return {total,unknown,stages:[...stages]};
 }
-type Receipt={mcpObjects?:number;mcpCalls?:number;mcpBytes?:number;objectCount?:number;partCount?:number;resumedParts?:number;partCalls?:number;partBytes?:number;indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
+type Receipt={route?:string;prefetched?:number;repairCalls?:number;inlineBytes?:number;mcpObjects?:number;mcpCalls?:number;mcpBytes?:number;objectCount?:number;partCount?:number;resumedParts?:number;partCalls?:number;partBytes?:number;indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
 type Meta={objectDelta?:string[];reviewReason?:string;unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
  inference?:{context?:Receipt;checks?:Check[]}};
 export function contextSummary(work:Work[]){
@@ -101,7 +101,7 @@ export function stageCosts(work:Work[],usage:Usage[],stages:string[]){
 export function rejectedDraft(w:Work){
  const code=w.failureCode??"";
  return w.kind==="AGENT"&&w.state==="UNKNOWN"&&(w.attempts??0)>0&&
-  (code.startsWith("bpmn-assembly-")||code==="codex-answer-too-long"||code.endsWith("-codex-answer-too-long")||
+  (code.startsWith("bpmn-collective-reply-")||code.startsWith("bpmn-assembly-")||code==="codex-answer-too-long"||code.endsWith("-codex-answer-too-long")||
     ["bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit"].includes(code));
 }
 export function adapterStopped(w:Work){
@@ -146,6 +146,19 @@ export function objectCosts(usage:Usage[],artifacts:import("./runtime-api.ts").A
 
 // Compare observed per-call averages only within a stage, role, operation and model.
 // This is an observational comparison, not a second run of the same prompt.
+export function measuredTraffic(rows:Usage[]){
+ const t={fresh:0,cached:0,output:0,split:0,generated:0,mcp:0,repairs:0,calls:0};
+ for(const r of rows){
+  t.calls+=r.calls;
+  if(r.input!=null&&r.cached!=null&&r.cached>=0&&r.input>=r.cached){
+   t.fresh+=r.input-r.cached;t.cached+=r.cached;t.split+=r.calls;
+  }
+  if(r.output!=null){t.output+=r.output;t.generated+=r.calls;}
+  t.mcp+=r.trace?.calls??r.mcpCalls??0;
+  if(r.operation==="format.repair")t.repairs+=r.calls;
+ }
+ return t;
+}
 export function inferenceReport(usage:Usage[]){
  const rows=usage.filter(r=>r.operation!=="consultation");
  const totals=budgetTotals(rows);
@@ -157,15 +170,15 @@ export function inferenceReport(usage:Usage[]){
   }
   return s;
  },{calls:0,covered:0,reads:0,repeats:0,omittedBytes:0,batches:0,writes:0,earlierPages:0});
- type Sample={stage:string;role:string;operation:string;model:string;epoch:string;strategy:string;traced:boolean;tokens:number;calls:number};
+ type Sample={taskKey?:string|null;stage:string;role:string;operation:string;model:string;epoch:string;strategy:string;traced:boolean;tokens:number;calls:number};
  const groups=new Map<string,Map<string,Sample>>();
  for(const r of rows){
   if(!r.epoch||!r.strategy||!r.model||!r.calls||r.input==null||r.output==null)continue;
-  const key=JSON.stringify([r.stage,r.role,r.operation,r.model]);
+  const key=JSON.stringify([r.stage,r.role,r.operation,r.model,r.taskKey]);
   let samples=groups.get(key);
   if(!samples){samples=new Map();groups.set(key,samples);}
   const version=JSON.stringify([r.epoch,r.strategy,!!r.trace]);
-  const s=samples.get(version)??{stage:r.stage,role:r.role,operation:r.operation,model:r.model,
+  const s=samples.get(version)??{taskKey:r.taskKey,stage:r.stage,role:r.role,operation:r.operation,model:r.model,
    epoch:r.epoch,strategy:r.strategy,traced:!!r.trace,tokens:0,calls:0};
   s.tokens+=r.input+r.output;s.calls+=r.calls;
   samples.set(version,s);

@@ -34,10 +34,15 @@ final class MemoryMcp implements AutoCloseable {
     private volatile boolean listed;
 
     private final ObjectWorkspace workspace;
+    private final boolean summaries;
     MemoryMcp(ObjectMapper json,List<ObjectLedger.Entry> entries,int limit) throws IOException {
         this(json,entries,limit,null);
     }
     MemoryMcp(ObjectMapper json,List<ObjectLedger.Entry> entries,int limit,ObjectWorkspace workspace) throws IOException {
+        this(json,entries,limit,workspace,false);
+    }
+    MemoryMcp(ObjectMapper json,List<ObjectLedger.Entry> entries,int limit,ObjectWorkspace workspace,boolean summaries) throws IOException {
+        this.summaries=summaries;
         this.workspace=workspace;
         this.json=json;this.entries=List.copyOf(entries);this.limit=limit;
         byte[] key=new byte[32];new SecureRandom().nextBytes(key);
@@ -173,7 +178,13 @@ final class MemoryMcp implements AutoCloseable {
                 }else if(!matches.getFirst().links().contains(e.id())&&!e.links().contains(id))continue;
                 if(skipped++<offset)continue;
                 if(rows.size()==16){result.put("nextOffset",offset+16);break;}
-                rows.addObject().put("stage",e.stage()).put("version",e.version()).put("id",e.id()).put("kind",e.kind());
+                var item=rows.addObject().put("stage",e.stage()).put("version",e.version()).put("id",e.id()).put("kind",e.kind());
+                if(summaries&&!e.id().startsWith("FILE:")&&e.body().startsWith("{")){
+                    try{
+                        String statement=json.readTree(e.body()).path("statement").asText();
+                        if(!statement.isBlank())item.put("sha256",e.sha()).put("summary",statement.substring(0,statement.offsetByCodePoints(0,Math.min(128,statement.codePointCount(0,statement.length())))));
+                    }catch(java.io.IOException ignored){ /* Search still returns the exact reference. */ }
+                }
             }
         }
         String text=result.toString();

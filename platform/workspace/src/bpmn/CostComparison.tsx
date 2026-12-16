@@ -9,7 +9,7 @@ export function CostComparison({current,names}:{current:StageValue[];names:Recor
    try{
      if(file.size>4194304)throw Error();
      const report=JSON.parse(await file.text());
-     if(![1,2].includes(report.schemaVersion))throw Error();
+     if(![1,2,3].includes(report.schemaVersion))throw Error();
      setRows(compareStages(current,report.stages));
    }catch{setFailed(true);}
  }
@@ -19,10 +19,11 @@ export function CostComparison({current,names}:{current:StageValue[];names:Recor
    <input type="file" accept=".json" aria-label="Замеры исходного запуска" onChange={e=>{
      const file=e.target.files?.[0];if(file)void load(file);
    }}/>
-   {failed&&<p role="alert">Нужна корректная выгрузка версии 1 или 2 до 4 МиБ.</p>}
-   {!!rows.length&&<table><thead><tr><th>Этап</th><th>Файл</th><th>При загрузке</th><th>Разница в токенах</th></tr></thead>
+   {failed&&<p role="alert">Нужна корректная выгрузка версии 1, 2 или 3 до 4 МиБ.</p>}
+   {!!rows.length&&<table><thead><tr><th>Этап</th><th>Файл</th><th>При загрузке</th><th>Разница в токенах</th><th>Изменение к прошлому запуску</th></tr></thead>
     <tbody>{rows.map(r=><tr key={r.stage}><td>{names[r.stage]??r.stage}</td>
      <td>{r.before?.toLocaleString()??"—"}</td><td>{r.current?.toLocaleString()??"—"}</td>
-     <td>{r.delta===null?"—":r.delta.toLocaleString("ru",{signDisplay:"exceptZero"})}</td></tr>)}</tbody></table>}
+     <td>{r.delta===null?"—":r.delta.toLocaleString("ru",{signDisplay:"exceptZero"})}</td>
+     <td>{r.delta===null||!r.before?"—":r.delta===0?"Без изменений":(r.delta<0?"Снижение ":"Рост ")+Math.abs(100*r.delta/r.before).toFixed(1)+"%"}</td></tr>)}</tbody></table>}
  </details>;
 }

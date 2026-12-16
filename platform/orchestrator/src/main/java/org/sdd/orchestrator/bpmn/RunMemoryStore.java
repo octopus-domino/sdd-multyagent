@@ -11,6 +11,19 @@ final class RunMemoryStore {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     RunMemoryStore(JdbcTemplate db,ObjectMapper json){this.db=db;this.json=json;}
+    // One BPMN work order, including all its attempts, parts and format repairs.
+    void checkOperation(String scope,String team,UUID run,String task,int limit){
+        if(limit==0)return;
+        Long used=db.queryForObject("""
+            SELECT CASE WHEN count(*)<>count(u.input_tokens+u.output_tokens) THEN -1
+                ELSE coalesce(sum(u.input_tokens::bigint+u.output_tokens),0) END
+            FROM orchestration.bpmn_model_dispatch d LEFT JOIN orchestration.bpmn_model_usage u
+                USING(scope,team_id,instance_id,dispatch_id)
+            WHERE d.scope=? AND d.team_id=? AND d.instance_id=? AND d.task_id IS NOT DISTINCT FROM ?
+            """,Long.class,scope,team,run,task);
+        if(used==null||used<0)throw new BudgetPause("missing-token-usage");
+        if(used>=limit)throw new BudgetPause("operation-token-limit");
+    }
     Activation read(String scope,String team,UUID run){
         return db.query("""
             SELECT context_id,policy,actor,created_at,checkpoint FROM (
@@ -82,7 +95,7 @@ final class RunMemoryStore {
                 u.model_name,u.input_tokens,u.output_tokens,u.cached_tokens,1,d.epoch,d.strategy,d.request_bytes,
                 coalesce(t.calls,u.mcp_calls),coalesce(t.payload_bytes,u.mcp_bytes),
                 CASE WHEN u.request_id IS NULL THEN 1 ELSE 0 END,coalesce(d.created_at,u.created_at),
-                t.batches,t.reads,t.repeats,t.omitted_bytes,t.writes,t.page_hashes
+                t.batches,t.reads,t.repeats,t.omitted_bytes,t.writes,t.page_hashes,d.task_id
             FROM (SELECT * FROM orchestration.bpmn_model_usage WHERE scope=? AND team_id=? AND instance_id=?) u
             FULL JOIN (SELECT * FROM orchestration.bpmn_model_dispatch WHERE scope=? AND team_id=? AND instance_id=?) d
               USING(scope,team_id,instance_id,dispatch_id)
@@ -93,7 +106,8 @@ final class RunMemoryStore {
                 rs.getObject(5,Long.class),rs.getObject(6,Long.class),rs.getObject(7,Long.class),rs.getLong(8),
                 rs.getString(9),rs.getString(10),rs.getLong(11),rs.getLong(12),rs.getLong(13),rs.getLong(14),
                 rs.getTimestamp(15).toInstant().toString(),rs.getObject(16)==null?null:
-                new Trace(rs.getInt(12),rs.getInt(13),rs.getInt(16),rs.getInt(17),rs.getInt(18),rs.getInt(19),rs.getInt(20),earlier(seen,rs.getString(21)))),
+                new Trace(rs.getInt(12),rs.getInt(13),rs.getInt(16),rs.getInt(17),rs.getInt(18),rs.getInt(19),rs.getInt(20),earlier(seen,rs.getString(21))),
+                rs.getString(22)==null?null:org.sdd.orchestrator.Workflow.hash(run+"|"+rs.getString(22))),
                 scope,team,run,scope,team,run);
     }
 }
