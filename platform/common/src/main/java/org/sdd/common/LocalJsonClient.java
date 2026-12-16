@@ -227,7 +227,7 @@ public final class LocalJsonClient {
         "invalid-chat-result","internal-error","invalid-model","invalid-input","invalid-json","invalid-body","body-limit","invalid-length");
     private static final java.util.Set<String> CODEX_ERRORS=java.util.Set.of(
         "unauthorized","unsupported-chat-fields","unsupported-profile","invalid-messages","invalid-message","invalid-message-content",
-        "invalid-token-request","input-limit","codex-timeout","codex-output-limit","codex-exit-error","codex-answer-missing-or-oversized",
+        "invalid-token-request","input-limit","codex-timeout","codex-idle-timeout","codex-output-limit","codex-exit-error","codex-answer-missing-or-oversized",
         "invalid-codex-answer","invalid-codex-events","unexpected-codex-tool-event","unexpected-codex-event","codex-result-unconfirmed",
         "adapter-quarantined","io-unavailable","internal-error","invalid-length","body-limit","json-required","invalid-json",
         "codex-answer-empty","codex-answer-too-long","codex-answer-invalid-utf8","codex-answer-key-material");

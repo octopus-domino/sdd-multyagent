@@ -11,7 +11,7 @@ function Assert-SnapshotTransport([string]$Root, $Manifest, [string]$Model) {
     $sha=[Security.Cryptography.SHA256]::Create()
     $known=@{}
     try {
-        foreach ($kind in @('adapter','mcpAdapter')) {
+        foreach ($kind in @('previousAdapter','mcpAdapter')) {
             foreach ($adapter in $allowed.$kind) {
                 foreach ($gateway in $allowed.gateway) {
                     foreach ($protocol in $allowed.previousProtocol) {

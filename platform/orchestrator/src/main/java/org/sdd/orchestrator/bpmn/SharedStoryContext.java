@@ -40,8 +40,9 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         Policy(String mode,int bytes,int tokens,boolean verify,boolean targeted){
             this(mode,bytes,tokens,verify,targeted,"ROLE",0,true);
         }
-        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages","strategy","tokenBudget","reuse","stageBudget","storyBudget","expand","mcpReads","batchNodes","sandboxResource","buildModules");
+        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages","strategy","tokenBudget","reuse","stageBudget","storyBudget","expand","mcpReads","batchNodes","sandboxResource","buildModules","idleSeconds","stageTimeouts");
         static Policy read(Map<String,String> s) {
+            AgentTiming.read(s,"");
             BuildModules.parse(s.get("buildModules"));
             if(!SnapshotTransfer.CAPACITY.containsKey(s.getOrDefault("sandboxResource","standard")))throw new IllegalArgumentException("Invalid sandbox resource");
             String mode = s.getOrDefault("contextMode","LEGACY");

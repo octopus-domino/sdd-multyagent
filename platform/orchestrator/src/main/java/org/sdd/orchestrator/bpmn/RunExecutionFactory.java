@@ -85,9 +85,19 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
             public List<RunPassport.Usage> totals(){
                 return runStore.scoped(actor,team,()->memory.usage(actor.scope(),team,id));
             }
+            public Map<String,String> timingPolicy(){return activation==null?settings.memory():activation.policy();}
+            public Runnable startTimer(org.sdd.common.CodexTiming timing){
+                return AgentTiming.start(new AgentTiming.Key(actor.scope(),team,id,task),timing);
+            }
+            public String previousTransport(){
+                return product.previousTimingTransport();
+            }
             public void dispatch(UUID dispatch,String role,String stage,String op,String strategy,int bytes){
                 String epoch=activation==null?"initial":activation.createdAt()+"|"+activation.checkpoint();
                 runStore.scoped(actor,team,()->{memory.dispatch(actor.scope(),team,id,task,dispatch,role,stage,op,epoch,strategy,bytes);return null;});
+            }
+            public void trace(UUID dispatch,RunPassport.Trace trace,String pages){
+                runStore.scoped(actor,team,()->{memory.trace(actor.scope(),team,id,dispatch,trace,pages);return null;});
             }
             public void accept(RunPassport.Meter usage){
                 runStore.scoped(actor,team,()->{memory.record(actor.scope(),team,id,usage);return null;});

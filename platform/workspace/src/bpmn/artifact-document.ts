@@ -126,9 +126,11 @@ export const planOwners:Readonly<Record<string,string>>={
 export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
  const issue=artifactIssue(doc);
  if(issue)return issue;
- if(doc.title.length>200||doc.summary.length>3000||doc.nodes.some(n=>n.title.length>200||
+ if(doc.title.length>200||doc.summary.length>3000||doc.nodes.some(n=>n.title.length>200))
+  return "Заголовок документа и каждого пункта — до 200 символов, описание документа — до 3000.";
+ if(doc.nodes.some(n=>
    n.links.length>20||new Set(n.links).size!==n.links.length||n.links.some(id=>!/^[A-Z][A-Z0-9_]{2,63}$/.test(id))))
-  return "Проверьте длину формулировок, число пунктов и формат ссылок (ID заглавными латинскими буквами).";
+  return "Проверьте ссылки пункта. Допустимо до 20 уникальных ID из 3–64 символов. Начните с заглавной латинской буквы, далее допустимы заглавные латинские буквы, цифры и подчёркивание.";
  if(doc.nodes.some(n=>n.kind==="INTERFACE"&&(!n.operationId||!/^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(n.operationId))))
   return "Заполните корректный operationId для интерфейса.";
  if(doc.nodes.some(n=>["ARCH_MODEL","IMPLEMENTATION","AUTOTEST","DEPLOYMENT"].includes(n.kind)&&(!n.file||!Object.hasOwn(doc.files,n.file))))
@@ -144,13 +146,4 @@ export function reviewEditIssue(doc:ArtifactDocument,raw:string):string{
   if(name.toLowerCase().endsWith(".json"))try{JSON.parse(text);}catch{return "Проверьте синтаксис JSON в файле "+name;}
  }
  return "";
-}
-
-/** JSON Schema length counts Unicode code points. Array position is not the display order. */
-export function oversizedStatements(doc:ArtifactDocument){
- return doc.nodes.flatMap((node,index)=>{
-  const size=Array.from(node.statement).length;
-  return size<=1500?[]:[{index,size,id:node.id,title:node.title,
-   text:"Сократи только statement пункта "+node.id+" до 1300 символов. Сохрани ID, условия, ограничения, ссылки и смысл. Не меняй остальные пункты."}];
- });
 }

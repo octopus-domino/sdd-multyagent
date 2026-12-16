@@ -254,8 +254,14 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      {w.state==="UNKNOWN"&&w.failureCode?.startsWith("bpmn-assembly-")&&<div className="notice error">
       {!status?.total&&"Структура ещё не сохранена. "}{slotIssue&&<>Ошибка сборки · {slotIssue}</>}
      </div>}
+     {status?.progress&&<div className="notice" role="status">
+      <strong>Codex · прошло {status.progress.elapsed} с · до предела {Math.max(0,status.progress.hard-status.progress.elapsed)} с</strong>
+      <progress aria-label="Время текущего вызова" max={status.progress.hard} value={status.progress.elapsed}/>
+      <p>Остановка после {status.progress.idle} с без активности. Шкала показывает время вызова, доля готовности документа пока неизвестна.</p>
+     </div>}
      {!!status?.total&&<div className="notice" role="status"><strong>{active.passport?.policy.strategy==="OBJECT"?"Объектная сборка · сохранено порций "+status.filled:"Сборка документа · сохранено "+status.filled+" из "+status.total}</strong>
-      {!!status.pages&&<p>Текущий файл · сохранено фрагментов {status.pages}, символов {status.savedChars}. Продолжение с фрагмента {status.pages+1}.</p>}
+      {!!status.pages&&active.passport?.policy.strategy==="OBJECT"&&<p>Записей MCP в последней порции · {status.pages}. Объём черновика · {status.savedChars} символов.</p>}
+      {!!status.pages&&active.passport?.policy.strategy!=="OBJECT"&&<p>Текущий файл · сохранено фрагментов {status.pages}, символов {status.savedChars}. Продолжение с фрагмента {status.pages+1}.</p>}
       <p>При тех же исходных данных работа продолжится с недостающих частей. На проверку поступит только целый документ.</p></div>}
      {status&&labels[status.status]&&<p>{labels[status.status]}</p>}
   {w.state==="PENDING"&&(review||decide)&&<>

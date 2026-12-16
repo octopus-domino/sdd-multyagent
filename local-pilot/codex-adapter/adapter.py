@@ -188,9 +188,58 @@ def memory_session(value, env):
     return int(port)
 
 
+def time_limits(value, fallback):
+    # The gateway verifies the profile hash before forwarding this control line.
+    first = value["messages"][0]
+    if first["role"] != "system" or not first["content"].startswith("SDD-TIME/1 "):
+        return fallback, fallback
+    line, sep, body = first["content"].partition("\n")
+    match = re.fullmatch(r"SDD-TIME/1 ([0-9]{3}) ([0-9]{3}) [a-f0-9]{64}", line)
+    if not match or not sep:
+        raise Rejected(400, "invalid-time-policy")
+    hard, idle = map(int, match.groups())
+    if not 120 <= idle <= hard <= 900:
+        raise Rejected(400, "invalid-time-policy")
+    first["content"] = body
+    return hard, idle
+
+
+class Deadline:
+    def __init__(self, now, hard, idle):
+        self.end = now + hard
+        self.idle = idle
+        self.until = now + idle
+        self.position = 0
+
+    def check(self, now, events):
+        if now >= self.end:
+            raise Rejected(504, "codex-timeout")
+        # Only complete CLI progress records refresh inactivity. Never log event content.
+        if events.stat().st_size > self.position:
+            with events.open("rb") as stream:
+                stream.seek(self.position)
+                for line in stream:
+                    if not line.endswith(b"\n"):
+                        break
+                    self.position += len(line)
+                    try:
+                        event = json.loads(line)
+                    except (ValueError, RecursionError):
+                        continue
+                    if not isinstance(event, dict) or event.get("type") not in ("item.started", "item.updated", "item.completed"):
+                        continue
+                    item = event.get("item")
+                    if isinstance(item, dict) and (item.get("type") in ("reasoning", "agent_message") or
+                            (item.get("type") == "mcp_tool_call" and item.get("server") == "team_memory")):
+                        self.until = min(self.end, now + self.idle)
+        if now >= self.until:
+            raise Rejected(504, "codex-idle-timeout")
+
+
 def run(cli, value, model=None, timeout=TIMEOUT):
     """Separate temporary workspace, bounded request/time/output; no application retries."""
     prompt(value)
+    hard, idle = time_limits(value, timeout)
     env = child_env()
     port = memory_session(value, env)
     request = prompt(value, port is not None)
@@ -206,12 +255,11 @@ def run(cli, value, model=None, timeout=TIMEOUT):
                 stdin=stdin, stdout=stdout, stderr=stderr, shell=False,
                 start_new_session=(os.name != "nt"))
             try:
-                deadline = time.monotonic() + timeout
+                deadline = Deadline(time.monotonic(), hard, idle)
                 while process.poll() is None:
-                    if time.monotonic() >= deadline:
-                        raise Rejected(504, "codex-timeout")
                     if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
                         raise Rejected(502, "codex-output-limit")
+                    deadline.check(time.monotonic(), events)
                     time.sleep(0.1)
                 if process.returncode != 0:
                     raise Rejected(502, "codex-exit-error")

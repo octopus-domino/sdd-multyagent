@@ -160,4 +160,90 @@ class ObjectWorkspaceTest {
         after.put("summary","changed");
         assertTrue(IncrementalReview.retained(before,after,Set.of()).isEmpty());
     }
+    @Test void immediateMcpCheckpointSurvivesTimeoutAndTransportUpgrade() throws Exception {
+        var store=new Store();
+        var missing=json.missingNode();
+        var old=new ObjectWorkspace.Pin("v","sha",null,null);
+        assertThrows(IllegalStateException.class,()->ObjectWorkspace.run(json,store,(req,op,w)->{
+            w.stage(START);
+            assertNotNull(store.raw);
+            String first=store.raw;
+            assertEquals(1,w.stage(START));
+            assertEquals("bpmn-assembly-object-conflict",assertThrows(ApiError.class,()->w.stage(START.replace("first","conflict"))).code());
+            assertEquals(first,store.raw);
+            throw new IllegalStateException("adapter timeout");
+        },request(),"first binding","test-plan",false,"agent.execute",new HashMap<>(),missing,old));
+        var pin=new ObjectWorkspace.Pin("v","new","first binding","sha");
+        var result=ObjectWorkspace.run(json,store,(req,op,w)->{
+            assertEquals("artifact.part",op);
+            assertTrue(req.toString().contains("OBJ_A"));
+            return new DocumentAssembly.Reply("""
+                {"done":true,"next":{"obsolete":true},"schemaVersion":"1.0","stepId":"test-plan",
+                "nodes":[{"id":"OBJ_B","kind":"REVIEW","title":"B","statement":"B","links":[]}]}
+                ""","v","new");
+        },request(),"new binding","test-plan",false,"agent.execute",new HashMap<>(),missing,pin);
+        assertEquals(2,json.readTree(result.content()).path("nodes").size());
+        assertEquals("new",result.sha());
+    }
+
+    @Test void exactReplaysAreSafeAndDoNotCreateAnotherRound(){
+        assertDoesNotThrow(()->run(new Store(),(req,op,w)->{
+            w.stage(START);
+            return reply(START.strip().replaceFirst("}$",",\"done\":true}"));
+        }));
+        var store=new Store();
+        assertEquals("bpmn-assembly-object-stalled",assertThrows(ApiError.class,()->run(store,(req,op,w)->{
+            if(op.equals("agent.execute"))w.stage(START);
+            return reply("{\"done\":false}");
+        })).code());
+    }
+
+    @Test void earlyDoneRequestsOnlyMissingMetadataAcrossAllStages()throws Exception{
+        for(String type:BpmnProductOperations.artifactTypes()){
+            var store=new Store();
+            int[] calls={0};
+            var result=ObjectWorkspace.run(json,store,(req,op,w)->{
+                if(++calls[0]==1){
+                    w.stage(START.replace(",\"apiChange\":\"NONE\"",""));
+                    assertEquals(List.of("meta.apiChange"),w.stagedMissing());
+                    return reply("{\"done\":true}");
+                }
+                assertEquals(2,calls[0]);
+                assertTrue(store.raw.contains("OBJ_A"));
+                var packet=BpmnReviewFeedback.parse(json,req.at("/messages/1/content").asText());
+                assertTrue(packet.path("completionRequest").asBoolean());
+                assertEquals("[\"meta.apiChange\"]",packet.path("missingRequired").toString());
+                return reply("{\"apiChange\":\"NONE\",\"done\":true}");
+            },request(),"pin",type,false,"agent.execute",new HashMap<>());
+            var doc=json.readTree(result.content());
+            assertEquals(7,doc.size());
+            assertEquals(1,doc.path("nodes").size());
+            assertEquals("NONE",doc.path("apiChange").asText());
+        }
+    }
+    @Test void missingNodesSurviveInterruptedCompletion()throws Exception{
+        var store=new Store();
+        assertThrows(IllegalStateException.class,()->run(store,(req,op,w)->{
+            if(op.equals("artifact.part"))throw new IllegalStateException("interrupted");
+            return reply("{\"meta\":{\"title\":\"T\",\"summary\":\"S\",\"apiChange\":\"NEW\"},\"done\":true}");
+        }));
+        var result=run(store,(req,op,w)->{
+            var packet=BpmnReviewFeedback.parse(json,req.at("/messages/1/content").asText());
+            assertTrue(packet.path("completionRequest").asBoolean());
+            assertEquals("[\"nodes\"]",packet.path("missingRequired").toString());
+            return reply("{\"nodes\":[{\"id\":\"OBJ_A\",\"statement\":\"s\",\"links\":[]}],\"done\":true}");
+        });
+        assertEquals("NEW",json.readTree(result.content()).path("apiChange").asText());
+    }
+    @Test void repeatedPrematureDoneStopsWithExactMissingFields(){
+        var store=new Store();
+        int[] calls={0};
+        var failure=assertThrows(ApiError.class,()->run(store,(req,op,w)->{
+            assertTrue(++calls[0]<=2);
+            return reply("{\"title\":\"T\",\"done\":true}");
+        }));
+        assertEquals("bpmn-assembly-object-missing-summary-apichange-nodes",failure.code());
+        assertEquals(2,calls[0]);
+        assertNotNull(store.raw);
+    }
 }

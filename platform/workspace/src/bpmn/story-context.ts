@@ -104,10 +104,13 @@ export function rejectedDraft(w:Work){
   (code.startsWith("bpmn-assembly-")||code==="codex-answer-too-long"||code.endsWith("-codex-answer-too-long")||
     ["bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit"].includes(code));
 }
+export function adapterStopped(w:Work){
+ return w.kind==="AGENT"&&w.state==="UNKNOWN"&&(w.attempts??0)>0&&/^model-gateway-http-504-codex-adapter-http-504-codex-(idle-)?timeout$/.test(w.failureCode??"");
+}
 export function configurationOpen(availability:string,steps:Work[]){
  const pending=steps.filter(w=>!["COMPLETE","CANCELLED"].includes(w.state));
  return ["READY","ENABLED"].includes(availability)&&pending.length>0&&pending.every(w=>
-  w.kind==="HUMAN"&&w.state==="PENDING"||budgetPause(w)||pending.length===1&&(rejectedDraft(w)||w.kind==="SERVICE"&&w.state==="UNKNOWN"&&w.failureCode==="snapshot-capacity"&&["sandbox.test","artifact.validate"].includes(w.operation)));
+  w.kind==="HUMAN"&&w.state==="PENDING"||budgetPause(w)||pending.length===1&&(adapterStopped(w)||rejectedDraft(w)||w.kind==="SERVICE"&&w.state==="UNKNOWN"&&w.failureCode==="snapshot-capacity"&&["sandbox.test","artifact.validate"].includes(w.operation)));
 }
 
 // An accepted revision can span several policy versions. Count its cost once across the entire stage.
@@ -139,4 +142,40 @@ export function objectCosts(usage:Usage[],artifacts:import("./runtime-api.ts").A
   return {stage,...cost,accepted:count,retained,perAccepted:count&&cost.calls>cost.missing?cost.tokens/count:null};
  });
  return {versions,stages,consultations:totals(usage.filter(r=>r.operation==="consultation"))};
+}
+
+// Compare observed per-call averages only within a stage, role, operation and model.
+// This is an observational comparison, not a second run of the same prompt.
+export function inferenceReport(usage:Usage[]){
+ const rows=usage.filter(r=>r.operation!=="consultation");
+ const totals=budgetTotals(rows);
+ const counts=rows.reduce((s,r)=>{
+  s.calls+=r.calls;
+  if(r.trace){
+   s.covered+=r.calls;
+   for(const k of ["reads","repeats","omittedBytes","batches","writes","earlierPages"] as const)s[k]+=r.trace[k];
+  }
+  return s;
+ },{calls:0,covered:0,reads:0,repeats:0,omittedBytes:0,batches:0,writes:0,earlierPages:0});
+ type Sample={stage:string;role:string;operation:string;model:string;epoch:string;strategy:string;traced:boolean;tokens:number;calls:number};
+ const groups=new Map<string,Map<string,Sample>>();
+ for(const r of rows){
+  if(!r.epoch||!r.strategy||!r.model||!r.calls||r.input==null||r.output==null)continue;
+  const key=JSON.stringify([r.stage,r.role,r.operation,r.model]);
+  let samples=groups.get(key);
+  if(!samples){samples=new Map();groups.set(key,samples);}
+  const version=JSON.stringify([r.epoch,r.strategy,!!r.trace]);
+  const s=samples.get(version)??{stage:r.stage,role:r.role,operation:r.operation,model:r.model,
+   epoch:r.epoch,strategy:r.strategy,traced:!!r.trace,tokens:0,calls:0};
+  s.tokens+=r.input+r.output;s.calls+=r.calls;
+  samples.set(version,s);
+ }
+ const comparisons=[...groups.values()].flatMap(group=>{
+  const samples=[...group.values()];
+  return samples.slice(1).map((after,i)=>{
+   const before=samples[i],a=before.tokens/before.calls,b=after.tokens/after.calls;
+   return {before,after,change:a?(b/a-1)*100:null};
+  });
+ });
+ return {...counts,measured:counts.calls-totals.unknown,tokens:totals.total,comparisons,rows};
 }

@@ -25,7 +25,8 @@ class BpmnAgentOutputBudgetTest {
             var hint=BpmnAgentOutputBudget.substance(type);
             assertNotEquals(BpmnAgentOutputBudget.substance("unknown"),hint,type);
             assertTrue(hint.contains("Полнота важнее краткости"));
-            assertTrue(hint.contains("1500"));
+            assertFalse(hint.contains("1500"));
+            assertTrue(hint.contains("сохрани его"));
             assertFalse((hint+BpmnAgentOutputBudget.instruction(type)).contains("12000"));
         }
         assertFalse(BpmnAgentPatch.instruction().contains("цель до"));

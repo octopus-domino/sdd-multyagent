@@ -102,6 +102,7 @@ class MemoryMcpTest {
         when(response.headers()).thenReturn(HttpHeaders.of(Map.of("X-Model-Revision",List.of(version),"X-Model-Sha256",List.of(hash)),(k,v)->true));
         var account=mock(RunPassport.Account.class);
         when(account.practice()).thenReturn(TeamPractice.BASE);
+        when(account.startTimer(any())).thenReturn(()->{});
         when(account.assembly()).thenReturn(mock(DocumentAssembly.Store.class));
         when(account.objects(any(),any())).thenReturn(List.of(new ObjectLedger.Entry("api",3,"FILE:openapi.json","FILE",
             "{\"paths\":{\"/orders\":{\"get\":{\"operationId\":\"getOrders\"}}}}",hash,List.of())));
@@ -109,9 +110,11 @@ class MemoryMcpTest {
         var policy=SharedStoryContext.Policy.read(Map.of("contextMode","COMPACT","strategy","OBJECT","mcpReads","8"));
         when(response.body()).thenReturn(json.valueToTree(Map.of("id",UUID.randomUUID().toString(),"choices",List.of(
             Map.of("finish_reason","stop","message",Map.of("content","{\"done\":true}"))))));
-        when(gateway.post(isNull(),eq("/v1/chat/completions"),any(),isNull(),eq(0))).thenAnswer(invocation->{
+        when(gateway.post(isNull(),eq("/v1/chat/completions"),any(),isNull(),eq(650))).thenAnswer(invocation->{
             JsonNode wire=invocation.getArgument(2);
             String prompt=wire.at("/messages/0/content").asText();
+            assertTrue(prompt.startsWith("SDD-TIME/1 600 300 "+hash+"\nSDD-MCP/1 "));
+            prompt=prompt.substring(prompt.indexOf('\n')+1);
             assertTrue(prompt.contains("stage_objects"));
             var file=Path.of(System.getProperty("user.home"),".sdd-memory-"+prompt.split("[ \n]")[1]);
             String[] parts=Files.readString(file).split(" ");
@@ -141,6 +144,36 @@ class MemoryMcpTest {
             var result=exec.execute(node,"STORY","orders",context,Map.of(),List.of(),BpmnArtifactProtection.Locks.empty(),
                 version,hash,Map.of(),"Story",null,new SharedStoryContext(policy,"v",Map.of("stage",stage)));
             assertEquals(stage,json.readTree(result.content()).path("stepId").asText());
+        }
+    }
+
+    private JsonNode read(Map<String,Object> args)throws Exception{
+        return json.readTree(send(secret,"tools/call",Map.of("name","read_object","arguments",args)).body()).path("result");
+    }
+    @Test void batchIsAtomicScopedAndDeduplicatedOnlyWithinThisCall()throws Exception{
+        var rows=List.of(new ObjectLedger.Entry("assignment",1,"workOrder","INPUT","inline","a",List.of()),
+            new ObjectLedger.Entry("code",1,"A","CODE","bodyA","b",List.of()),
+            new ObjectLedger.Entry("code",1,"B","CODE","bodyB","c",List.of()));
+        for(int i=0;i<2;i++)try(var session=new MemoryMcp(json,rows,10)){
+            var wire=json.createObjectNode();
+            var messages=wire.putArray("messages");
+            messages.addObject().put("content","prompt");
+            messages.addObject().put("content","{\"workOrder\":\"inline\"}");
+            session.attach(wire);
+            var ticket=wire.at("/messages/0/content").asText().split("[ \n]")[1];
+            var parts=Files.readString(Path.of(System.getProperty("user.home"),".sdd-memory-"+ticket)).split(" ");
+            uri=URI.create("http://127.0.0.1:"+parts[0]+"/mcp");secret=parts[1];
+            assertTrue(read(Map.of("ids",List.of("A","X"))).path("isError").asBoolean());
+            assertTrue(read(Map.of("ids",List.of("A"),"stage","other")).path("isError").asBoolean());
+            var result=read(Map.of("ids",List.of("A","B"),"stage","code")).toString();
+            assertTrue(result.contains("bodyA")&&result.contains("bodyB"));
+            assertTrue(read(Map.of("id","A")).toString().contains("alreadyRead"));
+            assertTrue(read(Map.of("id","A","force",true)).toString().contains("bodyA"));
+            assertTrue(read(Map.of("id","workOrder")).toString().contains("alreadyRead"));
+            assertTrue(read(Map.of("id","A","offset",1)).toString().contains("odyA"));
+            assertEquals(1,session.trace().batches());
+            assertEquals(3,session.trace().repeats());
+            assertEquals(11,session.trace().omittedBytes());
         }
     }
 }

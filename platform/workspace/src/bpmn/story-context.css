@@ -7,3 +7,10 @@
 .story-board details{border-top:1px solid #d5e0e9;margin-top:8px;padding:8px 0}
 .story-board p{margin:8px 0;font-size:14px;line-height:1.5}
 .story-config .story-stage{display:flex;align-items:center;gap:8px;margin:6px 0}.story-config .story-stage input{width:auto;min-width:0}.story-config summary{cursor:pointer;font-size:13px;font-weight:600}
+.inference-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:12px 0}
+.inference-stats>div{background:white;border:1px solid #d5e0e9;border-radius:8px;padding:12px;font-size:12px;color:#475f72}
+.inference-stats strong{display:block;color:#11596a;font-size:21px;margin:5px 0}
+.inference-log{max-height:420px;overflow:auto}
+.inference-log th{position:sticky;top:0;background:#edf4f7}
+.inference-log td{white-space:nowrap}
+.token-bar{height:4px;background:#117b80;border-radius:4px;margin-top:5px}

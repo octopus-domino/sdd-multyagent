@@ -61,3 +61,30 @@ class MemoryAccess(unittest.TestCase):
             self.assertNotIn(token.encode(), prompt)
             self.assertNotIn(token, " ".join(adapter.arguments(["codex"], path, None, port)))
             self.assertIn(b"team_memory", prompt)
+
+class DeadlineTest(unittest.TestCase):
+    def test_strip_policy_before_memory_session_and_reject_invalid(self):
+        message = {"role": "system", "content": "SDD-TIME/1 600 300 " + "a"*64 + "\nSDD-MCP/1 ticket"}
+        self.assertEqual(adapter.time_limits({"messages":[message]}, 120), (600,300))
+        self.assertEqual(message["content"], "SDD-MCP/1 ticket")
+        message["content"] = "SDD-TIME/1 300 600 " + "a"*64 + "\ntext"
+        with self.assertRaises(adapter.Rejected):
+            adapter.time_limits({"messages":[message]}, 120)
+
+    def test_idle_extension_and_absolute_stop(self):
+        with tempfile.TemporaryDirectory() as folder:
+            f = Path(folder)/"events"
+            progress = b'{"type":"item.completed","item":{"type":"mcp_tool_call","server":"team_memory"}}\n'
+            d = adapter.Deadline(0,600,240)
+            f.write_bytes(progress)
+            d.check(220,f)
+            d.check(300,f)
+            f.write_bytes(progress+b'{"type":"error"}\n')
+            with self.assertRaisesRegex(adapter.Rejected,"codex-idle-timeout"):
+                d.check(460,f)
+            d = adapter.Deadline(0,600,300)
+            for i in range(1,4):
+                f.write_bytes(progress*i)
+                d.check(195*i,f)
+            with self.assertRaisesRegex(adapter.Rejected,"codex-timeout"):
+                d.check(600,f)

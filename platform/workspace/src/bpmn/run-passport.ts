@@ -37,3 +37,19 @@ export function reviewCycle(work:import("./runtime-api.ts").Work[],steps:RouteSt
  }
  return {...policy,count,operation:current.operation};
 }
+
+// Roll up measured and unmeasured responses separately so a missing metric never becomes zero.
+export function roleUsage(rows:Usage[]){
+ const groups=new Map<string,Usage>();
+ for(const row of rows){
+  const key=JSON.stringify([row.stage,row.role,row.operation,row.model,row.input==null,row.output==null,row.cached==null]);
+  const prior=groups.get(key);
+  if(!prior){
+   groups.set(key,{role:row.role,stage:row.stage,operation:row.operation,model:row.model,calls:row.calls,input:row.input,output:row.output,cached:row.cached});
+   continue;
+  }
+  prior.calls+=row.calls;
+  for(const field of ["input","output","cached"] as const)if(row[field]!=null)prior[field]=(prior[field]??0)+row[field];
+ }
+ return [...groups.values()];
+}

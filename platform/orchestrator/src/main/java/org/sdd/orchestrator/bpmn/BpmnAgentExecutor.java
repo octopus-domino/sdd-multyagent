@@ -112,6 +112,8 @@ public final class BpmnAgentExecutor {
             data.set("definitions",repair.definitions());
         }
         Object correction=execution.remove("patchCorrection");
+        boolean singleTarget=Boolean.TRUE.equals(execution.remove("singleTargetRetry"));
+        Object previousShape=execution.remove("previousResponseShape");
         boolean splitRetry=Boolean.TRUE.equals(execution.remove("splitRetry"));
         int ceiling=BpmnAgentRetry.budget(execution,settings.maxOutputTokens());
         if(collectiveIssues!=null)execution.put("collectiveIssues",IncrementalReview.forAuthor(collectiveIssues));
@@ -159,15 +161,24 @@ public final class BpmnAgentExecutor {
         var metrics=new LinkedHashMap<>(ContextManager.prepare(shared,body,data,node.role(),false));
         if(data.has("sharedStory"))original.set("sharedStory",data.get("sharedStory"));
         // Stable across retry hints and budget increases. Rebind on any change to source objects or pins.
-        String binding=Workflow.hash("parts-1|"+DocumentAssembly.CHECKPOINT_PROTOCOL+"|"+type+"|"+node.role()+"|"+contextId+"|"+roleHash(node.role())+"|"+
-            pinnedModelRevision+"|"+pinnedModelHash+"|"+node.instruction()+"|"+TeamObjectMemory.canonical(original));
+        java.util.function.Function<String,String> bind=transport->Workflow.hash("parts-1|"+DocumentAssembly.CHECKPOINT_PROTOCOL+"|"+type+"|"+node.role()+"|"+contextId+"|"+roleHash(node.role())+"|"+
+            pinnedModelRevision+"|"+transport+"|"+node.instruction()+"|"+TeamObjectMemory.canonical(original));
+        String binding=bind.apply(pinnedModelHash);
+        // Diagnostics belong to this attempt only. They must not invalidate an existing draft.
+        if(previousShape!=null){
+            data.set("previousResponseShape",mapper.valueToTree(previousShape));
+            ((ObjectNode)messages.get(1)).put("content",data.toString());
+        }
+        String prior=meter instanceof RunPassport.Account account?account.previousTransport():null;
+        var checkpointPin=pinnedModelRevision!=null&&pinnedModelRevision.startsWith("codex-cli-")&&pinnedModelHash!=null
+            ?new ObjectWorkspace.Pin(pinnedModelRevision,pinnedModelHash,prior==null?null:bind.apply(prior),prior):null;
         int requestBytes=Input.utf8Bytes(body.toString());
         var store=meter instanceof RunPassport.Account account?account.assembly():null;
         ObjectWorkspace.Send dispatch=(request,operation,workspace)->{
             inferenceGateway.budget(shared,type,false);
             int bytes=Input.utf8Bytes(request.toString());
             if(bytes>240000||shared!=null&&bytes>shared.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");
-            var response=BpmnCapacity.inference(()->inferenceGateway.infer(request,shared,original,pinnedModelRevision,metrics,workspace,node.role(),type,operation));
+            var response=BpmnCapacity.inference(()->inferenceGateway.infer(request,shared,original,pinnedModelRevision,pinnedModelHash,metrics,workspace,node.role(),type,operation));
             JsonNode choice=response.body().path("choices").path(0),text=choice.path("message").path("content");
             if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>16000)
                 throw ApiError.unavailable("incomplete-or-oversized-draft");
@@ -208,11 +219,11 @@ public final class BpmnAgentExecutor {
             metrics.put("expandedIds",query.path("contextRequest"));
             metrics.put("expansionBytes",Input.utf8Bytes(next.toString()));
             return send.call(next,"context.expand");
-        },shared==null?8:shared.policy().batchNodes(),splitRetry);
-        String roleInstruction=(splitRetry?"После превышения размера сократи формулировки и повторы, сохрани все условия. ":"")+"Ты "+node.role()+". Только текст. Запрещены инструменты, команды, секреты и вымышленные доказательства. "+
+        },singleTarget?1:shared==null?8:shared.policy().batchNodes(),splitRetry);
+        String roleInstruction=(splitRetry?"После превышения размера передавай результат по частям, сохрани все условия и подробности. ":"")+"Ты "+node.role()+". Только текст. Запрещены инструменты, команды, секреты и вымышленные доказательства. "+
             BpmnAgentOutputBudget.WRITING+"\n"+(inferenceGateway.practice().document().roles().containsKey(node.role())?inferenceGateway.practice().standard(node.role(),role.contract()):"")+"\n"+node.instruction()+"\n"+prompts.skill(original,node.role(),type,collectiveIssues!=null?"integration":rework?"rework":"produce");
         var assembled=objectMode?ObjectWorkspace.run(mapper,store,dispatch,body,binding,type,rework,
-            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files")):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics);
+            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
         requestBytes=((Number)metrics.getOrDefault("requestBytes",requestBytes)).intValue();
         String revision=assembled.revision(),sha=assembled.sha(),answer=assembled.content();
         if(objectMode)metrics.put("objectProtocol",ObjectWorkspace.VERSION);

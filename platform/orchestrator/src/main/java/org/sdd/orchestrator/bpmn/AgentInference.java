@@ -12,11 +12,32 @@ import org.sdd.orchestrator.Workflow;
 record AgentInference(OrchestratorSettings settings, LocalJsonClient client, ObjectMapper mapper,
                       java.util.function.Consumer<RunPassport.Meter> meter, ProjectRegistry.Settings project) {
     private java.net.http.HttpResponse<JsonNode> post(ObjectNode wire,SharedStoryContext context,Map<String,Object> metrics,
-            MemoryMcp session,String role,String stage,String operation){
+            MemoryMcp session,String role,String stage,String operation,String revision,String pin){
+        boolean codex=revision!=null&&revision.startsWith("codex-cli-")&&pin!=null;
+        var timing=AgentTiming.read(meter instanceof RunPassport.Account a?a.timingPolicy():Map.of(),stage);
+        if(codex){
+            wire=wire.deepCopy();
+            timing.attach(wire,pin);
+            if(Input.utf8Bytes(wire.toString())>(context==null?240000:context.policy().inputBytes()))
+                throw ApiError.unavailable("context-budget-exceeded");
+        }
         UUID dispatch=UUID.randomUUID();
         if(meter instanceof RunPassport.Account account)
             account.dispatch(dispatch,role,stage,operation,context==null?"LEGACY":context.policy().strategy(),Input.utf8Bytes(wire.toString()));
-        var response=client.post(settings.gatewayEndpoint(),"/v1/chat/completions",wire,settings.gatewayToken(),settings.timeoutSeconds());
+        Runnable stop=codex&&meter instanceof RunPassport.Account a?a.startTimer(timing):()->{};
+        java.net.http.HttpResponse<JsonNode> response;
+        try{response=client.post(settings.gatewayEndpoint(),"/v1/chat/completions",wire,settings.gatewayToken(),
+                codex?timing.caller():settings.timeoutSeconds());}
+        finally{
+            stop.run();
+            if(session!=null&&meter instanceof RunPassport.Account account){
+                // Optional telemetry cannot invalidate a paid response or hide a timeout.
+                try{account.trace(dispatch,session.trace(),session.pageHashes());}
+                catch(RuntimeException unavailable){
+                    System.getLogger("bpmn").log(System.Logger.Level.WARNING,"MCP metrics unavailable for dispatch "+dispatch);
+                }
+            }
+        }
         var delta=new HashMap<String,Object>();
         try{
             if(session!=null)session.record(delta);
@@ -31,9 +52,9 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         return response;
     }
     java.net.http.HttpResponse<JsonNode> infer(ObjectNode request,SharedStoryContext context,JsonNode source,
-            String revision,Map<String,Object> metrics,ObjectWorkspace workspace,String role,String stage,String operation){
+            String revision,String pin,Map<String,Object> metrics,ObjectWorkspace workspace,String role,String stage,String operation){
         if(context==null||context.policy().mcpReads()==0)
-            return post(request,context,metrics,null,role,stage,operation);
+            return post(request,context,metrics,null,role,stage,operation,revision,pin);
         if(!(meter instanceof RunPassport.Account account)||revision==null||!revision.startsWith("codex-cli-"))
             throw ApiError.unavailable("memory-mcp-profile");
         var rows=new ArrayList<>(account.objects(context,source));
@@ -59,7 +80,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             var wire=request.deepCopy();
             session.attach(wire);
             if(Input.utf8Bytes(wire.toString())>context.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");
-            return post(wire,context,metrics,session,role,stage,operation);
+            return post(wire,context,metrics,session,role,stage,operation,revision,pin);
         }catch(java.io.IOException e){throw ApiError.unavailable("memory-mcp-unavailable");}
     }
     void budget(SharedStoryContext shared,String stage,boolean consult){

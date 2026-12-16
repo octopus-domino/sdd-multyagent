@@ -1,0 +1,47 @@
+import {useState} from "react";
+import type {inferenceReport} from "./story-context";
+import {artifactNames,roles,opLabel} from "./RuntimeRoute";
+const number=(n?:number|null)=>n==null?"—":Math.round(n).toLocaleString("ru-RU");
+const operation=(s:string)=>s==="artifact.part"?"Сборка документа":s==="context.expand"?"Дозапрос":opLabel(s);
+const time=(s:string)=>new Date(s).toLocaleString("ru-RU");
+type Report=ReturnType<typeof inferenceReport>;
+function sample(s:Report["comparisons"][number]["before"]){
+ return <>{number(s.tokens/s.calls)} · {s.calls} выз.<small>{s.strategy} · {s.epoch==="initial"?"старт":time(s.epoch.split("|")[0])} · {s.traced?"с детализацией MCP":"без детализации MCP"}</small></>;
+}
+export function InferenceReport({report:r,reasons}:{report:Report;reasons:Record<string,number>}){
+ const [stage,setStage]=useState("");
+ const rows=r.rows.filter(x=>!stage||x.stage===stage);
+ const pairs=r.comparisons.filter(x=>!stage||x.after.stage===stage);
+ return <>
+  <div className="inference-stats">
+   <div>Токены по замерам<strong>{r.measured?number(r.tokens):"—"}</strong>Измерено {r.measured} из {r.calls} вызовов</div>
+   <div>Повторные чтения<strong>{r.covered?r.repeats+" из "+r.reads:"—"}</strong>Пропущено {r.covered?number(r.omittedBytes)+" Б текста":"—"}</div>
+   <div>Из прошлых вызовов<strong>{r.covered?r.earlierPages:"—"}</strong>Повторно отправлено страниц</div>
+   <div>Пакетные чтения<strong>{r.covered?r.batches:"—"}</strong>Записей в черновик · {r.covered?r.writes:"—"}</div>
+  </div>
+  <small>Без консультаций. Детализация MCP есть для {r.covered} из {r.calls} вызовов. Повторы считаются по страницам объектов внутри одного вызова, включая уже переданные поля задания. Между вызовами считаются совпадения отправленных страниц по версии, содержимому и позиции. Новая сессия может нуждаться в том же тексте. Вход включает кеш.</small>
+  <details><summary>Изменение расхода и журнал вызовов</summary>
+   <label>Этап <select value={stage} onChange={e=>setStage(e.target.value)}><option value="">Все этапы</option>
+    {[...new Set(r.rows.map(x=>x.stage))].map(s=><option key={s} value={s}>{artifactNames[s]??s}</option>)}</select></label>
+   <h4>Среднее число токенов на измеренный вызов</h4>
+   {pairs.length?<div className="passport-scroll"><table><thead><tr><th>Этап и операция</th><th>Раньше</th><th>Позже</th><th>Изменение</th></tr></thead>
+    <tbody>{pairs.map(({before,after,change},i)=><tr key={i}><td>{artifactNames[after.stage]??after.stage} · {roles[after.role]??after.role}
+     <small>{operation(after.operation)} · {after.model}</small></td><td>{sample(before)}</td><td>{sample(after)}</td>
+     <td>{change==null?"—":(change>0?"+":"")+change.toFixed(1)+"%"}</td></tr>)}</tbody></table></div>
+    :<p>Пока нет двух серий замеров для одной операции, роли, модели и этапа с известными настройками.</p>}
+   <small>Серии разделены по версии настроек, стратегии и наличию детализации MCP. Задачи могут различаться по сложности. Сравнение не требует повторной генерации.</small>
+   <h4>Вызовы шлюза · от новых к старым</h4>
+   <div className="passport-scroll inference-log"><table><thead><tr><th>Этап и время</th><th>Операция</th><th>Вход</th><th>Из кеша</th><th>Выход</th><th>Всего</th><th>MCP</th><th>Повторы / чтения</th><th>Из прошлых вызовов</th><th>Пакеты</th><th>Пропущено, Б</th></tr></thead>
+    <tbody>{rows.slice().reverse().map((x,i)=><tr key={i}><td>{artifactNames[x.stage]??x.stage}<small>{x.startedAt?time(x.startedAt):"—"}</small></td>
+     <td>{operation(x.operation)}<small>{roles[x.role]??x.role} · {x.model??"—"}</small></td>
+     <td>{number(x.input)}</td><td>{number(x.cached)}</td><td>{number(x.output)}</td>
+     <td>{x.unconfirmed?"Нет ответа":x.input==null||x.output==null?"Без замера":number(x.input+x.output)}</td>
+     <td>{x.trace||x.epoch&&!x.unconfirmed?number(x.mcpCalls):"—"}</td><td>{x.trace?x.trace.repeats+" / "+x.trace.reads:"—"}</td>
+     <td>{number(x.trace?.earlierPages)}</td><td>{number(x.trace?.batches)}</td><td>{number(x.trace?.omittedBytes)}</td></tr>)}</tbody></table></div>
+   <small>Codex сообщает токены за весь вызов. Внутренние шаги MCP отдельно в токенах не измеряются.</small>
+  </details>
+  <details><summary>Почему потребовалось новое ревью · все этапы</summary>
+   {Object.keys(reasons).length?Object.entries(reasons).map(([reason,n])=><p key={reason}>{reason} · <strong>{n}</strong></p>):<p>Нет завершённых ревью с указанием причины.</p>}
+  </details>
+ </>;
+}

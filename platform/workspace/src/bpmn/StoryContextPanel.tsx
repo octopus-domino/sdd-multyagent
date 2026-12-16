@@ -1,5 +1,6 @@
 import {CostComparison} from "./CostComparison";
-import {objectCosts,stageCosts,budgetTotals,changePolicy,contextSummary,defaults} from "./story-context";
+import {InferenceReport} from "./InferenceReport";
+import {inferenceReport,objectCosts,stageCosts,budgetTotals,changePolicy,contextSummary,defaults} from "./story-context";
 import {artifactNames,roles} from "./RuntimeRoute";
 import type {Detail} from "./runtime-api";
 import "./story-context.css";
@@ -12,6 +13,7 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
    return Number.isInteger(current)&&current>0&&!values.includes(current)?[current,...values]:values;
  };
  const mode=String(settings.contextMode??"LEGACY");
+ const timeouts=Object.fromEntries(String(settings.stageTimeouts??"").split(",").filter(Boolean).map(row=>row.split("=")));
  const stages=new Set(String(settings.fullStages??"").split(",").filter(Boolean));
  const change=(key:string,value:string)=>onChange(changePolicy(settings,key,value));
  return <fieldset className="story-config"><legend>Совместная работа · SDLC</legend>
@@ -22,6 +24,20 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
    <option value="FULL">Полный с общей памятью</option>
   </select></label>
   {mode!=="LEGACY"&&<>
+   <details><summary>Время работы Codex по этапам</summary>
+    <p>Один вызов длится до 10 минут по умолчанию. События генерации и MCP продлевают ожидание до предела этапа. Сохранённые порции доступны после остановки.</p>
+    <label>Без активности, секунд<select value={String(settings.idleSeconds??300)} onChange={e=>change("idleSeconds",e.target.value)}>
+     {[120,180,240,300,450,600,900].map(n=><option key={n}>{n}</option>)}
+    </select></label>
+    <small>Ожидание ограничено общим временем вызова. Изменения действуют с нового вызова.</small>
+    {Object.entries(artifactNames).map(([id,title])=><label key={id}>{title} · секунд
+     <select value={timeouts[id]??"600"} onChange={e=>{
+      const next={...timeouts,[id]:e.target.value};
+      const value=Object.entries(next).filter(([,n])=>n!=="600").map(([k,v])=>k+"="+v).join(",");
+      if(value)change("stageTimeouts",value);
+      else{const rest={...settings};delete rest.stageTimeouts;onChange(rest);}
+     }}>{[180,300,450,600,900].map(n=><option key={n}>{n}</option>)}</select></label>)}
+   </details>
    <small>{mode==="COMPACT"?"При адресных правках команда получает связанные пункты и индекс остальных. Для общего ревью сохраняется полное ТЗ.":"Все доступные материалы передаются без сокращения зависимостей."}</small>
    {mode==="COMPACT"&&<label>Стратегия подготовки запроса<select value={String(settings.strategy??"ROLE")} onChange={e=>change("strategy",e.target.value)}>
     <option value="ROLE">По роли</option><option value="SHADOW">Сравнить с графом без второго вызова</option><option value="GRAPH">Объектная память по связям, если запрос меньше</option>
@@ -94,9 +110,10 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
  const s={...contextSummary(detail.work),...(detail.passport?{policy:detail.passport.policy}:{})};
  if(!s.policy||s.policy.contextMode==="LEGACY")return null;
  const costs=stageCosts(detail.work,detail.passport?.usage??[],Object.keys(artifactNames));
+ const journal=inferenceReport(detail.passport?.usage??[]);
  const report=objectCosts(detail.passport?.usage??[],detail.artifacts,detail.work);
  function downloadCosts(){
-  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:2,stages:costs,objectCosts:report},null,2)],{type:"application/json"}));
+  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:3,stages:costs,objectCosts:report,journal,reviewReasons},null,2)],{type:"application/json"}));
   const link=document.createElement("a");
   link.href=url;link.download="sdlc-costs.json";link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -109,21 +126,28 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
  const compared=s.calls.filter(c=>c.candidateBytes!==undefined&&c.baselineBytes!==undefined);
  const base=compared.reduce((sum,c)=>sum+c.baselineBytes!,0),candidate=compared.reduce((sum,c)=>sum+c.candidateBytes!,0);
  const parts:Record<string,string>={acceptedDependencies:"Принятые документы",system:"Инструкции и навыки",artifact:"Текущая редакция",previousArtifact:"Предыдущая редакция",knowledgeCandidates:"База знаний",originalStory:"История",conversation:"Обсуждение",sharedStory:"Общие решения",executionEvidence:"Результаты проверок",protectedHumanContent:"Защищённые правки",workOrder:"Задание"};
- const reasons:Record<string,string>={OBJECT_DELTA:"Проверка затронутых объектов",FIRST:"Первая проверка роли на этапе",DISABLED:"Повторное использование выключено",CHANGED:"Изменился документ. Нет применимого заключения",CONTEXT:"Не совпали условия проверки или обсуждение"};
+ const peak=Math.max(1,...report.stages.map(r=>r.tokens));
+ const reasons:Record<string,string>={SCOPE:"Изменилась редакция, условия адресной проверки не выполнены",POLICY:"Изменился порядок ревью",DEPENDENCIES:"Изменились зависимости или их версии",DISCUSSION:"Изменилось обсуждение",EVIDENCE:"Изменились результаты проверок",MODEL:"Изменилась модель или адаптер",ROLE:"Изменился паспорт роли",KNOWLEDGE:"Сменился пакет знаний",MEMORY:"Изменились общие решения или условия работы с памятью",FINDINGS:"Прошлое заключение не подходит для переноса после форматирования",GLOBAL:"Изменения затронули весь документ",NO_INDEPENDENT:"Не подтверждено независимое заключение по неизменным объектам",OBJECT_DELTA:"Проверка затронутых объектов",FIRST:"Первая проверка роли на этапе",DISABLED:"Повторное использование выключено",CHANGED:"Изменился документ. Нет применимого заключения",CONTEXT:"Не совпали условия проверки или обсуждение"};
+ const reviewReasons:Record<string,number>={};
+ for(const c of s.calls)if(c.reason){
+  const label=reasons[c.reason]??"Причина не определена";
+  reviewReasons[label]=(reviewReasons[label]??0)+1;
+ }
  return <details className="story-board" open={!usage}>
-  <summary>Общая память · {s.policy.contextMode==="FULL"?"полная":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"по связям":s.policy.strategy==="SHADOW"?"сравнение":"по ролям"} · вызовов {s.calls.length+extra} · {n(s.bytes)} Б · повторно использовано заключений {s.reused}
-    {s.original>0&&<> · объём запросов {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
+  <summary>Общая память · {s.policy.contextMode==="FULL"?"полная":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"по связям":s.policy.strategy==="SHADOW"?"сравнение":"по ролям"} · вызовов шлюза {journal.calls} · без консультаций · повторно использовано заключений {s.reused}
+    {s.original>0&&<> · объём запросов завершённых заданий {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
+  <InferenceReport report={journal} reasons={reviewReasons}/>
   <details open><summary>Стоимость принятого артефакта · токены</summary>
-   <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Попытки</th><th>Без замера</th><th>Токены</th><th>Принято</th><th>На артефакт</th><th>Сохранено заключений по объектам</th></tr></thead>
+   <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Вызовы шлюза</th><th>Без замера</th><th>Токены</th><th>Принято</th><th>На артефакт</th><th>Сохранено заключений по объектам</th></tr></thead>
     <tbody>{report.stages.map(r=><tr key={r.stage}><td>{artifactNames[r.stage]??r.stage}</td><td>{r.calls}</td><td>{r.missing}</td>
-     <td>{r.calls>r.missing?n(r.tokens):"—"}</td><td>{r.accepted}</td><td>{!r.accepted?"В работе":r.perAccepted==null?"—":(r.missing||r.legacyCalls?"≥ ":"")+n(Math.round(r.perAccepted))}</td><td>{r.retained}</td></tr>)}</tbody>
+     <td>{r.calls>r.missing?n(r.tokens):"—"}{r.tokens>0&&<div className="token-bar" style={{width:100*r.tokens/peak+"%"}}/>}</td><td>{r.accepted}</td><td>{!r.accepted?"В работе":r.perAccepted==null?"—":(r.missing||r.legacyCalls?"≥ ":"")+n(Math.round(r.perAccepted))}</td><td>{r.retained}</td></tr>)}</tbody>
    </table></div>
-   <small>Все зарегистрированные попытки этапа, включая доработки и отклонённые ответы, делятся на число принятых редакций. При неполных данных показана нижняя граница. Консультации отдельно · {report.consultations.calls}.</small>
+   <small>Токены всех измеренных вызовов этапа, включая доработки и отклонённые ответы, делятся на число принятых редакций. При неполных данных показана нижняя граница. Консультации отдельно · {report.consultations.calls}.</small>
   </details>
   <details><summary>Расход по версиям настроек памяти</summary>
    {report.versions.map(v=><section key={String(v.epoch)+v.strategy}>
     <h4>{v.epoch?v.strategy+" · "+(v.epoch==="initial"?"Исходные настройки":v.epoch.includes("|")?new Date(v.epoch.split("|")[0]).toLocaleString("ru-RU"):v.epoch.slice(0,10)):"До обновления · версия неизвестна"}</h4>
-    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Попытки</th><th>Без ответа шлюза</th><th>Запросы, Б</th><th>MCP · вызовы / Б</th><th>Токены с замерами</th></tr></thead>
+    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Вызовы шлюза</th><th>Без ответа шлюза</th><th>Запросы, Б</th><th>MCP · вызовы / Б</th><th>Токены с замерами</th></tr></thead>
      <tbody>{v.stages.map(r=><tr key={r.stage}><td>{artifactNames[r.stage]??r.stage}</td><td>{r.calls}</td><td>{v.epoch?r.unconfirmed:"—"}</td>
       <td>{v.epoch?n(r.requestBytes):"—"}</td><td>{v.epoch?r.mcpCalls+" / "+n(r.mcpBytes):"—"}</td><td>{r.calls>r.missing?n(r.tokens):"—"}</td></tr>)}</tbody>
     </table></div>
@@ -136,8 +160,8 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
    {totalsByStage.unknown>0&&<p>Вызовов без полных показаний · {totalsByStage.unknown}</p>}
    {s.policy.stageBudget&&totalsByStage.stages.map(([stage,value])=><p key={stage}>{artifactNames[stage]??stage} · {n(value)} из {n(Number(s.policy!.stageBudget))}</p>)}
   </section>}
-  {extra>0&&<p>Дополнительных вызовов для получения пунктов · {extra}. Парное сравнение учитывает только первичные запросы.</p>}
-  <p>Стратегия · {s.policy.contextMode==="FULL"?"Полный контекст":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"Граф зависимостей":s.policy.strategy==="SHADOW"?"Сравнение с графом":"По роли"}</p>
+  {extra>0&&<p>В завершённых заданиях с данными контекста · {s.calls.length} первичных вызовов и {extra} дополнительных. Парное сравнение учитывает только первичные запросы.</p>}
+  <p>Текущая стратегия · {s.policy.contextMode==="FULL"?"Полный контекст":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"Граф зависимостей":s.policy.strategy==="SHADOW"?"Сравнение с графом":"По роли"}</p>
   {!usage&&<details><summary>Сравнение по этапам · с парными замерами {costs.filter(r=>r.paired).length} из {costs.length}</summary>
    <p>Размеры в байтах сравниваются для одних и тех же заданий. Отправленный объём включает дозапросы и сборку частей. Токены и вызовы учитывают все доступные показания шлюза по этапу.</p>
    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Пар</th><th>По роли</th><th>По графу</th><th>Отправлено</th><th>Вызовы</th><th>Повторы без модели</th><th>Токены</th></tr></thead>

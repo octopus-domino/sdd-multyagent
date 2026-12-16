@@ -40,7 +40,7 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
         String request=body.toString();
         if(Input.utf8Bytes(request)>240000)throw ApiError.unavailable("context-budget-exceeded");
         var metrics=new LinkedHashMap<String,Object>();
-        var response=BpmnCapacity.inference(()->inferenceGateway.infer(body,shared,data,pinnedRevision,metrics,null,roleKey,"requirements",consult?"consultation":"agent.review"));
+        var response=BpmnCapacity.inference(()->inferenceGateway.infer(body,shared,data,pinnedRevision,pinnedHash,metrics,null,roleKey,"requirements",consult?"consultation":"agent.review"));
         JsonNode choice=response.body().path("choices").path(0),text=choice.path("message").path("content");
         if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>16000)
             throw ApiError.unavailable("incomplete-or-oversized-draft");
@@ -108,7 +108,7 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
             request=body.toString();
             if(Input.utf8Bytes(request)>240000)throw ApiError.unavailable("context-budget-exceeded");
             String action=consult?"consultation":pass==0?"collective.review":"context.expand";
-            var response=BpmnCapacity.inference(()->inferenceGateway.infer(body,shared,allowed,pinnedRevision,metrics,null,roleKey,type,action));
+            var response=BpmnCapacity.inference(()->inferenceGateway.infer(body,shared,allowed,pinnedRevision,pinnedHash,metrics,null,roleKey,type,action));
             JsonNode choice=response.body().path("choices").path(0);
             text=choice.path("message").path("content");
             if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>16000)

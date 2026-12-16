@@ -46,8 +46,15 @@ class ProjectRegistryTest {
     @Test void snapshotSwitchPreservesPinnedProjectAndRejectsAnotherModel()throws Exception{
         String old="32b6387e749f8d65e0077bb915abaf94be030b7e6b53994a9a719d0e0d89d93e";
         String current="53224b20e56a70cbafd98f58b0f4d4531366a26a77772b4a641251f1d18e3613";
+        String newer="ef3ab958c7968e99723fccc625b996edcd919c126593e72f0f2f2f95121bc6d0";
+        var timed=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,newer);
+        assertEquals(current,timed.previousTimingTransport());
+        assertNull(BpmnProductService.beforeTiming(newer,"different"));
         var prior=product(BpmnProductService.OBJECT_POLICY,null,old);
         var upgraded=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,current);
+        assertTrue(timed.matches("team",upgraded.profile()));
+        assertTrue(timed.matches("team",prior.profile()));
+        assertFalse(timed.matches("team",product(BpmnProductService.SNAPSHOT_POLICY,null,"c".repeat(64)).profile()));
         // A pilot installed before aadd54f still has the original MCP adapter pin.
         String mcp="c8a49c6cc736996e3724e759cbe66d52c00f4f1f9ad42a9285da188e4938be90";
         var original=product(BpmnProductService.OBJECT_POLICY,null,mcp);

@@ -62,24 +62,38 @@ final class RunMemoryStore {
               model_name,input_tokens,output_tokens,cached_tokens,dispatch_id,mcp_calls,mcp_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
             """,scope,team,run,meter.request(),meter.role(),meter.stage(),meter.operation(),meter.model(),meter.input(),meter.output(),meter.cached(),meter.dispatch(),meter.mcpCalls(),meter.mcpBytes());
     }
+    void trace(String scope,String team,UUID run,UUID dispatch,Trace t,String pages){
+        db.update("""
+            INSERT INTO orchestration.bpmn_inference_trace(scope,team_id,instance_id,dispatch_id,
+            calls,payload_bytes,batches,reads,repeats,omitted_bytes,writes,page_hashes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT DO NOTHING
+            """,scope,team,run,dispatch,t.calls(),t.bytes(),t.batches(),t.reads(),t.repeats(),t.omittedBytes(),t.writes(),pages);
+    }
+    private static int earlier(Set<String> seen,String pages){
+        int count=0;
+        if(!pages.isEmpty())for(String hash:pages.split(","))if(!seen.add(hash))count++;
+        return count;
+    }
     List<Usage> usage(String scope,String team,UUID run){
+        // Scope to one run. Hashes never leave the store.
+        var seen=new HashSet<String>();
         return db.query("""
-            SELECT role_key,stage,operation,model_name,sum(input_tokens)::bigint,sum(output_tokens)::bigint,
-                sum(cached_tokens)::bigint,count(*),epoch,strategy,sum(request_bytes),sum(mcp_calls),sum(mcp_bytes),
-                count(*) FILTER(WHERE request_id IS NULL)
-            FROM (
-              SELECT coalesce(d.role_key,u.role_key) role_key,coalesce(d.stage,u.stage) stage,
-                coalesce(d.operation,u.operation) operation,model_name,input_tokens,output_tokens,cached_tokens,
-                epoch,strategy,request_bytes,mcp_calls,mcp_bytes,request_id,coalesce(d.created_at,u.created_at) started
-              FROM (SELECT * FROM orchestration.bpmn_model_usage WHERE scope=? AND team_id=? AND instance_id=?) u
-              FULL JOIN (SELECT * FROM orchestration.bpmn_model_dispatch WHERE scope=? AND team_id=? AND instance_id=?) d
+            SELECT coalesce(d.role_key,u.role_key),coalesce(d.stage,u.stage),coalesce(d.operation,u.operation),
+                u.model_name,u.input_tokens,u.output_tokens,u.cached_tokens,1,d.epoch,d.strategy,d.request_bytes,
+                coalesce(t.calls,u.mcp_calls),coalesce(t.payload_bytes,u.mcp_bytes),
+                CASE WHEN u.request_id IS NULL THEN 1 ELSE 0 END,coalesce(d.created_at,u.created_at),
+                t.batches,t.reads,t.repeats,t.omitted_bytes,t.writes,t.page_hashes
+            FROM (SELECT * FROM orchestration.bpmn_model_usage WHERE scope=? AND team_id=? AND instance_id=?) u
+            FULL JOIN (SELECT * FROM orchestration.bpmn_model_dispatch WHERE scope=? AND team_id=? AND instance_id=?) d
               USING(scope,team_id,instance_id,dispatch_id)
-            ) calls
-            GROUP BY epoch,strategy,role_key,stage,operation,model_name,(input_tokens IS NULL),(cached_tokens IS NULL)
-            ORDER BY min(started),stage,role_key,operation
+            LEFT JOIN orchestration.bpmn_inference_trace t
+              USING(scope,team_id,instance_id,dispatch_id)
+            ORDER BY coalesce(d.created_at,u.created_at),d.dispatch_id,u.request_id
             """,(rs,n)->new Usage(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),
                 rs.getObject(5,Long.class),rs.getObject(6,Long.class),rs.getObject(7,Long.class),rs.getLong(8),
-                rs.getString(9),rs.getString(10),rs.getLong(11),rs.getLong(12),rs.getLong(13),rs.getLong(14)),
+                rs.getString(9),rs.getString(10),rs.getLong(11),rs.getLong(12),rs.getLong(13),rs.getLong(14),
+                rs.getTimestamp(15).toInstant().toString(),rs.getObject(16)==null?null:
+                new Trace(rs.getInt(12),rs.getInt(13),rs.getInt(16),rs.getInt(17),rs.getInt(18),rs.getInt(19),rs.getInt(20),earlier(seen,rs.getString(21)))),
                 scope,team,run,scope,team,run);
     }
 }
