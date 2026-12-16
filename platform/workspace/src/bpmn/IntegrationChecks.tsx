@@ -1,3 +1,4 @@
+import {preflightGuidance} from "./retry-guidance";
 import {useRef,useState} from "react";
 import {api,ApiFailure,errorText} from "../api";
 import type {AuthoringConnection} from "./authoring-api";
@@ -98,8 +99,8 @@ export function IntegrationChecks({c,settings,target}:{c:AuthoringConnection;set
      </div>
     </header>
     {!running[k]&&row&&<>
-     {row.ok?<p>{message} {row.version} {row.codex&&"Адаптер Codex принял ключ шлюза. Вход в ChatGPT проверяется при запуске адаптера."}</p>:
-      <p className="bad" role="alert">{errors[code]??errorText(new ApiFailure(503,code))}</p>}
+     {row.ok?<p>{message} {row.version} {row.codex&&"Адаптер подтвердил версию CLI, вход и запись временных файлов. Квота провайдера не проверялась."}</p>:
+      <p className="bad" role="alert">{errors[code]??(preflightGuidance(code)||errorText(new ApiFailure(503,code)))}</p>}
      <small>Проверено {new Date(row.checkedAt).toLocaleString("ru-RU")}</small>
      <Credential kind={k} result={row} busy={busy} submit={v=>void probe(k,v)}/>
     </>}

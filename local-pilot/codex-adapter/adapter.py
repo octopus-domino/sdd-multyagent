@@ -252,6 +252,67 @@ class Deadline:
             raise Rejected(504, "codex-idle-timeout")
 
 
+# Only emit a closed diagnostic vocabulary and the numeric process result.
+# Neither user/model text nor arbitrary error fields cross the adapter boundary.
+EXIT_HINTS = (
+    ("disk", ("enospc", "no space left on device", "disk full", "not enough space on the disk")),
+    ("quota", ("usage limit", "quota exceeded", "insufficient_quota", "usage_limit_reached")),
+    ("rate", ("rate_limit", "rate limit", "too many requests", "429 too many")),
+    ("auth", ("401 unauthorized", "not logged in", "authentication failed", "invalid_grant",
+              "refresh token", "token expired", "please log in", "403 forbidden")),
+    ("context", ("context_length_exceeded", "context window", "too many input tokens")),
+    ("model", ("model_not_found", "model is not supported", "model is unavailable")),
+    ("memory", ("out of memory", "heap limit", "enomem")),
+    ("network", ("error sending request", "connection reset", "connection refused", "dns error",
+                 "stream disconnected", "network is unreachable", "timed out", "tls handshake")),
+    ("provider", ("service unavailable", "bad gateway", "internal server error")),
+    ("mcp", ("mcp startup failed", "mcp client for", "mcp server failed")),
+)
+
+
+def exit_diagnostic(returncode, errors, events):
+    hints = []
+    try:
+        # Only structured failure events, never completed agent messages.
+        with events.open("rb") as stream:
+            for line in stream.read(MAX_EVENTS).splitlines()[-32:]:
+                try:
+                    event = json.loads(line)
+                except (ValueError, UnicodeError, RecursionError):
+                    continue
+                if isinstance(event, dict) and event.get("type") in ("error", "turn.failed"):
+                    hints.append(str(event.get("error", event.get("message", "")))[:4096])
+        with errors.open("rb") as stream:
+            hints.append(stream.read(65536).decode("utf-8", "ignore"))
+    except OSError:
+        pass
+    text = " ".join(hints).lower()
+    family = next((name for name, patterns in EXIT_HINTS if any(key in text for key in patterns)), "unknown")
+    rc = ("n" if returncode < 0 else "") + str(abs(returncode))
+    return "codex-exit-" + family + "-" + rc
+
+
+def readiness(cli):
+    """Local only. No inference and no quota claim."""
+    try:
+        for arguments, expected, cause in ((["--version"], CLI_VERSION, "version"),
+                                            (["login", "status"], "Logged in using ChatGPT", "login")):
+            check = subprocess.run([*cli, *arguments], env=child_env(), stdin=subprocess.DEVNULL,
+                                   capture_output=True, timeout=3, check=False)
+            text = (check.stdout if cause == "version" else check.stdout + check.stderr).decode("utf-8", "replace").strip()
+            valid = text == expected if cause == "version" else expected in text
+            if check.returncode or not valid:
+                return {"available": False, "reason": cause}
+        with tempfile.TemporaryFile() as probe:
+            probe.write(b"ok")
+            probe.flush()
+        return {"available": True, "reason": "ready"}
+    except subprocess.TimeoutExpired:
+        return {"available": False, "reason": "timeout"}
+    except OSError as error:
+        return {"available": False, "reason": "disk" if error.errno == 28 else "local"}
+
+
 def run(cli, value, model=None, timeout=TIMEOUT):
     """Separate temporary workspace, bounded request/time/output; no application retries."""
     prompt(value)
@@ -278,7 +339,7 @@ def run(cli, value, model=None, timeout=TIMEOUT):
                     deadline.check(time.monotonic(), events)
                     time.sleep(0.1)
                 if process.returncode != 0:
-                    raise Rejected(502, "codex-exit-error")
+                    raise Rejected(502, exit_diagnostic(process.returncode, errors, events))
             finally:
                 stop_process(process)
         if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
@@ -326,6 +387,10 @@ def main():
         def dispatch(self):
             nonlocal blocked
             self.authorize(token)
+            if self.path == "/v1/status":
+                if self.read_body() != {}:
+                    raise Rejected(400, "invalid-request")
+                return 200, ({"available": False, "reason": "quarantined"} if blocked else readiness(cli))
             if self.path != "/v1/chat/completions":
                 raise Rejected(404, "not-found")
             if blocked:
@@ -335,6 +400,11 @@ def main():
             request_id = str(uuid.uuid4())
             try:
                 text, usage = run(cli, value, model)
+            except Rejected as failure:
+                if failure.code.startswith("codex-exit-"):
+                    print(json.dumps({"requestId": request_id, "durationMs": int((time.monotonic()-started)*1000),
+                                      "code": failure.code}), flush=True)
+                raise
             except RuntimeError:
                 blocked = True
                 raise Rejected(503, "adapter-quarantined") from None

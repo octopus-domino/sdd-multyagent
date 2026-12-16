@@ -30,6 +30,7 @@ enum RecoveryPolicy {
         if(code==null||code.isEmpty())return "";
         // The adapter explicitly rejected a completed response, even if both HTTP layers wrap it in 502.
         if(BpmnAgentOutputBudget.oversized(code))return "OUTPUT_SIZE";
+        if(code.contains("codex-exit-"))return "CODEX_EXIT";
         if(code.endsWith("unexpected-codex-event"))return "CODEX_EVENT";
         if(code.startsWith("bpmn-collective-reply-"))return "REVIEW_RESPONSE";
         if(code.contains("claim-expired")||code.contains("interrupted"))return "INTERRUPTED";

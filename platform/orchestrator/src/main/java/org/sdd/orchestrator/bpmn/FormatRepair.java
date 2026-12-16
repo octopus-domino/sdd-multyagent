@@ -65,14 +65,28 @@ final class FormatRepair {
     static String checks(String raw,List<BpmnCollectiveReview.Issue> expected){
         if(expected.isEmpty()||!valid(raw,false))return raw;
         try{
-            JsonNode answer=STRICT.readTree(raw);
-            if(!answer.path("checks").isArray())return raw;
+            var answer=(ObjectNode)STRICT.readTree(raw);
+            var original=answer.path("checks");
+            var rows=STRICT.createArrayNode();
+            if(original.isArray())rows.addAll((com.fasterxml.jackson.databind.node.ArrayNode)original);
+            else if(original.isObject()){
+                if(original.path("id").isTextual()||original.path("issueId").isTextual())rows.add(original);
+                else{
+                    var fields=original.fields();
+                    while(fields.hasNext()){
+                        var pair=fields.next();
+                        if(!(pair.getValue() instanceof ObjectNode item)||item.has("id")||item.has("issueId"))return raw;
+                        rows.add(item.put("id",pair.getKey()));
+                    }
+                }
+            }else return raw;
             var ids=new HashMap<String,String>();
-            for(var issue:expected)ids.put(issue.id(),issue.target());
-            boolean changed=false;
-            for(var row:answer.path("checks")){
+            for(var issue:expected)if(ids.put(issue.id(),issue.target())!=null)return raw;
+            boolean changed=!original.isArray();
+            for(var row:rows){
                 if(!(row instanceof ObjectNode item))return raw;
-                if(!item.has("id")&&item.has("issueId")){
+                if(item.has("issueId")){
+                    if(item.has("id"))return raw;
                     item.set("id",item.remove("issueId"));
                     changed=true;
                 }
@@ -83,14 +97,26 @@ final class FormatRepair {
                     item.remove("target");
                     changed=true;
                 }
+                String status=item.path("status").textValue();
+                if(status==null||!status.strip().matches("[a-zA-Z]+"))return raw;
+                String normalized=status.strip().toUpperCase(Locale.ROOT);
+                if(!Set.of("OPEN","VERIFIED").contains(normalized))return raw;
+                if(!status.equals(normalized)){item.put("status",normalized);changed=true;}
                 ids.remove(id);
             }
-            return changed?answer.toString():raw;
+            if(!changed)return raw;
+            answer.set("checks",rows);
+            return answer.toString();
         }catch(java.io.IOException ex){return raw;}
     }
     static String apply(AgentInference gateway,SharedStoryContext story,ObjectNode body,String raw,String role,
                         String stage,String revision,String pin,Map<String,Object> metrics){
-        if(!AdaptiveContext.enabled(gateway,story))return raw;
+        if(!AdaptiveContext.enabled(gateway,story)){
+            // Legacy runs get local syntax repair only. No extra inference or policy mutation.
+            String local=normalize(raw,mask->mask);
+            if(!raw.equals(local))metrics.put("beforeFormatSha256",Workflow.hash(raw));
+            return local;
+        }
         String result=normalize(raw,mask->{
             gateway.budget(story,stage,false);
             var wire=gateway.mapper().createObjectNode().put("model",body.path("model").asText()).put("stream",false)

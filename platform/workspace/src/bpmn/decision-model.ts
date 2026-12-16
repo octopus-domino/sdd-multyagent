@@ -1,3 +1,4 @@
+import {exitGuidance} from "./retry-guidance.ts";
 import {gitError} from "../git-errors.ts";
 import {subject} from "./decision-consolidation.ts";
 import type {Reply,Work,Consultation} from "./runtime-api.ts";
@@ -110,6 +111,7 @@ export function patchRejected(code?:string|null){
  return !!code&&code!=="bpmn-agent-patch-source"&&(code.startsWith("bpmn-collective-reply-")||code==="bpmn-collective-resolution-unproven"||code.startsWith("bpmn-agent-patch-")||code==="bpmn-agent-protected-human-content"||code==="bpmn-agent-assembled-artifact-limit");
 }
 export function failureMessage(code:string){
+ const advice=exitGuidance(code);if(advice)return advice;
  if(code.endsWith("-codex-idle-timeout"))return "Codex остановлен из-за отсутствия событий. Проверьте время ожидания в паспорте проекта.";
  if(code.endsWith("-codex-timeout"))return "Истекло время вызова Codex. Настройки доступны в паспорте проекта. Сохранённые части остаются в черновике.";
  if(code==="bpmn-agent-plan-invalid")return "План отклонён. У каждой работы должны быть уникальный ID, название, описание и допустимая пара роли и этапа приёмки.";

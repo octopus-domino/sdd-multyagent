@@ -43,6 +43,24 @@ class ProjectRegistryTest {
         return new BpmnProductService(settings,new Access.Settings(clients),client,json,mock(KaneoStoryProvider.class),
             previous==null?json.writeValueAsString(cfg):((com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(cfg)).put(policy.equals(BpmnProductService.SNAPSHOT_POLICY)?"snapshotUpgradeFrom":"browserUpgradeFrom",previous).toString(),"K".repeat(32),"G".repeat(32),"S".repeat(32));
     }
+    @Test void recoveryAcceptsOnlyMatchingPredecessorWithSameModelAndLineEndings()throws Exception{
+        var transport=json.readTree(getClass().getResourceAsStream("/practice/snapshot-transport.json"));
+        for(int i=0;i<2;i++){
+            String suffix="|"+transport.path("gateway").get(i).asText()+"|"+transport.path("protocol").get(i).asText()+"|codex-cli-0.170.0-pilot1|";
+            String next=org.sdd.orchestrator.Workflow.hash(transport.path("adapter").get(i).asText()+suffix);
+            String old=org.sdd.orchestrator.Workflow.hash(transport.path("beforeRecoveryAdapter").get(i).asText()+suffix);
+            var before=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,old);
+            var after=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,next);
+            var saved=new ProjectRegistry.Snapshot(null,0,new ProjectRegistry(null,json,before).defaults(publication),
+                "commit",before.profile(),"xml",before.defaults().sandboxImageId(),BpmnProductService.SNAPSHOT_POLICY,8192,Map.of(),Map.of());
+            assertTrue(after.matches("team",before.profile()));
+            assertTrue(after.checkpointTransports().contains(old));
+            assertEquals(after.pins(),after.runSettings(saved).models());
+            assertEquals(before.pins(),saved.settings().models());
+            assertTrue(ProductAdmission.snapshotPredecessors(next,"other").isEmpty());
+            assertFalse(before.matches("team",after.profile()));
+        }
+    }
     @Test void snapshotSwitchPreservesPinnedProjectAndRejectsAnotherModel()throws Exception{
         String old="32b6387e749f8d65e0077bb915abaf94be030b7e6b53994a9a719d0e0d89d93e";
         String current="53224b20e56a70cbafd98f58b0f4d4531366a26a77772b4a641251f1d18e3613";

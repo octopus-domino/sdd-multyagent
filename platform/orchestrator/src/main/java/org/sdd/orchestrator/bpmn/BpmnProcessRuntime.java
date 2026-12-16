@@ -213,7 +213,7 @@ public class BpmnProcessRuntime {
             """,rs->{
                 String task=rs.getString(1);
                 var v=statuses.get(task);
-                if(v!=null)statuses.put(task,new BpmnAgentRetry.View(v.status(),v.maxAttempts(),v.canRetry(),rs.getInt(2),rs.getInt(3),v.canRebuild(),rs.getInt(4),rs.getInt(5),rs.getBoolean(6)));
+                if(v!=null)statuses.put(task,v.assembly(rs.getInt(2),rs.getInt(3),rs.getInt(4),rs.getInt(5),rs.getBoolean(6)));
             },actor.scope(),team,id);
         for(var w:items)if("CLAIMED".equals(w.state())&&statuses.containsKey(w.taskId())){
             var key=new AgentTiming.Key(actor.scope(),team,id,w.taskId());

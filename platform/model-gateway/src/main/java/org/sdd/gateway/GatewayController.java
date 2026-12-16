@@ -51,21 +51,19 @@ public class GatewayController {
 
     /** Проверяет только локальный адаптер пилота без запроса к модели. */
     @PostMapping("/v1/models/status")
-    public Map<String,Boolean> status(HttpServletRequest request){
+    public Map<String,Object> status(HttpServletRequest request){
         var identity=access.authenticate(request);
         var body=Input.read(request,mapper);
         Input.only(body,"model");
         var model=registry.resolve(identity,Input.id(body,"model"),GatewaySettings.Capability.CHAT);
         if(!"http://127.0.0.1:8090".equals(model.endpoint())||!model.revision().startsWith("codex-cli-"))
             throw ApiError.invalid("not-codex-adapter");
-        // Same empty, non-inferable envelope as Assert-AdapterIdentity in the Windows pilot.
-        try{
-            client.post(model.endpoint(),"/v1/chat/completions",mapper.createObjectNode(),model.upstreamToken(),5);
-        }catch(ApiError response){
-            if("codex-adapter-http-400-unsupported-profile".equals(response.code()))return Map.of("available",true);
-            throw response;
-        }
-        throw ApiError.unavailable("codex-probe-unexpected");
+        var result=client.post(model.endpoint(),"/v1/status",mapper.createObjectNode(),model.upstreamToken(),8).body();
+        String reason=result.path("reason").asText("");
+        if(!List.of("ready","login","version","timeout","disk","local","quarantined").contains(reason)||
+                !result.path("available").isBoolean()||result.path("available").booleanValue()!=reason.equals("ready"))
+            throw ApiError.unavailable("codex-probe-unexpected");
+        return Map.of("available",reason.equals("ready"),"reason",reason);
     }
 
     /** Выполняет один ограниченный текстовый запрос, без инструментов и потоковой выдачи. */

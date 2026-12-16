@@ -51,7 +51,7 @@ public final class RunPassport {
     }
     static boolean configurable(Work w){
         if("UNKNOWN".equals(w.state())&&"AGENT".equals(w.kind())&&w.attempts()>0&&
-            Objects.toString(w.failureCode(),"").matches("model-gateway-http-504-codex-adapter-http-504-codex-(idle-)?timeout"))return true;
+            Objects.toString(w.failureCode(),"").matches("model-gateway-http-(504-codex-adapter-http-504-codex-(idle-)?timeout|502-codex-adapter-http-502-codex-exit-(error|[a-z]+-n?[0-9]{1,10}))"))return true;
         return rejected(w)||paused(w)||"HUMAN".equals(w.kind())&&"PENDING".equals(w.state());
     }
     static boolean paused(Work w){

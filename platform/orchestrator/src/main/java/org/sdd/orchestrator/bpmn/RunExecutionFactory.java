@@ -22,6 +22,13 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
             AND claim_token=? AND lease_until>now()
             """,entry,actor.scope(),team,id,task,claim)!=1)throw RunStore.conflict();
     }
+    /** Release the team transaction before any HTTP call. Probe the same pins as the worker. */
+    void preflight(Access.Identity actor,String team,UUID id){
+        var receipt=runStore.scoped(actor,team,()->projects.receipt(actor.scope(),team,id));
+        if(receipt!=null&&!product.matches(team,receipt.snapshot().profile()))
+            throw new ApiError(HttpStatus.CONFLICT,"bpmn-project-profile-mismatch");
+        product.integrations().preflight(receipt==null?projects.defaults(null):product.runSettings(receipt.snapshot()));
+    }
     BpmnProductService execution(Access.Identity actor,String team,UUID id,String task,UUID claim){
         var receipt=runStore.scoped(actor,team,()->projects.receipt(actor.scope(),team,id));
         if(receipt!=null&&!product.matches(team,receipt.snapshot().profile()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-project-profile-mismatch");

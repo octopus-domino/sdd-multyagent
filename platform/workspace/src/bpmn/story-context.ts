@@ -105,7 +105,7 @@ export function rejectedDraft(w:Work){
     ["bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit"].includes(code));
 }
 export function adapterStopped(w:Work){
- return w.kind==="AGENT"&&w.state==="UNKNOWN"&&(w.attempts??0)>0&&/^model-gateway-http-504-codex-adapter-http-504-codex-(idle-)?timeout$/.test(w.failureCode??"");
+ return w.kind==="AGENT"&&w.state==="UNKNOWN"&&(w.attempts??0)>0&&/^model-gateway-http-(504-codex-adapter-http-504-codex-(idle-)?timeout|502-codex-adapter-http-502-codex-exit-(error|[a-z]+-n?[0-9]{1,10}))$/.test(w.failureCode??"");
 }
 export function configurationOpen(availability:string,steps:Work[]){
  const pending=steps.filter(w=>!["COMPLETE","CANCELLED"].includes(w.state));

@@ -114,3 +114,28 @@ class Reconnect(unittest.TestCase):
                        [self.start, self.answer, self.end, self.end]):
             with self.assertRaises(adapter.Rejected):
                 adapter.read_events(b"\n".join(events), "OK")
+
+class RecoveryDiagnostics(unittest.TestCase):
+    def test_exit_is_redacted_and_ignores_model_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            errors, events = Path(folder)/"err", Path(folder)/"events"
+            events.write_text('{"type":"item.completed","item":{"text":"usage limit SECRET"}}')
+            for msg, category in [("401 Unauthorized","auth"),("ENOSPC","disk"),("stream disconnected","network"),
+                                  ("usage limit","quota"),("429 Too Many Requests","rate"),("other","unknown")]:
+                errors.write_text(msg + " SECRET")
+                self.assertEqual(adapter.exit_diagnostic(-2, errors, events),"codex-exit-"+category+"-n2")
+            events.write_text('{"type":"turn.failed","error":{"message":"context_length_exceeded SECRET"}}')
+            self.assertEqual(adapter.exit_diagnostic(1, errors, events),"codex-exit-context-1")
+
+    def test_probe_never_infers(self):
+        from unittest.mock import patch
+        import subprocess
+        version = subprocess.CompletedProcess([],0,adapter.CLI_VERSION.encode(),b"warning on stderr")
+        login = subprocess.CompletedProcess([],0,b"",b"Logged in using ChatGPT")
+        with patch.object(adapter.subprocess,"run",side_effect=[version,login]) as run:
+            self.assertTrue(adapter.readiness(["codex"])["available"])
+            self.assertEqual([x.args[0] for x in run.call_args_list],[["codex","--version"],["codex","login","status"]])
+        with patch.object(adapter.subprocess,"run",side_effect=[version,version]):
+            self.assertEqual(adapter.readiness(["codex"])["reason"],"login")
+        with patch.object(adapter.subprocess,"run",side_effect=subprocess.TimeoutExpired("X",3)):
+            self.assertEqual(adapter.readiness(["codex"])["reason"],"timeout")

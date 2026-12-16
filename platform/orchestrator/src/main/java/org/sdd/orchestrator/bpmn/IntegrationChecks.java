@@ -95,7 +95,13 @@ final class IntegrationChecks {
         out.put("login",login);
         if(repo.at("/permissions/push").isBoolean())out.put("accountPush",repo.at("/permissions/push").booleanValue());
     }
+    void preflight(ProjectRegistry.Settings target){
+        try{models(target,new HashMap<>());}
+        catch(ApiError error){throw error;}
+        catch(RuntimeException failure){throw ApiError.unavailable("integration-unavailable");}
+    }
     private void models(ProjectRegistry.Settings target,Map<String,Object> out){
+        require(!target.models().isEmpty(),"project-model-changed");
         var base=LocalEndpoint.validate(settings.gatewayEndpoint());
         var catalog=exchange(base.resolve("/v1/models"),settings.gatewayToken(),null,200,null);
         Set<String> adapters=new TreeSet<>();
@@ -113,7 +119,10 @@ final class IntegrationChecks {
         }
         for(String profile:adapters){
             var status=exchange(base.resolve("/v1/models/status"),settings.gatewayToken(),json.createObjectNode().put("model",profile),200,null);
-            require(status.path("available").asBoolean(),"integration-adapter");
+            String reason=status.path("reason").asText("");
+            if(!status.path("available").isBoolean()||!status.path("available").booleanValue()||!"ready".equals(reason))
+                throw ApiError.unavailable(Set.of("login","version","timeout","disk","local","quarantined").contains(reason)
+                    ?"integration-adapter-"+reason:"integration-adapter");
         }
         out.put("codex",!adapters.isEmpty());
     }

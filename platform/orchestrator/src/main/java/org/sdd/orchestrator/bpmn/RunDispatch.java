@@ -72,9 +72,17 @@ record RunDispatch(RunStore runStore, RunTransitions transitions, RunExecutionFa
             String code,audit;
             if(failure instanceof ModelResponseProcessor.Rejected rejected){
                 var current=claim.context().history().stream().filter(w->taskId.equals(w.taskId())).findFirst().orElseThrow();
-                retry=BpmnAgentRetry.correct(current,BpmnAgentRetry.Policy.read(claim.context().node().settings()),rejected);
+                boolean correctable=BpmnAgentRetry.correct(current,BpmnAgentRetry.Policy.read(claim.context().node().settings()),rejected);
+                String probeFailure="";
+                if(correctable){
+                    try{executions.preflight(actor,team,id);}
+                    catch(RuntimeException offline){probeFailure=BpmnDispatchPolicy.failureCode(offline);}
+                }
+                retry=correctable&&probeFailure.isEmpty();
+                var diagnostic=new LinkedHashMap<>(rejected.diagnostic);
+                if(!probeFailure.isEmpty())diagnostic.put("preflight",probeFailure);
                 code=BpmnDispatchPolicy.failureCode(rejected.error);
-                audit=runStore.encode(BpmnAgentRetry.rejection(current.result(),claim.attempt(),code,expectedHash,rejected.diagnostic,retry));
+                audit=runStore.encode(BpmnAgentRetry.rejection(current.result(),claim.attempt(),code,expectedHash,diagnostic,retry));
             }else{
                 retry=BpmnDispatchPolicy.readOnly(claim.operation())&&BpmnDispatchPolicy.retry(claim.operation(),claim.attempt(),failure);
                 code=validationFailure(claim,failure);
@@ -250,8 +258,16 @@ record RunDispatch(RunStore runStore, RunTransitions transitions, RunExecutionFa
     }
     Detail retryAgent(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,String reason,boolean rebuild){
         actor.require("process:edit");
+        Work observed=runStore.scoped(actor,team,()->{
+            var work=runStore.work(actor.scope(),team,id,taskId);
+            if(!"AGENT".equals(work.kind())||!"UNKNOWN".equals(work.state())||!expectedHash.equals(work.inputSha256())
+                ||runStore.checkpoint(actor,team,id,taskId)!=null)throw conflict();
+            return work;
+        });
+        executions.preflight(actor,team,id);
         return runStore.scoped(actor,team,()->{
             runStore.lockTeam(actor,team);var row=runStore.instance(actor.scope(),team,id);var b=runStore.bound(actor.scope(),team,row.publicationId());var w=runStore.work(actor.scope(),team,id,taskId);
+            if(w.attempts()!=observed.attempts()||!Objects.equals(w.failureCode(),observed.failureCode()))throw conflict();
             if(runStore.checkpoint(actor,team,id,taskId)!=null)throw conflict();
             var policy=BpmnAgentRetry.Policy.read(b.nodes().get(w.activityId()).settings());
             if(!transitions.productProfile(actor,team,b.publication())||!product.automaticDispatch()||!expectedHash.equals(w.inputSha256())||

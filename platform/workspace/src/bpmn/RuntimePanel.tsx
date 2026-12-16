@@ -1,3 +1,4 @@
+import {retrySummary,preflightGuidance} from "./retry-guidance";
 import ProductNetwork from "./ProductNetwork";
 import {GitHandoff,type SignedPacket} from "./GitHandoff";
 import {AttemptHistory} from "./AttemptHistory";
@@ -18,7 +19,7 @@ import {storyText} from "./runtime-work";
 import {RunPassport,Tokens} from "./RunPassport";
 import type {Revision} from "./project-api";
 import {useEffect,useRef,useState} from "react";
-import {errorText} from "../api";
+import {ApiFailure,errorText} from "../api";
 import {listDrafts,type AuthoringConnection,type ServerDraft} from "./authoring-api";
 import * as R from "./runtime-api";
 import {RunProgress,RuntimeRoute,workLabel,actorLabel,opLabel} from "./RuntimeRoute";
@@ -78,7 +79,9 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  const draftName=(id:string)=>drafts.find(x=>x.id===id)?.name??"Сохранённая редакция";
  async function action(fn:()=>Promise<R.Detail>,inline=false){setBusy(true);setError("");try{const row=await fn();
  if(row.instance.id!==activeId){selectHistory(undefined);go("work");}
- setListing(false);setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}catch(e){if(inline)throw e;setError(errorText(e));}finally{setBusy(false);}}
+ setListing(false);setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);setNotes({});setEditing({});setConsultBusy(false);}catch(e){if(inline)throw e;
+ const cause=e instanceof ApiFailure?preflightGuidance(e.code):"";
+ setError(cause?cause+" Задание не запущено, счётчик попыток не изменён.":errorText(e));}finally{setBusy(false);}}
  function focusWork(id:string){
   const past=workGroups.history.some(w=>w.taskId===id);
   if(past)selectHistory(id);
@@ -234,6 +237,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const slotIssue=effectsOf(w).filter(e=>e.phase==="ASSEMBLY").at(-1)?.reference;
     const recovery=active.recovery?.[w.taskId];
     const status=active.agentStatus?.[w.taskId];
+    const counts=status?.counts;
     const limit=status?.maxAttempts??3;
     const exhausted=status?.status==="RETRY_EXHAUSTED";
     const rejected=w.kind==="AGENT"&&(status?.status==="RESPONSE_REJECTED"||patchRejected(w.failureCode));
@@ -310,20 +314,21 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {w.state==="CLAIMED"&&edit&&recovery?.leaseUntil&&<p>Срок выполнения до {new Date(recovery.leaseUntil).toLocaleString("ru-RU")}</p>}
   {w.state==="CLAIMED"&&edit&&(!recovery?.leaseUntil||Date.parse(recovery.leaseUntil)<=Date.now())&&<details><summary>Задание выполняется слишком долго?</summary><button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button></details>}
   {w.failureCode&&!(w.state==="UNKNOWN"&&w.operation==="artifact.validate")&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
+  {counts&&w.state==="UNKNOWN"&&<p>{retrySummary(counts)}{counts.preflight&&<><br/>Автоповтор не запущен. {preflightGuidance(counts.preflight)||"Проверьте подключение."}</>}</p>}
   {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"&&!recovery?.checkpoint?<>
    {status?.canRebuild?<div className="notice">
-    Попытки исчерпаны. Принятые документы, задачи Kaneo и история сохранятся. Можно один раз продолжить это задание с обновлёнными правилами сборки.
+    Лимит исправлений исчерпан. Можно один раз открыть дополнительную серию попыток только для этого задания. Редакция, история и задачи Kaneo сохранятся.
     {edit&&active.automaticDispatch?<button type="button" disabled={busy} onClick={()=>{
-     if(window.confirm("Продолжить подготовку текущего документа? Будут использованы токены модели. Завершённые этапы не повторятся."))
+     if(window.confirm("Продолжить текущее задание после проверки модели? Будут использованы токены модели. Завершённые этапы не повторятся."))
       void action(()=>R.rebuildAgent(connection,active.instance.id,w.taskId,w.inputSha256));
-    }}>Продолжить с обновлёнными правилами</button>:<p>{edit?"Проверьте доступность автоматического выполнения.":"Продолжение доступно оператору."}</p>}
-   </div>:exhausted?<p className="notice">Использовано попыток — {w.attempts} из {limit}. Повтор недоступен. Принятые документы сохранены.</p>:<p className="notice error">
+    }}>Продолжить текущее задание</button>:<p>{edit?"Проверьте доступность автоматического выполнения.":"Продолжение доступно оператору."}</p>}
+   </div>:exhausted?<p className="notice">Повтор недоступен. Принятые документы сохранены.</p>:<p className="notice error">
     {legacyContract?"Проверьте завершение прошлого вызова. Можно продолжить эту историю.":rejected?"Ответ отклонён. Новая редакция не сохранена.":"Перед повтором проверьте, что предыдущий вызов завершился."}
-    {" "}Задачи Kaneo и остальные шаги не повторяются. Использовано попыток — {w.attempts??0} из {limit}.
+    {" "}Задачи Kaneo и остальные шаги не повторяются. Всего запусков — {w.attempts??0}.
     {!retryAllowed?" Повтор недоступен.":!edit?" Повтор доступен оператору.":""}
    </p>}
    {edit&&active.automaticDispatch&&retryAllowed&&<button disabled={busy} onClick={()=>{
-    const attempt="Попытка "+((w.attempts??0)+1)+" из "+limit+". Будут использованы токены модели.";
+    const attempt="Сначала проверим подключение. Запуск №"+((w.attempts??0)+1)+" потребует токены модели.";
     const reason=rejected?(window.confirm("Повторить задание по той же редакции? "+attempt)?"Повтор после ошибки проверки ответа":""):
      window.prompt("Подтвердите завершение прошлого вызова и укажите причину повтора. "+attempt);
     if(reason?.trim())void action(()=>R.retryAgent(connection,active.instance.id,w.taskId,w.inputSha256,reason.trim()));

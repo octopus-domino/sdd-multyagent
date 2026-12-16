@@ -32,7 +32,7 @@ public final class LocalJsonClient {
     /** Возвращает JSON и заголовки только успешного ответа, с ограниченным временем ожидания. */
     public HttpResponse<JsonNode> post(String endpoint, String path, JsonNode body, String token, int seconds) {
         URI base = LocalEndpoint.validate(endpoint);
-        if (!List.of("/v1/chat/completions", "/v1/embeddings", "/v1/context-packages", "/v1/tools/evidence", "/v1/tools/validate", "/v1/tools/stage", "/v1/tools/stage-validation").contains(path)) {
+        if (!List.of("/v1/chat/completions", "/v1/status", "/v1/embeddings", "/v1/context-packages", "/v1/tools/evidence", "/v1/tools/validate", "/v1/tools/stage", "/v1/tools/stage-validation").contains(path)) {
             throw new IllegalArgumentException("Unsupported internal path");
         }
         HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path))
@@ -166,7 +166,7 @@ public final class LocalJsonClient {
                         if((gateway||codex)&&bytes.length<=4096){
                             try{
                                 String code=mapper.readTree(bytes).path("code").asText("");
-                                if((gateway&&safeGatewayError(code))||(codex&&CODEX_ERRORS.contains(code)))safe.put("code",code);
+                                if((gateway&&safeGatewayError(code))||(codex&&safeCodexError(code)))safe.put("code",code);
                             }catch(Exception ignored){/* Never expose raw upstream errors. */}
                         }
                         return safe;
@@ -231,10 +231,14 @@ public final class LocalJsonClient {
         "invalid-codex-answer","invalid-codex-events","unexpected-codex-tool-event","unexpected-codex-event","codex-result-unconfirmed",
         "adapter-quarantined","io-unavailable","internal-error","invalid-length","body-limit","json-required","invalid-json",
         "codex-answer-empty","codex-answer-too-long","codex-answer-invalid-utf8","codex-answer-key-material");
+    /** Never forward stderr, event text or unbounded exit metadata. */
+    static boolean safeCodexError(String code){
+        return CODEX_ERRORS.contains(code)||code.matches("codex-exit-(auth|disk|quota|rate|context|model|memory|network|provider|mcp|unknown)-n?[0-9]{1,10}");
+    }
     private static boolean safeGatewayError(String code){
         if(SetOfGatewayErrors.contains(code))return true;
         var match=java.util.regex.Pattern.compile("^codex-adapter-http-([45][0-9]{2})(?:-([a-z0-9-]+))?$").matcher(code);
-        return match.matches()&&(match.group(2)==null||CODEX_ERRORS.contains(match.group(2)));
+        return match.matches()&&(match.group(2)==null||safeCodexError(match.group(2)));
     }
     /** Classify failures without exposing any raw HTTP body, token, or exception message. */
     static String kaneoFailureCode(Throwable failure){

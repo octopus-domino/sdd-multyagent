@@ -19,6 +19,46 @@ class IntegrationChecksTest {
         new BpmnGitHubExecutor.Config("owner/repo",1,"main","a".repeat(40),Set.of("owner"),
             BpmnGitHubExecutor.Acceptance.REVIEW),Map.of(),Map.of());
 
+    @Test void preflightRequiresMatchingPinsAndLiveCliWithoutGenerating()throws Exception{
+        var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        var calls=new java.util.concurrent.atomic.AtomicInteger();
+        var reason=new java.util.concurrent.atomic.AtomicReference<>("login");
+        String hash="a".repeat(64),revision="codex-cli-0.170.0-pilot1";
+        server.createContext("/",exchange->{
+            String path=exchange.getRequestURI().getPath();
+            var response=json.createObjectNode();
+            if(path.equals("/v1/models")&&exchange.getRequestMethod().equals("GET"))
+                response.putArray("data").addObject().put("id","reasoning").put("revision",revision)
+                    .put("sha256",hash).put("maxOutputTokens",8192).put("capability","CHAT");
+            else if(path.equals("/v1/models/status")&&exchange.getRequestMethod().equals("POST")){
+                calls.incrementAndGet();
+                response.put("available",reason.get().equals("ready")).put("reason",reason.get());
+            }else{exchange.sendResponseHeaders(404,-1);exchange.close();return;}
+            var bytes=json.writeValueAsBytes(response);
+            exchange.sendResponseHeaders(200,bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        try{
+            var settings=mock(OrchestratorSettings.class);
+            when(settings.gatewayEndpoint()).thenReturn("http://127.0.0.1:"+server.getAddress().getPort());
+            when(settings.gatewayToken()).thenReturn(key);
+            var integration=new IntegrationChecks(settings,client,json,git,key);
+            var pin=new BpmnProductService.ModelPin("reasoning",revision,hash);
+            var project=new ProjectRegistry.Settings("Calculator","calculator","calc",null,target.kaneo(),target.github(),
+                Map.of("qa",pin,"developer",pin),Map.of());
+            assertEquals("integration-adapter-login",assertThrows(ApiError.class,()->integration.preflight(project)).code());
+            reason.set("ready");
+            integration.preflight(project);
+            assertEquals(2,calls.get());
+            reason.set("arbitrary-provider-text");
+            assertEquals("integration-adapter",assertThrows(ApiError.class,()->integration.preflight(project)).code());
+            when(settings.maxOutputTokens()).thenReturn(9000);
+            assertEquals("project-model-changed",assertThrows(ApiError.class,()->integration.preflight(project)).code());
+            assertEquals(3,calls.get());
+        }finally{server.stop(0);}
+    }
     @Test void boardRotationIsVerifiedDestinationScopedAndEphemeral() throws Exception {
         String next="c".repeat(32);
         var project=json.readTree("{\"id\":\"project\",\"workspaceId\":\"team\",\"archivedAt\":null}");
