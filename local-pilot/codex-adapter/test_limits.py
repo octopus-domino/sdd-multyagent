@@ -139,3 +139,48 @@ class RecoveryDiagnostics(unittest.TestCase):
             self.assertEqual(adapter.readiness(["codex"])["reason"],"login")
         with patch.object(adapter.subprocess,"run",side_effect=subprocess.TimeoutExpired("X",3)):
             self.assertEqual(adapter.readiness(["codex"])["reason"],"timeout")
+
+
+class ArtifactTransport(unittest.TestCase):
+    def test_artifact_session_only_after_system_controls(self):
+        value = {"messages": [{"role": "system", "content": "SDD-TIME/1 600 300 " + "a"*64 + "\n" +
+                               adapter.ARTIFACT_MARKER + "task"}]}
+        self.assertEqual(adapter.time_limits(value, 120), (600, 300))
+        self.assertIsNone(adapter.memory_session(value, {}))
+        self.assertTrue(adapter.artifact_session(value))
+        self.assertEqual(value["messages"][0]["content"], "task")
+        for role, prefix in [("user", ""), ("assistant", ""), ("system", "data\n")]:
+            self.assertFalse(adapter.artifact_session({"messages": [
+                {"role": role, "content": prefix + adapter.ARTIFACT_MARKER + "task"}]}))
+
+    def test_utf16_boundary_and_rejection_without_truncation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "answer"
+            text = "😀" * 32000
+            target.write_bytes(text.encode())
+            self.assertEqual(adapter.read_answer(target, True), text)
+            target.write_bytes((text+"x").encode())
+            with self.assertRaisesRegex(adapter.Rejected, "codex-answer-too-long"):
+                adapter.read_answer(target, True)
+
+    def test_cli_round_trip_and_default_reviewer_limit(self):
+        import sys
+        with tempfile.TemporaryDirectory() as folder:
+            cli = Path(folder) / "reply.py"
+            cli.write_text("""
+import sys, json, pathlib
+assert b'SDD-ARTIFACT/1' not in sys.stdin.buffer.read()
+answer = json.dumps({'files': {'main.js': 'a'*24000}, 'done': True})
+pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_bytes(answer.encode())
+print(json.dumps({'type':'turn.started'}))
+print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':answer}}))
+print(json.dumps({'type':'turn.completed','usage':{'output_tokens':1234}}))
+""", encoding="utf-8")
+            def attempt(marker):
+                return adapter.run([sys.executable, str(cli)], {"model": adapter.PROFILE,
+                    "messages": [{"role": "system", "content": marker+"task"}]})
+            answer, usage = attempt(adapter.ARTIFACT_MARKER)
+            self.assertEqual(adapter.json.loads(answer)["files"]["main.js"], "a"*24000)
+            self.assertEqual(usage["output_tokens"], 1234)
+            with self.assertRaisesRegex(adapter.Rejected, "codex-answer-too-long"):
+                attempt("")

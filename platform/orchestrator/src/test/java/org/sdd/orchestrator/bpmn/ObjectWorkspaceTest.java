@@ -246,4 +246,34 @@ class ObjectWorkspaceTest {
         assertEquals(2,calls[0]);
         assertNotNull(store.raw);
     }
+
+    private String edit(String before,String after){
+        return json.valueToTree(Map.of("file","src/main.js","before",before,"after",after)).toString();
+    }
+    @Test void codeReworkUsesExactAnchorsAndResumesWithoutResendingTheFile()throws Exception{
+        var store=new Store();
+        String header="// Калькулятор\r\n"+" ".repeat(20000);
+        var base=json.createObjectNode().put("src/main.js",header+"const n=1;\r\nreturn n;");
+        String first="{\"textEdits\":["+edit("return n;","return n+1;")+"]}";
+        assertThrows(IllegalStateException.class,()->ObjectWorkspace.run(json,store,(req,op,w)->{
+            w.stage(first);
+            throw new IllegalStateException("interrupted");
+        },request(),"p","code",true,"agent.execute",new HashMap<>(),base,new ObjectWorkspace.Pin("v","sha",Map.of())));
+        assertFalse(store.raw.contains(header));
+        var result=ObjectWorkspace.run(json,store,(req,op,w)->{
+            assertEquals("artifact.part",op);
+            assertTrue(w.entries(1).stream().anyMatch(e->e.body().endsWith("return n+1;")));
+            return reply("{\"textEdits\":["+edit("const n=1;","const n=2;")+"],\"done\":true}");
+        },request(),"p","code",true,"agent.execute",new HashMap<>(),base);
+        assertEquals(header+"const n=2;\r\nreturn n+1;",json.readTree(result.content()).path("files").path("src/main.js").asText());
+        assertTrue(base.path("src/main.js").asText().endsWith("return n;"));
+    }
+    @Test void rejectAmbiguousOverlappingOrMixedSourceEdits(){
+        var base=json.createObjectNode().put("src/main.js","abc abc xyz");
+        for(String fields:List.of(edit("abc","a"),edit("missing","x"),edit("xyz","x")+","+edit("yz","z"),
+                edit("xyz","x")+"],\"files\":{\"src/main.js\":\"new\"},\"chunks\":[")){
+            assertThrows(ApiError.class,()->ObjectWorkspace.run(json,new Store(),(req,op,w)->
+                reply("{\"textEdits\":["+fields+"],\"done\":true}"),request(),"p","code",true,"agent.execute",new HashMap<>(),base));
+        }
+    }
 }

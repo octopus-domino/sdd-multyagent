@@ -55,6 +55,9 @@ class ProjectRegistryTest {
                 "commit",before.profile(),"xml",before.defaults().sandboxImageId(),BpmnProductService.SNAPSHOT_POLICY,8192,Map.of(),Map.of());
             assertTrue(after.matches("team",before.profile()));
             assertTrue(after.checkpointTransports().contains(old));
+            String recovery=org.sdd.orchestrator.Workflow.hash(transport.path("beforeArtifactAdapter").get(i).asText()+suffix);
+            assertTrue(after.checkpointTransports().contains(recovery));
+            assertTrue(after.matches("team",product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,recovery).profile()));
             assertEquals(after.pins(),after.runSettings(saved).models());
             assertEquals(before.pins(),saved.settings().models());
             assertTrue(ProductAdmission.snapshotPredecessors(next,"other").isEmpty());

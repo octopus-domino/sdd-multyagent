@@ -16,6 +16,8 @@ from protocol import Handler, LocalServer, Rejected, PRIVATE_KEY, canonical, dec
 
 PROFILE = "codex-chatgpt-pilot"
 MAX_TEXT = 16000
+MAX_ARTIFACT_REPLY = 64000
+ARTIFACT_MARKER = "SDD-ARTIFACT/1\n"
 MAX_EVENTS = 4 * 1024 * 1024
 MAX_STDERR = 1024 * 1024
 TIMEOUT = 120
@@ -313,12 +315,22 @@ def readiness(cli):
         return {"available": False, "reason": "disk" if error.errno == 28 else "local"}
 
 
+def artifact_session(value):
+    """Only the leading system control line (after time and MCP) opts in to bounded artifact transport."""
+    first = value["messages"][0]
+    if first["role"] != "system" or not first["content"].startswith(ARTIFACT_MARKER):
+        return False
+    first["content"] = first["content"][len(ARTIFACT_MARKER):]
+    return True
+
+
 def run(cli, value, model=None, timeout=TIMEOUT):
     """Separate temporary workspace, bounded request/time/output; no application retries."""
     prompt(value)
     hard, idle = time_limits(value, timeout)
     env = child_env()
     port = memory_session(value, env)
+    artifact = artifact_session(value)
     request = prompt(value, port is not None)
     with tempfile.TemporaryDirectory(prefix="sdd-codex-") as directory:
         root = Path(directory)
@@ -344,15 +356,16 @@ def run(cli, value, model=None, timeout=TIMEOUT):
                 stop_process(process)
         if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
             raise Rejected(502, "codex-output-limit")
-        content = read_answer(final)
+        content = read_answer(final, artifact)
         return content, read_events(events.read_bytes(), content, port is not None)
 
 
-def read_answer(final):
+def read_answer(final, artifact=False):
     """Match Java UTF-16 length. Never return partial JSON or expose rejected text."""
     if not final.is_file():
         raise Rejected(502, "codex-answer-empty")
-    if final.stat().st_size > MAX_TEXT * 4 + 2:
+    limit = MAX_ARTIFACT_REPLY if artifact else MAX_TEXT
+    if final.stat().st_size > limit * 4 + 2:
         raise Rejected(502, "codex-answer-too-long")
     try:
         content = final.read_text(encoding="utf-8").strip()
@@ -362,7 +375,7 @@ def read_answer(final):
         raise Rejected(502, "codex-answer-empty")
     if PRIVATE_KEY.search(content):
         raise Rejected(502, "codex-answer-key-material")
-    if len(content.encode("utf-16-le")) // 2 > MAX_TEXT:
+    if len(content.encode("utf-16-le")) // 2 > limit:
         raise Rejected(502, "codex-answer-too-long")
     return content
 

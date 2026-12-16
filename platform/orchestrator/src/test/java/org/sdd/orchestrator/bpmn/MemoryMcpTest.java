@@ -118,6 +118,7 @@ class MemoryMcpTest {
             assertTrue(prompt.startsWith("SDD-TIME/1 600 300 "+hash+"\nSDD-MCP/1 "));
             prompt=prompt.substring(prompt.indexOf('\n')+1);
             assertTrue(prompt.contains("stage_objects"));
+            assertTrue(prompt.contains("\nSDD-ARTIFACT/1\n"));
             var file=Path.of(System.getProperty("user.home"),".sdd-memory-"+prompt.split("[ \n]")[1]);
             String[] parts=Files.readString(file).split(" ");
             uri=URI.create("http://127.0.0.1:"+parts[0]+"/mcp");secret=parts[1];
@@ -152,6 +153,16 @@ class MemoryMcpTest {
             }
             var result=json.readTree(send(secret,"tools/call",Map.of("name","stage_objects","arguments",Map.of("batch",batch.toString()))).body());
             assertFalse(result.at("/result/isError").asBoolean(true),result.toString());
+            if("code".equals(stage)){
+                HttpResponse<JsonNode> large=mock(HttpResponse.class);
+                var headers=response.headers();
+                when(large.headers()).thenReturn(headers);
+                var payload=json.createObjectNode().put("done",true);
+                payload.putObject("files").put("src/Main.java","//"+"a".repeat(24000));
+                when(large.body()).thenReturn(json.valueToTree(Map.of("id",UUID.randomUUID().toString(),"choices",List.of(
+                    Map.of("finish_reason","stop","message",Map.of("content",payload.toString()))))));
+                return large;
+            }
             return response;
         });
         for(String stage:BpmnProductOperations.artifactTypes()){
@@ -168,6 +179,7 @@ class MemoryMcpTest {
                 assertFalse(receipt.path("readRefs").toString().contains("#/secret"));
             }
             assertEquals(stage,json.readTree(result.content()).path("stepId").asText());
+            if("code".equals(stage))assertEquals(24002,json.readTree(result.content()).path("files").path("src/Main.java").asText().length());
         }
     }
 

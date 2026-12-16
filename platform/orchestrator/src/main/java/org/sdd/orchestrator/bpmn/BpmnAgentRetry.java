@@ -134,6 +134,10 @@ public final class BpmnAgentRetry {
         for(Object entry:currentWindow(result))if(entry instanceof Map<?,?> row){
             String code=Objects.toString(row.get("failureCode"),"");
             if(BpmnAgentOutputBudget.oversized(code)){oversized++;continue;}
+            if(code.equals("bpmn-assembly-object-anchor")){
+                hints.add("Перечитай исходный файл. Для textEdits укажи уникальный before с соседними строками без пересечений или передай файл частями через chunks, если для него ещё нет сохранённых правок.");
+                continue;
+            }
             if(code.equals("bpmn-assembly-object-facts")){
                 hints.add("Укажи facts вместо statement. Используй все ключи текущего kind из MODEL/1, без лишних полей и переносов. Проверь примеры и полноту таблицы.");
                 continue;
