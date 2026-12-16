@@ -39,6 +39,14 @@ final class ContextManager {
         if("OBJECT".equals(policy.strategy())&&policy.mcpReads()>0){
             ObjectTasks.prepare(data,role,review);
             ((ObjectNode)body.at("/messages/1")).put("content",data.toString());
+            if(Input.utf8Bytes(body.toString())>policy.inputBytes()){
+                // Optional inline cards can always be retrieved by their pinned IDs.
+                for(var doc:data.path("acceptedDependencies"))if(doc instanceof ObjectNode item&&item.has("cards")){
+                    item.remove("cards");
+                    item.put("projection","INDEX_ONLY");
+                }
+                ((ObjectNode)body.at("/messages/1")).put("content",data.toString());
+            }
             metrics.put("requestBytes",Input.utf8Bytes(body.toString()));
         }
         int bytes=(int)metrics.get("requestBytes");

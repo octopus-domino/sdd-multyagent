@@ -120,6 +120,11 @@ final class IncrementalReview {
         return List.copyOf(changed);
     }
 
+    // Links on delivery objects point to prerequisites. Unknown and cross-cutting relations stay symmetric.
+    private static final Set<String> CONSUMERS=Set.of("TASK","TEST","TEST_CASE","SCENARIO","CONTRACT_TEST",
+        "IMPLEMENTATION","AUTOTEST","REVIEW","DEPLOYMENT","RUNBOOK","INTERFACE","COMPONENT","ARCH_MODEL");
+    private static boolean directed(JsonNode node){return CONSUMERS.contains(node.path("kind").asText());}
+
     /** A local receipt covers only disconnected, byte-stable objects. Global edits invalidate the set. */
     static Map<String,String> retained(JsonNode before,JsonNode after,Set<String> required){
         var delta=delta(before,after);
@@ -132,10 +137,11 @@ final class IncrementalReview {
             var adjacent=graph.computeIfAbsent(id,k->new HashSet<>());
             for(var link:n.path("links")){
                 if(!link.isTextual()||link.asText().isBlank())return Map.of();
-                adjacent.add(link.asText());
+                graph.computeIfAbsent(link.asText(),k->new HashSet<>()).add(id);
+                if(!directed(n))adjacent.add(link.asText());
             }
             if(!n.path("file").asText().isBlank())adjacent.add("FILE:"+n.get("file").asText());
-            for(String target:List.copyOf(adjacent))graph.computeIfAbsent(target,k->new HashSet<>()).add(id);
+            if(n.hasNonNull("file"))graph.computeIfAbsent("FILE:"+n.get("file").asText(),k->new HashSet<>()).add(id);
         }
         if(!graph.keySet().containsAll(required)||required.contains("DOCUMENT"))return Map.of();
         var queue=new ArrayDeque<>(delta);
@@ -179,7 +185,9 @@ final class IncrementalReview {
         for(var issue:owner.path("issues"))required.add(issue.path("target").asText());
         for(var finding:BpmnCollectiveReview.parse(mapper,raw,base,evidence.type(producer),role).findings())
             required.add(finding.target());
-        return retained(BpmnReviewFeedback.parse(mapper,base),BpmnReviewFeedback.parse(mapper,material),required);
+        var original=BpmnReviewFeedback.parse(mapper,base);
+        if(!ObjectReviewLedger.compatible(prev,original,required))return Map.of();
+        return retained(original,BpmnReviewFeedback.parse(mapper,material),required);
     }
 
     /** Carry only across disjoint, explicitly owned objects. Unknown ownership forces review. */
@@ -247,6 +255,24 @@ final class IncrementalReview {
         return "";
     }
 
+    // Only the author needs to confirm a minor isolated correction outside a second role's scope.
+    // The caller still verifies severity, exact APPLIED targets and the preceding clean opinion.
+    static Set<String> independentMinor(JsonNode before,JsonNode after,String role){
+        String stage=after.path("stepId").asText();
+        if(!BpmnProductOperations.artifactType(stage)||BpmnArtifactPolicy.current().rule(stage).requiredRoles().contains(role)
+            ||Set.of("security","product").contains(role))return Set.of();
+        var changes=new HashSet<>(delta(before,after));
+        if(changes.isEmpty()||changes.contains("DOCUMENT")||changes.stream().anyMatch(id->id.startsWith("FILE:")))return Set.of();
+        var keep=retained(before,after,Set.of());
+        if(keep.isEmpty()||changes.size()+keep.size()!=after.path("nodes").size())return Set.of();
+        for(var n:after.path("nodes"))if(changes.contains(n.path("id").asText())){
+            if(!directed(n)||n.has("file")||n.has("operationId")||role.equals(n.path("role").asText())||
+                !Set.of("TASK","SCENARIO","CONTRACT_TEST","AUTOTEST","REVIEW","RUNBOOK","DEPLOYMENT").contains(n.path("kind").asText()))
+                return Set.of();
+        }
+        return changes;
+    }
+
     static Set<String> carry(ObjectMapper mapper,BpmnProductEvidence evidence,Work producer,Work prior,
             List<Work> peers,String material,String role){
         if(!"collective.integrate".equals(producer.operation())||!evidence.type(producer).equals(evidence.type(prior))
@@ -260,7 +286,13 @@ final class IncrementalReview {
         String raw=Objects.toString(prior.result().get("opinion"),"");
         if(!Workflow.hash(raw).equals(m.path("opinionSha256").asText())||
             !BpmnCollectiveReview.parse(mapper,raw,base,evidence.type(producer),role).findings().isEmpty())return Set.of();
-        var changed=localChanges(BpmnReviewFeedback.parse(mapper,base),BpmnReviewFeedback.parse(mapper,material),role);
+        var original=BpmnReviewFeedback.parse(mapper,base);
+        var next=BpmnReviewFeedback.parse(mapper,material);
+        var pending=new HashSet<String>();
+        if(!ObjectReviewLedger.compatible(m,original,pending)||!pending.isEmpty())return Set.of();
+        var changed=localChanges(original,next,role);
+        if(changed.isEmpty()&&m.has("objectReviews")&&m.has("opinionContextKey"))
+            changed=independentMinor(original,next,role);
         if(changed.isEmpty())return Set.of();
         var targets=new HashSet<String>();
         var applied=new HashSet<String>();

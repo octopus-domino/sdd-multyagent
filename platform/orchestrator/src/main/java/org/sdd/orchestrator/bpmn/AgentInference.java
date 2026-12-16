@@ -49,7 +49,8 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         try{
             if(session!=null)session.record(delta);
         }finally{
-            if(meter!=null)meter.accept(RunPassport.Meter.read(response.body(),role,stage,operation)
+            if(meter!=null)meter.accept(RunPassport.Meter.read(response.body(),role,stage,operation).pinned(response.headers().firstValue("X-Model-Revision").orElse(null),
+                response.headers().firstValue("X-Model-Sha256").orElse(null))
                 .linked(dispatch,(int)delta.getOrDefault("mcpCalls",0),(int)delta.getOrDefault("mcpBytes",0)));
         }
         if(session!=null){

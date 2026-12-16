@@ -155,6 +155,10 @@ public final class BpmnAgentExecutor {
         if(repair!=null)systemMessage.put("content",roles.teamContract()+"\nТы "+node.role()+". "+
             inferenceGateway.practice().standard(node.role(),role.contract())+"\n"+TechnicalRepair.FORMAT+sandboxContract(type));
         if("api".equals(type))systemMessage.put("content",systemMessage.path("content").asText()+"\n"+DocumentAssembly.API_RULES);
+        var matrix=objectMode&&!rework&&"contract-tests".equals(type)?ContractMatrix.build(mapper,deps):List.<ObjectNode>of();
+        if(!matrix.isEmpty())systemMessage.put("content",systemMessage.path("content").asText()+
+            "\nПлатформа добавит базовые проверки формата для следующих ответов. Не дублируй их. Подготовь конкретные входы, ожидаемые значения и негативные проверки по сценариям. Оставь префикс CT_AUTO_ платформе. "+
+            matrix.stream().map(row->row.path("title").asText()).toList());
         if(objectMode)systemMessage.put("content",systemMessage.path("content").asText().replace("Запрещены команды, сетевые обращения,","Кроме team_memory запрещены команды, сетевые обращения,")+ObjectWorkspace.RULES);
         messages.addObject().put("role","user").put("content",data.toString());
         var original=data.deepCopy();
@@ -250,7 +254,10 @@ public final class BpmnAgentExecutor {
             content=applied.content();inference.put("patchSha256",applied.patchSha256());
             inference.put("baseSha256",scope.baseSha256());inference.put("changedTargets",applied.changedTargets());
             inference.put("reviewerRole",scope.role());inference.put("legacyRemarkScope",scope.legacy());
-        }else content=ModelResponseProcessor.artifact(mapper,answer,type,locks);
+        }else {
+            content=ModelResponseProcessor.artifact(mapper,answer,type,locks);
+            if(!matrix.isEmpty())content=ModelResponseProcessor.artifact(mapper,ContractMatrix.merge(mapper,content,matrix,inference),type,locks);
+        }
         if(content.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)throw ApiError.invalid("bpmn-agent-assembled-artifact-limit");
         if("implementation-plan".equals(type)){
             var draft=BpmnReviewFeedback.parse(mapper,content);

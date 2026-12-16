@@ -135,11 +135,18 @@ export function objectCosts(usage:Usage[],artifacts:import("./runtime-api.ts").A
  const stages=[...new Set([...rows.map(r=>r.stage),...accepted.map(a=>a.revision.type)])].map(stage=>{
   const cost=totals(rows.filter(r=>r.stage===stage));
   const count=new Set(accepted.filter(a=>a.revision.type===stage).map(a=>a.revision.id)).size;
+  let freshObjects=0,authorReviews=0,independent=0,generated=0;
   const retained=uniqueWork(work).reduce((n,w)=>{
-   const m=w.result._sdd as {artifactType?:string;retainedObjects?:Record<string,string>}|undefined;
-   return w.state==="COMPLETE"&&m?.artifactType===stage?n+Object.keys(m.retainedObjects??{}).length:n;
+   const m=w.result._sdd as {artifactType?:string;retainedObjects?:Record<string,string>;reviewRoute?:string;
+    reusedOpinionTaskId?:string;objectReviews?:Record<string,{mode:string}>;inference?:{generatedChecks?:string[]}}|undefined;
+   if(w.state!=="COMPLETE"||m?.artifactType!==stage)return n;
+   if(m.reusedOpinionTaskId){if(m.reviewRoute==="INDEPENDENT")independent++;return n;}
+   if(m.reviewRoute==="AUTHOR")authorReviews++;
+   generated+=m.inference?.generatedChecks?.length??0;
+   freshObjects+=Object.values(m.objectReviews??{}).filter(x=>x.mode==="REVIEW").length;
+   return n+Object.keys(m.retainedObjects??{}).length;
   },0);
-  return {stage,...cost,accepted:count,retained,perAccepted:count&&cost.calls>cost.missing?cost.tokens/count:null};
+  return {stage,...cost,accepted:count,retained,freshObjects,authorReviews,independent,generated,perAccepted:count&&cost.calls>cost.missing?cost.tokens/count:null};
  });
  return {versions,stages,consultations:totals(usage.filter(r=>r.operation==="consultation"))};
 }
@@ -191,4 +198,10 @@ export function inferenceReport(usage:Usage[]){
   });
  });
  return {...counts,measured:counts.calls-totals.unknown,tokens:totals.total,comparisons,rows};
+}
+
+export function epochLabel(epoch:string){
+ const start=epoch.split("|")[0];
+ const date=start==="initial"?"Старт":isNaN(Date.parse(start))?start:new Date(start).toLocaleString("ru-RU");
+ return date+(epoch.endsWith("|objects-v2")?" · ревью v2":"");
 }

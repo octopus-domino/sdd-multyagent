@@ -81,6 +81,11 @@ public final class RunPassport {
         Meter linked(UUID id,int calls,int bytes){
             return new Meter(request,role,stage,operation,model,input,output,cached,id,calls,bytes);
         }
+        Meter pinned(String revision,String digest){
+            if(model!=null||revision==null||digest==null||!digest.matches("[a-f0-9]{64}"))return this;
+            return new Meter(request,role,stage,operation,"profile-"+org.sdd.orchestrator.Workflow.hash(revision+"|"+digest),
+                input,output,cached,dispatch,mcpCalls,mcpBytes);
+        }
         static Meter read(JsonNode body,String role,String stage,String operation){
             JsonNode u=body.path("usage");
             Long in=count(u.path("input_tokens")),out=count(u.path("output_tokens")),cache=count(u.path("cached_input_tokens"));
