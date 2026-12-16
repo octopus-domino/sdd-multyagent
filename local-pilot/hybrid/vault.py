@@ -81,7 +81,10 @@ def note(text, previous):
         require(not previous or previous==key, "note ID changed")
         key_id = meta["id"]
     content = body.rsplit(MARK,1)[0] if MARK in body else body
-    return dict(id=key_id,title=title,links=edges,body=content,file=meta.get("file",""),
+    model = {}
+    if previous and previous.startswith("note:") and meta.get("source") == "Model":
+        model = dict(kind=meta["kind"], expected=meta["sha"])
+    return dict(id=key_id,title=title,links=edges,body=content,file=meta.get("file",""), **model,
                 share=False if previous and not previous.startswith("note:") else meta.get("share",False))
 
 

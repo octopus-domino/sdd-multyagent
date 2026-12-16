@@ -111,3 +111,8 @@ export const returnHandoff=(c:AuthoringConnection,id:string,w:Work,packet:import
 
 export const productGraph=(c:AuthoringConnection,id:string,at=-1,change?:unknown)=>
  api<import("./product-network").Frame>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/product-graph?at="+at,change);
+
+export type Evaluation={head:string;key:string;sha:string;output:string;combinations:number;examples:number;
+ files:Record<string,string>;hashes:Record<string,string>};
+export const evaluateProduct=(c:AuthoringConnection,id:string,version:number,head:string,key:string,input:string[],language:string)=>
+ api<Evaluation>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/product-graph/evaluate",{version,head,key,input,language});

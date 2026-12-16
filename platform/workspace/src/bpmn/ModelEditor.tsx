@@ -1,10 +1,10 @@
 import {useState} from "react";
 import {relations,type Frame,type Vertex,type Patch,type Edge} from "./product-network";
-import {combinations,encode,kinds,spec,type Spec} from "./model";
+import {combinations,encode,kinds,spec,checkSpec,type Spec} from "./model";
 
 function Grid({initial,machine}:{initial?:Spec;machine:boolean}){
  const [cols,columns]=useState(initial?.fields??(machine?["Состояние","Событие"]:[""]));
- const [values,set]=useState(initial?.domains.map(d=>d.join(", "))??cols.map(()=>""));
+ const [values,set]=useState(initial?.domains.map(d=>d.map(v=>v.replaceAll("%","%25").replaceAll(",","%2C")).join(", "))??cols.map(()=>""));
  const [start,first]=useState(initial?.initial??"");
  const [data,update]=useState<Record<string,string[]>>(()=> {
   const result:Record<string,string[]>={};
@@ -12,7 +12,7 @@ function Grid({initial,machine}:{initial?:Spec;machine:boolean}){
    for(const row of rows??[])(result[JSON.stringify(row.slice(0,-1))]??=["",""])[i]=row.at(-1)!;
   return result;
  });
- const domains=values.map(v=>v.split(",").map(x=>x.trim()).filter(Boolean));
+ const domains=values.map(v=>v.split(",").map(x=>x.trim().replaceAll("%2C",",").replaceAll("%25","%")).filter(Boolean));
  let keys:string[][]=[],error="";
  try{keys=combinations(domains);}catch(e){error=(e as Error).message;}
  const rows:string[][]=[],examples:string[][]=[];
@@ -24,7 +24,7 @@ function Grid({initial,machine}:{initial?:Spec;machine:boolean}){
  return <fieldset><legend>{machine?"Переходы":"Условия"}</legend>
   {cols.map((c,i)=><div className="pn-diff" key={i}>
     <label>Поле {i+1}<input required maxLength={128} readOnly={machine} value={c} onChange={e=>columns(cols.map((x,j)=>i===j?e.target.value:x))}/></label>
-    <label>Значения через запятую<input required maxLength={4096} placeholder={machine?i?"ввод, сброс":"ввод, ошибка":"да, нет"} value={values[i]} onChange={e=>set(values.map((x,j)=>i===j?e.target.value:x))}/></label>
+    <label>Значения через запятую<input title="Внутри значения обозначайте запятую как %2C" required maxLength={4096} placeholder={machine?i?"ввод, сброс":"ввод, ошибка":"да, нет"} value={values[i]} onChange={e=>set(values.map((x,j)=>i===j?e.target.value:x))}/></label>
   </div>)}
   {!machine&&<div className="pn-tools"><button type="button" disabled={cols.length>=8} onClick={()=>{columns([...cols,""]);set([...values,""]);}}>Добавить поле</button>
     <button type="button" disabled={cols.length===1} onClick={()=>{columns(cols.slice(0,-1));set(values.slice(0,-1));}}>Убрать поле</button></div>}
@@ -56,6 +56,13 @@ export function ModelEditor({f,n,submit,cancel}:{f:Frame;n?:Vertex;submit:(p:Pat
   const id=get("id"),body=get("body");
   if(!n&&index.has("note:"+id))return fail("Этот ID уже занят.");
   if(!body)return fail("Заполните поля, результаты и хотя бы один контрольный пример.");
+  if(body.length>32000)return fail("Размер элемента превышает 32 000 символов.");
+  if(kind==="TABLE"||kind==="MACHINE"){
+   const rule=spec({kind,body});
+   if(!rule)return fail("Проверьте значения полей.");
+   const issue=checkSpec(rule);
+   if(issue)return fail(issue);
+  }
   if(kind==="TEST"&&!links.some(e=>e.type==="verifies"))return fail("Укажите связь «проверяет».");
   submit({...patch,notes:[{id,kind,expected:n?.sha,baseVersion:f.version,title:get("title"),body,file:get("file"),share:data.has("share"),links}]});
  }}>

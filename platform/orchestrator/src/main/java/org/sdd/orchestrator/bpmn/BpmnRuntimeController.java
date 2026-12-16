@@ -52,6 +52,17 @@ public class BpmnRuntimeController {
         var identity=actor(request,teamId,false);
         return runtime.graph(identity,teamId,id,-1,Input.read(request,mapper,540000));
     }
+    @PostMapping("/instances/{id}/product-graph/evaluate")
+    public Object evaluateModel(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var identity=actor(request,teamId,false);
+        var body=Input.read(request,mapper,16384);
+        Input.only(body,"version","head","key","input","language");
+        int version=Input.integer(body,"version",-1,0,Integer.MAX_VALUE);
+        if(version<0)throw ApiError.invalid("model-version");
+        var frame=runtime.graph(identity,teamId,id,version,null);
+        return ModelProgram.run(frame,Input.text(body,"head",64),Input.text(body,"key",96),
+            body.path("input"),Input.text(body,"language",16));
+    }
     @GetMapping("/practice")
     public Map<String,Object> practice(@PathVariable String teamId,@RequestParam(defaultValue="-1") int version,HttpServletRequest request){
         return runtime.practiceView(actor(request,teamId,false),teamId,version);

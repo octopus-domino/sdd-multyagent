@@ -113,7 +113,9 @@ final class ProductModel {
         for(var n:patch.path("notes"))if(n.has("kind")){
             String key="note:"+n.path("id").asText();
             require(!graph.stale.containsKey(key),"stale");
-            var edges=graph.nodes.get(key).links();
+            var current=graph.nodes.get(key);
+            if(ModelProgram.executable(current.kind()))ModelProgram.compile(current.kind(),current.body());
+            var edges=current.links();
             require(new HashSet<>(edges).size()==edges.size(),"duplicate");
             if(n.path("kind").asText().equals("TEST"))
                 require(edges.stream().anyMatch(e->e.type().equals("verifies")),"coverage");

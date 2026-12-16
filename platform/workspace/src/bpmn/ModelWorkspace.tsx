@@ -1,3 +1,5 @@
+import {RuleRunner} from "./RuleRunner";
+import type {AuthoringConnection} from "./authoring-api";
 import {useMemo,useState} from "react";
 import {type Frame,type Patch,type Vertex,type Note,indexGraph,impact} from "./product-network";
 import {documentText,kinds,spec,statement,trace,save} from "./model";
@@ -18,7 +20,7 @@ export function ModelBody({n,previous}:{n:Pick<Note,"kind"|"body">;previous?:Pic
  </div>;
 }
 
-export function ModelWorkspace({f,edit,submit,choose}:{f:Frame;edit:boolean;submit:(p:Patch)=>void;choose:(key:string)=>void}){
+export function ModelWorkspace({f,edit,submit,choose,connection,id}:{connection:AuthoringConnection;id:string;f:Frame;edit:boolean;submit:(p:Patch)=>void;choose:(key:string)=>void}){
  const [draft,open]=useState<Vertex|null>(),[filter,pick]=useState(""),[query,search]=useState(""),[error,fail]=useState("");
  const [limit,more]=useState(25),[gaps,only]=useState(false);
  const {nodes,reverse}=useMemo(()=>indexGraph(f),[f]);
@@ -46,10 +48,17 @@ export function ModelWorkspace({f,edit,submit,choose}:{f:Frame;edit:boolean;subm
    <div className="pn-tools"><button onClick={()=>choose(n.key)}>Открыть на графе</button>
     {edit&&n.source==="Model"&&<button onClick={()=>open(n)}>Изменить</button>}</div>
    {n.source==="Model"?<ModelBody n={n}/>:<pre>{statement(n)}</pre>}
-   <details onToggle={e=>{if(e.currentTarget.open)e.currentTarget.querySelector("p")!.textContent=
-    [...impact(reverse,[n.key])].slice(1).map(k=>nodes.get(k)?.title??k).join(" · ")||"Нет зависимых объектов";}}>
-    <summary>На что повлияет изменение</summary><p/></details>
+   {n.source==="Model"&&spec(n)&&<RuleRunner connection={connection} id={id} f={f} n={n} s={spec(n)!}/>}
+   <ImpactList root={n.key} nodes={nodes} reverse={reverse}/>
   </details>)}
   {shown.length>limit&&<button onClick={()=>more(limit+25)}>Показать ещё</button>}
  </>;
+}
+
+function ImpactList({root,reverse,nodes}:{root:string;reverse:ReturnType<typeof indexGraph>["reverse"];nodes:Map<string,Vertex>}){
+ const [expanded,toggle]=useState(false);
+ return <details onToggle={e=>toggle(e.currentTarget.open)}>
+  <summary>На что повлияет изменение</summary>
+  {expanded&&<p>{[...impact(reverse,[root])].slice(1).map(k=>nodes.get(k)?.title??k).join(" · ")||"Нет зависимых объектов"}</p>}
+ </details>;
 }

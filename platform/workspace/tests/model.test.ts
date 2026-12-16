@@ -18,3 +18,12 @@ test("bounded table editor and round trip",()=>{
  assert.deepEqual(spec(v),{...table,initial:undefined});
  assert.equal(spec({...v,body:"not json"}),undefined);
 });
+import {checkSpec} from "../src/bpmn/model.ts";
+test("review example errors and unreachable states before submitting",()=>{
+ assert.equal(checkSpec(table),"");
+ assert.match(checkSpec({...table,examples:[["a","no"]]}),/расходится/);
+ const m={fields:["state","event"],initial:"a",domains:[["a","b"],["go"]],rows:[["a","go","a"],["b","go","a"]],examples:[["b","go","a"]]};
+ assert.match(checkSpec(m),/Недостижимые/);
+ m.rows[0][2]="b";
+ assert.equal(checkSpec(m),"");
+});

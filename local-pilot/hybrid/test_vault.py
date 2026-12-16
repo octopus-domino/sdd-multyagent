@@ -16,6 +16,11 @@ class Vault(unittest.TestCase):
             dict(key="r",id="REQ",body='{"id":"REQ"}',title="ТЗ",links=[],kind="requirement",file="",share=False,sha="b",source="s",version=1)])
         vault.export(self.graph,self.folder)
 
+    def test_model_preserves_version(self):
+        node=dict(self.graph["nodes"][0],kind="REQUIREMENT",source="Model")
+        item=vault.note(vault.render(node,self.graph),node["key"])
+        self.assertEqual((item["kind"],item["expected"]),("REQUIREMENT","a"))
+
     def test_roundtrip(self):
         self.assertEqual(vault.collect(self.folder)["notes"],[])
         source=self.folder/vault.filename("note:A")

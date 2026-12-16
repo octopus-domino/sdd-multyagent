@@ -4,6 +4,8 @@ export class ApiFailure extends Error {
   constructor(public readonly status: number, public readonly code: string) { super(code); }
 }
 const labels: Record<string,string> = {
+  "model-example-mismatch":"Ожидаемый результат контрольного примера расходится с правилом.",
+  "model-language":"Выберите Java или JavaScript.",
   "model-domain":"Укажите разные значения для каждого поля. Допускается от 1 до 8 полей.",
   "model-duplicate":"Повторяется условие, поле или связь.",
   "model-size":"Сократите таблицу до 1024 комбинаций и 32 000 символов.",

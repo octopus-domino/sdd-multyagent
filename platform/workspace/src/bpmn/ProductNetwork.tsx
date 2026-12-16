@@ -81,7 +81,7 @@ export default function ProductNetwork({connection,id,actor}:{connection:Authori
    <select aria-label="Версия графа" disabled={busy} value={f.version} onChange={e=>load(+e.target.value===f.history.length?-1:+e.target.value)}><option value={0}>v0 · начало</option>{options}</select>
   </div>
   {error&&<p role="alert">{error}</p>}
-  {mode==="Модель"?<ModelWorkspace key={f.head} f={f} edit={latest&&actor.permissions.includes("projects:manage")} choose={choose}
+  {mode==="Модель"?<ModelWorkspace connection={connection} id={id} key={f.head} f={f} edit={latest&&actor.permissions.includes("projects:manage")} choose={choose}
     submit={p=>{prepare(p);tab("Согласование");}}/>:mode==="Изменения"?<>
    <label>Сравнить текущий срез с версией <select disabled={busy} value={before?.version??""} onChange={e=>load(+e.target.value,undefined,true)}><option disabled value="">Выберите версию</option><option value={0}>v0 · начало</option>{options}</select></label>
    {before&&<p>v{before.version} → v{f.version} · отличий {changes.length}</p>}

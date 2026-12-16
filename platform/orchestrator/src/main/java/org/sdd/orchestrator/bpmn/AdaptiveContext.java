@@ -64,8 +64,11 @@ final class AdaptiveContext {
             if(batch.size()==8)break;
             if(!focus.contains(e.id())||e.body().length()>1600||!seen.add(e.stage()+"/"+e.id()))continue;
             boolean absent=false;
-            for(var dep:data.path("acceptedDependencies"))if(e.stage().equals(dep.path("stepId").asText()))
+            for(var dep:data.path("acceptedDependencies"))if(e.stage().equals(dep.path("stepId").asText())){
                 absent=dep.path("nodes").findValuesAsText("id").stream().noneMatch(e.id()::equals);
+                for(var card:dep.path("cards"))
+                    if(e.id().equals(card.path("id").asText())&&"FULL".equals(card.path("projection").asText()))absent=false;
+            }
             if(!absent)continue;
             var row=data.objectNode().put("stage",e.stage()).put("id",e.id()).put("version",e.version()).put("sha256",e.sha()).put("body",e.body());
             if(Input.utf8Bytes(batch.toString())+Input.utf8Bytes(row.toString())<6000)batch.add(row);

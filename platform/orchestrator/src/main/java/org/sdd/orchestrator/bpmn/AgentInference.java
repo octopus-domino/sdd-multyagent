@@ -84,6 +84,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
                 }
             }
         }
+        rows.addAll(ModelContext.generated(rows,source,stage));
         try(var session=new MemoryMcp(mapper,rows,context.policy().mcpReads(),workspace,AdaptiveContext.enabled(this,context))){
             var wire=request.deepCopy();
             session.attach(wire);

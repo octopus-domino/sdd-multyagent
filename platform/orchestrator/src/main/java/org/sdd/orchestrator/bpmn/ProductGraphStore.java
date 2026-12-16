@@ -148,7 +148,7 @@ record ProductGraphStore(JdbcTemplate db,ObjectMapper json,String scope,String t
         for(var n:g.nodes.values())if(n.share()&&!g.stale.containsKey(n.key())){
             var links=n.links().stream().map(ProductGraph.Edge::target).filter(k->g.nodes.containsKey(k)&&
                 g.nodes.get(k).share()&&!g.stale.containsKey(k)).toList();
-            String text=n.title()+"\n"+n.body();
+            String text=("Model".equals(n.source())?n.title().replace('\n',' ').replace('\r',' '):n.title())+"\n"+n.body();
             entries.add(new ObjectLedger.Entry("product",n.version(),n.key(),"Model".equals(n.source())?n.kind():"REFERENCE",text,Workflow.hash(text),links));
         }
         return entries;

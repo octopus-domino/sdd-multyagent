@@ -76,3 +76,21 @@ export function save(text:string,name:string){
  const url=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));
  const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
+
+// Give feedback in the editor before the authoritative server check.
+export function checkSpec(s:Spec){
+ if(s.fields.some(v=>!v)||new Set(s.fields).size!==s.fields.length)return "Укажите разные названия полей.";
+ const outputs=new Map(s.rows.map(row=>[JSON.stringify(row.slice(0,-1)),row.at(-1)]));
+ for(const row of s.examples){
+  const key=row.slice(0,-1);
+  if(outputs.get(JSON.stringify(key))!==row.at(-1))return "Пример расходится с правилом для входа «"+key.join(" · ")+"».";
+ }
+ if(s.initial!==undefined){
+  if(!s.domains[0].includes(s.initial)||s.rows.some(row=>!s.domains[0].includes(row[2])))return "Проверьте состояния переходов.";
+  const reached=new Set([s.initial]);
+  for(const state of reached)for(const [from,,to] of s.rows)if(from===state)reached.add(to);
+  const missing=s.domains[0].filter(v=>!reached.has(v));
+  if(missing.length)return "Недостижимые состояния — "+missing.join(", ");
+ }
+ return "";
+}
