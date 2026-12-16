@@ -1,3 +1,4 @@
+import ProductNetwork from "./ProductNetwork";
 import {GitHandoff,type SignedPacket} from "./GitHandoff";
 import {AttemptHistory} from "./AttemptHistory";
 import {effectsOf} from "./service-recovery";
@@ -132,6 +133,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  {active&&<div className="run-view" hidden={listing} key={active.instance.id}>
  <h1>{title}</h1>
  <RunNavigation detail={active} section={section} go={go}/>
+ {section==="graph"&&identity&&!listing&&<ProductNetwork connection={connection} id={active.instance.id} actor={identity}/>}
  <GraphProvider actor={identity?.id} review={()=>go("work")} detail={active} show={section==="map"} go={()=>go("map")}>
  <div hidden={section!=="documents"} className="run-docs">
   {!active.artifacts?.length&&<p className="panel">Документы появятся после подготовки первой редакции.</p>}

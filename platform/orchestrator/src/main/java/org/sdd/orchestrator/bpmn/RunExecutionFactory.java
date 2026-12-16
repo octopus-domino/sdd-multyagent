@@ -33,7 +33,12 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
         });
         return product.forRun(settings,activation,new RunPassport.Account(){
             public List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){
-                return runStore.scoped(actor,team,()->new ObjectLedger(jdbc,mapper,actor.scope(),team,id).snapshot(context,data));
+                return runStore.scoped(actor,team,()->{
+                    var rows=new ArrayList<>(new ObjectLedger(jdbc,mapper,actor.scope(),team,id).snapshot(context,data));
+                    if(receipt!=null&&receipt.snapshot().projectId()!=null)
+                        rows.addAll(ProductGraphStore.pinned(jdbc,mapper,actor.scope(),team,id));
+                    return rows;
+                });
             }
             public ProjectRegistry.Settings module(UUID project,int version){
                 return runStore.scoped(actor,team,()->projects.list(project).stream().filter(r->r.version()==version)

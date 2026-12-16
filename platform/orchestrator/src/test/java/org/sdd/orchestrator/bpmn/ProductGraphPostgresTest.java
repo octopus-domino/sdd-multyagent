@@ -1,0 +1,89 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.*;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.sdd.common.Access;
+import org.sdd.common.ApiError;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Use an isolated authoring database with migration 005 and the restricted app role. */
+@EnabledIfEnvironmentVariable(named="SDD_BPMN_TEST_JDBC",matches="jdbc:postgresql:.*")
+class ProductGraphPostgresTest {
+    @Test void reviewPinsAreImmutableAndTeamScoped()throws Exception{
+        var ds=new DriverManagerDataSource(System.getenv("SDD_BPMN_TEST_JDBC"),System.getenv("SDD_BPMN_TEST_USER"),System.getenv("SDD_BPMN_TEST_PASSWORD"));
+        var tx=new DataSourceTransactionManager(ds);
+        var db=new JdbcTemplate(ds);
+        var store=new ProcessDraftStore(db,tx,new TemplateCatalog(new ObjectMapper()));
+        var actor=new Access.Identity("operator","demo",Set.of("read","process:edit","projects:manage","approve:architect"));
+        String team=UUID.randomUUID().toString();
+        new TransactionTemplate(tx).executeWithoutResult(status->{
+            status.setRollbackOnly();
+            var root=store.clonePackage(actor,team,UUID.randomUUID(),"SDD_Pilot_Decisions_Overview",5);
+            UUID pub=UUID.randomUUID(),id=UUID.randomUUID(),token=UUID.randomUUID();
+            db.update("""
+                INSERT INTO orchestration.bpmn_publication(scope,team_id,id,draft_id,draft_version,source_sha256,definition_id,compiled_sha256,contract,profile,author)
+                VALUES ('demo',?,?,?,0,?,'def','hash','{}','test','operator')
+                """,team,pub,root.id(),root.sha256());
+            db.update("""
+                INSERT INTO orchestration.bpmn_instance(scope,team_id,id,publication_id,engine_id,story_id,creator,state)
+                VALUES ('demo',?,?,?,?,'story','operator','ACTIVE')
+                """,team,id,pub,id.toString());
+            db.update("""
+                INSERT INTO orchestration.bpmn_work_order(scope,team_id,instance_id,task_id,activity_id,operation,executor_kind,assignee,state,input_data,input_sha256,claim_token,lease_until)
+                VALUES ('demo',?,?,'t','a','artifact.validate','SERVICE','worker','CLAIMED','{}','hash',?,now()+interval '1 minute')
+                """,team,id,token);
+            var json=new ObjectMapper();
+            String doc="""
+                {"stepId":"requirements","nodes":[{"id":"REQ_X","kind":"REQUIREMENT","statement":"test","links":[]}],"files":{"doc.txt":"version one"}}
+                """;
+            doc=BpmnReviewFeedback.parse(json,doc).toString();
+            UUID rev=UUID.randomUUID();
+            db.update("""
+                INSERT INTO orchestration.bpmn_artifact_revision(scope,team_id,instance_id,id,artifact_type,revision_no,source_task_id,content,sha256,author,metadata)
+                VALUES ('demo',?,?,?,'requirements',1,'t',?,?,'analyst','{}')
+                """,team,id,rev,RevisionObjects.manifest(json,doc),org.sdd.orchestrator.Workflow.hash(doc));
+            new ObjectLedger(db,json,"demo",team,id).append(rev,doc);
+            UUID project=UUID.randomUUID();
+            db.update("INSERT INTO orchestration.bpmn_project_revision(scope,team_id,id,version,publication_id,document,author) VALUES('demo',?,?,1,?,'{}','operator')",team,project,pub);
+            db.update("INSERT INTO orchestration.bpmn_project_snapshot(scope,team_id,instance_id,project_id,version,document,sha256) VALUES('demo',?,?,?,1,'{}',?)",team,id,project,"a".repeat(64));
+            var graph=new ProductGraphStore(db,json,"demo",team,project);
+            assertTrue(graph.view(-1).nodes().isEmpty());
+            db.update("""
+                INSERT INTO orchestration.bpmn_artifact_event(scope,team_id,instance_id,task_id,revision_id,completion_no,kind,actor,evidence,dependency_pins)
+                SELECT scope,team_id,instance_id,'t',id,1,'artifact.accept','operator','{}','{}'
+                FROM orchestration.bpmn_artifact_revision WHERE instance_id=?
+                """,id);
+            var first=graph.view(-1);
+            assertEquals(2,first.nodes().size());
+            var patch=json.createObjectNode().put("action","PROPOSE");
+            var data=patch.putObject("patch").put("base",first.head()).put("project",project.toString()).put("ref","markdown");
+            data.putArray("paths");
+            data.putArray("notes").addObject().put("id","test").put("title","review").put("body","memo").put("share",true).putArray("links");
+            var architect=new Access.Identity("architect-reviewer","demo",Set.of("read","approve:architect"));
+            assertThrows(ApiError.class,()->graph.submit(architect,1,patch));
+            graph.submit(actor,1,patch);
+            var pending=graph.view(-1);
+            assertEquals(1,pending.pending().size());
+            assertEquals(first.head(),pending.head());
+            var approve=json.createObjectNode().put("action","APPROVE").put("id",pending.pending().getFirst().id().toString());
+            assertThrows(ApiError.class,()->graph.submit(actor,1,approve));
+            graph.submit(architect,1,approve);
+            assertThrows(ApiError.class,()->graph.submit(actor,1,patch));
+            assertEquals(first.head(),graph.view(1).head());
+            assertEquals(3,graph.view(-1).nodes().size());
+            assertTrue(ProductGraphStore.pinned(db,json,"demo",team,id).isEmpty());
+            graph.capture(id);
+            assertEquals("review\nmemo",ProductGraphStore.pinned(db,json,"demo",team,id).getFirst().body());
+            db.queryForObject("SELECT set_config('sdd.team','other',true)",String.class);
+            assertTrue(ProductGraphStore.pinned(db,json,"demo",team,id).isEmpty());
+            assertTrue(graph.view(-1).nodes().isEmpty());
+        });
+    }
+}

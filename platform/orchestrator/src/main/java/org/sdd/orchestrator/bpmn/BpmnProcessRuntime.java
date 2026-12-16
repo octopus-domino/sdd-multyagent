@@ -373,6 +373,16 @@ public class BpmnProcessRuntime {
             return detailIn(actor,team,id);
         });
     }
+    ProductGraphStore.Frame graph(Access.Identity actor,String team,UUID run,int at,com.fasterxml.jackson.databind.JsonNode request){
+        return runStore.scoped(actor,team,()->{
+            if(request!=null)runStore.lockTeam(actor,team);
+            var receipt=projects.receipt(actor.scope(),team,run);
+            if(receipt==null||receipt.snapshot().projectId()==null)throw missing();
+            var store=new ProductGraphStore(jdbc,mapper,actor.scope(),team,receipt.snapshot().projectId());
+            if(request!=null)store.submit(actor,receipt.snapshot().version(),request);
+            return store.view(at,actor.permissions().contains("projects:manage")||actor.permissions().contains("approve:architect"));
+        });
+    }
     private void requireProjects(Access.Identity actor,String team){
         actor.require("projects:manage");
         if(!productTeam(actor,team))throw new ApiError(HttpStatus.FORBIDDEN,"bpmn-team-forbidden");

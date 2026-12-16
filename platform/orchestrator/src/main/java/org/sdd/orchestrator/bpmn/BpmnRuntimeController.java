@@ -43,6 +43,15 @@ public class BpmnRuntimeController {
         }
         return runtime.integration(identity,teamId,kind,project,version,run,credential,expected);
     }
+    @GetMapping("/instances/{id}/product-graph")
+    public Object graph(@PathVariable String teamId,@PathVariable UUID id,@RequestParam(defaultValue="-1") int at,HttpServletRequest request){
+        return runtime.graph(actor(request,teamId,false),teamId,id,at,null);
+    }
+    @PostMapping("/instances/{id}/product-graph")
+    public Object changeGraph(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var identity=actor(request,teamId,false);
+        return runtime.graph(identity,teamId,id,-1,Input.read(request,mapper,540000));
+    }
     @GetMapping("/practice")
     public Map<String,Object> practice(@PathVariable String teamId,@RequestParam(defaultValue="-1") int version,HttpServletRequest request){
         return runtime.practiceView(actor(request,teamId,false),teamId,version);

@@ -108,3 +108,6 @@ export const startHandoff=(c:AuthoringConnection,id:string,w:Work)=>
  api<Detail>(c.token,workPath(c,id,w.taskId)+"/handoff",{inputSha256:w.inputSha256});
 export const returnHandoff=(c:AuthoringConnection,id:string,w:Work,packet:import("./GitHandoff").SignedPacket,feedback:string)=>
  api<Detail>(c.token,workPath(c,id,w.taskId)+"/handoff/return",{...packet,feedback});
+
+export const productGraph=(c:AuthoringConnection,id:string,at=-1,change?:unknown)=>
+ api<import("./product-network").Frame>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/product-graph?at="+at,change);

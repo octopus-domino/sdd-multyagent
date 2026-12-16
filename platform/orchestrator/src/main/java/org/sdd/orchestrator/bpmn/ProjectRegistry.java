@@ -190,6 +190,7 @@ public final class ProjectRegistry {
             INSERT INTO orchestration.bpmn_project_snapshot(scope,team_id,instance_id,project_id,version,document,sha256)
             VALUES(?,?,?,?,?,?,?)
             """,product.scope(),product.team(),run,revision.id(),revision.id()==null?null:revision.version(),text,Workflow.hash(text));
+        if(revision.id()!=null)new ProductGraphStore(db,json,product.scope(),product.team(),revision.id()).capture(run);
     }
     Receipt receipt(String scope,String team,UUID run){
         var rows=db.query("SELECT document,sha256 FROM orchestration.bpmn_project_snapshot WHERE scope=? AND team_id=? AND instance_id=?",

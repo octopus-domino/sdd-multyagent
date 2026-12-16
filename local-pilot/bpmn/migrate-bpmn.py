@@ -160,6 +160,13 @@ def main():
         pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
         print("PASS: 022-bpmn-inference-trace.sql")
     validate(("bpmn_model_dispatch","bpmn_inference_trace"))
+    graph=("bpmn_graph_event","bpmn_graph_pin")
+    if not count(graph):
+        if not (args.apply or args.projects):raise RuntimeError("Missing product graph migration")
+        sql=(ROOT/"database"/"orchestrator"/"023-product-graph.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
+        print("PASS: 023-product-graph.sql")
+    validate(graph)
     practice=("bpmn_team_practice","bpmn_practice_binding")
     if count(practice)==0:
         if not (args.apply or args.projects):raise RuntimeError("Missing BPMN practice migration.")
@@ -174,7 +181,7 @@ def main():
         print("PASS: 017-bpmn-recovery.sql")
     if pg.sql(pg.DATABASE,"SELECT has_column_privilege('orchestration_app','orchestration.bpmn_work_order','recovery_checkpoint','UPDATE') AND NOT has_column_privilege('orchestration_app','orchestration.bpmn_work_order','attempt_log','UPDATE') AND EXISTS(SELECT FROM pg_trigger WHERE tgrelid='orchestration.bpmn_work_order'::regclass AND tgname='work_attempt' AND tgenabled='O');")!="t":
         raise RuntimeError("Incorrect recovery storage")
-    for name in projects+memory+context+practice+("bpmn_model_dispatch","bpmn_inference_trace"):
+    for name in projects+memory+context+practice+graph+("bpmn_model_dispatch","bpmn_inference_trace"):
         if pg.sql(pg.DATABASE,f"SELECT has_any_column_privilege('orchestration_app','orchestration.{name}','UPDATE') OR has_table_privilege('orchestration_app','orchestration.{name}','DELETE,TRUNCATE');")!="f":
             raise RuntimeError("Project records must be append-only")
     if count(LEGACY,True)!=len(LEGACY):raise RuntimeError("Legacy schema verification failed")

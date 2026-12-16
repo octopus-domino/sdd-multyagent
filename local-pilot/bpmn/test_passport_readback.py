@@ -47,6 +47,8 @@ class PassportReadback(unittest.TestCase):
             calls.append((path, token, expected))
             if expected != 200:
                 return {}
+            if path=="/v1/auth/config":
+                return {"mode":"pilot"}
             if path.endswith("/me"):
                 return dict(id=token, scope="demo", permissions=["read"])
             if path.endswith("/teams"):
