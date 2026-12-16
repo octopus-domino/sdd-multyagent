@@ -25,6 +25,41 @@ class LocalRealmTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "^invalid local seed input$"):
                     kc.read_seed()
 
+    def test_secure_login_cookie_is_limited_to_local_form(self):
+        jar = kc.CookieJar(kc.LoopbackPolicy())
+        from email.message import Message
+        from urllib.response import addinfourl
+        headers = Message()
+        headers.add_header("Set-Cookie", "AUTH_SESSION_ID=test; Path=/realms/sdd/; Secure; HttpOnly; SameSite=None")
+        headers.add_header("Set-Cookie", "unrelated=x; Path=/; Secure")
+        jar.extract_cookies(addinfourl(io.BytesIO(), headers, kc.ISSUER), kc.Request(kc.OIDC+"/auth"))
+        action = kc.ISSUER+"/login-actions/authenticate?session_code=test"
+        for url, data, expected in [(action,b"","AUTH_SESSION_ID=test"), (action,None,None),
+                                    (action.replace("5190","5180"),b"",None),
+                                    (kc.OIDC+"/token",b"",None)]:
+            req = kc.Request(url,data=data)
+            jar.add_cookie_header(req)
+            self.assertEqual(req.get_header("Cookie"),expected)
+
+    def test_v1_is_retained_and_restored_on_failed_v2_login(self):
+        from unittest.mock import call
+        with patch.object(kc,"pod") as pod, patch.object(kc,"owned") as owned, patch.object(kc,"verify_realm") as verify:
+            pod.return_value.returncode = 0
+            owned.side_effect = [False, True, True, False]
+            verify.side_effect = kc.LoginFailure("rejected")
+            with self.assertRaises(kc.LoginFailure):
+                kc.start(bytes(32))
+            self.assertEqual(pod.call_args_list[-4:], [call("stop",kc.LEGACY),call("start",kc.NAME),
+                                                     call("stop",kc.NAME),call("start",kc.LEGACY)])
+
+    def test_foreign_v1_is_never_stopped(self):
+        with patch.object(kc,"pod") as pod, patch.object(kc,"owned") as owned:
+            pod.return_value.returncode = 0
+            owned.side_effect = [False, ValueError("foreign container")]
+            with self.assertRaisesRegex(ValueError,"foreign container"):
+                kc.start(bytes(32))
+            self.assertFalse(any(c.args[0] in ("stop","start","rm") for c in pod.call_args_list))
+
     def test_isolated_profiles(self):
         spec = kc.fixture(bytes(32))
         self.assertEqual(len(spec["users"]), 12)
@@ -33,6 +68,7 @@ class LocalRealmTest(unittest.TestCase):
         for u in spec["users"]:
             self.assertEqual(u["clientRoles"], {"sdd-api": [u["username"]]})
         client = spec["clients"][1]
+        self.assertIn("basic",client["defaultClientScopes"])
         self.assertFalse(client["directAccessGrantsEnabled"])
         self.assertEqual(client["webOrigins"], [kc.UI])
         self.assertIn(kc.REDIRECT, client["redirectUris"])

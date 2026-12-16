@@ -24,7 +24,7 @@ def realm(origin, profiles):
              "standardFlowEnabled":True,"implicitFlowEnabled":False,"directAccessGrantsEnabled":False,
              "serviceAccountsEnabled":False,"redirectUris":urls,"webOrigins":[origin],
              "attributes":{"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"##".join(urls)},
-             "defaultClientScopes":["roles","profile","email"],
+             "defaultClientScopes":["basic","roles","profile","email"],
              "protocolMappers":[{"name":"SDD API audience","protocol":"openid-connect",
                "protocolMapper":"oidc-audience-mapper","config":{"included.client.audience":"sdd-api",
                "access.token.claim":"true","id.token.claim":"false"}}]}

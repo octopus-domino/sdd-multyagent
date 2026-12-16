@@ -12,7 +12,7 @@ import tarfile
 import time
 import uuid
 from html.parser import HTMLParser
-from http.cookiejar import CookieJar
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -26,7 +26,8 @@ ISSUER = HOST + "/realms/sdd"
 UI = "http://127.0.0.1:5180"
 REDIRECT = UI + "/bpmn-pilot.html"
 OIDC = ISSUER + "/protocol/openid-connect"
-NAME = "sdd-keycloak-local-v1"
+LEGACY = "sdd-keycloak-local-v1"
+NAME = "sdd-keycloak-local-v2"
 IMAGE = "quay.io/keycloak/keycloak:26.4.7"
 ROLES = ["operator"] + [r + "-reviewer" for r in
     "analyst product architect lead developer peer qa sdet devops operations security".split()]
@@ -62,8 +63,8 @@ def pod(*args, data=None, check=True):
                           capture_output=True, timeout=600, check=check)
 
 
-def owned(seed):
-    info = json.loads(pod("inspect", "--type", "container", NAME).stdout)[0]
+def owned(seed, name=NAME):
+    info = json.loads(pod("inspect", "--type", "container", name).stdout)[0]
     if info["Config"]["Labels"].get("sdd.fixture") != derive(seed, "instance"):
         raise ValueError("foreign container")
     return info["State"]["Running"]
@@ -74,8 +75,18 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class LoopbackPolicy(DefaultCookiePolicy):
+    """Match browser loopback treatment only for the local realm login POST."""
+    def return_ok_secure(self, cookie, request):
+        if (request.get_method() == "POST"
+                and request.full_url.startswith(ISSUER + "/login-actions/authenticate?")
+                and cookie.name in {"AUTH_SESSION_ID", "KC_AUTH_SESSION_HASH", "KC_RESTART"}):
+            return True
+        return super().return_ok_secure(cookie, request)
+
+
 def browser():
-    return build_opener(ProxyHandler({}), NoRedirect(), HTTPCookieProcessor(CookieJar()))
+    return build_opener(ProxyHandler({}), NoRedirect(), HTTPCookieProcessor(CookieJar(LoopbackPolicy())))
 
 
 def import_fixture(seed):
@@ -104,10 +115,29 @@ def start(seed):
             "--hostname=" + HOST, "--import-realm")
     elif code != 0:
         raise RuntimeError("podman unavailable")
-    if not owned(seed):
-        # A previous interrupted import is safe to retry. Keycloak skips existing realms.
-        import_fixture(seed)
+    if owned(seed):
+        return verify_realm(seed)
+    # Existing realms skip import. Stage v2 before releasing v1's loopback port.
+    import_fixture(seed)
+    old = pod("container", "exists", LEGACY, check=False).returncode
+    if old not in (0, 1):
+        raise RuntimeError("legacy container lookup failed")
+    restore = old == 0 and owned(seed, LEGACY)
+    if restore:
+        pod("stop", LEGACY)
+    try:
         pod("start", NAME)
+        return verify_realm(seed)
+    except BaseException:
+        if restore:
+            if owned(seed):
+                pod("stop", NAME)
+            if not owned(seed, LEGACY):
+                pod("start", LEGACY)
+        raise
+
+
+def verify_realm(seed):
     for _ in range(90):
         try:
             with browser().open(ISSUER + "/.well-known/openid-configuration", timeout=2) as res:
@@ -148,6 +178,10 @@ class LoginPage(HTMLParser):
             self.action = values.get("action")
 
 
+class LoginFailure(ValueError):
+    """Fixed diagnostic codes only, never expose Location, cookies or credentials."""
+
+
 def login(seed, role):
     """Exercise one locally generated test identity via the same public client and S256."""
     if role not in ROLES:
@@ -171,7 +205,7 @@ def login(seed, role):
         with redirect:
             target = redirect.headers.get("Location", "")
             if redirect.code not in (302, 303) or not target.startswith(REDIRECT + "?"):
-                raise ValueError("unexpected redirect") from None
+                raise LoginFailure(f"unexpected login response (HTTP {redirect.code})") from None
     response = parse_qs(urlsplit(target).query)
     if response.get("state") != [state] or len(response.get("code", [])) != 1:
         raise ValueError("invalid authorization response")
@@ -202,6 +236,8 @@ if __name__ == "__main__":
             pod("stop", NAME)
         else:
             raise ValueError("unknown action or already stopped")
+    except LoginFailure as error:
+        sys.exit(f"Keycloak PKCE check failed: {error}")
     except Exception as error:
         import traceback
         frame = next((f for f in reversed(traceback.extract_tb(error.__traceback__)) if f.filename == __file__), None)

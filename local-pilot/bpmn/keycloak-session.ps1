@@ -29,6 +29,7 @@ function Test-LocalRealmInput {
 }
 
 function Start-LocalRealm {
+    param([switch]$CheckOnly)
     $OutputEncoding=[Text.Encoding]::ASCII
     $seed=Get-LocalRealmSeed -Create
     $result=$seed | & python.exe -B (Join-Path $PSScriptRoot 'local_keycloak.py') start
@@ -36,6 +37,10 @@ function Start-LocalRealm {
     $settings=$result|ConvertFrom-Json
     if(@($settings.bindings.Split(',')).Count -ne 12 -or $settings.publicKey -cnotmatch '^[a-zA-Z0-9+/]{300,1024}={0,2}$'){
         throw 'Invalid local Keycloak bootstrap response.'
+    }
+    if($CheckOnly){
+        Write-Host 'PASS: Keycloak PKCE login, subjects and API roles for all 12 local accounts.'
+        return
     }
     $env:SDD_KEYCLOAK_ISSUER='http://127.0.0.1:5190/realms/sdd'
     $env:SDD_KEYCLOAK_BINDINGS=$settings.bindings

@@ -1,7 +1,14 @@
 # Single command for an already provisioned synthetic pilot. Never selects a new project.
 [CmdletBinding()]
-param([string]$ProductManifest,[switch]$Keycloak,[switch]$PilotTokens,[switch]$PrepareDependencies)
+param([string]$ProductManifest,[switch]$Keycloak,[switch]$PilotTokens,[switch]$PrepareDependencies,[switch]$KeycloakOnly)
 $ErrorActionPreference='Stop'
+if($KeycloakOnly){
+    if($PilotTokens -or $PrepareDependencies -or $ProductManifest){throw 'Use -KeycloakOnly by itself.'}
+    . (Join-Path $PSScriptRoot 'keycloak-session.ps1')
+    Test-LocalRealmInput
+    Start-LocalRealm -CheckOnly
+    return
+}
 $remembered=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\last-product-manifest.txt'
 # Never inherit a stale $manifest from the caller after a validator upgrade.
 if (!$PSBoundParameters.ContainsKey('ProductManifest') -and (Test-Path -LiteralPath $remembered -PathType Leaf)) {
