@@ -112,6 +112,12 @@ function Start-PilotAdapter([string]$root) {
             $value = [Environment]::GetEnvironmentVariable($name,'Process')
             if ($null -ne $value) { $info.EnvironmentVariables[$name] = $value }
         }
+        if ($env:SDD_CODEX_MODEL -cmatch '^direct-[a-f0-9]{64}$') {
+            foreach ($name in @('SDD_DIRECT_MODEL','SDD_DIRECT_SHA256','SDD_DIRECT_PORT','SDD_DIRECT_TOKEN')) {
+                $value = [Environment]::GetEnvironmentVariable($name,'Process')
+                if ($null -ne $value) { $info.EnvironmentVariables[$name] = $value }
+            }
+        }
         $process = [System.Diagnostics.Process]::Start($info)
         if ($null -eq $process) { throw 'Adapter launch not confirmed.' }
         Write-Host ('Codex Adapter PID: ' + $process.Id)

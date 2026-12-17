@@ -118,13 +118,13 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
  const journal=inferenceReport(detail.passport?.usage??[]);
  const report=objectCosts(detail.passport?.usage??[],detail.artifacts,detail.work);
  const routes=uniqueWork(detail.work).flatMap(w=>{
-  const m=w.result._sdd as {artifactType?:string;role?:string;riskSlot?:string;reviewRoute?:string;modelCalled?:boolean}|undefined;
+  const m=w.result._sdd as {artifactType?:string;role?:string;riskSlot?:string;reviewRoute?:string;reviewReason?:string;impact?:{review:number;retained:number;changed:number};modelCalled?:boolean;inference?:{context?:{route?:string;toolLimit?:number}}}|undefined;
   if(w.state!=="COMPLETE"||w.operation!=="collective.review"||!m?.artifactType||!m.role)return [];
   const rules=m.reviewRoute==="RULES"&&m.modelCalled===false;
-  return [{task:w.taskId,stage:m.artifactType,role:m.role,slot:m.riskSlot,rules}];
+  return [{task:w.taskId,stage:m.artifactType,role:m.role,slot:m.riskSlot,rules,review:m.reviewRoute,reason:m.reviewReason,impact:m.impact,transport:m.inference?.context?.route,toolLimit:m.inference?.context?.toolLimit}];
  });
  function downloadCosts(){
-  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:3,stages:costs,objectCosts:report,journal,reviewReasons,routes,graphExchange:s.graphExchange},null,2)],{type:"application/json"}));
+  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:4,commit:detail.passport?.currentCommit,stages:costs,objectCosts:report,journal,reviewReasons,routes,graphExchange:s.graphExchange},null,2)],{type:"application/json"}));
   const link=document.createElement("a");
   link.href=url;link.download="sdlc-costs.json";link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -156,6 +156,8 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
   {!!routes.length&&<details><summary>Кто проверял · без вызова модели по правилам {routes.filter(r=>r.rules).length} из {routes.length}</summary>
    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Проверка</th></tr></thead><tbody>
     {routes.map(r=><tr key={r.task}><td>{artifactNames[r.stage]??r.stage}</td><td>{r.rules?"Связи и коммит PR в протоколе Sandbox":(roles[r.role]??r.role)}
+    <small>{r.review==="EXACT"?"Проверено автоматически":r.review==="DELTA"?"Изменения и зависимости":r.reason?reasons[r.reason]??r.reason:""} {r.transport} {r.toolLimit?" · лимит MCP "+r.toolLimit:""}</small>
+    {r.impact&&<small>Изменено {r.impact.changed} · на проверке {r.impact.review} · сохранено {r.impact.retained}</small>}
     {r.slot&&<small> · выбор по изменениям, исходная роль — {roles[r.slot]??r.slot}</small>}</td></tr>)}
    </tbody></table></div>
   </details>}
@@ -239,7 +241,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
     {c.expansionBytes&&<p>Дополнительный вызов · {n(c.expansionBytes)} Б · {c.expandedIds?.join(", ")}</p>}
     {c.estimateExceeded&&<p className="notice">Оценка входа выше выбранного порога. Фактический расход см. в разделе «Расход токенов».</p>}
     {c.reason&&<p>{reasons[c.reason]??c.reason}</p>}
-    {c.route&&<p>Маршрут · {c.route} · заранее передано объектов {c.prefetched??0} · исправлений через модель {c.repairCalls??0}
+    {c.route&&<p>Маршрут · {c.route} · производных файлов {c.derivedCount??0} · заранее передано объектов {c.prefetched??0} · исправлений через модель {c.repairCalls??0}
      {c.inlineBytes!=null&&<> · без MCP {n(c.inlineBytes)} Б</>}</p>}
     {c.baselineBytes!==undefined&&<p>По роли {n(c.baselineBytes)} Б · по графу {n(c.candidateBytes!)} Б · отправлено {c.route??(c.graphApplied?"по графу":"по роли")}</p>}
     {c.parts&&<details><summary>Состав запроса до экранирования · оценка входа {n(c.estimatedTokens??0)} токенов</summary>

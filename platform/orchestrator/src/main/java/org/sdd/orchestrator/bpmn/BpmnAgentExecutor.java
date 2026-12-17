@@ -173,6 +173,16 @@ public final class BpmnAgentExecutor {
             prompts.standard(node.role(),role.contract())+"\n"+TechnicalRepair.FORMAT+sandboxContract(type));
         if("api".equals(type))systemMessage.put("content",systemMessage.path("content").asText()+"\n"+DocumentAssembly.API_RULES);
         var matrix=objectMode&&!rework&&"contract-tests".equals(type)?ContractMatrix.build(mapper,deps):List.<ObjectNode>of();
+        if(focused()&&nativeObjects&&repair==null&&correction==null&&previousShape==null&&!splitRetry&&store!=null&&
+            (!matrix.isEmpty()||collectiveIssues!=null)&&store.load()==null){
+            var derived=rework?DerivedArtifacts.normalize(mapper,previous,type,collectiveIssues,scope,locks):
+                DerivedArtifacts.contracts(mapper,deps,matrix,locks);
+            if(derived!=null){
+                if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
+                return new Candidate(derived.content(),Workflow.hash(derived.content()),pinnedModelRevision,pinnedModelHash,
+                    roleHash(node.role()),contextId,derived.receipt());
+            }
+        }
         if(!matrix.isEmpty())systemMessage.put("content",systemMessage.path("content").asText()+
             "\nПлатформа добавит базовые проверки формата для следующих ответов. Не дублируй их. Подготовь конкретные входы, ожидаемые значения и негативные проверки по сценариям. Оставь префикс CT_AUTO_ платформе. "+
             matrix.stream().map(row->row.path("title").asText()).toList());

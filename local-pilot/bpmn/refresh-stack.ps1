@@ -117,13 +117,22 @@ function Initialize-PilotRefresh([string]$Root,[string]$Path) {
     if (!(Test-Health 8187 '/actuator/health' 'UP') -or
         !(Test-ExecutionAuth 8089 '/v1/tools/validate' $env:SDD_ARTIFACT_VALIDATE_TOKEN) -or
         !(Test-ExecutionAuth 8089 '/v1/tools/execute' $env:SDD_TOOL_EXEC_TOKEN)) {throw 'Knowledge / tool service preflight failed.'}
-    $version=& codex.cmd --version
-    if ($LASTEXITCODE -ne 0 -or "$version".Trim() -cne 'codex-cli 0.170.0') {throw 'Adapter requires the admitted Codex CLI 0.170.0.'}
-    # Both login status and unittest write success messages to stderr.
-    # Merge streams inside cmd before Windows PowerShell 5.1 applies Stop.
-    cmd.exe /d /c 'codex.cmd login status 2>&1'
-    if ($LASTEXITCODE -ne 0) {throw "Codex login status failed (exit $LASTEXITCODE). Check codex.cmd login status."}
-    cmd.exe /d /c 'python.exe -B -m unittest discover -s local-pilot/codex-adapter -p test_limits.py 2>&1'
+    if ($data.admissionPolicySha256 -ceq 'e3ee33656359390ed661b561f6bef0f7c1c91985f17db56a3f08b8e8df8acb18') {
+        & python.exe -B (Join-Path $Root 'local-pilot/codex-adapter/direct.py') binding --manifest $Path
+        if ($LASTEXITCODE -ne 0) {throw 'Restore the pinned pilot model and checkout settings. No services stopped.'}
+    }
+    if ($env:SDD_CODEX_MODEL -cmatch '^direct-[a-f0-9]{64}$') {
+        cmd.exe /d /c 'python.exe -B local-pilot/codex-adapter/direct.py check 2>&1'
+        if ($LASTEXITCODE -ne 0) {throw 'Direct backend unavailable or pin mismatch. No services stopped.'}
+    } else {
+        $version=& codex.cmd --version
+        if ($LASTEXITCODE -ne 0 -or "$version".Trim() -cne 'codex-cli 0.170.0') {throw 'Adapter requires the admitted Codex CLI 0.170.0.'}
+        # Both login status and unittest write success messages to stderr.
+        # Merge streams inside cmd before Windows PowerShell 5.1 applies Stop.
+        cmd.exe /d /c 'codex.cmd login status 2>&1'
+        if ($LASTEXITCODE -ne 0) {throw "Codex login status failed (exit $LASTEXITCODE). Check codex.cmd login status."}
+    }
+    cmd.exe /d /c 'python.exe -B -m unittest discover -s local-pilot/codex-adapter -p test_*.py 2>&1'
     if ($LASTEXITCODE -ne 0) {throw 'Adapter tests failed.'}
 }
 

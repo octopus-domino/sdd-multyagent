@@ -93,15 +93,32 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         if(graph){
             FocusedContext.restrict(rows,source,role);
             rows.addAll(CheckedRevision.vectors(mapper,rows,source,stage));
+            metrics.put("derivedCount",rows.stream().filter(r->"generated".equals(r.stage())).count());
             if(workspace==null&&"collective.review".equals(operation)){
                 if(FocusedContext.direct(mapper,request,source,context,rows,metrics))
                     return post(request,context,metrics,null,null,role,stage,operation,revision,pin);
             }
+            var trace=DerivedArtifacts.trace(mapper,rows,stage);
+            rows.addAll(trace);
+            if(!trace.isEmpty())metrics.put("derivedCount",rows.stream().filter(r->"generated".equals(r.stage())).count());
             rows.addAll(GraphExchange.impact(mapper,rows));
         }
-        try(var session=new MemoryMcp(mapper,rows,context.policy().mcpReads(),workspace,AdaptiveContext.enabled(this,context))){
+        int limit=context.policy().mcpReads();
+        if(graph){
+            int mandatory=workspace!=null&&workspace.delivery!=null?workspace.delivery.pending.size():0;
+            int cap="collective.review".equals(operation)?6:workspace==null?8:12;
+            limit=Math.min(limit,Math.max(cap,mandatory+3));
+            metrics.put("toolLimit",limit);
+            metrics.put("route",source.path("retainedObjects").isEmpty()?"MCP":"DELTA_MCP");
+        }
+        try(var session=new MemoryMcp(mapper,rows,limit,workspace,AdaptiveContext.enabled(this,context))){
+            if(graph)session.bound();
             var wire=request.deepCopy();
             if(graph){
+                var system=(ObjectNode)wire.at("/messages/0");
+                String old=system.path("content").asText().replace("MCP team_memory: до "+context.policy().mcpReads()+" обращений",
+                    "MCP team_memory: до "+limit+" обращений");
+                system.put("content",old+"\nЛимит MCP "+limit+". Собирай до 8 ID в одном чтении. Повторно текст не возвращается. При недостатке данных явно укажи ограничение.");
                 FocusedContext.prefetch(mapper,wire,source,context.policy().inputBytes(),metrics);
                 GraphExchange.pack(mapper,wire,metrics);
             }

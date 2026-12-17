@@ -14,7 +14,13 @@ public final class RunPassport {
     public record Knowledge(String documentId,String revision,String approvalRef,String sha256){}
     public record Trace(int calls,int bytes,int batches,int reads,int repeats,int omittedBytes,int writes,int earlierPages){}
     public record Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls,
-        String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed,String startedAt,Trace trace,String taskKey){
+        String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed,String startedAt,Trace trace,String taskKey,
+        String dispatchReason,String previousFailure){
+        public Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls,
+            String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed,String startedAt,Trace trace,String taskKey){
+            this(role,stage,operation,model,input,output,cached,calls,epoch,strategy,requestBytes,mcpCalls,mcpBytes,unconfirmed,
+                startedAt,trace,taskKey,null,null);
+        }
         public Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls){
             this(role,stage,operation,model,input,output,cached,calls,null,null,0,0,0,0,null,null,null);
         }
@@ -139,6 +145,6 @@ public final class RunPassport {
         else availability="READY";
         var keys=work.stream().map(w->List.of(w.taskId(),w.state(),w.inputSha256(),String.valueOf(w.attempts())).toString()).sorted().toList();
         String checkpoint=Workflow.hash(run.id()+"|"+run.publicationId()+"|"+pin+"|"+keys+"|"+(activation==null?"":activation.checkpoint()));
-        return new View(commit,contracts,pin,Map.copyOf(settings),activation,checkpoint,availability,collective,usage,HumanDecisionLedger.read(work));
+        return new View(commit,contracts,pin,Map.copyOf(settings),activation,checkpoint,availability,collective,DispatchReasons.annotate(run.id(),work,usage),HumanDecisionLedger.read(work));
     }
 }

@@ -2,7 +2,7 @@
 function Assert-SnapshotTarget([string]$Root) {
     $path=Join-Path $Root 'platform/orchestrator/src/main/resources/practice/snapshot-transport.json'
     $allowed=Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
-    $paths=@{adapter='local-pilot/codex-adapter/adapter.py';gateway='local-pilot/codex-adapter/gateway.yml';protocol='platform/execution/protocol.py'}
+    $paths=@{adapter='local-pilot/codex-adapter/adapter.py';direct='local-pilot/codex-adapter/direct.py';gateway='local-pilot/codex-adapter/gateway.yml';protocol='platform/execution/protocol.py'}
     foreach ($key in $paths.Keys) {
         $hash=(Get-FileHash -LiteralPath (Join-Path $Root $paths[$key]) -Algorithm SHA256).Hash
         if ($hash -cnotin $allowed.$key) { throw "Unrecognized target $key. No services stopped." }

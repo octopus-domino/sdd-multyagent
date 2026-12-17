@@ -187,6 +187,15 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             return result(Map.of("opinion",raw),old);
         }
         if(!approvedSource.isEmpty())throw ApiError.invalid("bpmn-approved-review-mismatch");
+        if(focused&&Set.of("agent.rework","collective.integrate").contains(producer.operation())&&
+            producer.inputs().get("agent.rework".equals(producer.operation())?"previousRevision":"artifact") instanceof String parent){
+            var retained=meta.get("retainedObjects") instanceof Map<?,?> m?
+                m.keySet().stream().map(String::valueOf).collect(java.util.stream.Collectors.toSet()):Set.<String>of();
+            var impact=ReviewScope.changes(mapper,records().json(parent),records().json(material),retained);
+            impact.put("reason",reason);
+            reviewFacts.put("impact",impact);
+            meta.put("impact",impact);
+        }
         meta.put("reviewReason",reason);
         if(focused)meta.put("assignedReviewer",reviewer);
         meta.put("reviewRoute",!assignment.checks().isEmpty()?"AUTHOR":meta.containsKey("retainedObjects")?"DELTA":"FULL");

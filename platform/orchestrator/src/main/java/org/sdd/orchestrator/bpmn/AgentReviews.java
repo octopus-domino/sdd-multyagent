@@ -85,12 +85,14 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
             """:BpmnCollectiveReview.instruction(roleKey,type)+CollaborationEngine.instruction(checks);
         if("code".equals(type))instruction+="\nРевью реализации и приложенных модульных тестов UNIT/1. Проверь конкретные дефекты и пробелы по задаче. Отдельные файлы src/test/java, интеграционные и браузерные тесты собираются на automated-tests. Sandbox запускается после коммита. Отсутствие результатов будущих шагов само по себе не дефект текущей редакции. Не повторяй замечания коллег без нового факта.";
         if("automated-tests".equals(type))instruction+="\nПроверь совокупное покрытие, включая перенесённые тесты разработчика. Результаты Sandbox появятся после коммита.";
+        if(evidence.containsKey("impact"))
+            instruction+="\nНачни с executionEvidence.impact. Проверь изменения, потребителей, все verifyIds и решения человека. Если retained=0, проверь весь текущий состав. Иначе не повторяй проверку сохранённых объектов.";
         if(evidence.containsKey("changedFieldsByIssue"))instruction+="\nchangedFieldsByIssue показывает затронутые поля по замечаниям. Проверяй результат по существу. Если цель не изменилась, для VERIFIED укажи конкретное исправление в связанном объекте.";
         if(evidence.containsKey("stageHandoffs"))instruction+="\nПроверь исполнение переданных замечаний executionEvidence.stageHandoffs по ID. Не подменяй фактические подтверждения планами.";
         if(conversation.stream().anyMatch(row->"HUMAN_DECISION".equals(row.get("kind"))))instruction+=HumanDecisionLedger.RULE;
         if(!consult){
             if(inferenceGateway.meter() instanceof RunPassport.Account a&&a.focused())
-                instruction+="\nДля MINOR только о лишних пробелах заголовка укажи topic SET_TITLE и точный новый заголовок в recommendation. Для содержательных изменений этот код запрещён.";
+                instruction+="\nДля MINOR только о лишних пробелах заголовка укажи topic SET_TITLE и точный новый заголовок в recommendation. Для содержательных изменений этот код запрещён. Для отсутствующей связи укажи topic REQUIRE_LINK и один точный ID в recommendation, для отсутствующего файла REQUIRE_FILE и точный путь. Пояснение дай в observation.";
             var template=data.putObject("opinionTemplate").put("summary","");
             template.putArray("findings");
             if(!checks.isEmpty()){
@@ -156,6 +158,8 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
         }
         var reviewed=consult?new CollaborationEngine.Review(content,List.of()):
             ModelResponseProcessor.opinion(mapper,content,checks,material,type,roleKey);
+        if(!consult&&inferenceGateway.meter() instanceof RunPassport.Account account&&account.focused())
+            reviewed=ReviewScope.enforce(mapper,material,checks,reviewed);
         content=reviewed.opinion();
         if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
         var receipt=new LinkedHashMap<String,Object>(Map.of("mode",consult?"COLLECTIVE_CONSULTATION":"COLLECTIVE_REVIEW","requestSha256",Workflow.hash(request),

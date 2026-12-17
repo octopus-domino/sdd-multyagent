@@ -55,6 +55,12 @@ class ProjectRegistryTest {
                 "commit",before.profile(),"xml",before.defaults().sandboxImageId(),BpmnProductService.SNAPSHOT_POLICY,8192,Map.of(),Map.of());
             assertTrue(after.matches("team",before.profile()));
             assertTrue(after.checkpointTransports().contains(old));
+            String diagnostics=Workflow.hash(transport.path("beforeBoundedAdapter").get(i).asText()+suffix);
+            var active8=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,diagnostics);
+            assertTrue(after.checkpointTransports().contains(diagnostics));
+            assertTrue(after.matches("team",active8.profile()));
+            assertFalse(active8.matches("team",after.profile()));
+            assertFalse(after.checkpointTransports().contains(Workflow.hash(transport.path("beforeBoundedAdapter").get(1-i).asText()+suffix)));
             String artifact=Workflow.hash(transport.path("beforeDiagnosticsAdapter").get(i).asText()+suffix);
             var active=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,artifact);
             var running=new ProjectRegistry.Snapshot(null,0,new ProjectRegistry(null,json,active).defaults(publication),

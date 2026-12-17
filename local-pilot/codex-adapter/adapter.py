@@ -240,6 +240,8 @@ class Deadline:
         self.idle = idle
         self.until = now + idle
         self.position = 0
+        self.tools = self.messages = 0
+        self.tool_limit = 32
 
     def check(self, now, events):
         if now >= self.end:
@@ -259,6 +261,11 @@ class Deadline:
                     if not isinstance(event, dict) or event.get("type") not in ("item.started", "item.updated", "item.completed"):
                         continue
                     item = event.get("item")
+                    if event["type"] == "item.completed" and isinstance(item, dict):
+                        self.tools += int(item.get("type") == "mcp_tool_call")
+                        self.messages += int(item.get("type") == "agent_message")
+                        if self.tools > self.tool_limit or self.messages > self.tool_limit + 3:
+                            raise Rejected(502, "codex-turn-limit")
                     if isinstance(item, dict) and (item.get("type") in ("reasoning", "agent_message") or
                             (item.get("type") == "mcp_tool_call" and item.get("server") == "team_memory")):
                         self.until = min(self.end, now + self.idle)
@@ -359,11 +366,15 @@ def run(cli, value, model=None, timeout=TIMEOUT, diagnostics=None):
                 start_new_session=(os.name != "nt"))
             try:
                 deadline = Deadline(time.monotonic(), hard, idle)
+                control = re.search(r"\nЛимит MCP ([0-9]{1,2})\.", value["messages"][0]["content"])
+                deadline.tool_limit = min(32, int(control[1])) if port and control else (32 if port else 0)
                 while process.poll() is None:
                     if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
                         raise Rejected(502, "codex-output-limit")
                     deadline.check(time.monotonic(), events)
                     time.sleep(0.1)
+                if process.returncode == 0:
+                    deadline.check(time.monotonic(), events)
                 if process.returncode != 0:
                     raise Rejected(502, exit_diagnostic(process.returncode, errors, events))
             finally:
@@ -399,15 +410,21 @@ def main():
     if os.environ.get("SDD_CODEX_PILOT_CONFIRM") != "PUBLIC_SYNTHETIC_ONLY":
         raise RuntimeError("Explicit cloud synthetic-pilot confirmation required")
     token = secret("SDD_CODEX_ADAPTER_TOKEN")
-    cli = cli_command()
     model = os.environ.get("SDD_CODEX_MODEL") or None
-    version = subprocess.run([*cli, "--version"], env=child_env(), capture_output=True, timeout=15, check=True)
-    if version.stdout.decode("utf-8").strip() != CLI_VERSION:
-        raise RuntimeError("CLI version differs; repeat adapter admission")
-    auth = subprocess.run([*cli, "login", "status"], env=child_env(), capture_output=True, timeout=15)
-    status = (auth.stdout + auth.stderr).decode("utf-8", errors="replace")
-    if auth.returncode != 0 or "Logged in using ChatGPT" not in status:
-        raise RuntimeError("ChatGPT login required")
+    local = bool(model and re.fullmatch("direct-[a-f0-9]{64}", model))
+    if local:
+        import direct
+        if model != direct.profile() or not direct.ready():
+            raise RuntimeError("Pinned direct model unavailable")
+    else:
+        cli = cli_command()
+        version = subprocess.run([*cli, "--version"], env=child_env(), capture_output=True, timeout=15, check=True)
+        if version.stdout.decode("utf-8").strip() != CLI_VERSION:
+            raise RuntimeError("CLI version differs; repeat adapter admission")
+        auth = subprocess.run([*cli, "login", "status"], env=child_env(), capture_output=True, timeout=15)
+        status = (auth.stdout + auth.stderr).decode("utf-8", errors="replace")
+        if auth.returncode != 0 or "Logged in using ChatGPT" not in status:
+            raise RuntimeError("ChatGPT login required")
     blocked = False
 
     class Adapter(Handler):
@@ -417,6 +434,9 @@ def main():
             if self.path == "/v1/status":
                 if self.read_body() != {}:
                     raise Rejected(400, "invalid-request")
+                if local and not blocked:
+                    ok = direct.ready()
+                    return 200, {"available": ok, "reason": "ready" if ok else "local"}
                 return 200, ({"available": False, "reason": "quarantined"} if blocked else readiness(cli))
             if self.path != "/v1/chat/completions":
                 raise Rejected(404, "not-found")
@@ -427,7 +447,7 @@ def main():
             request_id = str(uuid.uuid4())
             stats = {}
             try:
-                text, usage = run(cli, value, model, diagnostics=stats)
+                text, usage = direct.run(value, stats) if local else run(cli, value, model, diagnostics=stats)
             except Rejected as failure:
                 print(json.dumps({"diagnostics": stats, "requestId": request_id, "durationMs": int((time.monotonic()-started)*1000),
                                       "code": failure.code}), flush=True)

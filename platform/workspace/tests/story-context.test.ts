@@ -110,3 +110,11 @@ test("review repeats require one task, averages exclude missing samples",()=>{
  assert.equal(costGroups(data).length,2);
  assert.equal(costGroups(data)[0].average,35);
 });
+
+test("repeat ledger joins all parts and retries across profiles but never unrelated task keys",()=>{
+ const a={stage:"code",role:"developer",model:"m",operation:"agent.execute",calls:1,input:30,cached:20,output:5,taskKey:"same"};
+ const groups=costGroups([a,{...a,model:"next",dispatchReason:"OPERATOR_RETRY"},{...a,operation:"artifact.part"},{...a,taskKey:"other"}],true);
+ assert.equal(groups.length,1);
+ assert.equal(groups[0].calls,3);
+ assert.equal(groups[0].items[1].dispatchReason,"OPERATOR_RETRY");
+});

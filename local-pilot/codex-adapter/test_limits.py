@@ -208,6 +208,7 @@ class SnapshotTransport(unittest.TestCase):
         approved = json.loads(resource.read_text(encoding="utf-8"))
         for key, path in (("adapter", "local-pilot/codex-adapter/adapter.py"),
                           ("gateway", "local-pilot/codex-adapter/gateway.yml"),
+                          ("direct", "local-pilot/codex-adapter/direct.py"),
                           ("protocol", "platform/execution/protocol.py")):
             with self.subTest(component=key):
                 raw = (root / path).read_bytes()

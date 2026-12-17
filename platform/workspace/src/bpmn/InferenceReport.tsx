@@ -5,6 +5,7 @@ import {artifactNames,roles,opLabel} from "./RuntimeRoute";
 const number=(n?:number|null)=>n==null?"—":Math.round(n).toLocaleString("ru-RU");
 const operation=(s:string)=>s==="artifact.part"?"Сборка документа":s==="context.expand"?"Дозапрос":opLabel(s);
 const time=(s:string)=>new Date(s).toLocaleString("ru-RU");
+const why:Record<string,string>={INITIAL:"Первый вызов",PART:"Следующая порция",FORMAT:"Исправление формата",EXPAND:"Дозапрос контекста",CONSULT:"Консультация",AUTO_RETRY:"Автоповтор",OPERATOR_RETRY:"Повтор оператором",UNATTRIBUTED:"Причина повтора не зафиксирована"};
 type Report=ReturnType<typeof inferenceReport>;
 const modelLabel=(name?:string|null)=>name?.startsWith("profile-")?"Профиль "+name.slice(8,20):name??"Модель неизвестна";
 function sample(s:Report["comparisons"][number]["before"]){
@@ -23,9 +24,9 @@ export function InferenceReport({report:r,reasons}:{report:Report;reasons:Record
    <div>Из прошлых вызовов<strong>{r.covered?r.earlierPages:"—"}</strong>Повторно отправлено страниц</div>
    <div>Пакетные чтения<strong>{r.covered?r.batches:"—"}</strong>Записей в черновик · {r.covered?r.writes:"—"}</div>
   </div>
-  <details><summary>Расход по профилям и ролям · повторных заданий ревью {repeats.length}</summary>
+  <details><summary>Расход по профилям и ролям · заданий с несколькими вызовами {repeats.length}</summary>
    {repeats.map(g=><div key={g.key}><strong>{artifactNames[g.first.stage]??g.first.stage} · {roles[g.first.role]??g.first.role} · {g.calls} выз.</strong>
-    <ul>{g.items.map((x,i)=><li key={i}>{x.startedAt?time(x.startedAt):"—"} · {number(x.requestBytes)} Б · {x.input==null||x.output==null||x.unconfirmed?"Без замера":number(x.input+x.output)+" токенов"}</li>)}</ul></div>)}
+    <ul>{g.items.map((x,i)=><li key={i}>{why[x.dispatchReason??""]??operation(x.operation)} {x.previousFailure&&<code>{x.previousFailure}</code>} · {modelLabel(x.model)} · {x.startedAt?time(x.startedAt):"—"} · {number(x.requestBytes)} Б · {x.input==null||x.output==null||x.unconfirmed?"Без замера":number(x.input+x.output)+" токенов"}</li>)}</ul></div>)}
    {!!repeats.length&&<p>Один номер задания может включать исправление ответа или повтор после сбоя. Содержимое запросов здесь не сравнивается.</p>}
    <div className="passport-scroll inference-log"><table><thead><tr><th>Этап и роль</th><th>Операция и профиль</th><th>Замеры / вызовы</th><th>Токены</th><th>За вызов</th><th>Новый вход</th><th>Кеш</th><th>MCP</th></tr></thead>
     <tbody>{costGroups(rows).map(g=><tr key={g.key}><td>{artifactNames[g.first.stage]??g.first.stage}<small>{roles[g.first.role]??g.first.role}</small></td>
@@ -50,7 +51,7 @@ export function InferenceReport({report:r,reasons}:{report:Report;reasons:Record
    <h4>Вызовы шлюза · от новых к старым</h4>
    <div className="passport-scroll inference-log"><table><thead><tr><th>Этап и время</th><th>Операция</th><th>Вход</th><th>Новый вход</th><th>Из кеша</th><th>Выход</th><th>Всего</th><th>MCP</th><th>Повторы / чтения</th><th>Из прошлых вызовов</th><th>Пакеты</th><th>Пропущено, Б</th></tr></thead>
     <tbody>{rows.slice().reverse().map((x,i)=><tr key={i}><td>{artifactNames[x.stage]??x.stage}<small>{x.startedAt?time(x.startedAt):"—"}</small></td>
-     <td>{operation(x.operation)}<small>{roles[x.role]??x.role} · {modelLabel(x.model)} · {x.strategy??"—"}</small></td>
+     <td>{operation(x.operation)}<small>{why[x.dispatchReason??""]??"Причина не записана"} {x.previousFailure}</small><small>{roles[x.role]??x.role} · {modelLabel(x.model)} · {x.strategy??"—"}</small></td>
      <td>{number(x.input)}</td><td>{number(x.input==null||x.cached==null?null:x.input-x.cached)}</td><td>{number(x.cached)}</td><td>{number(x.output)}</td>
      <td>{x.unconfirmed?"Нет ответа":x.input==null||x.output==null?"Без замера":number(x.input+x.output)}</td>
      <td>{x.trace||x.epoch&&!x.unconfirmed?number(x.mcpCalls):"—"}</td><td>{x.trace?x.trace.repeats+" / "+x.trace.reads:"—"}</td>

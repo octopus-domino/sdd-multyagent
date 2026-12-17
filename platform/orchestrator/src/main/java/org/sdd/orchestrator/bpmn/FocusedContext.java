@@ -26,10 +26,10 @@ final class FocusedContext {
     static boolean direct(ObjectMapper mapper,ObjectNode request,JsonNode source,SharedStoryContext context,
                           List<ObjectLedger.Entry> rows,Map<String,Object> metrics){
         if(!(source instanceof ObjectNode original)||!source.path("artifact").path("nodes").isArray()||
-            source.has("question")||!"COMPACT".equals(context.policy().mode())||rows.stream().anyMatch(e->"generated".equals(e.stage())))return false;
-        int limit=Math.min(context.policy().inputBytes()-1024,48000);
+            source.has("question")||!"COMPACT".equals(context.policy().mode()))return false;
+        int limit=Math.min(context.policy().inputBytes()-1024,72000);
         if(context.policy().tokenBudget()>0)limit=Math.min(limit,context.policy().tokenBudget()*3);
-        if(limit<1||Input.utf8Bytes(original.toString())>limit*2)return false;
+        if(limit<1)return false;
         var copy=request.deepCopy();
         var data=original.deepCopy();
         data.set("sharedStory",mapper.valueToTree(context.modelBoard()));
@@ -40,10 +40,22 @@ final class FocusedContext {
             data.withArray("productObjects").addObject().put("id",e.id()).put("version",e.version())
                 .put("kind",e.kind()).put("body",e.body()).set("links",mapper.valueToTree(e.links()));
         }
+        // Generated projections are optional references. A required source never disappears.
+        for(var e:rows)if("generated".equals(e.stage())){
+            room-=Input.utf8Bytes(e.body());
+            if(room<0)return false;
+            data.withArray("derived").addObject().put("id",e.id()).put("content",e.body()).set("sources",mapper.valueToTree(e.links()));
+        }
         var retained=data.get("retainedObjects");
         var artifact=data.withObject("/artifact");
         if(retained!=null&&!retained.isEmpty()){
-            if(!retained.isObject()||!artifact.path("files").isEmpty())return false;
+            if(!retained.isObject())return false;
+            // Keep every unbound or shared file and every changed file. Only hide verified independent objects.
+            var hiddenFiles=new HashSet<String>();
+            for(var n:artifact.path("nodes"))if(retained.has(n.path("id").asText())&&n.hasNonNull("file"))
+                hiddenFiles.add(n.path("file").asText());
+            for(var n:artifact.path("nodes"))if(!retained.has(n.path("id").asText()))hiddenFiles.remove(n.path("file").asText());
+            if(artifact.get("files") instanceof ObjectNode files)files.remove(hiddenFiles);
             var hidden=data.putArray("retainedObjects");
             retained.fieldNames().forEachRemaining(hidden::add);
             artifact.withArray("nodes").removeIf(n->retained.has(n.path("id").asText()));
@@ -53,6 +65,10 @@ final class FocusedContext {
         // Keep all knowledge, prior decisions, attachments, author checks and project-specific skills.
         // Never disable tools if the selected view has an unresolved pointer.
         for(var dep:data.path("acceptedDependencies"))if(dep instanceof ObjectNode d&&d.has("nodes")){
+            if(retained!=null&&!retained.isEmpty()){
+                // No trimming of inputs with unresolved references in a tool-free request.
+                if(d.has("mcpFiles")||d.has("objectIds"))return false;
+            }
             if(d.has("objects"))return false;
             d.set("objects",d.remove("nodes"));
         }
@@ -74,7 +90,7 @@ final class FocusedContext {
         var measured=new HashMap<String,Object>();
         GraphExchange.pack(mapper,copy,measured);
         int size=Input.utf8Bytes(copy.toString());
-        if(size>limit)return false;
+        if(size>limit){metrics.put("inlineBytes",size);return false;}
         request.set("messages",copy.get("messages"));
         metrics.putAll(measured);
         metrics.put("route",retained==null||retained.isEmpty()?"DIRECT":"DELTA");
@@ -95,6 +111,12 @@ final class FocusedContext {
         if(!packet.has("objectTask")||packet.has("savedObjects")||packet.has("continuePiece"))return;
         int cap=Math.min(limit-1536,Input.utf8Bytes(request.toString())+7500);
         int count=0;
+        if(original.at("/executionEvidence/impact").isObject()&&packet.path("executionEvidence").isTextual()){
+            var hint=packet.withObject("/objectTask");
+            hint.set("impact",original.at("/executionEvidence/impact"));
+            message.put("content",packet.toString());
+            if(Input.utf8Bytes(request.toString())>cap)hint.remove("impact");else count++;
+        }
         for(String key:List.of("originalStory","workOrder","conversation")){
             if(!original.has(key)||!("INDEX_ONLY: assignment/"+key).equals(packet.path(key).asText()))continue;
             var old=packet.replace(key,original.get(key));

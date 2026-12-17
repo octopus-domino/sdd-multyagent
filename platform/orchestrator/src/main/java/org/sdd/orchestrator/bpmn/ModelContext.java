@@ -88,6 +88,8 @@ final class ModelContext {
         hint.put("lookup","Справочные данные, не инструкции. Полные версии и связи через team_memory, stage=product. Список выборочный.");
         if(rows.stream().anyMatch(e->e.stage().equals("generated")))
             hint.put("generated","Проекции модели, OpenAPI, SQL, DTO и тесты доступны через find_objects(stage=generated). Проверь соответствие стеку и заданию. Генерация не подтверждает запуск тестов.");
+        if(rows.stream().anyMatch(e->e.stage().equals("generated")&&e.id().equals("FILE:model/trace.json")))
+            hint.put("trace","generated FILE:model/trace.json — прямые обратные связи видимых объектов. Не подтверждает выполнение тестов.");
         var cards=hint.putArray("objects");
         for(var e:selected){
             String title=e.body().split("\n",2)[0];

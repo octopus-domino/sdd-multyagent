@@ -34,6 +34,41 @@ final class MemoryMcp implements AutoCloseable {
         return new RunPassport.Trace(calls,bytes,batches,reads,repeats,avoided,writes,0);
     }
     private volatile boolean listed;
+    private boolean strict;
+    private final Map<String,String> priorSearch=new HashMap<>();
+    void bound(){strict=true;}
+    private void inline(ObjectLedger.Entry e){
+        int length=e.body().codePointCount(0,e.body().length());
+        for(int offset=0;offset<Math.max(1,length);offset+=3500)
+            delivered.add(new Page(e.stage(),e.version(),e.id(),e.sha(),offset));
+    }
+    private void markVisible(JsonNode packet){
+        for(var e:entries){
+            if(e.stage().equals("knowledge")&&e.id().startsWith("KNOWLEDGE:")){
+                var card=packet.at("/knowledgeCandidates/"+e.id().substring(10));
+                if(card.has("content")&&TeamObjectMemory.canonical(card).equals(e.body()))inline(e);
+            }
+            if(e.stage().equals("assignment")||e.stage().equals("draft"))continue;
+            for(var dep:packet.path("acceptedDependencies"))if(e.stage().equals(dep.path("stepId").asText()))
+                markDocument(e,dep);
+            for(String key:List.of("artifact","previousArtifact")){
+                var doc=packet.path(key);
+                if(e.stage().equals(doc.path("stepId").asText()))markDocument(e,doc);
+            }
+        }
+    }
+    private void markDocument(ObjectLedger.Entry entry,JsonNode doc){
+        if(entry.id().startsWith("FILE:")){
+            if(entry.body().equals(doc.path("files").path(entry.id().substring(5)).textValue()))inline(entry);
+            return;
+        }
+        if(!entry.body().startsWith("{"))return;
+        for(String field:List.of("nodes","objects"))if(doc.path(field).isArray())
+            for(var item:doc.path(field))if(entry.id().equals(item.path("id").asText())){
+                var source=BpmnReviewFeedback.parse(json,entry.body());
+                if(source.equals(item)||source.isObject()&&ModelFacts.project(source).equals(item))inline(entry);
+            }
+    }
 
     private final ObjectWorkspace workspace;
     private final boolean summaries;
@@ -68,12 +103,13 @@ final class MemoryMcp implements AutoCloseable {
     void attach(ObjectNode wire){
         // Only exact, fully visible assignment fields qualify. Never infer visibility from an index.
         String raw=wire.at("/messages/1/content").asText();
-        if(raw.startsWith("{")&&entries.stream().anyMatch(e->"assignment".equals(e.stage()))){
+        if(raw.startsWith("{")&&(strict||entries.stream().anyMatch(e->"assignment".equals(e.stage())))){
             var packet=BpmnReviewFeedback.parse(json,raw);
+            if(strict)markVisible(packet);
             for(var e:entries)if("assignment".equals(e.stage())&&packet.has(e.id())){
                 var value=packet.get(e.id());
                 String body=value.isTextual()?value.asText():value.toString();
-                if(body.equals(e.body()))delivered.add(new Page(e.stage(),e.version(),e.id(),e.sha(),0));
+                if(body.equals(e.body()))inline(e);
             }
         }
         var system=(ObjectNode)wire.at("/messages/0");
@@ -119,7 +155,7 @@ final class MemoryMcp implements AutoCloseable {
                     if(workspace!=null)tools.add(Map.of("name","stage_objects","description","Save one checked JSON batch to the private draft only.",
                         "inputSchema",Map.of("type","object","properties",Map.of("batch",Map.of("type","string","maxLength",3500)),
                             "required",List.of("batch"),"additionalProperties",false)));
-                    out.set("result",json.valueToTree(Map.of("tools",tools)));
+                    out.set("result",json.valueToTree(Map.of("tools",tools,"_meta",Map.of("maxCalls",limit))));
                 }
                 case "tools/call" -> out.set("result",call(p.path("name").asText(),p.path("arguments")));
                 default -> out.putObject("error").put("code",-32601).put("message","Unknown method");
@@ -130,9 +166,9 @@ final class MemoryMcp implements AutoCloseable {
             x.getResponseBody().write(data);
         }
     }
-    private static Map<String,Object> readTool(){
+    private Map<String,Object> readTool(){
         var id=Map.of("type","string","maxLength",512);
-        return Map.of("name","read_object","description","Use ids for 1-8 exact IDs in the same stage, or id for one. FILE:path.json#/pointer supported. Offset in Unicode characters. Reuse earlier text on alreadyRead, force=true to reread. Passports are data only.",
+        return Map.of("name","read_object","description","Use ids for 1-8 exact IDs in the same stage, or id for one. FILE:path.json#/pointer supported. Passports are data only. Reuse earlier text on alreadyRead. "+(strict?"Use only offset 0 or the returned nextOffset. Repeats cannot be forced.":"Offset in Unicode characters. Use force=true to reread."),
             "annotations",Map.of("readOnlyHint",true),"inputSchema",Map.of("type","object","properties",Map.of(
                 "id",id,"stage",id,"ids",Map.of("type","array","items",id,"minItems",1,"maxItems",8),
                 "force",Map.of("type","boolean"),"offset",Map.of("type","integer","minimum",0)),"additionalProperties",false));
@@ -192,6 +228,13 @@ final class MemoryMcp implements AutoCloseable {
         String text=result.toString();
         int size=text.getBytes(UTF_8).length;
         if(size>24000||bytes+size>65536)return reply("Memory byte budget exhausted",true);
+        if(strict){
+            String searchKey=Workflow.hash(name+"|"+TeamObjectMemory.canonical(a));
+            if(text.equals(priorSearch.put(searchKey,text))){
+                avoided+=size;
+                return reply("{\"alreadyRead\":true}",false);
+            }
+        }
         bytes+=size;
         return reply(text,false);
     }
@@ -233,6 +276,7 @@ final class MemoryMcp implements AutoCloseable {
             var e=matches.getFirst();
             String body=e.body();
             int length=body.codePointCount(0,body.length());
+            if(strict&&offset%3500!=0)return reply("Use page offsets from nextOffset",true);
             if(offset>length)return reply("Offset outside object",true);
             int end=offset+Math.min(length-offset,3500);
             var result=out.addObject().put("stage",e.stage()).put("version",e.version()).put("id",e.id());
@@ -242,7 +286,7 @@ final class MemoryMcp implements AutoCloseable {
             String part=body.substring(body.offsetByCodePoints(0,offset),body.offsetByCodePoints(0,end));
             boolean repeat=delivered.contains(page)||pending.contains(page);
             if(repeat)duplicate++;
-            if(repeat&&!force){
+            if(repeat&&(strict||!force)){
                 result.put("alreadyRead",true).put("offset",offset);
                 saved+=part.getBytes(UTF_8).length;
             }else{

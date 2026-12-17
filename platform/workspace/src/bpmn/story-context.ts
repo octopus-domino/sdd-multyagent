@@ -31,7 +31,7 @@ export function budgetTotals(rows:Usage[]){
  }
  return {total,unknown,stages:[...stages]};
 }
-type Receipt={graphOperations?:number;graphUpdates?:number;graphRows?:number;graphSavedBytes?:number;productRefs?:string[];readRefs?:string[];modelChanges?:string[];inlineRefs?:string[];indexRefs?:string[];formalCount?:number;nodeCount?:number;refsTruncated?:boolean;modelPin?:string;changeCount?:number;route?:string;prefetched?:number;repairCalls?:number;inlineBytes?:number;mcpObjects?:number;mcpCalls?:number;mcpBytes?:number;objectCount?:number;partCount?:number;resumedParts?:number;partCalls?:number;partBytes?:number;indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
+type Receipt={toolLimit?:number;derivedCount?:number;graphOperations?:number;graphUpdates?:number;graphRows?:number;graphSavedBytes?:number;productRefs?:string[];readRefs?:string[];modelChanges?:string[];inlineRefs?:string[];indexRefs?:string[];formalCount?:number;nodeCount?:number;refsTruncated?:boolean;modelPin?:string;changeCount?:number;route?:string;prefetched?:number;repairCalls?:number;inlineBytes?:number;mcpObjects?:number;mcpCalls?:number;mcpBytes?:number;objectCount?:number;partCount?:number;resumedParts?:number;partCalls?:number;partBytes?:number;indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
 type Meta={objectDelta?:string[];reviewReason?:string;unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
  inference?:{context?:Receipt;checks?:Check[]}};
 export function contextSummary(work:Work[]){
@@ -214,8 +214,8 @@ export function epochLabel(epoch:string){
 export function costGroups(rows:Usage[],byTask=false){
  const groups=new Map<string,Usage[]>();
  for(const r of rows){
-  if(byTask&&(!r.taskKey?.trim()||r.operation!=="collective.review"))continue;
-  const key=JSON.stringify([r.stage,r.role,r.operation,...(byTask?[r.taskKey]:[r.model,r.strategy])]);
+  if(byTask&&!r.taskKey?.trim())continue;
+  const key=JSON.stringify([r.stage,r.role,...(byTask?[r.taskKey]:[r.operation,r.model,r.strategy])]);
   const items=groups.get(key)??[];
   items.push(r);groups.set(key,items);
  }
