@@ -10,9 +10,12 @@ export function FeedbackEditor({raw,feedback,onChange,disabled=false}:{raw:strin
    ...Object.keys(doc?.files??{}).map(f=>({key:"FILE:"+f,label:"Файл: "+f}))];
  const update=(i:number,patch:Partial<Remark>)=>onChange(remarkFeedback(rows.map((r,j)=>i===j?{...r,...patch}:r)));
  return <section className="artifact-document"><h3>Замечания к редакции</h3><p className="muted tiny">Выберите конкретные пункты или файл. Неуказанные части останутся неизменными. «Документ целиком» допускает общую доработку.</p>
- {rows.map((r,i)=><div className="requirement-card" key={i}><label>Пункт<select disabled={disabled} value={r.target} onChange={e=>update(i,{target:e.target.value})}>{targets.map(t=><option key={t.key} value={t.key} disabled={rows.some((other,j)=>j!==i&&other.target===t.key)}>{t.label}</option>)}</select></label>
+ {rows.map((r,i)=><div className="requirement-card" key={i}><label>Пункт<select disabled={disabled} value={r.target} onChange={e=>update(i,{target:e.target.value,text:r.text.replace(/^\[FULL_REWRITE\] ?/,"")})}>{targets.map(t=><option key={t.key} value={t.key} disabled={rows.some((other,j)=>j!==i&&other.target===t.key)}>{t.label}</option>)}</select></label>
  <label>Что исправить<textarea disabled={disabled} maxLength={2000} rows={3} value={r.text} onChange={e=>update(i,{text:e.target.value})}/></label>
- {rows.length>1&&<button type="button" disabled={disabled} onClick={()=>onChange(remarkFeedback(rows.filter((_,j)=>j!==i)))}>Удалить замечание</button>}</div>)}
+ {r.target.startsWith("FILE:")&&<label><input type="checkbox" disabled={disabled||(!r.text.startsWith("[FULL_REWRITE]")&&(!r.text.trim()||r.text.length>1985))}
+    checked={r.text.startsWith("[FULL_REWRITE]")} onChange={e=>update(i,{text:e.target.checked?"[FULL_REWRITE] "+r.text:r.text.replace(/^\[FULL_REWRITE\] ?/,"")})}/>
+    Разрешаю полную замену этого файла только для этой редакции. Укажите причину в замечании.</label>}
+  {rows.length>1&&<button type="button" disabled={disabled} onClick={()=>onChange(remarkFeedback(rows.filter((_,j)=>j!==i)))}>Удалить замечание</button>}</div>)}
  <button type="button" disabled={disabled||rows.length>=20||!targets.some(t=>!rows.some(r=>r.target===t.key))} onClick={()=>{const target=targets.find(t=>!rows.some(r=>r.target===t.key));if(target)onChange(remarkFeedback([...rows,{target:target.key,text:""}]));}}>+ Замечание к другому пункту</button>
  </section>;
 }

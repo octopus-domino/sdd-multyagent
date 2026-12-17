@@ -16,6 +16,7 @@ import {budgetPause} from "./story-context";
 import {StoryContextPanel,artifactStates} from "./StoryContextPanel";
 import {RunNavigation,RunHistory,WorkHeading,type Section} from "./RunNavigation";
 import {storyText} from "./runtime-work";
+import {ReworkTable} from "./ReworkTable";
 import {RunPassport,Tokens} from "./RunPassport";
 import type {Revision} from "./project-api";
 import {useEffect,useRef,useState} from "react";
@@ -162,11 +163,13 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  </div>
  {section==="usage"&&active.passport&&<section className="panel run-passport">
   <Tokens rows={active.passport.usage}/>
+  <ReworkTable detail={active}/>
   <StoryContextPanel detail={active} usage/>
  </section>}
  {section==="decisions"&&<DecisionHistory detail={active}/>}
  {section==="memory"&&active.passport&&<section className="panel run-passport">
   <div className="panel-heading"><h3>Общая память запуска</h3><button onClick={()=>{go("passport");requestAnimationFrame(()=>document.getElementById("run-memory")?.scrollIntoView({block:"start"}));}}>Настройки памяти</button></div>
+  <ReworkTable detail={active}/>
   {active.passport.policy.contextMode==="LEGACY"?<p>Общая память выключена.</p>:<StoryContextPanel detail={active}/>}
  </section>}
  {section==="tech"&&<section className="panel run-debug">

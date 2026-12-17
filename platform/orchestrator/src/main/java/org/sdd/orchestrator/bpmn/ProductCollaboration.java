@@ -308,7 +308,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             "Устрани только обоснованные замечания цифровых архитектора и QA. Не меняй бизнес-смысл без основания. Если замечание спорное, оставь документ без этой правки; человек увидит заключение. Не меняй защищённый человеческий текст.",
             Map.of("artifactType","requirements"),"EXISTING");
         var candidate=agents.execute(adapter,x.story(),config.service(),ctx.contextId(),Map.of("task",ctx.taskId(),"previousRevision",material,
-            "feedback",feedback,"context",ctx.contextId().toString()),records().dependencyContent(history,type),locks,pin.revision(),pin.sha256(),withCorrection(x,Map.of()),ctx.story(),null,SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation));
+            "feedback",feedback,"context",ctx.contextId().toString()),records().dependencyContent(history,type),locks,pin.revision(),pin.sha256(),withCorrection(x,Map.of("_reviewItems",BpmnPeerReview.reviewItems(mapper,reviews,material,locks))),ctx.story(),null,SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation));
         Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),"analyst"));
         meta.putAll(inferenceMeta(candidate,"analyst"));meta.put("peerReviewTaskIds",reviews.values().stream().map(Work::taskId).toList());
         meta.put("peerReviewBaseSha256",Workflow.hash(material));meta.put("actionable",findings.size());

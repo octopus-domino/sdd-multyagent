@@ -276,4 +276,70 @@ class ObjectWorkspaceTest {
                 reply("{\"textEdits\":["+fields+"],\"done\":true}"),request(),"p","code",true,"agent.execute",new HashMap<>(),base));
         }
     }
+
+    private ReworkReview review(String target,String message){
+        var scope=new BpmnReviewFeedback.Scope("base","lead","operator",
+            List.of(new BpmnReviewFeedback.Remark(target,message)),false);
+        return new ReworkReview(json,scope,null,null,json.createObjectNode(),0,"task");
+    }
+    private static final String RESPONSE="""
+        {"resolutions":[{"id":"HUMAN-1","status":"APPLIED","rationale":"fixed calculation"}],"done":true}
+        """;
+
+    @Test void allStagesResumeOldObjectDraftAndRequestMissingReply()throws Exception{
+        for(String stage:BpmnProductOperations.artifactTypes()){
+            var base=json.createObjectNode().put("src/main.js","const n=1;\nreturn n;");
+            var store=new Store();
+            assertThrows(IllegalStateException.class,()->ObjectWorkspace.run(json,store,(req,op,w)->{
+                w.stage("{\"textEdits\":["+edit("return n;","return n+1;")+"]}");
+                throw new IllegalStateException("interrupted");
+            },request(),"p",stage,true,"agent.rework",new HashMap<>(),base,new ObjectWorkspace.Pin("v","sha",Map.of())));
+            var review=review("FILE:src/main.js","add one");
+            var result=ObjectWorkspace.run(json,store,(req,op,w)->{
+                var packet=BpmnReviewFeedback.parse(json,req.at("/messages/1/content").asText());
+                assertEquals("add one",packet.at("/requiredReview/issues/0/observation").asText());
+                assertEquals("HUMAN-1",packet.at("/patchTemplate/resolutions/0/id").asText());
+                return reply(packet.has("completionRequest")?RESPONSE:"{\"done\":true}");
+            },request(),"p",stage,true,"agent.rework",new HashMap<>(),base,null,review);
+            assertTrue(review.partial);
+            var delta=json.readTree(result.content());
+            assertEquals("const n=1;\nreturn n+1;",delta.path("files").path("src/main.js").asText());
+            assertEquals(1,delta.path("resolutions").size());
+        }
+    }
+
+    @Test void fullRewriteRequiresSpecificPermission(){
+        var base=json.createObjectNode().put("src/main.js","abc").put("a.json","{}");
+        for(String batch:List.of("{\"files\":{\"src/main.js\":\"def\"}}",
+            "{\"chunks\":[{\"file\":\"src/main.js\",\"text\":\"def\",\"last\":false}]}",
+            "{\"sections\":[{\"file\":\"a.json\",\"path\":[\"new\"],\"value\":true}]}",
+            "{\"textEdits\":["+edit("a","x")+","+edit("bc","yz")+"]}")){
+            var error=assertThrows(ApiError.class,()->ObjectWorkspace.run(json,new Store(),(req,op,w)->{
+                w.stage(batch);return reply(RESPONSE);
+            },request(),"p","code",true,"agent.rework",new HashMap<>(),base,null,review("DOCUMENT","[FULL_REWRITE] everything")));
+            assertEquals("bpmn-agent-patch-rewrite",error.code());
+        }
+        var allowed=review("FILE:src/main.js","[FULL_REWRITE] change language");
+        ObjectWorkspace.run(json,new Store(),(req,op,w)->{
+            w.stage("{\"files\":{\"src/main.js\":\"def\"}}");
+            return reply(RESPONSE);
+        },request(),"p","code",true,"agent.rework",new HashMap<>(),base,null,allowed);
+        assertTrue(allowed.deltaBytes>0);
+    }
+
+    @Test void duplicateReplyAndUnseenReviewCannotComplete(){
+        var base=json.createObjectNode();
+        var error=assertThrows(ApiError.class,()->ObjectWorkspace.run(json,new Store(),(req,op,w)->{
+            w.stage(RESPONSE.replace("true","false"));
+            return reply(RESPONSE);
+        },request(),"p","code",true,"agent.rework",new HashMap<>(),base,null,review("DOCUMENT","fix")));
+        assertEquals("bpmn-collective-reply-id",error.code());
+        var scope=new BpmnReviewFeedback.Scope("base","lead","operator",
+            List.of(new BpmnReviewFeedback.Remark("DOCUMENT","a".repeat(1900)),
+                new BpmnReviewFeedback.Remark("REQ_ONE","b".repeat(1900))),false);
+        var review=new ReworkReview(json,scope,null,null,json.createObjectNode(),10,"t");
+        error=assertThrows(ApiError.class,()->ObjectWorkspace.run(json,new Store(),(req,op,w)->reply(RESPONSE),
+            request(),"p","code",true,"agent.rework",new HashMap<>(),base,null,review));
+        assertEquals("bpmn-agent-patch-unread",error.code());
+    }
 }

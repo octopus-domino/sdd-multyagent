@@ -44,7 +44,7 @@ final class ObjectWorkspace {
         {"textEdits":[{"file":"путь","before":"точный уникальный фрагмент","after":"новый фрагмент"}],"done":true}.
         Прочитай исходный FILE перед правкой. Все before относятся к исходной редакции, включай отступы и контекст для уникальности.
         Не пересекай фрагменты. Не передавай один путь одновременно в textEdits и files или chunks.
-        Для новых файлов используй files или chunks. Для JSON используй replacements или sections. Сохрани необходимые resolutions.
+        Для новых файлов используй files или chunks. Для существующего JSON используй replacements, для нового — sections. Сохрани необходимые resolutions.
         """;
     private final ObjectMapper mapper;
     private final boolean patch;
@@ -55,7 +55,8 @@ final class ObjectWorkspace {
     private List<String> stagedMissing=List.of();
     synchronized List<String> stagedMissing(){return stagedMissing;}
     private List<String> missing(){
-        if(patch)return List.of();
+        if(patch)return review==null?List.of():review.issues.stream().filter(i->!state.path("resolutions").has(i.id()))
+            .map(i->"RESOLUTION:"+i.id()).toList();
         var result=new ArrayList<String>();
         for(String key:List.of("title","summary","apiChange"))
             if(!state.path("meta").has(key))result.add("meta."+key);
@@ -102,7 +103,15 @@ final class ObjectWorkspace {
             Collections.disjoint(Arrays.asList(path.split("/")),Set.of(".","..")));
         return path;
     }
+    ReworkReview review;
+    ReworkReview.Delivery delivery;
+
+    private void requireRewrite(String path){
+        if(patch&&base.has(path)&&(review==null||!review.rewrites.contains(path)))
+            throw ApiError.invalid("bpmn-agent-patch-rewrite");
+    }
     private void apply(ObjectNode batch){
+        String prior=review==null?null:state.toString();
         // Accept redundant envelope metadata only when it exactly matches the current output.
         if(!patch){
             if(batch.has("schemaVersion")&&"1.0".equals(batch.path("schemaVersion").textValue()))batch.remove("schemaVersion");
@@ -138,6 +147,10 @@ final class ObjectWorkspace {
             }
             if(key.equals("nodes")&&!(id.matches("[A-Z][A-Z0-9_]{2,63}")&&
                 (patch&&(node.path("set").isObject()||node.has("op"))||node.path("links").isArray()&&node.path("statement").isTextual())))throw ApiError.invalid("bpmn-assembly-object-node");
+            if(review!=null&&"resolutions".equals(key)){
+                review.validate(node);
+                if(state.path(key).has(id))throw ApiError.invalid("bpmn-collective-reply-id");
+            }
             insert(state.withObject("/"+key),id,node);
         }
         if(batch.has("resolutions"))state.withObject("/resolutions");
@@ -145,12 +158,13 @@ final class ObjectWorkspace {
         var open=state.withObject("/open");
         if(batch.has("files"))check(batch.path("files").isObject());
         batch.path("files").fields().forEachRemaining(e->{
-            String path=file(e.getKey());check(!path.endsWith(".json")&&!open.has(path));
+            String path=file(e.getKey());requireRewrite(path);check(!path.endsWith(".json")&&!open.has(path));
             text(e.getValue());insert(files,path,e.getValue());
         });
         for(var chunk:batch.path("chunks")){
             keys(chunk,"file","text","last");
             String path=file(text(chunk.path("file")));
+            if(!open.has(path))requireRewrite(path);
             check(!path.endsWith(".json")&&!files.has(path)&&chunk.path("last").isBoolean()&&chunk.path("text").isTextual());
             String value=open.path(path).asText()+chunk.path("text").asText();
             check(!chunk.path("text").asText().isEmpty()&&value.length()<=BpmnProductRuntimeSupport.ARTIFACT_LIMIT);
@@ -160,6 +174,7 @@ final class ObjectWorkspace {
         for(var section:batch.path("sections")){
             keys(section,"file","path","value","append");
             String path=file(text(section.path("file")));
+            if(!files.has(path))requireRewrite(path);
             var route=section.path("path");
             check(path.endsWith(".json")&&section.has("value")&&route.isArray()&&!route.isEmpty()&&route.size()<=16);
             if(!files.has(path))files.putObject(path);
@@ -198,6 +213,9 @@ final class ObjectWorkspace {
             if(start<0||original.indexOf(before,start+1)>=0)throw ApiError.invalid("bpmn-assembly-object-anchor");
             insert(ranges,Integer.toString(start),edit);
             check(ranges.size()<=128);
+            int covered=0;
+            for(var range:ranges)covered+=range.path("before").asText().length();
+            if(covered>=original.length())requireRewrite(name);
         }
         check(state.path("files").size()+state.path("open").size()+state.path("textEdits").size()
             +state.path("replacements").size()<=BpmnProductRuntimeSupport.MAX_FILES);
@@ -205,6 +223,12 @@ final class ObjectWorkspace {
         Input.rejectKeyMaterial(state.toString());
         int pending=0;
         for(var value:open)pending+=value.toString().length();
+        if(review!=null&&!prior.equals(state.toString())){
+            var payload=mapper.createObjectNode();
+            for(String key:List.of("fields","nodes","files","sections","chunks","replacements","textEdits"))
+                if(!batch.path(key).isEmpty())payload.set(key,batch.get(key));
+            if(!payload.isEmpty())state.put("deltaBytes",state.path("deltaBytes").asInt()+Input.utf8Bytes(payload.toString()));
+        }
         if(pending+render().length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)throw ApiError.invalid("bpmn-agent-assembled-artifact-limit");
     }
     String render(){
@@ -250,13 +274,14 @@ final class ObjectWorkspace {
         catch(RuntimeException e){throw ApiError.invalid("bpmn-assembly-part-json");}
     }
     synchronized int stage(String raw){
+        if(delivery!=null)delivery.requireComplete();
         check(!closed&&raw.length()<=3500&&staged.size()<16);
         Input.rejectKeyMaterial(raw);
         var batch=parse(raw);
         if(batch.path("done").isBoolean()&&!batch.get("done").asBoolean())batch.remove("done");
         check(!batch.has("done"));
         var preview=new ObjectWorkspace(mapper,type,patch,state.deepCopy());
-        preview.base=base;preview.formal=formal;
+        preview.base=base;preview.review=review;preview.formal=formal;
         for(var prior:staged)preview.apply(prior);
         preview.state.withObject("/open");preview.state.withObject("/files");
         String before=preview.state.toString();
@@ -274,6 +299,7 @@ final class ObjectWorkspace {
         return staged.size();
     }
     private synchronized boolean finish(String raw){
+        if(delivery!=null)delivery.requireComplete();
         closed=true;
         var batch=parse(raw);
         if(!batch.path("done").isBoolean())throw ApiError.invalid("bpmn-assembly-object-end");
@@ -361,6 +387,10 @@ final class ObjectWorkspace {
     }
     static DocumentAssembly.Result run(ObjectMapper mapper,DocumentAssembly.Store store,Send send,ObjectNode body,
             String binding,String type,boolean patch,String operation,Map<String,Object> metrics,JsonNode previousFiles,Pin pin){
+        return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,null);
+    }
+    static DocumentAssembly.Result run(ObjectMapper mapper,DocumentAssembly.Store store,Send send,ObjectNode body,
+            String binding,String type,boolean patch,String operation,Map<String,Object> metrics,JsonNode previousFiles,Pin pin,ReworkReview review){
         if(store==null)throw ApiError.unavailable("memory-store-unavailable");
         String raw=store.load(),hash=Workflow.hash(VERSION+"|"+binding);
         int page=0,bytes=0;
@@ -380,12 +410,17 @@ final class ObjectWorkspace {
             root=cache.path("requestHash").asText();
         }
         int resumed=page;
+        if(review!=null){
+            review.partial=state.path("partialDelta").asBoolean()||page>0&&!state.has("deltaBytes");
+            if(review.partial)state.put("partialDelta",true);
+            if(review.issues.isEmpty())state.withObject("/resolutions");
+        }
         // A premature done is a request to check completeness. Allow one focused
         // follow-up per execution through the same metered, pinned dispatch.
         boolean completing=false;
         while(page<8192){
             var workspace=new ObjectWorkspace(mapper,type,patch,state);
-            workspace.base=previousFiles;workspace.formal=metrics.containsKey("modelPin");
+            workspace.review=review;workspace.base=previousFiles;workspace.formal=metrics.containsKey("modelPin");
             var request=body.deepCopy();
             if(page>0){
                 ObjectNode user=(ObjectNode)request.at("/messages/1");
@@ -405,7 +440,7 @@ final class ObjectWorkspace {
                 }
                 for(String field:List.of("teamPractice","projectCheck","wholeDocument","remainingArtifactChars","writableTargets","patchTemplate","protectedHumanContent","reviewRemarks","repairTargets"))
                     if(first.has(field)){
-                        if(first.get(field).toString().length()<1400)packet.set(field,first.get(field));
+                        if(review!=null&&!first.has("objectTask")||first.get(field).toString().length()<1400)packet.set(field,first.get(field));
                         else packet.put(field,"INDEX_ONLY: assignment/"+field);
                     }
                 var index=workspace.index();
@@ -428,8 +463,10 @@ final class ObjectWorkspace {
                     }
                 }
                 packet.put("batch",page+1);
+                if(review!=null&&!first.has("objectTask")&&first instanceof ObjectNode full)packet=full.setAll(packet);
                 user.put("content",packet.toString());
             }
+            if(review!=null)workspace.delivery=review.attach(mapper,request,state.path("resolutions"));
             int nextPage=page+1, sent=bytes+(page==0?0:Input.utf8Bytes(request.toString()));
             String initial=root;
             if(pin!=null)workspace.checkpoint=partial->save(store,partial,hash,nextPage,sent,
@@ -454,11 +491,13 @@ final class ObjectWorkspace {
             if(done&&!missing.isEmpty()){
                 state.put("completionPending",true);
                 save(store,state,hash,page,bytes,revision,sha,root,0);
+                if(completing&&review!=null)throw ApiError.invalid("bpmn-collective-reply-count");
                 if(completing)throw ApiError.invalid("bpmn-assembly-object-missing-"+String.join("-",missing).replace("meta.","").toLowerCase(Locale.ROOT));
                 completing=true;
                 continue;
             }
             if(missing.isEmpty())state.remove("completionPending");
+            if(done&&review!=null)review.deltaBytes=state.path("deltaBytes").asInt();
             if(done)return new DocumentAssembly.Result(workspace.render(),revision,sha,page,resumed,bytes,page-1,root);
             if(page==8192)throw ApiError.invalid("bpmn-assembly-part-count");
             save(store,state,hash,page,bytes,revision,sha,root,0);

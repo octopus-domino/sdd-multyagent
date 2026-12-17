@@ -85,4 +85,20 @@ class BpmnAgentPatchTest {
             }
         }
     }
+
+    @Test void humanAndTeamRepliesRequireProvenChanges()throws Exception{
+        var team=new BpmnCollectiveReview.Issue("qa-1","t","qa","analyst","REQ_DIV","MAJOR","zero","handle zero");
+        var review=new ReworkReview(mapper,scope(),null,java.util.List.of(team),mapper.createObjectNode(),0,"key");
+        String raw="""
+            {"fields":{},"nodes":[{"id":"REQ_SUM","set":{"statement":"Add decimals"}}],"files":{},
+             "resolutions":[{"id":"HUMAN-1","status":"APPLIED","rationale":"decimals"},
+                            {"id":"qa-1","status":"OPEN","rationale":"outside scope"}]}
+            """;
+        var integrated=ModelResponseProcessor.patch(mapper,raw,base,scope(),BpmnArtifactProtection.Locks.empty(),"requirements",review.issues);
+        var report=review.report(mapper,base,integrated);
+        assertEquals("REQ_SUM",report.at("/rows/0/changes/0").asText());
+        assertEquals("OPEN",report.at("/rows/1/status").asText());
+        assertThrows(ModelResponseProcessor.Rejected.class,()->ModelResponseProcessor.patch(mapper,raw.replace("OPEN","APPLIED"),
+            base,scope(),BpmnArtifactProtection.Locks.empty(),"requirements",review.issues));
+    }
 }

@@ -91,6 +91,20 @@ public final class BpmnPeerReview {
         return "agent.execute".equals(producer.operation())||
             ("agent.rework".equals(producer.operation())&&!evidence.meta(producer).path("humanEditApplied").asBoolean(false));
     }
+    static List<BpmnCollectiveReview.Issue> reviewItems(ObjectMapper mapper,Map<String,Work> reviews,String material,BpmnArtifactProtection.Locks locks){
+        var items=new ArrayList<BpmnCollectiveReview.Issue>();
+        for(String role:List.of("architect","qa")){
+            Work w=reviews.get(role);
+            int i=0;
+            for(var f:parse(mapper,(String)w.result().get("opinion"),material,role).findings()){
+                i++;
+                if(!"QUESTION".equals(f.severity())&&!locks.nodes().containsKey(f.target()))
+                    items.add(new BpmnCollectiveReview.Issue(role+"-"+i,w.taskId(),role,"analyst",f.target(),f.severity(),f.observation(),f.recommendation()));
+            }
+        }
+        return List.copyOf(items);
+    }
+
     public static List<BpmnReviewFeedback.Remark> actionable(ObjectMapper mapper,BpmnProductEvidence evidence,Map<String,Work> reviews,String material,BpmnArtifactProtection.Locks locks){
         Map<String,StringBuilder> grouped=new TreeMap<>();
         for(String role:List.of("architect","qa")){

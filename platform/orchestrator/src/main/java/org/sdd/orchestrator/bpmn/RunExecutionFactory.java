@@ -73,6 +73,7 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
                     }
                 };
             }
+            public String taskKey(){return org.sdd.orchestrator.Workflow.hash(id+"|"+task);}
             public DocumentAssembly.Store assembly(){
                 if(claim==null)return null;
                 return new DocumentAssembly.Store(){

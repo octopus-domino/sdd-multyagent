@@ -26,6 +26,7 @@ public final class RunPassport {
         BudgetPause(String code){super(code);this.code=code;}
     }
     interface Account extends java.util.function.Consumer<Meter> {
+        default String taskKey(){return "";}
         List<Usage> totals();
         default void operationBudget(int limit){throw new BudgetPause("missing-token-usage");}
         default Map<String,String> timingPolicy(){return Map.of();}

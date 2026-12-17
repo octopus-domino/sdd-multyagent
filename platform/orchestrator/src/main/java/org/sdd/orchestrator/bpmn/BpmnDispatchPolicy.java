@@ -21,7 +21,7 @@ public final class BpmnDispatchPolicy {
             &&failure instanceof ApiError rejected&&rejected.status().value()==400
             &&!"bpmn-agent-assembled-artifact-limit".equals(rejected.code())
             &&!BpmnAgentPatch.correction(rejected.code()).isEmpty())return true;
-        if(Set.of("collective.review","collective.integrate").contains(operation)
+        if(Set.of("collective.review","collective.integrate","agent.integrate","agent.rework").contains(operation)
             &&failure instanceof ApiError e&&e.status().value()==400
             &&(e.code().startsWith("bpmn-collective-reply-")||"bpmn-collective-resolution-unproven".equals(e.code()))
             &&!BpmnCollectiveReview.correction(e.code()).isEmpty())return true;

@@ -386,21 +386,22 @@ public final class BpmnCollectiveReview {
             if(issue==null)throw rejected("id");
             if(d.size()!=3||!Set.of("APPLIED","REJECTED","OPEN").contains(status))throw rejected("status");
             if("QUESTION".equals(issue.severity())&&!"OPEN".equals(status))throw rejected("question");
-            if("APPLIED".equals(status)&&!touches(mapper,previous,applied,issue.target()))throw ApiError.invalid("bpmn-collective-resolution-unproven");
+            if("APPLIED".equals(status)&&related(mapper,previous,applied,issue.target()).isEmpty())throw ApiError.invalid("bpmn-collective-resolution-unproven");
             result.add(new Resolution(id,status,reason));
         }
         if(!required.isEmpty())throw rejected("count");
         return new Integrated(applied,List.copyOf(result));
     }
-    private static boolean touches(ObjectMapper mapper,String before,BpmnAgentPatch.Applied patch,String target){
+    static List<String> related(ObjectMapper mapper,String before,BpmnAgentPatch.Applied patch,String target){
         var changed=patch.changedTargets();
-        if("DOCUMENT".equals(target))return !changed.isEmpty();
-        if(changed.contains(target))return true;
+        if("DOCUMENT".equals(target))return changed;
+        if(changed.contains(target))return List.of(target);
+        var links=new LinkedHashSet<String>();
         var old=BpmnReviewFeedback.parse(mapper,before);var next=BpmnReviewFeedback.parse(mapper,patch.content());
         for(JsonNode node:next.path("nodes"))if(changed.contains(node.path("id").asText()))
-            for(JsonNode link:node.path("links"))if(target.equals(link.asText()))return true;
+            for(JsonNode link:node.path("links"))if(target.equals(link.asText()))links.add(node.path("id").asText());
         for(JsonNode node:old.path("nodes"))if(target.equals(node.path("id").asText())&&
-            changed.contains("FILE:"+node.path("file").asText()))return true;
-        return false;
+            changed.contains("FILE:"+node.path("file").asText()))links.add("FILE:"+node.path("file").asText());
+        return List.copyOf(links);
     }
 }

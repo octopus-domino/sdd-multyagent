@@ -135,7 +135,7 @@ public final class BpmnAgentRetry {
             String code=Objects.toString(row.get("failureCode"),"");
             if(BpmnAgentOutputBudget.oversized(code)){oversized++;continue;}
             if(code.equals("bpmn-assembly-object-anchor")){
-                hints.add("Перечитай исходный файл. Для textEdits укажи уникальный before с соседними строками без пересечений или передай файл частями через chunks, если для него ещё нет сохранённых правок.");
+                hints.add("Перечитай исходный файл. Для textEdits укажи уникальный before с соседними строками без пересечений. Не передавай существующий файл через chunks.");
                 continue;
             }
             if(code.equals("bpmn-assembly-object-facts")){

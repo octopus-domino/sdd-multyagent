@@ -151,7 +151,7 @@ final class MemoryMcp implements AutoCloseable {
         calls++;
         if(workspace!=null&&"stage_objects".equals(name)&&a.size()==1&&a.path("batch").isTextual()){
             try{int count=workspace.stage(a.path("batch").asText());writes++;return reply("Saved draft batch "+count+" missingRequired="+workspace.stagedMissing(),false);}
-            catch(ApiError invalid){return reply(invalid.code().startsWith("bpmn-assembly-")?invalid.code():"Draft write rejected",true);}
+            catch(ApiError invalid){return reply((invalid.code().startsWith("bpmn-assembly-")||invalid.code().startsWith("bpmn-agent-patch-")||invalid.code().startsWith("bpmn-collective-reply-"))?invalid.code():"Draft write rejected",true);}
             catch(RuntimeException invalid){return reply("Draft write failed",true);}
         }
         if("read_object".equals(name))return read(a);
@@ -255,6 +255,8 @@ final class MemoryMcp implements AutoCloseable {
         int size=text.getBytes(UTF_8).length;
         if(size>24000||bytes+size>65536)return reply("Memory byte budget exhausted. Reduce batch size.",true);
         for(var p:pending)if(readRefs.size()<96)readRefs.add(p.stage()+"/"+p.id()+"@"+p.version());
+        if(workspace!=null&&workspace.delivery!=null)
+            for(var p:pending)workspace.delivery.accept(p.stage(),p.id(),p.sha(),p.offset());
         delivered.addAll(pending);transmitted.addAll(sent);
         reads+=ids.size();repeats+=duplicate;avoided+=saved;bytes+=size;
         if(batch)batches++;

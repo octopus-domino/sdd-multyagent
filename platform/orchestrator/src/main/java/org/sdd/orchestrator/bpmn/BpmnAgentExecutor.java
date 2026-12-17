@@ -105,6 +105,7 @@ public final class BpmnAgentExecutor {
         }
         data.set("protectedHumanContent",mapper.valueToTree(locks));
         var execution=new LinkedHashMap<>(factualEvidence);
+        Object teamReview=execution.remove("_reviewItems");
         var repair=(TechnicalRepair.Plan)execution.remove("technicalRepair");
         if(repair!=null){
             data.remove(List.of("previousArtifact","patchTemplate","protectedHumanContent","remainingArtifactChars"));
@@ -133,7 +134,13 @@ public final class BpmnAgentExecutor {
             "Запрещены команды, сетевые обращения, секреты и вымышленные доказательства. Используй executionEvidence как фактический результат проверок, не заменяй его собственными предположениями. Сохраняй защищённые человеческие пункты.\n"+
             prompts.transportContract()+"\n"+inferenceGateway.practice().standard(node.role(),role.contract())+prompts.skill(data,node.role(),type,collectiveIssues!=null?"integration":rework?"rework":"produce")+"\nЗадание BPMN: "+node.instruction()+"\n"+prompts.format(type)+BpmnAgentOutputBudget.substance(type));
         // Transport formatting only: keep the exact pinned semantic contract, evidence and model.
-        boolean objectMode=shared!=null&&"OBJECT".equals(shared.policy().strategy())&&repair==null;
+        var store=meter instanceof RunPassport.Account account?account.assembly():null;
+        String taskKey=meter instanceof RunPassport.Account account?account.taskKey():"";
+        boolean nativeObjects=shared!=null&&"OBJECT".equals(shared.policy().strategy())&&repair==null;
+        // Never reinterpret a partially written document-assembly checkpoint.
+        String checkpoint=!nativeObjects&&rework&&repair==null&&store!=null?store.load():null;
+        boolean objectMode=nativeObjects||rework&&repair==null&&store!=null&&
+            (checkpoint==null||ObjectWorkspace.VERSION.equals(BpmnReviewFeedback.parse(mapper,checkpoint).path("protocol").asText()));
         var systemMessage=(ObjectNode)messages.get(0);
         systemMessage.put("content",systemMessage.path("content").asText()+"\n"+
             (rework?HumanDecisionLedger.RULE+BpmnAgentPatch.instruction(objectMode)+
@@ -165,7 +172,7 @@ public final class BpmnAgentExecutor {
             systemMessage.put("content",rules+ObjectWorkspace.EDIT_RULES+(splitRetry?
                 "\nПосле превышения размера сначала сохрани одну правку через stage_objects. Не дублируй её в ответе. По одному файлу за порцию. Для продолжения верни done=false и next, в конце done=true.":""));
         }
-        boolean formal=objectMode&&shared.board().containsKey("modelPin");
+        boolean formal=nativeObjects&&shared.board().containsKey("modelPin");
         if(formal)systemMessage.put("content",systemMessage.path("content").asText()+ModelFacts.instruction(type));
         messages.addObject().put("role","user").put("content",data.toString());
         var original=data.deepCopy();
@@ -186,7 +193,11 @@ public final class BpmnAgentExecutor {
         var checkpointPin=pinnedModelRevision!=null&&pinnedModelRevision.startsWith("codex-cli-")&&pinnedModelHash!=null
             ?new ObjectWorkspace.Pin(pinnedModelRevision,pinnedModelHash,priorBindings):null;
         int requestBytes=Input.utf8Bytes(body.toString());
-        var store=meter instanceof RunPassport.Account account?account.assembly():null;
+        int reads=shared!=null&&!Boolean.TRUE.equals(metrics.get("inline"))?shared.policy().mcpReads():0;
+        // Inline on a page-read retry, keeping MCP available for source files.
+        boolean inlineReview=!nativeObjects||correction instanceof String hint&&hint.contains("assignment/requiredReview");
+        var review=objectMode&&rework?new ReworkReview(mapper,scope,collectiveIssues,teamReview,
+            original.path("executionEvidence"),inlineReview?Math.min(reads,1):reads,taskKey):null;
         ObjectWorkspace.Send dispatch=(request,operation,workspace)->{
             inferenceGateway.budget(shared,type,false);
             // Keep the marker outside the pinned task and saved document. TIME and MCP wrap it later.
@@ -215,6 +226,14 @@ public final class BpmnAgentExecutor {
             if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
             Map<String,Object> info=new LinkedHashMap<>();
             prompts.recordSkills(info,data);
+            var report=ReworkReview.summary(mapper,taskKey,content,scope.targets(),Input.utf8Bytes(reply.text()));
+            var rows=report.putArray("rows");
+            for(var edit:repair.edits()){
+                var row=rows.addObject().put("id","FIX-"+(rows.size()+1)).put("observation",edit.rule())
+                    .put("target",edit.target()).put("status","APPLIED").put("rationale",edit.kind()+" · "+edit.path());
+                row.putArray("changes").add(edit.target());
+            }
+            info.put("rework",report);
             info.put("mode","TECHNICAL_REPAIR");info.put("baseSha256",repair.hash());
             info.put("changedTargets",scope.targets());info.put("requestBytes",requestBytes);
             info.put("requestSha256",Workflow.hash(body.toString()));info.put("responseSha256",Workflow.hash(reply.text()));
@@ -242,7 +261,7 @@ public final class BpmnAgentExecutor {
         String roleInstruction=(splitRetry?"После превышения размера передавай результат по частям, сохрани все условия и подробности. ":"")+"Ты "+node.role()+". Только текст. Запрещены инструменты, команды, секреты и вымышленные доказательства. "+
             BpmnAgentOutputBudget.WRITING+"\n"+(inferenceGateway.practice().document().roles().containsKey(node.role())?inferenceGateway.practice().standard(node.role(),role.contract()):"")+"\n"+node.instruction()+"\n"+prompts.skill(original,node.role(),type,collectiveIssues!=null?"integration":rework?"rework":"produce");
         var assembled=objectMode?ObjectWorkspace.run(mapper,store,dispatch,body,binding,type,rework,
-            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
+            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
         requestBytes=((Number)metrics.getOrDefault("requestBytes",requestBytes)).intValue();
         String revision=assembled.revision(),sha=assembled.sha(),answer=assembled.content();
         if(objectMode)metrics.put("objectProtocol",ObjectWorkspace.VERSION);
@@ -258,8 +277,9 @@ public final class BpmnAgentExecutor {
         inference.put("responseSha256",Workflow.hash(answer));inference.put("responseChars",answer.length());
         inference.put("requestedTokens",tokenBudget);inference.put("mode",rework?"PATCH":"FULL");
         if(rework){
-            var integrated=ModelResponseProcessor.patch(mapper,answer,previous,scope,locks,type,collectiveIssues);
+            var integrated=ModelResponseProcessor.patch(mapper,answer,previous,scope,locks,type,review==null?collectiveIssues:review.issues);
             var applied=integrated.patch();
+            if(review!=null)inference.put("rework",review.report(mapper,previous,integrated));
             if(collectiveIssues!=null){
                 inference.put("resolutions",integrated.resolutions());
                 inference.put("mode","COLLECTIVE_INTEGRATION");

@@ -78,6 +78,14 @@ record ProductGeneration(Config config, ObjectMapper mapper, BpmnProductEvidence
                 if(!"collective.plan".equals(prior.operation()))continue;
                 if("HUMAN".equals(prior.result().get("reviewAction"))&&value(in,"previousRevision").equals(prior.inputs().get("artifact"))){
                     var plan=evidence.meta(prior);
+                    if(plan.path("issues").isArray()){
+                        var all=new LinkedHashMap<DecisionConsolidation.Source,BpmnCollectiveReview.Issue>();
+                        for(String keyName:List.of("issues","decisions"))for(var item:plan.path(keyName)){
+                            var issue=mapper.convertValue(item,BpmnCollectiveReview.Issue.class);
+                            all.putIfAbsent(DecisionConsolidation.source(issue),issue);
+                        }
+                        facts.put("_reviewItems",List.copyOf(all.values()));
+                    }
                     if(plan.path("decisions").isArray()&&plan.path("issues").isArray()){
                         var packet=DecisionConsolidation.prepare(
                             List.of(mapper.convertValue(plan.path("decisions"),BpmnCollectiveReview.Issue[].class)),

@@ -212,4 +212,29 @@ class MemoryMcpTest {
             assertEquals(11,session.trace().omittedBytes());
         }
     }
+
+    @Test void reviewRequiresEverySuccessfulPageBeforeStaging()throws Exception{
+        var w=new ObjectWorkspace(json,"code",true,json.createObjectNode());
+        w.delivery=new ReworkReview.Delivery("🚀".repeat(3501));
+        try(var session=new MemoryMcp(json,List.of(w.delivery.entry),10,w)){
+            var wire=json.createObjectNode();
+            wire.putArray("messages").addObject().put("content","prompt");
+            session.attach(wire);
+            var file=Path.of(System.getProperty("user.home"),".sdd-memory-"+wire.at("/messages/0/content").asText().split("[ \n]")[1]);
+            String[] parts=Files.readString(file).split(" ");
+            uri=URI.create("http://127.0.0.1:"+parts[0]+"/mcp");secret=parts[1];
+            String batch="{\"fields\":{\"summary\":\"updated\"}}";
+            assertFalse(call("read_object","requiredReview").path("isError").asBoolean());
+            assertEquals(Set.of(3500),w.delivery.pending);
+            assertThrows(org.sdd.common.ApiError.class,()->w.stage(batch));
+            var failed=send(secret,"tools/call",Map.of("name","read_object","arguments",
+                Map.of("ids",List.of("requiredReview","missing"),"offset",3500)));
+            assertTrue(json.readTree(failed.body()).at("/result/isError").asBoolean());
+            assertThrows(org.sdd.common.ApiError.class,()->w.stage(batch));
+            var ok=send(secret,"tools/call",Map.of("name","read_object","arguments",
+                Map.of("id","requiredReview","offset",3500)));
+            assertFalse(json.readTree(ok.body()).at("/result/isError").asBoolean(true));
+            assertEquals(1,w.stage(batch));
+        }
+    }
 }

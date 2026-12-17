@@ -16,6 +16,8 @@ public final class BpmnAgentPatch {
     private static ApiError invalid(){return ApiError.invalid("bpmn-agent-patch-source");}
     private static ApiError reject(String reason){return ApiError.invalid("bpmn-agent-patch-"+reason);}
     static final Map<String,String> CORRECTIONS=Map.ofEntries(
+        Map.entry("unread","Прочитай все offsets объекта assignment/requiredReview до записи и завершения."),
+        Map.entry("rewrite","Для существующего файла обязательны textEdits по фрагментам или replacements по JSON Pointer. Полная замена требует разрешения человека на конкретный файл."),
         Map.entry("invalid","Проверь формат PATCH, полные объекты и допустимые цели."),
         Map.entry("json","Верни один корректный JSON-объект без Markdown, дублирующихся ключей и пояснений."),
         Map.entry("format","Скопируй patchTemplate. Не добавляй других полей кроме resolutions в коллективном синтезе."),
@@ -25,7 +27,7 @@ public final class BpmnAgentPatch {
         Map.entry("kind","Сохрани исходный kind для каждого изменяемого id."),
         Map.entry("partial","Скопируй изменяемый пункт целиком из previousArtifact.nodes со всеми его свойствами."),
         Map.entry("scope","Меняй только разрешённые пункты. Новый пункт должен ссылаться на разрешённый через links."),
-        Map.entry("file","Укажи относительный путь и полный непустой текст файла в пределах бюджета документа."),
+        Map.entry("file","Проверь относительный путь и непустое содержимое после применения изменений."),
         Map.entry("capacity","Проверь вместимость редактора и дубли объектов."),
         Map.entry("no-change","Внеси обоснованную правку в пределах замечаний вместо пустого PATCH.")
     );
@@ -72,8 +74,8 @@ public final class BpmnAgentPatch {
             Не затрагивай пункты, защищённые человеком. Для DOCUMENT исправляй только необходимое по замечаниям.
             Исходная User Story и принятые зависимости обязательны. Все неуказанные поля, узлы и файлы сервер сохранит автоматически.
             Не повторяй неизменённое содержимое. Не выдавай полную редакцию; не обрезай JSON. Лимит одного ответа — 16000 символов. %s
-            """.formatted(objects?"Не удаляй файлы. Для небольших изменений используй textEdits.":"files: только изменённые или новые файлы, каждый целиком, не удаляй файлы.",
-                objects?"Большие значения передавай по частям через chunks.":"Большие значения передавай через $part.");
+            """.formatted(objects?"Не удаляй файлы. Для существующих файлов используй textEdits или replacements.":"files: только изменённые или новые файлы, каждый целиком, не удаляй файлы.",
+                objects?"Новые длинные текстовые файлы передавай по частям через chunks.":"Большие значения передавай через $part.");
     }
     public static Applied apply(ObjectMapper mapper,String previous,String patch,BpmnReviewFeedback.Scope scope,
                                 BpmnArtifactProtection.Locks locks,String type){
