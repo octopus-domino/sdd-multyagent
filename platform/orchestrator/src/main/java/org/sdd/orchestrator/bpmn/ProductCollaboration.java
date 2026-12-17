@@ -258,7 +258,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         var round=BpmnCollectiveReview.round(mapper,evidence,history,type,material,policy);
         var meta=records().collectiveMeta(type,material,policy.owner(),policy,history);
         meta.put("reviewTaskIds",round.reviews().stream().map(Work::taskId).toList());
-        meta.put("issues",round.issues());meta.put("integrationRounds",round.integrations());meta.put("maxRounds",policy.rounds());
+        meta.put("issues",round.issues());meta.put("rootCauses",DeliveryPlan.groups(round.issues()));meta.put("integrationRounds",round.integrations());meta.put("maxRounds",policy.rounds());
         meta.put("adaptiveDepth",round.limit());meta.put("decisionReturn",round.decisionReturn());
         meta.put("routingReason",BpmnCollectiveReview.reason(round));
         meta.put("progressChecked",true);meta.put("actionRepeatChecked",true);
@@ -301,7 +301,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),policy.owner()));
         meta.putAll(inferenceMeta(candidate,policy.owner()));meta.put("collectivePolicy",policy.canonical());
         meta.put("collectiveBaseSha256",Workflow.hash(material));meta.put("producerTaskId",round.producer().taskId());
-        meta.put("peerReviewTaskIds",round.reviews().stream().map(Work::taskId).toList());meta.put("issues",round.issues());
+        meta.put("peerReviewTaskIds",round.reviews().stream().map(Work::taskId).toList());meta.put("issues",round.issues());meta.put("rootCauses",DeliveryPlan.groups(round.issues()));
         meta.put("integrationRound",round.integrations()+1);
         return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),meta);
     }

@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {compareStages,qualityMatch,readCostFile,type QualitySample,type StageValue} from "./cost-comparison";
+import {compareStages,qualityMatch,readCostFile,routeMatch,type QualitySample,type StageValue} from "./cost-comparison";
 
 export function CostComparison({current,names,samples=[]}:{current:StageValue[];samples?:QualitySample[];names:Record<string,string>}){
  const [rows,setRows]=useState<ReturnType<typeof compareStages>>([]);
@@ -23,7 +23,7 @@ export function CostComparison({current,names,samples=[]}:{current:StageValue[];
    {failed&&<p role="alert">Нужна корректная выгрузка версии 1–4 до 4 МиБ.</p>}
    {!!rows.length&&<table><thead><tr><th>Этап</th><th>Сопоставимость</th><th>Файл</th><th>При загрузке</th><th>Разница в токенах</th><th>Изменение к прошлому запуску</th></tr></thead>
     <tbody>{rows.map(r=><tr key={r.stage}><td>{names[r.stage]??r.stage}</td>
-     <td>{qualityMatch(samples,baseline,r.stage)}</td><td>{r.before?.toLocaleString()??"—"}</td><td>{r.current?.toLocaleString()??"—"}</td>
+     <td>{routeMatch(samples,baseline,r.stage)?"Другой маршрут · совпали вход, результат этапа, профили и виды проверок":qualityMatch(samples,baseline,r.stage)}</td><td>{r.before?.toLocaleString()??"—"}</td><td>{r.current?.toLocaleString()??"—"}</td>
      <td>{r.delta===null?"—":r.delta.toLocaleString("ru",{signDisplay:"exceptZero"})}</td>
      <td>{r.delta===null||!r.before?"—":r.delta===0?"Без изменений":(r.delta<0?"Снижение ":"Рост ")+Math.abs(100*r.delta/r.before).toFixed(1)+"%"}</td></tr>)}</tbody></table>}
  </details>;

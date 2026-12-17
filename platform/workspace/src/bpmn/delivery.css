@@ -1,0 +1,9 @@
+.delivery {margin-block:1rem;overflow-wrap:anywhere;line-height:1.55}
+.delivery details,.delivery label {margin-block:.75rem}
+.delivery-scroll {overflow:auto}
+.delivery-scroll table {border-collapse:collapse;min-width:42rem;width:100%;table-layout:fixed}
+.delivery-scroll th,.delivery-scroll td {padding:.8rem;text-align:left;vertical-align:top;border-bottom:1px solid #d5e0e4}
+.delivery-scroll th {background:#f1f6fa;color:#294758}
+.delivery small {display:block;color:#526373;margin-block:.25rem;font-size:.88em}
+.delivery strong[data-ok="false"] {color:#924313}
+.delivery strong[data-ok="true"] {color:#006449}

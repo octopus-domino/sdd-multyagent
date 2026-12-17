@@ -49,6 +49,9 @@ final class EvidenceReport {
         }
         if(!scenarios.isEmpty()){
             report.put("scenarios",scenarios.size());
+            var executed=new TreeSet<String>();
+            if(bound)for(String id:scenarios)if(covered.contains(id)&&"PASS".equals(meta.path("caseExecution").path(id).asText()))executed.add(id);
+            report.put("executionConfirmed",executed.size()).put("unconfirmed",scenarios.size()-executed.size());
             scenarios.removeAll(covered);
             report.put("unlinked",scenarios.size());
             report.set("sampleGaps",json.valueToTree(scenarios.stream().limit(12).toList()));

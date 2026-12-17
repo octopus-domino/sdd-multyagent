@@ -38,15 +38,15 @@ final class TestCompiler {
             return doc.toString();
         }
         DerivedArtifacts.Output finish(ObjectMapper json,Map<String,JsonNode> units,JsonNode deps,BpmnArtifactProtection.Locks locks){
-            if(!complete||checks.isEmpty())return null;
+            if(!complete||checks.isEmpty()&&units.isEmpty())return null;
             var doc=json.createObjectNode().put("schemaVersion","1.0").put("stepId","automated-tests")
-                .put("title","Проверки HTTP API").put("apiChange","NONE")
-                .put("summary","JUnit и MockMvc по принятым примерам. Результаты выполнения ожидаются от Sandbox.");
+                .put("title",checks.isEmpty()?"Модульные проверки разработчика":"Проверки HTTP API").put("apiChange","NONE")
+                .put("summary",checks.isEmpty()?"Сценарии связаны с UNIT/1. Выполнение ожидается в Sandbox.":"JUnit и MockMvc по принятым примерам. Результаты выполнения ожидаются от Sandbox.");
             doc.putObject("files");doc.putArray("nodes");
             String raw=DeveloperTests.attach(json,merge(json,doc.toString()),units);
             if(raw.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)return null;
             return new DerivedArtifacts.Output(ModelResponseProcessor.artifact(json,raw,"automated-tests",locks),
-                Map.of("mode","HTTP_TEST_COMPILER","generatedChecks",ids(),"developerTests",units.size(),
+                Map.of("mode",checks.isEmpty()?"UNIT_REUSE":"HTTP_TEST_COMPILER","generatedChecks",ids(),"developerTests",units.size(),
                     "modelCalled",false,"sourceSha256",Workflow.hash(TeamObjectMemory.canonical(deps))));
         }
     }
@@ -81,6 +81,7 @@ final class TestCompiler {
         }
         if(pkg==null||scenarios.isEmpty())return EMPTY;
         for(var unit:units.values())for(var id:unit.path("covered"))if(!DeveloperTests.independent(id.asText()))scenarios.remove(id.asText());
+        if(scenarios.isEmpty()&&!ui&&!units.isEmpty())return new Plan(List.of(),true);
         var checks=new ArrayList<Check>();
         for(var entry:scenarios.entrySet()){
             String id=entry.getKey();

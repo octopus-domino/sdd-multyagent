@@ -134,7 +134,7 @@ record ProductDelivery(Config config, ObjectMapper mapper, BpmnProductEvidence e
             :sandbox.execute(sandboxKey,x.run(),snapshot,sha,exactFiles,false,resource());
         effects.append(sandboxKey,"VERIFIED",checked.status());
         var resultMeta=new LinkedHashMap<String,Object>();
-        resultMeta.put("commitSha",sha);resultMeta.put("receipt",checked);
+        resultMeta.put("commitSha",sha);resultMeta.put("receipt",checked.summary());
         if(!proofs.isEmpty())resultMeta.put("modules",proofs);
         if(exactFiles.containsKey(BpmnGitHubExecutor.UI_TEST)){
             resultMeta.put("browserSuite",BpmnGitHubExecutor.UI_TEST);
@@ -142,6 +142,21 @@ record ProductDelivery(Config config, ObjectMapper mapper, BpmnProductEvidence e
                 resultMeta.put("verifiedWidths",List.of(360,1280));
                 resultMeta.put("verifiedCases",records().json(exactFiles.get(BpmnGitHubExecutor.UI_TEST)).path("cases").findValuesAsText("id"));
             }
+        }
+        var accepted=evidence.accepted(history);
+        var tests=accepted.get("automated-tests");
+        var plan=accepted.get("test-plan");
+        var commit=history.stream().filter(w->"git.commit".equals(w.operation())&&"COMPLETE".equals(w.state())).reduce((a,b)->b);
+        if(tests!=null&&plan!=null&&commit.isPresent()&&sha.equals(commit.get().result().get("headSha"))&&
+            tests.sha256().equals(evidence.meta(commit.get()).path("testsSha256").asText())&&
+            plan.equals(evidence.accepted(history.subList(0,history.indexOf(commit.get()))).get("test-plan"))){
+            var browser=mapper.valueToTree(resultMeta).path("verifiedCases");
+            var ids=new TreeSet<String>();
+            browser.forEach(id->ids.add(id.asText()));
+            resultMeta.put("testsSha256",tests.sha256());
+            resultMeta.put("planSha256",plan.sha256());
+            resultMeta.put("methodCount",checked.testMethods().size());
+            resultMeta.put("caseExecution",TestEvidence.match(records().json(tests.content()),exactFiles,checked.testMethods(),ids));
         }
         return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),resultMeta);
     }

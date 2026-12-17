@@ -42,6 +42,7 @@ public final class TeamPractice {
                 if(!skill.role().equals(role)&&!(skill.role().equals("frontend")&&keys.contains("frontend")))continue;
                 guidance.withArray("additional").addObject().put("name",skill.name()).put("instruction",skill.instruction());
             }
+            DeliveryPlan.validatePacket(guidance,role,stage);
             if(!guidance.isEmpty())data.set("teamPractice",guidance);
         }
         // Project the pinned team revision into the read-only run snapshot. No duplicate mutable copies.
@@ -134,6 +135,7 @@ public final class TeamPractice {
     }
     Revision save(int expected,String actor,JsonNode input){
         var d=parse(input);
+        DeliveryPlan.validate(d);
         if(expected!=latest()||db.update("INSERT INTO orchestration.bpmn_team_practice(scope,team_id,version,actor,document) VALUES(?,?,?,?,?::jsonb) ON CONFLICT DO NOTHING",
             scope,team,expected+1,actor,json.valueToTree(d).toString())!=1)throw new ApiError(HttpStatus.CONFLICT,"bpmn-practice-stale");
         return get(expected+1);

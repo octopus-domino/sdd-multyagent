@@ -35,6 +35,15 @@ def sandbox_call(payload, token, policy_sha=None, wire=None):
         result = decode(raw)
         keys = ("status", "exitCode", "reason", "outputSha256", "outputBytes", "imageId", "inputSha256", "durationMs")
         validation = payload["profile"] == "artifact-verify"
+        if "testMethods" in result and payload["profile"] == "maven-verify":
+            keys += ("testMethods",)
+            methods = result["testMethods"]
+            if not isinstance(methods, dict) or len(methods) > 512:
+                raise ValueError()
+            for key, status in methods.items():
+                sha(key)
+                if status not in ("PASS", "FAIL", "SKIP", "UNKNOWN"):
+                    raise ValueError()
         exact(result, keys + ("validationReport",) if validation else keys)
         sha(result["outputSha256"])
         if result["inputSha256"] != digest(payload) or result["status"] not in ("PASS", "FAIL", "ERROR"):

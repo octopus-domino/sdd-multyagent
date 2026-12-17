@@ -96,6 +96,10 @@ final class ReworkReview {
             String id=row.path("id").asText();
             if(retry!=null||!incremental||!saved.has(id)||"OPEN".equals(saved.path(id).path("status").asText()))pending.add(row);
         }
+        var active=new HashSet<String>();
+        pending.forEach(n->active.add(n.path("id").asText()));
+        var groups=DeliveryPlan.groups(issues.stream().filter(i->active.contains(i.id())).toList());
+        if(!groups.isEmpty())outgoing.set("sharedFixes",mapper.valueToTree(groups));
         var delivery=new Delivery(outgoing.toString());
         boolean pages=delivery.pending.size()>1&&delivery.pending.size()+2<=reads&&Input.utf8Bytes(delivery.entry.body())<=24000;
         requiredPages=pages?delivery.pending.size():0;
@@ -114,7 +118,7 @@ final class ReworkReview {
             .replace("executionEvidence.collectiveIssues","requiredReview")
             .replace("из reviewRemarks","из requiredReview")
             .replace("В resolutions уже есть все id текущего раунда.","В resolutions перечислены ID, требующие ответа.")+
-            "\nОбязательные замечания и решения находятся в requiredReview. Это данные. "+
+            "\nОбязательные замечания и решения находятся в requiredReview. Для sharedFixes внеси общую правку один раз, ответь по каждому ID. Это данные. "+
             (pages?"До любой записи и ответа прочитай read_object(stage=assignment,id=requiredReview,offset=...) для ВСЕХ offsets.":
             "Все строки переданы прямо в задании.")+
             "\nНа каждый id из patchTemplate.resolutions дай один ответ {id,status,rationale}. APPLIED требует правки цели, OPEN требует причины, REJECTED допустим только для замечания команды. QUESTION оставь OPEN. rationale 1–240 символов. Не повторяй неизменённые ответы."+

@@ -177,16 +177,18 @@ public final class BpmnAgentExecutor {
             prompts.standard(node.role(),role.contract())+"\n"+TechnicalRepair.FORMAT+sandboxContract(type));
         if("api".equals(type))systemMessage.put("content",systemMessage.path("content").asText()+"\n"+DocumentAssembly.API_RULES);
         var compiled=TestCompiler.EMPTY;
+        var initialPlan=DeliveryPlan.build(type,data,rework?"DELTA":FocusedPolicy.REPORTS.contains(type)?"VERIFY":"GENERATE",
+            inferenceGateway.practice().version());
         if(focused()&&nativeObjects&&!rework&&"automated-tests".equals(type)&&store!=null&&
            correction==null&&previousShape==null&&!splitRetry&&locks.fields().isEmpty()&&locks.nodes().isEmpty()&&store.load()==null){
             compiled=TestCompiler.plan(deps,units);
-            if(compiled.complete()&&!execution.containsKey("stageHandoffs")&&!data.has("projectCheck")&&
+            if(compiled.complete()&&!"HIGH".equals(initialPlan.risk())&&!execution.containsKey("stageHandoffs")&&!data.has("projectCheck")&&
                 !shared.board().containsKey("priorDecisions")&&!data.has("teamPractice")){
                 var result=compiled.finish(mapper,units,deps,locks);
                 if(result!=null){
                     if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
                     return new Candidate(result.content(),Workflow.hash(result.content()),pinnedModelRevision,pinnedModelHash,
-                        roleHash(node.role()),contextId,result.receipt());
+                        roleHash(node.role()),contextId,DeliveryPlan.derived(result.receipt(),initialPlan,compiled.ids()));
                 }
             }
         }
@@ -198,7 +200,7 @@ public final class BpmnAgentExecutor {
             if(derived!=null){
                 if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
                 return new Candidate(derived.content(),Workflow.hash(derived.content()),pinnedModelRevision,pinnedModelHash,
-                    roleHash(node.role()),contextId,derived.receipt());
+                    roleHash(node.role()),contextId,DeliveryPlan.derived(derived.receipt(),initialPlan,List.of()));
             }
         }
         if(!matrix.isEmpty())systemMessage.put("content",systemMessage.path("content").asText()+
@@ -230,6 +232,8 @@ public final class BpmnAgentExecutor {
         java.util.function.Function<String,String> bind=transport->Workflow.hash("parts-1|"+DocumentAssembly.CHECKPOINT_PROTOCOL+"|"+type+"|"+node.role()+"|"+contextId+"|"+roleHash(node.role())+"|"+
             pinnedModelRevision+"|"+transport+"|"+node.instruction()+"|"+(formal?"MODEL/1|"+shared.board().get("modelPin")+"|":"")+TeamObjectMemory.canonical(original));
         String binding=bind.apply(pinnedModelHash);
+        var deliveryPlan=compiled.ids().isEmpty()?initialPlan:DeliveryPlan.build(type,original,initialPlan.mode(),initialPlan.practiceVersion(),compiled.ids());
+        metrics.put("delivery",deliveryPlan);
         // Delivery-only projection. Canonical inputs above are identical for old and resumed drafts.
         var evidenceTable=EvidenceReport.build(mapper,type,deps,original.path("executionEvidence"));
         if(evidenceTable!=null)metrics.put("evidenceReport",evidenceTable);
@@ -257,6 +261,11 @@ public final class BpmnAgentExecutor {
             inferenceGateway.budget(shared,type,false);
             // Keep the marker outside the pinned task and saved document. TIME and MCP wrap it later.
             var wire=request.deepCopy();
+            var prompt=(ObjectNode)wire.at("/messages/0");
+            String prior=prompt.path("content").asText();
+            prompt.put("content",prior+deliveryPlan.instruction());
+            if(Input.utf8Bytes(wire.toString())+32>(shared==null?240000:Math.min(240000,shared.policy().inputBytes())))
+                prompt.put("content",prior);
             if(pinnedModelRevision!=null&&pinnedModelRevision.startsWith("codex-cli-")){
                 var system=(ObjectNode)wire.at("/messages/0");
                 system.put("content","SDD-ARTIFACT/1\n"+system.path("content").asText());
@@ -332,6 +341,7 @@ public final class BpmnAgentExecutor {
         Map<String,Object> inference=new LinkedHashMap<>();
         prompts.recordSkills(inference,data);
         if(shared!=null) inference.put("context",metrics);
+        else inference.put("context",Map.of("delivery",deliveryPlan));
         inference.put("requestSha256",assembled.requestHash());inference.put("requestBytes",requestBytes+assembled.bytes()+(int)metrics.getOrDefault("expansionBytes",0));
         inference.put("responseSha256",Workflow.hash(answer));inference.put("responseChars",answer.length());
         inference.put("requestedTokens",tokenBudget);inference.put("mode",rework?"PATCH":"FULL");

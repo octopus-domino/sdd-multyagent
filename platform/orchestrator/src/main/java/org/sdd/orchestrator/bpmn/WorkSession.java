@@ -21,6 +21,32 @@ final class WorkSession {
     private final List<String> fileIds=new ArrayList<>();
     private final Set<String> reviews=new TreeSet<>();
     private boolean browser;
+    private final Map<String,String> capability=new HashMap<>();
+    // Group bounded work packets only when the dependency path identifies one requirement.
+    private void indexCapabilities(JsonNode deps){
+        var nodes=new HashMap<String,JsonNode>();
+        var duplicates=new HashSet<String>();
+        for(var d:deps)for(var n:d.path("nodes")){
+            String id=n.path("id").asText();
+            if(nodes.putIfAbsent(id,n)!=null)duplicates.add(id);
+        }
+        duplicates.forEach(nodes::remove);
+        for(String id:targets.keySet()){
+            var queue=new ArrayDeque<String>();
+            var seen=new HashSet<String>();
+            var roots=new TreeSet<String>();
+            queue.add(id);
+            while(!queue.isEmpty()&&seen.size()<128&&roots.size()<2){
+                String key=queue.remove();
+                if(!seen.add(key))continue;
+                var n=nodes.get(key);
+                if(n==null)continue;
+                if("REQUIREMENT".equals(n.path("kind").asText()))roots.add(key);
+                else n.path("links").forEach(link->queue.add(link.asText()));
+            }
+            if(queue.isEmpty()&&roots.size()==1)capability.put(id,roots.first());
+        }
+    }
     private final ObjectNode evidenceTable;
     private static boolean relevant(String stage,String kind){
         return switch(stage){
@@ -67,6 +93,7 @@ final class WorkSession {
         }
         browser=fileIds.stream().anyMatch(f->f.endsWith("/index.html"));
         ambiguous.forEach(targets::remove);
+        if(!patch)indexCapabilities(deps);
         if(patch)for(var target:source.path("writableTargets")){
             String id=target.asText();
             if(!id.isBlank()){targets.put(id,target);origins.put(id,stage);}
@@ -75,7 +102,8 @@ final class WorkSession {
     }
 
     private SortedSet<String> remaining(JsonNode state){
-        var todo=new TreeSet<>(targets.keySet());
+        var todo=new TreeSet<String>(Comparator.comparing((String id)->capability.getOrDefault(id,id)).thenComparing(id->id));
+        todo.addAll(targets.keySet());
         todo.removeAll(provided);
         for(var n:state.path("nodes")){
             if(patch){todo.remove(n.path("id").asText());continue;}
@@ -118,6 +146,7 @@ final class WorkSession {
             if(focus.size()>=4)break;
             var n=targets.get(id);
             var row=focus.addObject().put("id",id).put("stage",origins.get(id));
+            if(capability.containsKey(id)&&!id.equals(capability.get(id)))row.put("requirement",capability.get(id));
             if(n.has("kind"))row.set("kind",n.get("kind"));
             if(n.has("title"))row.put("title",n.path("title").asText());
             if(n.has("statement")&&!n.path("statement").asText().startsWith("UNIT/1 ")&&Input.utf8Bytes(n.toString())<1700&&Input.utf8Bytes(focus.toString())<2200)

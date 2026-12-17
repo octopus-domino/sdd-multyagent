@@ -59,7 +59,7 @@ def check_host(image):
         raise RuntimeError("Image identity mismatch")
 
 
-def bounded_process(args, payload, seconds=HOST_SECONDS):
+def bounded_process(args, payload, seconds=HOST_SECONDS, limit=OUTPUT_LIMIT):
     """Читает и пишет неблокирующие каналы; ограничивает память, вывод и время.
     При неопределённом исходе результат не считается успешным.
     """
@@ -95,8 +95,8 @@ def bounded_process(args, payload, seconds=HOST_SECONDS):
                         if not part:
                             selector.unregister(key.fileobj)
                             key.fileobj.close()
-                        elif len(output) + len(part) > OUTPUT_LIMIT:
-                            output.extend(part[:OUTPUT_LIMIT - len(output)])
+                        elif len(output) + len(part) > limit:
+                            output.extend(part[:limit - len(output)])
                             reason = "output-limit"
                             break
                         else:
@@ -118,6 +118,32 @@ def bounded_process(args, payload, seconds=HOST_SECONDS):
         for stream in (process.stdin, process.stdout):
             if not stream.closed:
                 stream.close()
+
+
+def reported_methods(output):
+    """Optional observation, never used to turn an unsuccessful execution into PASS."""
+    prefix = b"SDD-JUNIT/1 "
+    lines = output.splitlines()
+    if not lines or not lines[-1].startswith(prefix) or output.count(prefix) != 1:
+        return {}
+    try:
+        methods = decode(lines[-1][len(prefix):])
+        if isinstance(methods, dict) and len(methods) <= 512 and all(
+                re.fullmatch("[0-9a-f]{64}", k) and v in ("PASS", "FAIL", "SKIP", "UNKNOWN")
+                for k, v in methods.items()):
+            return methods
+    except (ValueError, TypeError, Rejected):
+        pass
+    return {}
+
+
+def output_within_limit(output):
+    if len(output) <= OUTPUT_LIMIT:
+        return True
+    console, marker, payload = output.rpartition(b"\nSDD-JUNIT/1 ")
+    return bool(marker and len(console) <= OUTPUT_LIMIT and len(payload) <= 40960
+                and output.count(b"SDD-JUNIT/1 ") == 1
+                and (payload == b"{}\n" or reported_methods(output)))
 
 
 class Sandbox:
@@ -145,7 +171,11 @@ class Sandbox:
         started = time.monotonic()
         result = None
         try:
-            code, reason, output = bounded_process(command(image, name, validation), canonical(payload), 195 if validation else HOST_SECONDS)
+            code, reason, output = bounded_process(command(image, name, validation), canonical(payload), 195 if validation else HOST_SECONDS,
+                                                    OUTPUT_LIMIT + (40960 if payload["profile"] == "maven-verify" else 0))
+            # Only one valid final observation may use the separate bounded allowance.
+            if not output_within_limit(output):
+                reason = reason or "output-limit"
             output_hash, output_bytes = hashlib.sha256(output).hexdigest(), len(output)
             if reason:
                 status = "ERROR"
@@ -158,6 +188,10 @@ class Sandbox:
             result = dict(status=status, exitCode=code, reason=reason, outputSha256=output_hash,
                           outputBytes=output_bytes, imageId=image, inputSha256=digest(payload),
                           durationMs=int((time.monotonic() - started) * 1000))
+            if payload["profile"] == "maven-verify" and status in ("PASS", "FAIL"):
+                methods = reported_methods(output)
+                if methods:
+                    result["testMethods"] = methods
             if validation:
                 # Только доверенный профиль валидации может вернуть структурированный отчёт.
                 result["validationReport"] = None

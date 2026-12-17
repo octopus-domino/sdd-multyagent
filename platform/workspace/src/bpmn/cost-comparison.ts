@@ -51,6 +51,18 @@ export function qualityMatch(now:QualitySample[],old:unknown,stage:string):strin
  if(!a.checks.length||JSON.stringify(a.checks)!==JSON.stringify(b.checks))return "Проверки не совпадают";
  return a.digest===b.digest?"Тот же результат и виды проверок":"Нужно сравнить содержание";
 }
+/** Permit a publication change only as a labelled comparison with the same accepted evidence. */
+export function routeMatch(current:QualitySample[],baseline:unknown,stage:string){
+ const row=current.find(x=>x.stage===stage);
+ if(!row||!Array.isArray(baseline))return false;
+ const matches=baseline.filter(x=>x?.stage===stage);
+ if(matches.length!==1)return false;
+ const old=matches[0];
+ return !!(old.publication&&row.publication&&row.publication!==old.publication&&
+   row.story&&row.story===old.story&&row.digest&&row.digest===old.digest&&row.accepted===old.accepted&&
+   row.models.length&&!row.models.includes("")&&JSON.stringify(row.models)===JSON.stringify(old.models)&&
+   row.checks.length&&JSON.stringify(row.checks)===JSON.stringify(old.checks));
+}
 export function readCostFile(report:{schemaVersion:number;stages:StageValue[]}){
  if(![1,2,3,4].includes(report.schemaVersion))throw Error();
  index(report.stages);

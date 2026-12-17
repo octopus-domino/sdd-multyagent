@@ -17,6 +17,50 @@ def invoke(args):
     return subprocess.run(args, cwd=WORK, env=env, stdin=subprocess.DEVNULL, check=False).returncode
 
 
+def junit_methods(root):
+    """Report only exact, unique class/method names. Never export XML or console text."""
+    import hashlib
+    import re
+    import stat
+    import xml.etree.ElementTree as ET
+    methods = {}
+    remaining = 16 << 20
+    folder = root / "target/surefire-reports"
+    if folder.resolve() != folder:
+        return {}
+    for path in folder.glob("TEST-*.xml"):
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > min(remaining, 2 << 20):
+            return {}
+        raw = path.read_bytes()
+        remaining -= len(raw)
+        if b"<!" in raw.replace(b"<![CDATA[", b"") or b"\x00" in raw:
+            return {}
+        suite = ET.fromstring(raw)
+        if suite.tag != "testsuite" or int(suite.get("tests", "-1")) != len(suite.findall("testcase")):
+            return {}
+        for case in suite.findall("testcase"):
+            name = case.get("classname", "") + "#" + case.get("name", "")
+            if not re.fullmatch(r"[a-zA-Z_$][a-zA-Z0-9_$.]*#[a-zA-Z_$][a-zA-Z0-9_$]*", name):
+                continue
+            key = hashlib.sha256(name.encode()).hexdigest()
+            if key in methods or len(methods) >= 512:
+                return {}
+            tags = {child.tag for child in case}
+            methods[key] = ("FAIL" if tags.intersection({"failure", "error", "flakyFailure", "flakyError"})
+                            else "SKIP" if "skipped" in tags else "PASS" if tags <= {"system-out", "system-err"} else "UNKNOWN")
+    return methods
+
+
+def emit_tests(code):
+    try:
+        cases = junit_methods(WORK)
+    except Exception:
+        cases = {}
+    print("\nSDD-JUNIT/1 " + canonical(cases).decode("ascii"), flush=True)
+    return code
+
+
 def main():
     """Создаёт новый набор файлов в tmpfs, компилирует и выполняет проверку."""
     raw = sys.stdin.buffer.read(MAX_JOB + 1)
@@ -52,11 +96,11 @@ def main():
                    "-DfailIfNoTests=true", "-DskipTests=false", "-Dmaven.test.skip=false", "verify"])
 
     if code or WEB_SUITE not in job["files"]:
-        return code
+        return emit_tests(code)
     env = {"PATH": "/usr/bin:/bin", "HOME": "/work", "LANG": "C.UTF-8", "TMPDIR": "/tmp",
            "PLAYWRIGHT_BROWSERS_PATH": "/opt/browsers"}
-    return subprocess.run(["/opt/ui/bin/python", "-B", "/opt/sdd/browser.py"], cwd=WORK,
-                          input=canonical(job["files"]), env=env, check=False).returncode
+    return emit_tests(subprocess.run(["/opt/ui/bin/python", "-B", "/opt/sdd/browser.py"], cwd=WORK,
+                          input=canonical(job["files"]), env=env, check=False).returncode)
 
 
 if __name__ == "__main__":

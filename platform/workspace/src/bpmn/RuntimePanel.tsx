@@ -14,6 +14,7 @@ import {IntegrationChecks} from "./IntegrationChecks";
 import {ProjectSummary} from "./ProjectSummary";
 import {RunDocuments} from "./RunDocuments";
 import {budgetPause} from "./story-context";
+import {CoveragePanel,Retrospective} from "./DeliveryPanel";
 import {StoryContextPanel,artifactStates} from "./StoryContextPanel";
 import {RunNavigation,RunHistory,WorkHeading,type Section} from "./RunNavigation";
 import {storyText} from "./runtime-work";
@@ -142,6 +143,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  <GraphProvider actor={identity?.id} review={()=>go("work")} detail={active} show={section==="map"} go={()=>go("map")}>
  <div hidden={section!=="documents"} className="run-docs">
   {!active.artifacts?.length&&<p className="panel">Документы появятся после подготовки первой редакции.</p>}
+ {section==="documents"&&<CoveragePanel key={active.instance.id} detail={active}/>}
  <RunDocuments key={active.instance.id+"-docs"} detail={active} connection={connection} editable={edit}/>
   {active.work.filter(w=>w.operation==="sandbox.test"&&w.state==="COMPLETE").slice(-1).map(w=>{
     const report=w.result._sdd as Record<string,unknown>|undefined;
@@ -164,12 +166,14 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  </div>
  {section==="usage"&&active.passport&&<section className="panel run-passport">
   <Tokens rows={active.passport.usage}/>
+  <Retrospective detail={active}/>
   <ReworkTable detail={active}/>
   <StoryContextPanel detail={active} usage/>
  </section>}
  {section==="decisions"&&<DecisionHistory detail={active}/>}
  {section==="memory"&&active.passport&&<section className="panel run-passport">
   <div className="panel-heading"><h3>Общая память запуска</h3><button onClick={()=>{go("passport");requestAnimationFrame(()=>document.getElementById("run-memory")?.scrollIntoView({block:"start"}));}}>Настройки памяти</button></div>
+  <Retrospective detail={active}/>
   <ReworkTable detail={active}/>
   {active.passport.policy.contextMode==="LEGACY"?<p>Общая память выключена.</p>:<StoryContextPanel detail={active}/>}
  </section>}

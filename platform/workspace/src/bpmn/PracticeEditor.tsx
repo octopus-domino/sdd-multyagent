@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {ApiFailure,errorText} from "../api";
 import {artifactNames} from "./RuntimeRoute";
+import {adapt,recipes,revision as bmadRevision} from "./delivery";
 import {readPractice,savePractice,type Directory,type Guidance} from "./practice-api";
 
 const titles:Record<string,string>={review:"Ревью",consultation:"Консультация",integration:"Итоговая редакция",rework:"Доработка",
@@ -34,7 +35,7 @@ export function PracticeEditor({token,team,role,editable,contract}:{contract:str
      const saved=await savePractice(token,team,revision.version,draft);
      set(saved.document);load({revision:saved,latest:saved.version,skills});choose(-1);
      tell("Сохранена версия "+saved.version+". Для действующего запуска примените её в паспорте запуска.");
-   }catch(e){fail(e instanceof ApiFailure&&e.status===409?"Кто-то уже обновил каталог. Сохраните свои правки отдельно и обновите страницу.":e instanceof ApiFailure&&e.code==="bpmn-practice-invalid"?"Проверьте заполнение полей и уникальность названия навыка в пределах роли и этапа.":errorText(e));}
+   }catch(e){fail(e instanceof ApiFailure&&e.status===409?"Кто-то уже обновил каталог. Сохраните свои правки отдельно и обновите страницу.":e instanceof ApiFailure&&e.code==="bpmn-practice-conflict"?"Конфликт обязательных правил. Сверьте строки @require и @forbid в проекте, роли и навыках.":e instanceof ApiFailure&&e.code==="bpmn-practice-invalid"?"Проверьте заполнение полей и уникальность названия навыка в пределах роли и этапа.":errorText(e));}
    finally{wait(false);}
  }
  async function restore(){
@@ -69,6 +70,22 @@ export function PracticeEditor({token,team,role,editable,contract}:{contract:str
          {draft.instructions[id]!==undefined&&<button type="button" onClick={()=>reset("instructions",id)}>Вернуть стандарт</button>}
        </details>)}
      <h3>Свои навыки роли</h3>
+     <p>Для явных ограничений используйте отдельные строки @require UNIT_TESTS или @forbid UNIT_TESTS. Противоречащие правила блокируют сохранение.</p>
+     {editable&&recipes.some(s=>s.role===role)&&<details><summary>Адаптировать практику BMAD · {bmadRevision.slice(0,7)}</summary>
+       <p>Выберите исходный файл из закреплённой версии. Проверка выполняется локально. Добавляется выключенный навык с проверенной формулировкой. Просмотрите его перед включением.</p>
+       {recipes.filter(s=>s.role===role).map(item=><p key={item.sha}><a href={"https://github.com/bmad-code-org/BMAD-METHOD/blob/"+bmadRevision+"/"+item.file} target="_blank" rel="noreferrer">{item.name}</a> · {artifactNames[item.stage]}<br/>{item.instruction}</p>)}
+       <input aria-label="Исходный файл BMAD" type="file" accept=".md" disabled={busy||draft.skills.length>=64} onChange={async e=>{
+          const file=e.target.files?.[0];e.target.value="";if(!file)return;
+          wait(true);
+          try{
+            if(file.size>64000)throw Error();
+            const skill=await adapt(role,await file.text());
+            if(draft.skills.some(s=>s.name===skill.name&&s.stage===skill.stage&&s.role===role)){fail("Навык уже есть в черновике.");return;}
+            update({skills:[...draft.skills,skill]});tell("Навык добавлен в черновик и выключен.");
+          }catch{fail("Файл не совпадает с закреплённой версией для этой роли. Проверьте исходник и доступность WebCrypto.");}
+          finally{wait(false);}
+       }}/>
+     </details>}
      {draft.skills.map((s,i)=>{
        if(s.role!==role)return null;
        const change=(patch:Partial<typeof s>)=>update({skills:draft.skills.map((x,j)=>j===i?{...x,...patch}:x)});

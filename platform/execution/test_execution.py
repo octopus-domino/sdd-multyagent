@@ -101,5 +101,40 @@ class SandboxCommandTest(unittest.TestCase):
             command("latest", "sdd-"+"0"*32)
 
 
+class MethodEvidenceTest(unittest.TestCase):
+    def test_observation_never_relaxes_console_limit(self):
+        from sandbox import output_within_limit, OUTPUT_LIMIT
+        full = b"x" * OUTPUT_LIMIT
+        marker = b"\nSDD-JUNIT/1 {}\n"
+        self.assertTrue(output_within_limit(full + marker))
+        self.assertFalse(output_within_limit(full + b"x" + marker))
+        self.assertFalse(output_within_limit(full + marker * 2))
+        self.assertFalse(output_within_limit(full + marker + b"spoof"))
+        self.assertFalse(output_within_limit(full + b"x"))
+
+    def test_scoped_reports(self):
+        from runner import junit_methods
+        from sandbox import reported_methods
+        import hashlib
+        import json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / "target/surefire-reports"
+            folder.mkdir(parents=True)
+            file = folder / "TEST-Sum.xml"
+            file.write_text('<testsuite tests="3"><testcase classname="a.Sum" name="SCN_ADD"/><testcase classname="a.Sum" name="SCN_SUB"><skipped/></testcase><testcase classname="a.Sum" name="SCN_DIV"><failure/></testcase></testsuite>')
+            items = junit_methods(Path(root))
+            self.assertEqual(items[hashlib.sha256(b"a.Sum#SCN_ADD").hexdigest()], "PASS")
+            self.assertEqual(sorted(items.values()), ["FAIL", "PASS", "SKIP"])
+            packet = b"SDD-JUNIT/1 " + json.dumps(items).encode() + b"\n"
+            self.assertEqual(items, reported_methods(packet))
+            self.assertFalse(reported_methods(packet*2))
+            self.assertFalse(reported_methods(packet+b"extra"))
+            self.assertFalse(reported_methods(b"SDD-JUNIT/1 broken"))
+            (folder / "TEST-copy.xml").write_bytes(file.read_bytes())
+            self.assertFalse(junit_methods(Path(root)))
+
+
 if __name__ == "__main__":
     unittest.main()

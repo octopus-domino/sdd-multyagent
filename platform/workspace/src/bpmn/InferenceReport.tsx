@@ -6,7 +6,7 @@ const number=(n?:number|null)=>n==null?"—":Math.round(n).toLocaleString("ru-RU
 const sections:Record<string,string>={savedObjects:"Сохранённые объекты",workSession:"Остаток работы",objectTask:"Цели",providedUnitTests:"Покрытие разработчика",compiledTests:"Сгенерированные тесты",teamPractice:"Практики команды",skillIds:"Навыки",acceptedDependencies:"Зависимости",workOrder:"Задание",executionEvidence:"Результаты проверок",project:"Проект",originalStory:"Исходная задача",sharedStory:"Общая память",knowledgeCandidates:"Знания",productModel:"Модель продукта",artifact:"Документ",previousArtifact:"Предыдущая редакция",reviewRemarks:"Замечания",conversation:"Обсуждение",continuePiece:"Фрагмент",missingRequired:"Обязательные поля",protectedHumanContent:"Решения человека",patchTemplate:"Формат изменений",other:"Прочее"};
 const operation=(s:string)=>s==="artifact.part"?"Сборка документа":s==="context.expand"?"Дозапрос":opLabel(s);
 const time=(s:string)=>new Date(s).toLocaleString("ru-RU");
-const why:Record<string,string>={INITIAL:"Первый вызов",PART:"Следующая порция",FORMAT:"Исправление формата",EXPAND:"Дозапрос контекста",CONSULT:"Консультация",AUTO_RETRY:"Автоповтор",OPERATOR_RETRY:"Повтор оператором",UNATTRIBUTED:"Причина повтора не зафиксирована"};
+export const why:Record<string,string>={INITIAL:"Первый вызов",PART:"Следующая порция",FORMAT:"Исправление формата",EXPAND:"Дозапрос контекста",CONSULT:"Консультация",AUTO_RETRY:"Автоповтор",OPERATOR_RETRY:"Повтор оператором",UNATTRIBUTED:"Причина повтора не зафиксирована"};
 type Report=ReturnType<typeof inferenceReport>;
 const modelLabel=(name?:string|null)=>name?.startsWith("profile-")?"Профиль "+name.slice(8,20):name??"Модель неизвестна";
 function sample(s:Report["comparisons"][number]["before"]){
