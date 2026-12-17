@@ -40,7 +40,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         Policy(String mode,int bytes,int tokens,boolean verify,boolean targeted){
             this(mode,bytes,tokens,verify,targeted,"ROLE",0,true);
         }
-        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages","strategy","tokenBudget","reuse","stageBudget","storyBudget","expand","mcpReads","batchNodes","sandboxResource","buildModules","idleSeconds","stageTimeouts","adaptive","operationBudget");
+        static final Set<String> KEYS = Set.of("contextMode","inputBytes","reviewTokens","verifyChanges","targetedReview","fullStages","strategy","tokenBudget","reuse","stageBudget","storyBudget","expand","mcpReads","batchNodes","sandboxResource","buildModules","idleSeconds","stageTimeouts","adaptive","operationBudget","freshBudget","cacheBudget","outputBudget");
         static Policy read(Map<String,String> s) {
             // A run-only checkpoint, never accepted in a publication or in project defaults.
             if(s.containsKey("modelPin")){
@@ -51,6 +51,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
             }
             AgentTiming.read(s,"");
             limit(s,"operationBudget");
+            for(String key:TokenLedger.KEYS)limit(s,key);
             if(s.containsKey("adaptive")&&flag(s,"adaptive")&&!"COMPACT".equals(s.get("contextMode")))
                 throw new IllegalArgumentException("adaptive");
             BuildModules.parse(s.get("buildModules"));

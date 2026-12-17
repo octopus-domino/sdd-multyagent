@@ -228,22 +228,31 @@ export function costGroups(rows:Usage[],byTask=false){
  }).filter(g=>!byTask||g.calls>1).sort((a,b)=>b.tokens-a.tokens);
 }
 
-const budgetLabels={operationBudget:"Задание со всеми попытками",stageBudget:"Текущий этап",storyBudget:"Весь запуск"};
+export const componentLabels={freshBudget:"Новый вход",cacheBudget:"Вход из кеша",outputBudget:"Выход"};
+const budgetLabels={operationBudget:"Задание со всеми попытками",stageBudget:"Текущий этап",storyBudget:"Весь запуск",...componentLabels};
 export function resumeBudgets(rows:Usage[],taskKey:string|undefined,stage:string|undefined,settings:Record<string,unknown>){
  return (Object.keys(budgetLabels) as (keyof typeof budgetLabels)[]).map(key=>{
-  const available=key==="operationBudget"?!!taskKey:key==="stageBudget"?!!stage:true;
-  const scoped=rows.filter(r=>key==="operationBudget"?!!taskKey&&r.taskKey===taskKey:key==="stageBudget"?r.stage===stage:true);
-  const {total,unknown}=budgetTotals(scoped);
+  const byTask=key!=="stageBudget"&&key!=="storyBudget";
+  const available=byTask?!!taskKey:key==="stageBudget"?!!stage:true;
+  const scoped=rows.filter(r=>byTask?!!taskKey&&r.taskKey===taskKey:key==="stageBudget"?r.stage===stage:true);
+  let total=0,unknown=0;
+  for(const row of scoped){
+   const {input,output,cached}=row;
+   const value=key==="outputBudget"?output:key==="freshBudget"||key==="cacheBudget"?
+    input==null||cached==null||cached<0||cached>input?null:key==="cacheBudget"?cached:input-cached:
+    input==null||output==null?null:input+output;
+   if(value==null)unknown+=row.calls;else total+=value;
+  }
   const limit=Number(settings[key]??0);
   const blocked=available&&limit>0&&(unknown>0||total>=limit);
   const suggested=blocked&&!unknown?[50000,100000,250000,500000,1000000,2000000,5000000,10000000,25000000,50000000,100000000,250000000,500000000,999999999].find(n=>n>total):undefined;
   return {key,label:budgetLabels[key],available,total,unknown,limit,blocked,suggested};
- });
+ }).filter(r=>!Object.hasOwn(componentLabels,r.key)||r.limit>0);
 }
 
 export function memorySaveError(code:string){
  const messages:Record<string,string>={
-  "operation-token-limit":"Увеличьте лимит на задание со всеми попытками. Он должен превышать уже потраченные токены задания.",
+  "operation-token-limit":"Проверьте лимит на задание и отдельные лимиты нового входа, кеша и выхода. Обновите показания запуска.",
   "stage-token-limit":"Увеличьте лимит на каждый этап выше расхода текущего этапа.",
   "story-token-limit":"Увеличьте лимит на весь запуск выше его текущего расхода.",
   "missing-token-usage":"Есть вызовы без замера. Увеличение числа не поможет. Проверьте лимиты с неполными показаниями.",

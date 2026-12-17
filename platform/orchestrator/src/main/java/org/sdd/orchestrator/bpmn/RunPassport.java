@@ -15,7 +15,16 @@ public final class RunPassport {
     public record Trace(int calls,int bytes,int batches,int reads,int repeats,int omittedBytes,int writes,int earlierPages){}
     public record Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls,
         String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed,String startedAt,Trace trace,String taskKey,
-        String dispatchReason,String previousFailure){
+        String dispatchReason,String previousFailure,TokenLedger.Packet packet){
+        public Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls,
+            String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed,String startedAt,Trace trace,String taskKey,
+            String dispatchReason,String previousFailure){
+            this(role,stage,operation,model,input,output,cached,calls,epoch,strategy,requestBytes,mcpCalls,mcpBytes,unconfirmed,
+                startedAt,trace,taskKey,dispatchReason,previousFailure,TokenLedger.decode(strategy));
+        }
+        public Usage{
+            if(packet!=null&&strategy!=null&&strategy.contains("|packet1|"))strategy=strategy.substring(0,strategy.indexOf("|packet1|"));
+        }
         public Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls,
             String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed,String startedAt,Trace trace,String taskKey){
             this(role,stage,operation,model,input,output,cached,calls,epoch,strategy,requestBytes,mcpCalls,mcpBytes,unconfirmed,

@@ -1,6 +1,6 @@
 import {uniqueWork} from "./runtime-work";
 import {CostComparison} from "./CostComparison";
-import {epochLabel} from "./story-context";
+import {epochLabel,componentLabels} from "./story-context";
 import {InferenceReport} from "./InferenceReport";
 import {inferenceReport,objectCosts,stageCosts,budgetTotals,changePolicy,contextSummary,defaults} from "./story-context";
 import {artifactNames,roles} from "./RuntimeRoute";
@@ -63,6 +63,14 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
        const next={...settings};if(e.target.value)next[key]=e.target.value;else delete next[key];onChange(next);
      }}><option value="">Без ограничения</option>
      {choices(key,[50000,100000,250000,500000,1000000,2000000,5000000,10000000]).map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}</select></label>)}
+   {live&&<details><summary>Отдельные лимиты на задание · новый вход, кеш и выход</summary>
+    <p>Учитываются все порции и попытки задания. Любой достигнутый лимит останавливает следующий вызов. Суммарные лимиты сохраняются.</p>
+    {Object.entries(componentLabels).map(([key,label])=><label key={key}>{label}, токенов
+     <select data-field={key} value={String(settings[key]??"")} onChange={e=>{
+       const next={...settings};if(e.target.value)next[key]=e.target.value;else delete next[key];onChange(next);
+     }}><option value="">Без отдельного ограничения</option>
+     {choices(key,[5000,10000,25000,50000,100000,250000,500000,1000000,2000000,5000000,10000000]).map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}</select></label>)}
+   </details>}
    <small>Вход с кешем плюс выход по показаниям шлюза, включая предыдущие вызовы запуска. После достижения лимита или при неполных показаниях следующий вызов ждёт оператора. Последний ответ может превысить лимит.</small>
    <label>Повторное использование заключений<select data-field="reuse" value={String(settings.reuse??"true")} onChange={e=>change("reuse",e.target.value)}>
     <option value="true">При совпадении условий</option><option value="false">Только обязательное сохранение решений человека</option>
@@ -117,6 +125,13 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
  const costs=stageCosts(detail.work,detail.passport?.usage??[],Object.keys(artifactNames));
  const journal=inferenceReport(detail.passport?.usage??[]);
  const report=objectCosts(detail.passport?.usage??[],detail.artifacts,detail.work);
+ const generated=uniqueWork(detail.work).flatMap(w=>{
+  const meta=w.result._sdd as {artifactType?:string;inference?:{modelCalled?:boolean;mode?:string;generatedChecks?:string[];developerTests?:number;context?:{compiledTests?:number}}}|undefined;
+  const receipt=meta?.inference;
+  const count=receipt?.generatedChecks?.length??receipt?.context?.compiledTests??0;
+  if(w.state!=="COMPLETE"||!meta?.artifactType||!count)return [];
+  return [{stage:meta.artifactType,task:w.taskId,count,modelSkipped:receipt?.modelCalled===false,developerTests:receipt?.developerTests??0}];
+ });
  const routes=uniqueWork(detail.work).flatMap(w=>{
   const m=w.result._sdd as {artifactType?:string;role?:string;riskSlot?:string;reviewRoute?:string;reviewReason?:string;impact?:{review:number;retained:number;changed:number};modelCalled?:boolean;inference?:{context?:{route?:string;toolLimit?:number}}}|undefined;
   if(w.state!=="COMPLETE"||w.operation!=="collective.review"||!m?.artifactType||!m.role)return [];
@@ -124,7 +139,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
   return [{task:w.taskId,stage:m.artifactType,role:m.role,slot:m.riskSlot,rules,review:m.reviewRoute,reason:m.reviewReason,impact:m.impact,transport:m.inference?.context?.route,toolLimit:m.inference?.context?.toolLimit}];
  });
  function downloadCosts(){
-  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:4,commit:detail.passport?.currentCommit,stages:costs,objectCosts:report,journal,reviewReasons,routes,graphExchange:s.graphExchange},null,2)],{type:"application/json"}));
+  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:4,commit:detail.passport?.currentCommit,stages:costs,objectCosts:report,journal,reviewReasons,routes,generated,graphExchange:s.graphExchange},null,2)],{type:"application/json"}));
   const link=document.createElement("a");
   link.href=url;link.download="sdlc-costs.json";link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -152,6 +167,11 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
     <tbody>{[...s.calls].reverse().map(c=><tr key={c.task}><td>{artifactNames[c.type]??c.type}</td><td>{roles[c.role]??c.role}</td>
      <td>{c.formalCount==null?"—":c.formalCount+" из "+(c.nodeCount??"—")}</td><td>{c.graphRows??"—"}</td><td>{c.graphOperations??"—"}{!!c.graphUpdates&&<small> · правок по полям и связям {c.graphUpdates}</small>}</td><td>{c.graphSavedBytes?n(c.graphSavedBytes):"—"}</td><td>{c.mcpCalls??"—"}</td><td>{c.changeCount??"—"}</td></tr>)}</tbody>
    </table></div><small>Показаны завершённые задания. G/1 объединяет названия полей в заголовок таблицы. Сокращение измерено в байтах запроса до отправки, без учёта ответов и кеша. Прочерк означает отсутствие замера. Адреса и правки доступны ниже в деталях задания.</small>
+  </details>}
+  {!!generated.length&&<details><summary>Проверки, созданные по правилам · {generated.reduce((n,r)=>n+r.count,0)}</summary>
+   <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Создано</th><th>Из разработки</th><th>Подготовка</th></tr></thead>
+    <tbody>{generated.map(r=><tr key={r.task}><td>{artifactNames[r.stage]??r.stage}</td><td>{r.count}</td><td>{r.developerTests}</td><td>{r.modelSkipped?"Без вызова модели":"Совместно с агентом"}</td></tr>)}</tbody>
+   </table></div><small>Показана генерация тестов. Результат выполнения должен подтвердить Sandbox.</small>
   </details>}
   {!!routes.length&&<details><summary>Кто проверял · без вызова модели по правилам {routes.filter(r=>r.rules).length} из {routes.length}</summary>
    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Проверка</th></tr></thead><tbody>

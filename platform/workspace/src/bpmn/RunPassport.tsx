@@ -116,7 +116,7 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
    <h3 id="run-memory">Настройки общей памяти</h3>
    {paused.map(({task,name,budgets})=><section className="notice" key={task}>
     <strong>{name} · пауза по бюджету токенов</strong>
-    <p>Учитываются вход с кешем и выход всех вызовов. Длина одного ответа задаётся отдельно.</p>
+    <p>В общий расход входят новый вход, кеш и выход всех вызовов. Отдельные лимиты проверяются независимо.</p>
     <div className="passport-scroll"><table><thead><tr><th>Бюджет</th><th>Потрачено</th><th>{updating?"Выбрано":"Лимит"}</th><th>Для продолжения</th></tr></thead>
     <tbody>{budgets.map(row=><tr key={row.key}>
      <td>{row.label}</td><td>{row.available?(row.unknown?"≥ ":"")+num(row.total):"Нет разбивки"}</td>

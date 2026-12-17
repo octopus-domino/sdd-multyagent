@@ -138,3 +138,12 @@ test("CALC8 counts all three portions, prior tasks and cached input exactly once
  assert.notEqual(memorySaveError("missing-token-usage"),memorySaveError("story-token-limit"));
  assert.equal(memorySaveError("other"),undefined);
 });
+
+test("task components use separate ceilings and never double-count the cached input",()=>{
+ const row={taskKey:"t",stage:"code",input:8000,cached:7000,output:90,calls:1} as MeterRow;
+ const settings={freshBudget:"1001",cacheBudget:"7000",outputBudget:"100"};
+ const result=resumeBudgets([row,{...row,taskKey:"other"}],"t","code",settings);
+ assert.equal(result[0].total,8090);
+ assert.deepEqual(result.slice(3).map(r=>[r.total,r.blocked]),[[1000,false],[7000,true],[90,false]]);
+ assert.deepEqual(resumeBudgets([{...row,cached:null}],"t","code",settings).slice(3).map(r=>r.unknown),[1,1,0]);
+});

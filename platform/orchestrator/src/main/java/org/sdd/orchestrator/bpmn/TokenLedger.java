@@ -1,0 +1,63 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
+import org.sdd.common.Input;
+
+final class TokenLedger {
+    private TokenLedger(){}
+    static final List<String> KEYS=List.of("freshBudget","cacheBudget","outputBudget");
+    static void check(Map<String,String> limits,String task,List<RunPassport.Usage> usage){
+        boolean input=limits.containsKey("freshBudget"),cache=limits.containsKey("cacheBudget"),out=limits.containsKey("outputBudget");
+        if(!input&&!cache&&!out)return;
+        long fresh=0,cached=0,output=0;
+        for(var u:usage){
+            if(!task.equals(u.taskKey()))continue;
+            if((input||cache)&&(u.input()==null||u.cached()==null||u.cached()<0||u.cached()>u.input())||out&&u.output()==null)
+                throw new RunPassport.BudgetPause("missing-token-usage");
+            if(input)fresh+=u.input()-u.cached();
+            if(cache)cached+=u.cached();
+            if(out)output+=u.output();
+        }
+        if(input&&fresh>=Integer.parseInt(limits.get("freshBudget"))||
+           cache&&cached>=Integer.parseInt(limits.get("cacheBudget"))||
+           out&&output>=Integer.parseInt(limits.get("outputBudget")))
+            throw new RunPassport.BudgetPause("operation-token-limit");
+    }
+
+    // Versioned dispatch strategy. Preserve existing rows and expose only numeric sizes and known field names.
+    public record Packet(int batch,int systemBytes,int userBytes,int saved,int focus,int unlinked,
+                         int toolLimit,Map<String,Integer> fields){}
+    private static final ObjectMapper JSON=new ObjectMapper();
+    private static final Set<String> FIELDS=Set.of("savedObjects","workSession","objectTask","providedUnitTests",
+        "compiledTests","teamPractice","skillIds","acceptedDependencies","workOrder","executionEvidence","project",
+        "originalStory","sharedStory","knowledgeCandidates","productModel","artifact","previousArtifact",
+        "reviewRemarks","conversation","continuePiece","missingRequired","protectedHumanContent","patchTemplate");
+    static String encode(String strategy,ObjectNode wire,Map<String,Object> metrics){
+        try{
+            String raw=wire.at("/messages/1/content").asText();
+            if(!raw.startsWith("{"))return strategy;
+            JsonNode packet=JSON.readTree(raw);
+            if(!packet.isObject())return strategy;
+            var fields=new TreeMap<String,Integer>();
+            packet.fields().forEachRemaining(e->fields.merge(FIELDS.contains(e.getKey())?e.getKey():"other",
+                Input.utf8Bytes(e.getValue().toString()),Integer::sum));
+            var saved=packet.path("savedObjects");
+            int count=0;
+            for(String key:List.of("nodes","files","resolutions"))count+=saved.path(key+"Count").asInt(saved.path(key).size());
+            var detail=new Packet(packet.path("batch").asInt(packet.has("objectTask")?1:0),
+                Input.utf8Bytes(wire.at("/messages/0/content").asText()),Input.utf8Bytes(raw),count,
+                packet.at("/workSession/focus").size(),packet.at("/workSession/unlinked").asInt(-1),
+                ((Number)metrics.getOrDefault("toolLimit",0)).intValue(),fields);
+            return strategy+"|packet1|"+JSON.writeValueAsString(detail);
+        }catch(Exception ignored){return strategy;}
+    }
+    static Packet decode(String strategy){
+        if(strategy==null||strategy.length()>2048)return null;
+        int split=strategy.indexOf("|packet1|");
+        if(split<0)return null;
+        try{return JSON.readValue(strategy.substring(split+9),Packet.class);}
+        catch(Exception ignored){return null;}
+    }
+}

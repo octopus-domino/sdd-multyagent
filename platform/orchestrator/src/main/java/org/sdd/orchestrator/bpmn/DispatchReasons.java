@@ -44,7 +44,7 @@ final class DispatchReasons {
             }
             result.add(new Usage(u.role(),u.stage(),u.operation(),u.model(),u.input(),u.output(),u.cached(),u.calls(),
                 u.epoch(),u.strategy(),u.requestBytes(),u.mcpCalls(),u.mcpBytes(),u.unconfirmed(),u.startedAt(),
-                u.trace(),u.taskKey(),reason,failure));
+                u.trace(),u.taskKey(),reason,failure,u.packet()));
         }
         return List.copyOf(result);
     }

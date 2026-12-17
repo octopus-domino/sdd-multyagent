@@ -21,8 +21,12 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             if(Input.utf8Bytes(wire.toString())>(context==null?240000:context.policy().inputBytes()))
                 throw ApiError.unavailable("context-budget-exceeded");
         }
-        if(meter instanceof RunPassport.Account a&&a.timingPolicy().containsKey("operationBudget")){
-            try{a.operationBudget(Integer.parseInt(a.timingPolicy().get("operationBudget")));}
+        if(meter instanceof RunPassport.Account a){
+            try{
+                var limits=a.timingPolicy();
+                if(limits.containsKey("operationBudget"))a.operationBudget(Integer.parseInt(limits.get("operationBudget")));
+                if(TokenLedger.KEYS.stream().anyMatch(limits::containsKey))TokenLedger.check(limits,a.taskKey(),a.totals());
+            }
             catch(RunPassport.BudgetPause pause){
                 if("consultation".equals(operation))throw ApiError.invalid(pause.code);
                 throw pause;
@@ -30,7 +34,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         }
         UUID dispatch=meter instanceof RunPassport.Account a?a.dispatchId(operation):UUID.randomUUID();
         if(meter instanceof RunPassport.Account account)
-            account.dispatch(dispatch,role,stage,operation,context==null?"LEGACY":String.valueOf(metrics.getOrDefault("route",context.policy().strategy())),Input.utf8Bytes(wire.toString()));
+            account.dispatch(dispatch,role,stage,operation,TokenLedger.encode(context==null?"LEGACY":String.valueOf(metrics.getOrDefault("route",context.policy().strategy())),wire,metrics),Input.utf8Bytes(wire.toString()));
         Runnable stop=codex&&meter instanceof RunPassport.Account a?a.startTimer(timing):()->{};
         java.net.http.HttpResponse<JsonNode> response;
         if(workspace!=null&&workspace.review!=null)AgentTiming.observe(stop,workspace::progress);
@@ -111,13 +115,16 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             metrics.put("toolLimit",limit);
             metrics.put("route",source.path("retainedObjects").isEmpty()?"MCP":"DELTA_MCP");
         }
+        var wire=request.deepCopy();
+        if(workspace!=null&&"OBJECT".equals(context.policy().strategy()))
+            workspace.plan(wire,source,account.taskKey(),rows,context.policy().inputBytes());
         try(var session=new MemoryMcp(mapper,rows,limit,workspace,AdaptiveContext.enabled(this,context))){
-            if(graph)session.bound();
-            var wire=request.deepCopy();
             if(graph){
+                session.bound();
                 var system=(ObjectNode)wire.at("/messages/0");
                 String old=system.path("content").asText().replace("MCP team_memory: до "+context.policy().mcpReads()+" обращений",
                     "MCP team_memory: до "+limit+" обращений");
+                old=old.replace("при необходимости force=true.","повторная выдача отключена.");
                 system.put("content",old+"\nЛимит MCP "+limit+". Собирай до 8 ID в одном чтении. Повторно текст не возвращается. При недостатке данных явно укажи ограничение.");
                 FocusedContext.prefetch(mapper,wire,source,context.policy().inputBytes(),metrics);
                 GraphExchange.pack(mapper,wire,metrics);

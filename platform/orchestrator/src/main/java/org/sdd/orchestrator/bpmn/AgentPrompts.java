@@ -83,7 +83,29 @@ record AgentPrompts(ObjectMapper mapper, RoleRegistry roles, ProjectRegistry.Set
             default -> "";
         };
     }
-    String format(String type){
+    static String stageFormat(String type){
+        String full=format(type);
+        // Keep the signed validation rules intact. Send the relevant projection only.
+        if(type.equals("api")||type.equals("architecture-model"))return full;
+        int split=full.indexOf("REQUIREMENT: требование;");
+        if(split<0)return full;
+        String link=switch(type){
+            case "requirements"->"CRITERION → REQUIREMENT. Критерий для каждого требования, условия и ожидаемый результат.";
+            case "architecture"->"Только ADR → REQUIREMENT.";
+            case "implementation-plan"->"TASK → REQUIREMENT.";
+            case "test-plan"->"SCENARIO → CRITERION. Покрой каждый критерий.";
+            case "contract-tests"->"CONTRACT_TEST → SCENARIO.";
+            case "code"->"IMPLEMENTATION → REQUIREMENT. Покрой все требования. Java в src/main/java/.";
+            case "automated-tests"->"AUTOTEST → SCENARIO. Покрой каждый сценарий. Java в src/test/java/.";
+            case "deployment"->"DEPLOYMENT → IMPLEMENTATION. Только deploy/...sh.";
+            case "runbook"->"RUNBOOK → DEPLOYMENT.";
+            default->"REVIEW → проверяемые узлы.";
+        };
+        return full.substring(0,split)+link+" apiChange NONE. "+
+            (Set.of("code","automated-tests","deployment").contains(type)?"files: путь → текст.":"files={}.")+
+            " Сохрани ID и содержание принятых узлов. Не добавляй PASS, правила или базовый API.\n";
+    }
+    static String format(String type){
         String contract=ArtifactValidation.instructionForType(type);
         return contract.replace(" Для calculator обязательно NEW.","").replace("CALC_","SERVICE_")
             .replace("SYS_CALC","SYS_SERVICE").replace("IF_CALC","IF_SERVICE").replace("Калькулятор","Сервис").replace("calculate","performOperation");

@@ -52,6 +52,25 @@ final class ObjectWorkspace {
     private final ObjectNode state;
     private ObjectNode stagedState;
     private int staged;
+    private WorkSession session;
+    private final Set<String> recentInputs=new LinkedHashSet<>();
+    synchronized void readInput(String stage,String id){
+        if(session==null||closed||id.length()>160||id.contains("#")||!BpmnProductOperations.artifactType(stage))return;
+        String ref=stage+"/"+id;
+        recentInputs.remove(ref);
+        recentInputs.add(ref);
+        if(recentInputs.size()>6)recentInputs.remove(recentInputs.iterator().next());
+    }
+    private void remember(ObjectNode draft){
+        if(!recentInputs.isEmpty())draft.set("recentInputs",mapper.valueToTree(recentInputs));
+    }
+    void plan(ObjectNode wire,JsonNode source,String task,List<ObjectLedger.Entry> rows,int max){
+        session=new WorkSession(mapper,type,source,task,patch,review);
+        session.prepare(wire,state,rows,max);
+    }
+    synchronized String nextWork(){
+        return session==null?"":session.progress(stagedState==null?state:stagedState);
+    }
     private boolean requireUnits;
     private boolean closed,formal;
     private List<String> stagedMissing=List.of();
@@ -352,10 +371,12 @@ final class ObjectWorkspace {
                 return staged;
             }
             preview.state.remove("next");
+            remember(preview.state);
             checkpoint.accept(preview.state);
         }
         if(review!=null)current=preview.snapshot().put("staged",true);
         stagedMissing=preview.missing();
+        if(session!=null)stagedMissing.addAll(session.missingTests(preview.state));
         stagedState=preview.state;staged++;
         return staged;
     }
@@ -386,6 +407,7 @@ final class ObjectWorkspace {
         if(done){
             if(!state.path("open").isEmpty())throw ApiError.invalid("bpmn-assembly-object-open");
         }else if(before.equals(state.toString()))throw ApiError.invalid("bpmn-assembly-object-stalled");
+        remember(state);
         state.remove("next");
         if(!done&&next!=null)state.set("next",next);
         return done;
@@ -472,6 +494,11 @@ final class ObjectWorkspace {
     static DocumentAssembly.Result run(ObjectMapper mapper,DocumentAssembly.Store store,Send send,ObjectNode body,
             String binding,String type,boolean patch,String operation,Map<String,Object> metrics,JsonNode previousFiles,
             Pin pin,ReworkReview review,boolean smaller,boolean requireUnits,Set<String> requiredScenarios){
+        return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,smaller,requireUnits,requiredScenarios,TestCompiler.EMPTY);
+    }
+    static DocumentAssembly.Result run(ObjectMapper mapper,DocumentAssembly.Store store,Send send,ObjectNode body,
+            String binding,String type,boolean patch,String operation,Map<String,Object> metrics,JsonNode previousFiles,
+            Pin pin,ReworkReview review,boolean smaller,boolean requireUnits,Set<String> requiredScenarios,TestCompiler.Plan compiled){
         if(store==null)throw ApiError.unavailable("memory-store-unavailable");
         String raw=store.load(),hash=Workflow.hash(VERSION+"|"+binding);
         int page=0,bytes=0;
@@ -509,6 +536,15 @@ final class ObjectWorkspace {
                 }
             }
         }
+        if(raw==null&&!patch&&"automated-tests".equals(type)&&!compiled.checks().isEmpty()){
+            var base=mapper.createObjectNode();
+            base.putObject("files");base.putArray("nodes");
+            var generated=BpmnReviewFeedback.parse(mapper,compiled.merge(mapper,base.toString()));
+            state.set("files",generated.get("files"));
+            for(var node:generated.path("nodes"))state.withObject("/nodes").set(node.path("id").asText(),node);
+            state.set("compiledTests",mapper.valueToTree(compiled.ids()));
+        }
+        if(state.has("compiledTests"))metrics.put("compiledTests",state.path("compiledTests").size());
         int resumed=page;
         if(review!=null){
             ReworkTrace.begin(state,page);
@@ -540,7 +576,7 @@ final class ObjectWorkspace {
                     state.path("open").fieldNames().forEachRemaining(f->ids.add("FILE:"+f));
                     if(ids.isEmpty())ids.add(patch?"assignment/reviewRemarks":"assignment/workOrder");
                 }
-                for(String field:List.of("teamPractice","projectCheck","wholeDocument","remainingArtifactChars","writableTargets","patchTemplate","protectedHumanContent","reviewRemarks","repairTargets"))
+                for(String field:List.of("providedUnitTests","compiledTests","teamPractice","projectCheck","wholeDocument","remainingArtifactChars","writableTargets","patchTemplate","protectedHumanContent","reviewRemarks","repairTargets"))
                     if(first.has(field)){
                         if(review!=null&&!first.has("objectTask")||first.get(field).toString().length()<1400)packet.set(field,first.get(field));
                         else packet.put(field,"INDEX_ONLY: assignment/"+field);
@@ -572,6 +608,13 @@ final class ObjectWorkspace {
                 if(review!=null&&!first.has("objectTask")&&first instanceof ObjectNode full)packet=full.setAll(packet);
                 user.put("content",packet.toString());
             }
+            if(state.has("compiledTests")){
+                var user=(ObjectNode)request.at("/messages/1");
+                var packet=(ObjectNode)BpmnReviewFeedback.parse(mapper,user.path("content").asText());
+                packet.set("compiledTests",state.get("compiledTests"));
+                if(page==0)packet.set("savedObjects",workspace.index());
+                user.put("content",packet.toString());
+            }
             if(review!=null){
                 workspace.delivery=review.attach(mapper,request,state);
                 workspace.current=workspace.snapshot();
@@ -588,7 +631,7 @@ final class ObjectWorkspace {
                 workspace.closeWrites();
                 // Only an explicit rejected answer. Re-read all durable MCP receipts under the same lease.
                 metrics.put("sizeFallback",true);
-                return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,true,requireUnits,requiredScenarios);
+                return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,true,requireUnits,requiredScenarios,compiled);
             }finally{workspace.closeWrites();}
             if(pin!=null&&(!pin.revision().equals(reply.revision())||!pin.sha().equals(reply.sha())))
                 throw ApiError.unavailable("model-version-changed");
@@ -604,6 +647,7 @@ final class ObjectWorkspace {
             page++;
             metrics.put("objectBatches",page);
             var missing=workspace.missing();
+            if(done&&workspace.session!=null)missing.addAll(workspace.session.missingTests(state));
             if(done&&workspace.requireUnits){
                 missing.addAll(DeveloperTests.missing(state,requiredScenarios));
                 if(!missing.isEmpty())state.set("unitGaps",mapper.valueToTree(missing));
@@ -613,6 +657,8 @@ final class ObjectWorkspace {
                 save(store,state,hash,page,bytes,revision,sha,root,0);
                 if(completing&&review!=null)throw ApiError.invalid(DraftMigration.missing(state).isEmpty()
                     ?"bpmn-collective-reply-count":"bpmn-agent-patch-recovery");
+                if(completing&&missing.stream().anyMatch(m->m.startsWith("SCENARIO:")||m.startsWith("FILE:")))
+                    throw ApiError.invalid("bpmn-assembly-object-missing-tests");
                 if(completing&&workspace.requireUnits)throw ApiError.invalid("bpmn-assembly-object-missing-unit-tests");
                 if(completing)throw ApiError.invalid("bpmn-assembly-object-missing-"+String.join("-",missing).replace("meta.","").toLowerCase(Locale.ROOT));
                 completing=true;

@@ -3,6 +3,7 @@ import {useState} from "react";
 import {measuredTraffic,type inferenceReport} from "./story-context";
 import {artifactNames,roles,opLabel} from "./RuntimeRoute";
 const number=(n?:number|null)=>n==null?"—":Math.round(n).toLocaleString("ru-RU");
+const sections:Record<string,string>={savedObjects:"Сохранённые объекты",workSession:"Остаток работы",objectTask:"Цели",providedUnitTests:"Покрытие разработчика",compiledTests:"Сгенерированные тесты",teamPractice:"Практики команды",skillIds:"Навыки",acceptedDependencies:"Зависимости",workOrder:"Задание",executionEvidence:"Результаты проверок",project:"Проект",originalStory:"Исходная задача",sharedStory:"Общая память",knowledgeCandidates:"Знания",productModel:"Модель продукта",artifact:"Документ",previousArtifact:"Предыдущая редакция",reviewRemarks:"Замечания",conversation:"Обсуждение",continuePiece:"Фрагмент",missingRequired:"Обязательные поля",protectedHumanContent:"Решения человека",patchTemplate:"Формат изменений",other:"Прочее"};
 const operation=(s:string)=>s==="artifact.part"?"Сборка документа":s==="context.expand"?"Дозапрос":opLabel(s);
 const time=(s:string)=>new Date(s).toLocaleString("ru-RU");
 const why:Record<string,string>={INITIAL:"Первый вызов",PART:"Следующая порция",FORMAT:"Исправление формата",EXPAND:"Дозапрос контекста",CONSULT:"Консультация",AUTO_RETRY:"Автоповтор",OPERATOR_RETRY:"Повтор оператором",UNATTRIBUTED:"Причина повтора не зафиксирована"};
@@ -51,7 +52,13 @@ export function InferenceReport({report:r,reasons}:{report:Report;reasons:Record
    <h4>Вызовы шлюза · от новых к старым</h4>
    <div className="passport-scroll inference-log"><table><thead><tr><th>Этап и время</th><th>Операция</th><th>Вход</th><th>Новый вход</th><th>Из кеша</th><th>Выход</th><th>Всего</th><th>MCP</th><th>Повторы / чтения</th><th>Из прошлых вызовов</th><th>Пакеты</th><th>Пропущено, Б</th></tr></thead>
     <tbody>{rows.slice().reverse().map((x,i)=><tr key={i}><td>{artifactNames[x.stage]??x.stage}<small>{x.startedAt?time(x.startedAt):"—"}</small></td>
-     <td>{operation(x.operation)}<small>{why[x.dispatchReason??""]??"Причина не записана"} {x.previousFailure}</small><small>{roles[x.role]??x.role} · {modelLabel(x.model)} · {x.strategy??"—"}</small></td>
+     <td>{operation(x.operation)}<small>{why[x.dispatchReason??""]??"Причина не записана"} {x.previousFailure}</small>
+     {x.packet&&<details><summary>{x.packet.batch?"Порция "+x.packet.batch:"Состав запроса"} · {number(x.requestBytes)} Б</summary>
+      <p>Инструкции {number(x.packet.systemBytes)} Б · данные {number(x.packet.userBytes)} Б · ответы MCP {number(x.mcpBytes)} Б</p>
+      {x.packet.unlinked>=0&&<p>Сохранено объектов и файлов {x.packet.saved} · без прямых связей {x.packet.unlinked} · выбрано {x.packet.focus}</p>}
+      <table><tbody>{Object.entries(x.packet.fields).sort((a,b)=>b[1]-a[1]).map(([key,value])=><tr key={key}><td>{sections[key]??"Прочее"}</td><td>{number(value)} Б</td></tr>)}</tbody></table>
+      <small>Размеры полей до экранирования. Токены измеряются за вызов целиком.</small>
+     </details>}<small>{roles[x.role]??x.role} · {modelLabel(x.model)} · {x.strategy??"—"}</small></td>
      <td>{number(x.input)}</td><td>{number(x.input==null||x.cached==null?null:x.input-x.cached)}</td><td>{number(x.cached)}</td><td>{number(x.output)}</td>
      <td>{x.unconfirmed?"Нет ответа":x.input==null||x.output==null?"Без замера":number(x.input+x.output)}</td>
      <td>{x.trace||x.epoch&&!x.unconfirmed?number(x.mcpCalls):"—"}</td><td>{x.trace?x.trace.repeats+" / "+x.trace.reads:"—"}</td>

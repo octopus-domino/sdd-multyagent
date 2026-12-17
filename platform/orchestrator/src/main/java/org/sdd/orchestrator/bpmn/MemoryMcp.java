@@ -49,6 +49,11 @@ final class MemoryMcp implements AutoCloseable {
                 if(card.has("content")&&TeamObjectMemory.canonical(card).equals(e.body()))inline(e);
             }
             if(e.stage().equals("assignment")||e.stage().equals("draft"))continue;
+            for(var row:packet.at("/workSession/focus"))
+                if(e.stage().equals(row.path("stage").asText())&&e.id().equals(row.path("id").asText())&&row.has("object")&&e.body().startsWith("{")){
+                    var node=BpmnReviewFeedback.parse(json,e.body());
+                    if(node.isObject()&&ModelFacts.project(node).equals(row.get("object")))inline(e);
+                }
             for(var dep:packet.path("acceptedDependencies"))if(e.stage().equals(dep.path("stepId").asText()))
                 markDocument(e,dep);
             for(String key:List.of("artifact","previousArtifact")){
@@ -186,7 +191,7 @@ final class MemoryMcp implements AutoCloseable {
         if(calls>=limit)return reply("MCP budget exhausted",true);
         calls++;
         if(workspace!=null&&"stage_objects".equals(name)&&a.size()==1&&a.path("batch").isTextual()){
-            try{int count=workspace.stage(a.path("batch").asText());writes++;return reply("Saved draft batch "+count+" missingRequired="+workspace.stagedMissing(),false);}
+            try{int count=workspace.stage(a.path("batch").asText());writes++;return reply("Saved draft batch "+count+" missingRequired="+workspace.stagedMissing()+workspace.nextWork()+" remainingCalls="+(limit-calls),false);}
             catch(ApiError invalid){return reply((invalid.code().startsWith("bpmn-assembly-")||invalid.code().startsWith("bpmn-agent-patch-")||invalid.code().startsWith("bpmn-collective-reply-"))?invalid.code():"Draft write rejected",true);}
             catch(RuntimeException invalid){return reply("Draft write failed",true);}
         }
@@ -301,6 +306,7 @@ final class MemoryMcp implements AutoCloseable {
         for(var p:pending)if(readRefs.size()<96)readRefs.add(p.stage()+"/"+p.id()+"@"+p.version());
         if(workspace!=null&&workspace.delivery!=null)
             for(var p:pending)workspace.delivery.accept(p.stage(),p.id(),p.sha(),p.offset());
+        if(workspace!=null)for(var page:pending)workspace.readInput(page.stage(),page.id());
         delivered.addAll(pending);transmitted.addAll(sent);
         reads+=ids.size();repeats+=duplicate;avoided+=saved;bytes+=size;
         if(batch)batches++;

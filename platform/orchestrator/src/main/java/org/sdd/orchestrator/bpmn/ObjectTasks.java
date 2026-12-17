@@ -10,7 +10,7 @@ final class ObjectTasks {
     private ObjectTasks(){}
     private static final List<String> FIELDS=List.of("originalStory","sharedStory","workOrder","executionEvidence",
         "protectedHumanContent","conversation","reviewRemarks","patchTemplate","writableTargets","repairTargets","definitions",
-        "project","skillIds","teamPractice","projectCheck","retainedObjects");
+        "project","skillIds","providedUnitTests","compiledTests","teamPractice","projectCheck","retainedObjects");
     static List<ObjectLedger.Entry> entries(JsonNode source){
         var rows=new ArrayList<ObjectLedger.Entry>();
         for(String key:FIELDS)if(source.has(key)){

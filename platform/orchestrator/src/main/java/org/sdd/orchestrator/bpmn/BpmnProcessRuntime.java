@@ -312,6 +312,7 @@ public class BpmnProcessRuntime {
                 String stage=runStore.bound(actor.scope(),team,current.publication().id()).nodes().get(w.activityId()).settings().get("artifactType");
                 try{
                     memory.checkOperation(actor.scope(),team,id,w.taskId(),Integer.parseInt(policy.getOrDefault("operationBudget","0")));
+                    TokenLedger.check(policy,Workflow.hash(id+"|"+w.taskId()),view.usage());
                     RunPassport.checkBudget(SharedStoryContext.Policy.read(policy),Objects.toString(stage,""),view.usage());}
                 catch(RunPassport.BudgetPause ex){throw ApiError.invalid(ex.code);}
                 jdbc.update("""
