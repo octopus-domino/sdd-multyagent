@@ -36,7 +36,8 @@ function Assert-RefreshIdle {
         if ((Get-Date) -ge $deadline) {throw 'Model connections still active. Wait for clients to become idle.'}
         Start-Sleep -Seconds 1
     }
-    & python.exe -B .\local-pilot\bpmn\check-idle.py
+    # Merge stderr before Windows PowerShell 5.1 can turn the guard's diagnostic into NativeCommandError.
+    cmd.exe /d /c 'python.exe -B local-pilot\bpmn\check-idle.py 2>&1'
     if ($LASTEXITCODE -ne 0) {throw 'Cannot confirm an idle BPMN runtime.'}
 }
 
