@@ -101,4 +101,43 @@ class BpmnAgentPatchTest {
         assertThrows(ModelResponseProcessor.Rejected.class,()->ModelResponseProcessor.patch(mapper,raw.replace("OPEN","APPLIED"),
             base,scope(),BpmnArtifactProtection.Locks.empty(),"requirements",review.issues));
     }
+    @Test void ownerCanChangeOnlyExpectedResultEvenWhenOtherFactsAreEchoed()throws Exception{
+        var original=mapper.createObjectNode().put("schemaVersion","1.0").put("stepId","automated-tests");
+        original.putObject("files").put("src/test/java/SumTest.java","unchanged");
+        var node=original.putArray("nodes").addObject().put("id","TEST_SUM").put("kind","AUTOTEST")
+            .put("file","src/test/java/SumTest.java").put("title","Sum");
+        node.putArray("links").add("SCN_SUM");
+        var facts=mapper.createObjectNode().put("given","2 and 3").put("when","add").put("then","6");
+        node.put("statement",ModelFacts.render("AUTOTEST",facts));
+        var previous=original.toString();
+        var scope=new BpmnReviewFeedback.Scope(Workflow.hash(previous),"sdet","team-review",
+            java.util.List.of(new BpmnReviewFeedback.Remark("TEST_SUM","Fix result")),false);
+        var batch=mapper.createObjectNode();
+        var row=batch.putArray("nodes").addArray().add("~").add("TEST_SUM");
+        row.add(facts.put("then","5"));
+        GraphExchange.expand(batch,true);
+        var answer=patch(batch.get("nodes").toString()).replace(Workflow.hash(base),scope.baseSha256());
+        var result=BpmnAgentPatch.apply(mapper,previous,answer,scope,BpmnArtifactProtection.Locks.empty(),"automated-tests");
+        node.put("statement",ModelFacts.render("AUTOTEST",facts));
+        assertEquals(original,mapper.readTree(result.content()));
+        assertEquals(java.util.List.of("TEST_SUM"),result.changedTargets());
+        for(var bad:java.util.List.of(answer.replace("given","unknown"),answer.replace("\"5\"","\"6\""))){
+            var failure=assertThrows(ApiError.class,()->BpmnAgentPatch.apply(mapper,previous,bad,scope,BpmnArtifactProtection.Locks.empty(),"automated-tests"));
+            assertEquals("bpmn-agent-patch-node-delta",failure.code());
+        }
+    }
+    @Test void distinguishRejectedEditsAndPreserveOldRetryHints(){
+        var inputs=java.util.Map.of(
+            "exists","[{\"id\":\"REQ_SUM\",\"op\":\"CREATE\"}]",
+            "missing","[{\"id\":\"REQ_NEW\",\"op\":\"UPDATE\"}]",
+            "set","[{\"id\":\"REQ_SUM\",\"set\":{}}]",
+            "shape","[{\"id\":\"REQ_SUM\"}]",
+            "duplicate","[{\"id\":\"REQ_SUM\",\"set\":{\"title\":\"Title\"}},{\"id\":\"REQ_SUM\",\"set\":{\"title\":\"Other\"}}]");
+        inputs.forEach((key,value)->{
+            var failure=assertThrows(ApiError.class,()->BpmnAgentPatch.apply(mapper,base,patch(value),scope(),BpmnArtifactProtection.Locks.empty(),"requirements"));
+            assertEquals("bpmn-agent-patch-node-"+key,failure.code());
+            assertTrue(BpmnDispatchPolicy.correctable("collective.integrate",failure));
+        });
+        assertTrue(BpmnAgentPatch.correction("bpmn-agent-patch-node").contains("set"));
+    }
 }

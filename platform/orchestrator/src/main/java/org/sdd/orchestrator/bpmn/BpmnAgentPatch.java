@@ -24,7 +24,19 @@ public final class BpmnAgentPatch {
         Map.entry("format","Скопируй patchTemplate. Не добавляй других полей кроме resolutions в коллективном синтезе."),
         Map.entry("hash","Не передавай baseSha256. Редакцию привяжет сервер."),
         Map.entry("field","Оставь fields пустым, если нет замечания DOCUMENT. Не переноси туда узлы."),
-        Map.entry("node","Каждый узел должен содержать уникальный id, kind, title, statement и массив links."),
+        Map.entry("node","Сверь ID с исходной редакцией. Одна правка на ID. Не копируй пункт целиком для изменения текста. Используй set или ~ по текущему формату. В G/1 меняй только существующие поля facts. Для правки только файла оставь nodes пустым."),
+        Map.entry("node-exists","CREATE использует занятый ID. Для изменения существующего пункта используй его ID и set."),
+        Map.entry("node-missing","Для обновления указан ID, которого нет в исходной редакции. Сверь ID с previousArtifact.nodes. Для нового пункта используй CREATE."),
+        Map.entry("node-relation","Неверная операция со связью. Проверь LINK или UNLINK и ID цели, отличной от исходного пункта."),
+        Map.entry("node-link-state","Связь уже добавлена или уже отсутствует. Сверь links исходной редакции и передай только изменения."),
+        Map.entry("node-set","Для изменения пункта нужны ID и непустой объект set. Не смешивай set с полями полного пункта."),
+        Map.entry("node-delta","Изменения не соответствуют исходным полям или связям. Сверь исходные facts и links. Передай только изменённые значения, добавляй только новые связи и удаляй только существующие."),
+        Map.entry("node-facts","Поля facts не соответствуют типу пункта. Проверь имена, значения и длину по схеме этого типа."),
+        Map.entry("node-value","В set указано недопустимое поле или значение. Проверь непустой текст и заголовок до 200 символов."),
+        Map.entry("node-duplicate","Один ID указан в нескольких правках. Объедини изменения пункта в одну операцию."),
+        Map.entry("node-shape","В полном пункте отсутствуют обязательные поля или неверен их тип. Для существующего пункта передай только изменения через set."),
+        Map.entry("node-empty","Нельзя удалить все пункты документа."),
+        Map.entry("node-dangling","Осталась ссылка на удаляемый пункт. Сохрани пункт или исправь разрешённые связи."),
         Map.entry("kind","Сохрани исходный kind для каждого изменяемого id."),
         Map.entry("partial","Скопируй изменяемый пункт целиком из previousArtifact.nodes со всеми его свойствами."),
         Map.entry("scope","Меняй только разрешённые пункты. Новый пункт должен ссылаться на разрешённый через links."),
@@ -65,11 +77,11 @@ public final class BpmnAgentPatch {
         return """
             ВАЖНО: это доработка существующей редакции. Последняя инструкция определяет транспортный формат ответа вместо полного JSON из паспорта.
             Верни один JSON по образцу patchTemplate. Передай все три поля fields, nodes и files. Оставь пустыми только разделы без изменений. Версию и хеш добавляет сервер.
-            Каждый пункт nodes содержит id, kind, title, statement и массив links.
+            Одна операция на ID. Сверяй ID с исходной редакцией. Для правок только файлов оставь nodes пустым.
             При wholeDocument=false оставь fields пустым. writableTargets перечисляет цели до применения protectedHumanContent.
             fields: только изменённые title/summary/apiChange, если разрешено областью замечаний.
             nodes: для изменения текста существующего пункта передай {"id":"ID","set":{"statement":"новый текст"}}.
-            В set допустимы только изменённые statement и title (в MODEL/1 вместо statement обязателен facts). Для новых пунктов и изменения связей передай полный объект со всеми свойствами.
+            В set допустимы только изменённые statement и title (в MODEL/1 вместо statement обязателен facts). Новый пункт требует id, kind, title, links, statement (в MODEL/1 facts) и поля своего типа. В G/1 используй строки + и ~ по схеме G/1.
             %s Сохрани корректность ссылок.
             Для адресного замечания изменяй только указанные пункты, связанные с ними критерии приёмки/ссылки, либо указанные файлы.
             Не затрагивай пункты, защищённые человеком. Для DOCUMENT исправляй только необходимое по замечаниям.
@@ -105,7 +117,7 @@ public final class BpmnAgentPatch {
             String id=node.path("id").asText();
             if(node instanceof ObjectNode item&&Set.of("CREATE","UPDATE").contains(item.path("op").asText())){
                 boolean create="CREATE".equals(item.path("op").asText());
-                if(create==oldNodes.containsKey(id))throw reject("node");
+                if(create==oldNodes.containsKey(id))throw reject(create?"node-exists":"node-missing");
                 item.remove("op");
             }
             if(node.has("op")){
@@ -120,22 +132,39 @@ public final class BpmnAgentPatch {
                 }
                 String target=node.path("target").asText();
                 if(node.size()!=3||!target.matches("[A-Z][A-Z0-9_]{2,63}")||id.equals(target)||
-                    !Set.of("LINK","UNLINK").contains(op)||!original.path("links").isArray())throw reject("node");
+                    !Set.of("LINK","UNLINK").contains(op)||!original.path("links").isArray())throw reject("node-relation");
                 var updated=original.deepCopy();
                 var links=updated.withArray("links");
                 int count=links.size();links.removeIf(v->target.equals(v.asText()));
                 boolean removed=count!=links.size();
-                if(removed!=op.equals("UNLINK"))throw reject("node");
+                if(removed!=op.equals("UNLINK"))throw reject("node-link-state");
                 if(!removed)links.add(target);
                 node=updated;
             }
             if(node.has("set")){
                 var fieldsToSet=node.path("set");
                 if(node.size()!=2||!fieldsToSet.isObject()||fieldsToSet.isEmpty()||
-                    !(oldNodes.get(id) instanceof ObjectNode original))throw reject("node");
+                    !oldNodes.containsKey(id))throw reject(oldNodes.containsKey(id)?"node-set":"node-missing");
+                var original=(ObjectNode)oldNodes.get(id);
                 var updated=original.deepCopy();
                 if(fieldsToSet.has("delta")||fieldsToSet.has("add")||fieldsToSet.has("drop")){
-                    try{GraphExchange.merge(original,updated,fieldsToSet);}catch(ApiError malformed){throw reject("node");}
+                    try{
+                        // Some producers echo unchanged scalar fields alongside real edits.
+                        // Remove exact matches only, never infer missing facts or change link intent.
+                        var clean=(ObjectNode)fieldsToSet.deepCopy();
+                        if(clean.get("delta") instanceof ObjectNode edits&&!edits.isEmpty()&&!clean.has("statement")&&!clean.has("facts")){
+                            var before=ModelFacts.parse(original.path("kind").asText(),original.path("statement").asText());
+                            if(before!=null){
+                                var keys=edits.fieldNames();
+                                while(keys.hasNext()){
+                                    String key=keys.next();
+                                    if(edits.get(key).isTextual()&&edits.get(key).equals(before.get(key))&&!key.equals("source"))keys.remove();
+                                }
+                                if(edits.isEmpty()&&clean.size()>1)clean.remove("delta");
+                            }
+                        }
+                        GraphExchange.merge(original,updated,clean);
+                    }catch(ApiError malformed){throw reject("node-delta");}
                 }
                 var entries=fieldsToSet.fields();
                 while(entries.hasNext()){
@@ -145,18 +174,19 @@ public final class BpmnAgentPatch {
                     if(key.equals("facts")){
                         if(fieldsToSet.has("statement"))throw reject("field");
                         var typed=original.deepCopy();typed.remove("statement");typed.set("facts",entry.getValue());
-                        try{ModelFacts.materialize(typed);}catch(ApiError malformed){throw reject("node");}
+                        try{ModelFacts.materialize(typed);}catch(ApiError malformed){throw reject("node-facts");}
                         updated.set("statement",typed.get("statement"));continue;
                     }
                     if(!Set.of("statement","title").contains(key)||!entry.getValue().isTextual()||text.isBlank()||
-                        text.codePointCount(0,text.length())>("title".equals(key)?200:BpmnProductRuntimeSupport.ARTIFACT_LIMIT))throw reject("node");
+                        text.codePointCount(0,text.length())>("title".equals(key)?200:BpmnProductRuntimeSupport.ARTIFACT_LIMIT))throw reject("node-value");
                     updated.put(key,text);
                 }
                 node=updated;
             }
-            if(!node.isObject()||!id.matches("[A-Z][A-Z0-9_]{2,63}")||!seen.add(id)||
-                !node.path("kind").isTextual()||!node.path("title").isTextual()||
-                !node.path("statement").isTextual()||!node.path("links").isArray())throw reject("node");
+            if(!node.isObject()||!id.matches("[A-Z][A-Z0-9_]{2,63}"))throw reject("node");
+            if(!seen.add(id))throw reject("node-duplicate");
+            if(!node.path("kind").isTextual()||!node.path("title").isTextual()||
+                !node.path("statement").isTextual()||!node.path("links").isArray())throw reject("node-shape");
             JsonNode old=oldNodes.get(id);
             if(old!=null){
                 if(!old.path("kind").equals(node.path("kind")))throw reject("kind");
@@ -171,9 +201,9 @@ public final class BpmnAgentPatch {
             }
             nextNodes.put(id,node.deepCopy());changed.add(id);
         }
-        if(nextNodes.isEmpty()&&!oldNodes.isEmpty())throw reject("node");
+        if(nextNodes.isEmpty()&&!oldNodes.isEmpty())throw reject("node-empty");
         for(var remaining:nextNodes.values())for(var link:remaining.path("links"))
-            if(oldNodes.containsKey(link.asText())&&!nextNodes.containsKey(link.asText()))throw reject("node");
+            if(oldNodes.containsKey(link.asText())&&!nextNodes.containsKey(link.asText()))throw reject("node-dangling");
         if(nextNodes.size()>BpmnProductRuntimeSupport.MAX_NODES)throw reject("capacity");
         var array=next.putArray("nodes");nextNodes.values().forEach(array::add);
         var nextFiles=(ObjectNode)next.path("files");
