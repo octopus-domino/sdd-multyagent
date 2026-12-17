@@ -198,3 +198,21 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(stats["tools"], {"read_object": 1})
         self.assertEqual(stats["reasoningTokens"], 3)
         self.assertEqual(stats["messages"], 1)
+
+class SnapshotTransport(unittest.TestCase):
+    def test_exact_checkout_fingerprints(self):
+        import hashlib
+        import json
+        root = Path(__file__).resolve().parents[2]
+        resource = root / "platform/orchestrator/src/main/resources/practice/snapshot-transport.json"
+        approved = json.loads(resource.read_text(encoding="utf-8"))
+        for key, path in (("adapter", "local-pilot/codex-adapter/adapter.py"),
+                          ("gateway", "local-pilot/codex-adapter/gateway.yml"),
+                          ("protocol", "platform/execution/protocol.py")):
+            with self.subTest(component=key):
+                raw = (root / path).read_bytes()
+                lf = raw.replace(b"\r\n", b"\n")
+                expected = [hashlib.sha256(data).hexdigest().upper()
+                            for data in (lf, lf.replace(b"\n", b"\r\n"))]
+                self.assertEqual(approved[key], expected)
+                self.assertIn(hashlib.sha256(raw).hexdigest().upper(), expected)

@@ -55,6 +55,16 @@ class ProjectRegistryTest {
                 "commit",before.profile(),"xml",before.defaults().sandboxImageId(),BpmnProductService.SNAPSHOT_POLICY,8192,Map.of(),Map.of());
             assertTrue(after.matches("team",before.profile()));
             assertTrue(after.checkpointTransports().contains(old));
+            String artifact=Workflow.hash(transport.path("beforeDiagnosticsAdapter").get(i).asText()+suffix);
+            var active=product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,artifact);
+            var running=new ProjectRegistry.Snapshot(null,0,new ProjectRegistry(null,json,active).defaults(publication),
+                "commit",active.profile(),"xml",active.defaults().sandboxImageId(),BpmnProductService.SNAPSHOT_POLICY,8192,Map.of(),Map.of());
+            assertTrue(after.checkpointTransports().contains(artifact));
+            assertTrue(after.matches("team",active.profile()));
+            assertEquals(after.pins(),after.runSettings(running).models());
+            assertEquals(active.pins(),running.settings().models());
+            assertFalse(active.matches("team",after.profile()));
+            assertFalse(after.checkpointTransports().contains(Workflow.hash(transport.path("beforeDiagnosticsAdapter").get(1-i).asText()+suffix)));
             String recovery=org.sdd.orchestrator.Workflow.hash(transport.path("beforeArtifactAdapter").get(i).asText()+suffix);
             assertTrue(after.checkpointTransports().contains(recovery));
             assertTrue(after.matches("team",product(BpmnProductService.SNAPSHOT_POLICY,"sha256:"+BROWSER,recovery).profile()));
