@@ -118,3 +118,23 @@ test("repeat ledger joins all parts and retries across profiles but never unrela
  assert.equal(groups[0].calls,3);
  assert.equal(groups[0].items[1].dispatchReason,"OPERATOR_RETRY");
 });
+
+import {resumeBudgets,memorySaveError} from "../src/bpmn/story-context.ts";
+import type {Usage as MeterRow} from "../src/bpmn/runtime-api.ts";
+test("CALC8 counts all three portions, prior tasks and cached input exactly once",()=>{
+ const sample=(taskKey:string,stage:string,input:number|null)=>({taskKey,stage,input,output:1000,cached:50000,calls:1} as MeterRow);
+ const rows=[...Array.from({length:3},()=>sample("current","automated-tests",119000)),
+  sample("previous","automated-tests",339000),sample("other","code",200000)];
+ const settings={operationBudget:"350000",stageBudget:"700000",storyBudget:"4000000"};
+ const check=(limits:Record<string,string>)=>resumeBudgets(rows,"current","automated-tests",limits);
+ assert.deepEqual(check(settings).map(r=>[r.total,r.blocked,r.suggested]),[[360000,true,500000],[700000,true,1000000],[901000,false,undefined]]);
+ assert.ok(check({...settings,operationBudget:"500000",stageBudget:"1000000"}).every(r=>!r.blocked));
+ rows.push(sample("other","code",null));
+ assert.deepEqual(check(settings).map(r=>r.unknown),[0,0,1]);
+ assert.equal(check(settings)[2].suggested,undefined);
+ assert.ok(check({}).every(r=>!r.blocked));
+ assert.equal(resumeBudgets(rows,undefined,undefined,settings)[0].available,false);
+ assert.match(memorySaveError("operation-token-limit")!,/задание/);
+ assert.notEqual(memorySaveError("missing-token-usage"),memorySaveError("story-token-limit"));
+ assert.equal(memorySaveError("other"),undefined);
+});

@@ -117,4 +117,12 @@ class RunPassportTest {
             previous=next;old=snap;
         }
     }
+
+    @Test void pausedTaskMatchesAllDispatchesWithoutChangingTheCheckpoint(){
+        var task=new Work("auto","tests","agent.execute","AGENT","worker","PENDING",Map.of(),"hash",Map.of(),"",0,"operation-token-limit");
+        var paused=view(List.of(pin,draft,task),null);
+        assertEquals(Map.of("auto",org.sdd.orchestrator.Workflow.hash(run.id()+"|auto")),paused.pausedTaskKeys());
+        assertTrue(view(work,null).pausedTaskKeys().isEmpty());
+        assertEquals(paused.checkpoint(),view(List.of(pin,draft,task),null).checkpoint());
+    }
 }

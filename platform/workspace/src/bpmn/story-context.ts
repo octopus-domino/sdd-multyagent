@@ -227,3 +227,31 @@ export function costGroups(rows:Usage[],byTask=false){
   return {key,first:items[0],items,...traffic,measured,tokens,average:measured?tokens/measured:null};
  }).filter(g=>!byTask||g.calls>1).sort((a,b)=>b.tokens-a.tokens);
 }
+
+const budgetLabels={operationBudget:"Задание со всеми попытками",stageBudget:"Текущий этап",storyBudget:"Весь запуск"};
+export function resumeBudgets(rows:Usage[],taskKey:string|undefined,stage:string|undefined,settings:Record<string,unknown>){
+ return (Object.keys(budgetLabels) as (keyof typeof budgetLabels)[]).map(key=>{
+  const available=key==="operationBudget"?!!taskKey:key==="stageBudget"?!!stage:true;
+  const scoped=rows.filter(r=>key==="operationBudget"?!!taskKey&&r.taskKey===taskKey:key==="stageBudget"?r.stage===stage:true);
+  const {total,unknown}=budgetTotals(scoped);
+  const limit=Number(settings[key]??0);
+  const blocked=available&&limit>0&&(unknown>0||total>=limit);
+  const suggested=blocked&&!unknown?[50000,100000,250000,500000,1000000,2000000,5000000,10000000,25000000,50000000,100000000,250000000,500000000,999999999].find(n=>n>total):undefined;
+  return {key,label:budgetLabels[key],available,total,unknown,limit,blocked,suggested};
+ });
+}
+
+export function memorySaveError(code:string){
+ const messages:Record<string,string>={
+  "operation-token-limit":"Увеличьте лимит на задание со всеми попытками. Он должен превышать уже потраченные токены задания.",
+  "stage-token-limit":"Увеличьте лимит на каждый этап выше расхода текущего этапа.",
+  "story-token-limit":"Увеличьте лимит на весь запуск выше его текущего расхода.",
+  "missing-token-usage":"Есть вызовы без замера. Увеличение числа не поможет. Проверьте лимиты с неполными показаниями.",
+  "bpmn-memory-checkpoint-changed":"Состояние запуска изменилось. Обновите запуск и повторите изменение.",
+  "bpmn-assembly-active":"У задания есть черновик. Оставьте прежний формат сборки и версию модели.",
+  "bpmn-unresolved-work":"Есть выполняющееся задание или неподтверждённый вызов. Сначала проверьте его состояние.",
+  "consultation-busy":"Дождитесь окончания консультации.",
+  "bpmn-memory-policy":"Сервер отклонил сочетание настроек памяти. Проверьте режим и значения полей."
+ };
+ return Object.hasOwn(messages,code)?messages[code]:undefined;
+}

@@ -7,7 +7,8 @@ import {availability,collaboration,counters,roleUsage,reviewCycle} from "./run-p
 
 import {artifactNames,roles,opLabel} from "./RuntimeRoute";
 import {StorySettings} from "./StoryContextPanel";
-import {defaults} from "./story-context";
+import {ApiFailure,errorText} from "../api";
+import {defaults,resumeBudgets,memorySaveError} from "./story-context";
 import "./run-passport.css";
 
 const num=(n:number|null)=>n===null?"—":n.toLocaleString("ru-RU");
@@ -58,6 +59,15 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
  const approvalKey=changeFormat?JSON.stringify([p?.checkpoint,draft.taskId,config.strategy]):"";
  const legacy=p?.policy.contextMode==="LEGACY";
  const updating=show&&editable&&configurable;
+ const paused=pendingSteps.filter(budgetPause).map(w=>{
+  const node=detail.route?.steps.find(s=>s.id===w.activityId);
+  const stage=node?.artifactType;
+  return {task:w.taskId,name:stage&&artifactNames[stage]||node?.name||"Текущее задание",
+   budgets:resumeBudgets(p?.usage??[],p?.pausedTaskKeys?.[w.taskId],stage,updating?config:p?.policy??{})};
+ });
+ const blocked=paused.some(task=>task.budgets.some(row=>row.blocked));
+ function updatePolicy(next:Record<string,unknown>){fail("");set(next);}
+
  async function applyVersion(){
   if(!p||pending||busy||!canManage||!configurable||partial||version>=latest)return;
   wait(true);fail("");
@@ -83,7 +93,10 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
    if(changeFormat&&(confirmed!==approvalKey||pendingSteps.length!==1))return;
    const next=await R.enableMemory(connection,detail.instance.id,p.checkpoint,config,changeFormat?draft.taskId:undefined);
    onUpdated(next);toggle(false);
-  }catch{fail(changeFormat?"Формат не переключён. Обновите запуск и проверьте состояние черновика.":"Настройки не сохранены. Обновите запуск. Если достигнут лимит, увеличьте его выше текущего расхода или снимите ограничение.");}
+  }catch(e){
+   const message=e instanceof ApiFailure?memorySaveError(e.code):undefined;
+   fail((changeFormat?"Формат не переключён. ":"Настройки не сохранены. ")+(message??errorText(e)));
+  }
   finally{wait(false);}
  }
  return <details className="run-passport story-board" open>
@@ -101,6 +114,23 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
   </div>
   {p&&<>
    <h3 id="run-memory">Настройки общей памяти</h3>
+   {paused.map(({task,name,budgets})=><section className="notice" key={task}>
+    <strong>{name} · пауза по бюджету токенов</strong>
+    <p>Учитываются вход с кешем и выход всех вызовов. Длина одного ответа задаётся отдельно.</p>
+    <div className="passport-scroll"><table><thead><tr><th>Бюджет</th><th>Потрачено</th><th>{updating?"Выбрано":"Лимит"}</th><th>Для продолжения</th></tr></thead>
+    <tbody>{budgets.map(row=><tr key={row.key}>
+     <td>{row.label}</td><td>{row.available?(row.unknown?"≥ ":"")+num(row.total):"Нет разбивки"}</td>
+     <td>{row.limit?num(row.limit):"Без ограничения"}</td>
+     <td>{!row.limit?"Не ограничивает":!row.available?"Проверит сервер":!row.blocked?"Достаточно":
+      row.unknown?<strong>Без замера · {row.unknown}. Числовой лимит проверить нельзя.</strong>:
+      <strong>Нужно больше {num(row.total)}</strong>}
+      {updating&&row.blocked&&<div>{row.suggested?
+        <button type="button" disabled={pending||busy} onClick={()=>updatePolicy({...config,[row.key]:String(row.suggested)})}>Выбрать {num(row.suggested)}</button>:
+        <button type="button" disabled={pending||busy} onClick={()=>{const next={...config};delete next[row.key];updatePolicy(next);}}>Снять этот лимит</button>}</div>}
+     </td>
+    </tr>)}</tbody></table></div>
+    {updating&&<small>Выбор действует после сохранения и применяется к последующим заданиям запуска. Снятый лимит больше не останавливает расход.</small>}
+   </section>)}
    {p?.policy.mcpReads&&<p className="notice">MCP включён · до {p.policy.mcpReads} обращений за вызов. Запись через проверку редакции.</p>}
    <p role="status">{availability[p.availability]}{" "}
     {p.activation?"Изменены для этого запуска.":Object.keys(s?.memory??{}).length?"Заданы в паспорте проекта.":"Источник настроек — опубликованный процесс."}</p>
@@ -128,9 +158,9 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
       {config.modelPin!==p.policy.modelPin&&<p>После сохранения · {typeof config.modelPin==="string"?config.modelPin==="launch"?"модель запуска":"модель v"+config.modelPin.split(":")[0]:"исходный снимок"}</p>}
      </>}
     </section>}
-    <StorySettings settings={updating?config:p.policy} onChange={set} live/>
+    <StorySettings settings={updating?config:p.policy} onChange={updatePolicy} live/>
     {updating&&<>
-     {pendingSteps.some(budgetPause)&&<p className="notice">После сохранения достаточного лимита автоматическое выполнение возобновится.</p>}
+     {pendingSteps.some(budgetPause)&&<p className="notice">{blocked?"Исправьте отмеченные лимиты в таблице выше.":"После сохранения и проверки сервером выполнение возобновится."}</p>}
      {changeFormat?<div className="notice">
        <strong>Смена формата текущего задания</strong>
        <p>{status?.parked?"Вернём отложенный черновик выбранного формата.":"В новом формате сборка текущего документа начнётся заново."} При изменении исходных данных повторное использование частей может быть недоступно. После завершения или отмены задания временные черновики удаляются.</p>
@@ -138,7 +168,7 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
          onChange={e=>confirmDraft(e.target.checked?approvalKey:"")}/> {status?.total?"Отложить текущий черновик и сменить формат":"Вернуться к отложенному черновику"}</label>:<p>Дождитесь завершения параллельных заданий.</p>}
      </div>:partial&&<p className="notice">При изменении исходного контекста может потребоваться новая сборка.</p>}
      <p>Выполненные задания ({completed}) и согласования сохранятся.</p>
-     <button type="button" className="primary" disabled={changeFormat&&(confirmed!==approvalKey||pendingSteps.length!==1)} onClick={()=>void activate()}>{pending?"Сохраняем…":"Сохранить настройки"}</button>
+     <button type="button" className="primary" disabled={blocked||changeFormat&&(confirmed!==approvalKey||pendingSteps.length!==1)} onClick={()=>void activate()}>{pending?"Сохраняем…":"Сохранить настройки"}</button>
     </>}
    </fieldset>}
    {error&&<p role="alert">{error}</p>}

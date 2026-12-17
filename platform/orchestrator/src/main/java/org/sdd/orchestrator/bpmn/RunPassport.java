@@ -26,7 +26,13 @@ public final class RunPassport {
         }
     }
     public record View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,
-                       Activation activation,String checkpoint,String availability,boolean collective,List<Usage> usage,List<HumanDecisionLedger.Reply> replies){}
+                       Activation activation,String checkpoint,String availability,boolean collective,List<Usage> usage,List<HumanDecisionLedger.Reply> replies,
+                       Map<String,String> pausedTaskKeys){
+        public View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,
+                    Activation activation,String checkpoint,String availability,boolean collective,List<Usage> usage,List<HumanDecisionLedger.Reply> replies){
+            this(currentCommit,contracts,contextId,policy,activation,checkpoint,availability,collective,usage,replies,Map.of());
+        }
+    }
     static final class BudgetPause extends RuntimeException {
         final String code;
         BudgetPause(String code){super(code);this.code=code;}
@@ -145,6 +151,9 @@ public final class RunPassport {
         else availability="READY";
         var keys=work.stream().map(w->List.of(w.taskId(),w.state(),w.inputSha256(),String.valueOf(w.attempts())).toString()).sorted().toList();
         String checkpoint=Workflow.hash(run.id()+"|"+run.publicationId()+"|"+pin+"|"+keys+"|"+(activation==null?"":activation.checkpoint()));
-        return new View(commit,contracts,pin,Map.copyOf(settings),activation,checkpoint,availability,collective,DispatchReasons.annotate(run.id(),work,usage),HumanDecisionLedger.read(work));
+        // Use the same run-local key as RunMemoryStore.usage, across retries and policy changes.
+        var pausedKeys=new TreeMap<String,String>();
+        for(var w:pending)if(paused(w))pausedKeys.put(w.taskId(),Workflow.hash(run.id()+"|"+w.taskId()));
+        return new View(commit,contracts,pin,Map.copyOf(settings),activation,checkpoint,availability,collective,DispatchReasons.annotate(run.id(),work,usage),HumanDecisionLedger.read(work),Map.copyOf(pausedKeys));
     }
 }

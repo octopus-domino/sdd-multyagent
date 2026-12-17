@@ -259,7 +259,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      {!past&&step?.artifactType&&<StageDecisions work={active.work} destination={step.artifactType}/> }
      {budgetPause(w)&&<div className="notice" role="status">
       <strong>{w.failureCode==="missing-token-usage"?"Нет полных показаний шлюза":w.failureCode==="operation-token-limit"?"Достигнут лимит токенов задания":w.failureCode==="stage-token-limit"?"Достигнут лимит токенов этапа":"Достигнут лимит токенов запуска"}</strong>
-      <p>Автоматический вызов приостановлен. Оператор может увеличить или отключить лимит. При неполных показаниях снимите соответствующий лимит.</p>
+      <p>Пауза по бюджету не расходует попытку. Откройте паспорт, чтобы увидеть расход по заданию, этапу и запуску.</p>
       <button onClick={()=>{go("passport");requestAnimationFrame(()=>document.getElementById("run-memory")?.scrollIntoView({block:"start"}));}}>Открыть настройки в паспорте</button></div>}
      {w.state==="UNKNOWN"&&w.failureCode?.startsWith("bpmn-assembly-")&&<div className="notice error">
       {!status?.total&&"Структура ещё не сохранена. "}{slotIssue&&<>Ошибка сборки · {slotIssue}</>}
@@ -318,7 +318,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {edit&&w.kind!=="HUMAN"&&<AttemptHistory key={w.taskId+w.state+w.attempts} connection={connection} id={active.instance.id} w={w} info={recovery} canCheck={!!identity?.permissions.includes("projects:manage")}/>}
   {w.state==="CLAIMED"&&edit&&recovery?.leaseUntil&&<p>Срок выполнения до {new Date(recovery.leaseUntil).toLocaleString("ru-RU")}</p>}
   {w.state==="CLAIMED"&&edit&&(!recovery?.leaseUntil||Date.parse(recovery.leaseUntil)<=Date.now())&&<details><summary>Задание выполняется слишком долго?</summary><button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button></details>}
-  {w.failureCode&&!(w.state==="UNKNOWN"&&w.operation==="artifact.validate")&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
+  {w.failureCode&&!budgetPause(w)&&!(w.state==="UNKNOWN"&&w.operation==="artifact.validate")&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
   {counts&&w.state==="UNKNOWN"&&<p>{retrySummary(counts)}{counts.preflight&&<><br/>Автоповтор не запущен. {preflightGuidance(counts.preflight)||"Проверьте подключение."}</>}</p>}
   {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"&&!recovery?.checkpoint?<>
    {status?.canRebuild?<div className="notice">
