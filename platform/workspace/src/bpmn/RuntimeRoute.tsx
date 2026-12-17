@@ -1,4 +1,4 @@
-import {stageProgress} from "./runtime-work";
+import {stageProgress,productProgress} from "./runtime-work";
 import type {Detail,Route,RouteStep,Work} from "./runtime-api";
 import {parseHumanEditRef,parseArtifact,documentDiff} from "./artifact-document";
 
@@ -81,8 +81,23 @@ export function RunProgress({detail}:{detail:Detail}){
  if(!rows.length)return null;
  const accepted=rows.filter(r=>r.state==="Принято").length;
  const active=rows.filter(r=>r.state==="В работе"||r.state==="Заблокировано");
- return <details className="panel route-stage-list" open>
-  <summary>Этапы и артефакты команды · принято {accepted} из {rows.length}
+ const product=rows.some(r=>r.type==="code")?productProgress(detail):undefined;
+ return <section className="panel route-stage-list">
+  {product&&<>
+   <div className="product-steps" aria-label="Готовность продукта">
+    {[product.code,product.tests].map(s=><div key={s.type} data-done={s.accepted}>
+     <b>{s.type==="code"?"Код":"Автотесты"}</b>
+     <span>{active.find(a=>a.type===s.type)?.state??s.state}{s.files.length>0&&" · файлов "+s.files.length}</span></div>)}
+    <div data-done={product.checked}><b>Проверка в Sandbox</b><span>{product.verification}</span></div>
+    <div data-done={product.release}><b>Готовность к выпуску</b><span>{product.release?"Подтверждена":"Не подтверждена"}</span></div>
+   </div>
+   {[product.code,product.tests].map(s=>s.files.length>0&&<details className="product-files" key={s.type}>
+    <summary>{s.type==="code"?"Посмотреть код":"Посмотреть автотесты"} · редакция {s.version} · {s.state}</summary>
+    {s.files.map(([path,body])=><details key={path}><summary>{path}</summary><pre><code>{body}</code></pre></details>)}
+   </details>)}
+  </>}
+  <details>
+  <summary>Все этапы · принято {accepted} из {rows.length}
    <progress aria-label="Принято этапов" max={rows.length} value={accepted}/>
    {active.map(({type,state})=><span key={type}>{state} · {artifactNames[type]??type}</span>)}
   </summary>
@@ -91,5 +106,5 @@ export function RunProgress({detail}:{detail:Detail}){
     <strong>{artifactNames[type]??type}</strong><small>{owner?actorLabel(owner):"По маршруту"}</small><span>{state}</span>
    </div>)}
   </div>
- </details>;
+ </details></section>;
 }

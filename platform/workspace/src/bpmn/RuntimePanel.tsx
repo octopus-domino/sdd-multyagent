@@ -253,6 +253,13 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const labels:Record<string,string>={CORRECTION_PENDING:"Ожидает повтора",RETRY_EXHAUSTED:"Лимит исчерпан",HUMAN_REQUIRED:"Нужно решение человека",RESPONSE_REJECTED:"Ответ отклонён"};
     const legacyContract=w.kind==="AGENT"&&w.failureCode==="bpmn-collective-contract";
 
+    const deltaStop=w.state==="UNKNOWN"&&w.kind==="AGENT"&&w.failureCode==="bpmn-agent-patch-node-delta"&&!recovery?.checkpoint;
+    const retryButton=edit&&active.automaticDispatch&&retryAllowed&&<button className="primary" disabled={busy} onClick={()=>{
+    const attempt="Сначала проверим подключение. Запуск №"+((w.attempts??0)+1)+" потребует токены модели.";
+    const reason=rejected?(window.confirm("Повторить задание по той же редакции? "+attempt)?"Повтор после ошибки проверки ответа":""):
+     window.prompt("Подтвердите завершение прошлого вызова и укажите причину повтора. "+attempt);
+    if(reason?.trim())void action(()=>R.retryAgent(connection,active.instance.id,w.taskId,w.inputSha256,reason.trim()));
+   }}>{legacyContract||rejected?"Повторить с подсказкой":"Повторить только вызов цифрового двойника"}</button>;
     const past=historical.includes(w);
     const source=active.artifacts?.find(a=>a.revision.sourceTaskId===w.taskId)?.revision.id;
     const pinned=active.artifacts?.find(a=>a.revision.type===step?.artifactType&&a.revision.version===revision)?.revision.id;
@@ -260,6 +267,12 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      {past?<><button className="back-history" onClick={()=>go("history")}>↑ К истории</button>
       <h2>{workLabel(step,w)}</h2><small>{actorLabel(step,w)}</small></>:
       <WorkHeading detail={active} w={w} step={step} actor={identity?.id} editable={edit} revision={revision}/>}
+     {deltaStop&&<div className="notice" role="status">
+       <strong>Правка не прошла проверку. Предыдущая редакция сохранена.</strong>
+       <p>Агенту нужно сверить изменяемые поля и связи с исходной редакцией. Менять настройки запуска не требуется.</p>
+       {counts&&<p>Осталось попыток по содержанию · {Math.max(0,counts.contentLimit-counts.content)} из {counts.contentLimit}</p>}
+       {!status?.canRebuild&&!exhausted&&retryButton}
+     </div>}
      {!past&&step?.artifactType&&<StageDecisions work={active.work} destination={step.artifactType}/> }
      {budgetPause(w)&&<div className="notice" role="status">
       <strong>{w.failureCode==="missing-token-usage"?"Нет полных показаний шлюза":w.failureCode==="operation-token-limit"?"Достигнут лимит токенов задания":w.failureCode==="stage-token-limit"?"Достигнут лимит токенов этапа":"Достигнут лимит токенов запуска"}</strong>
@@ -278,7 +291,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
       {!!status.pages&&active.passport?.policy.strategy==="OBJECT"&&<p>Записей MCP в последней порции · {status.pages}. Объём черновика · {status.savedChars} символов.</p>}
       {!!status.pages&&active.passport?.policy.strategy!=="OBJECT"&&<p>Текущий файл · сохранено фрагментов {status.pages}, символов {status.savedChars}. Продолжение с фрагмента {status.pages+1}.</p>}
       <p>При тех же исходных данных работа продолжится с недостающих частей. На проверку поступит только целый документ.</p></div>}
-     {status&&labels[status.status]&&<p>{labels[status.status]}</p>}
+     {!deltaStop&&status&&labels[status.status]&&<p>{labels[status.status]}</p>}
   {w.state==="PENDING"&&(review||decide)&&<>
    <ValidationFailures receipt={report} raw={originalRaw}/>
    {latest&&<p role="status" className="notice">Повторная проверка сохранённой редакции · {latest.status} · попытка {retries.length} из 3. Решение человека не зарегистрировано.</p>}
@@ -322,8 +335,8 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {edit&&w.kind!=="HUMAN"&&<AttemptHistory key={w.taskId+w.state+w.attempts} connection={connection} id={active.instance.id} w={w} info={recovery} canCheck={!!identity?.permissions.includes("projects:manage")}/>}
   {w.state==="CLAIMED"&&edit&&recovery?.leaseUntil&&<p>Срок выполнения до {new Date(recovery.leaseUntil).toLocaleString("ru-RU")}</p>}
   {w.state==="CLAIMED"&&edit&&(!recovery?.leaseUntil||Date.parse(recovery.leaseUntil)<=Date.now())&&<details><summary>Задание выполняется слишком долго?</summary><button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button></details>}
-  {w.failureCode&&!budgetPause(w)&&!(w.state==="UNKNOWN"&&w.operation==="artifact.validate")&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
-  {counts&&w.state==="UNKNOWN"&&<p>{retrySummary(counts)}{counts.preflight&&<><br/>Автоповтор не запущен. {preflightGuidance(counts.preflight)||"Проверьте подключение."}</>}</p>}
+  {!deltaStop&&w.failureCode&&!budgetPause(w)&&!(w.state==="UNKNOWN"&&w.operation==="artifact.validate")&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
+  {counts&&w.state==="UNKNOWN"&&(!deltaStop||counts.preflight)&&<p>{retrySummary(counts)}{counts.preflight&&<><br/>Автоповтор не запущен. {preflightGuidance(counts.preflight)||"Проверьте подключение."}</>}</p>}
   {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"&&!recovery?.checkpoint?<>
    {status?.canRebuild?<div className="notice">
     Лимит исправлений исчерпан. Можно один раз открыть дополнительную серию попыток только для этого задания. Редакция, история и задачи Kaneo сохранятся.
@@ -331,17 +344,12 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      if(window.confirm("Продолжить текущее задание после проверки модели? Будут использованы токены модели. Завершённые этапы не повторятся."))
       void action(()=>R.rebuildAgent(connection,active.instance.id,w.taskId,w.inputSha256));
     }}>Продолжить текущее задание</button>:<p>{edit?"Проверьте доступность автоматического выполнения.":"Продолжение доступно оператору."}</p>}
-   </div>:exhausted?<p className="notice">Повтор недоступен. Принятые документы сохранены.</p>:<p className="notice error">
+   </div>:exhausted?<p className="notice">Повтор недоступен. Принятые документы сохранены.</p>:deltaStop&&edit&&active.automaticDispatch&&retryAllowed?null:<p className="notice error">
     {legacyContract?"Проверьте завершение прошлого вызова. Можно продолжить эту историю.":rejected?"Ответ отклонён. Новая редакция не сохранена.":"Перед повтором проверьте, что предыдущий вызов завершился."}
     {" "}Задачи Kaneo и остальные шаги не повторяются. Всего запусков — {w.attempts??0}.
     {!retryAllowed?" Повтор недоступен.":!edit?" Повтор доступен оператору.":""}
    </p>}
-   {edit&&active.automaticDispatch&&retryAllowed&&<button disabled={busy} onClick={()=>{
-    const attempt="Сначала проверим подключение. Запуск №"+((w.attempts??0)+1)+" потребует токены модели.";
-    const reason=rejected?(window.confirm("Повторить задание по той же редакции? "+attempt)?"Повтор после ошибки проверки ответа":""):
-     window.prompt("Подтвердите завершение прошлого вызова и укажите причину повтора. "+attempt);
-    if(reason?.trim())void action(()=>R.retryAgent(connection,active.instance.id,w.taskId,w.inputSha256,reason.trim()));
-   }}>{legacyContract||rejected?"Повторить с подсказкой":"Повторить только вызов цифрового двойника"}</button>}
+   {!deltaStop&&retryButton}
   </>:<ServiceRecovery w={w} info={recovery} editable={edit&&active.instance.state==="ACTIVE"&&active.publication.profile.startsWith("PRODUCT_")} busy={busy} run={mode=>void action(async()=>{
      try{return mode==="READ"?await R.reconcile(connection,active.instance.id,w.taskId,w.inputSha256,["kaneo.task.publish","kaneo.task.completePr"].includes(w.operation)):
          await R.recoverService(connection,active.instance.id,w,mode);}

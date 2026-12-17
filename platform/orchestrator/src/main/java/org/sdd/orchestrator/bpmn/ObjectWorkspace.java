@@ -67,6 +67,7 @@ final class ObjectWorkspace {
     void plan(ObjectNode wire,JsonNode source,String task,List<ObjectLedger.Entry> rows,int max){
         session=new WorkSession(mapper,type,source,task,patch,review);
         session.prepare(wire,state,rows,max);
+        if(retry()!=null)retry().reference(mapper,wire,state,review,max);
     }
     synchronized String nextWork(){
         return session==null?"":session.progress(stagedState==null?state:stagedState);

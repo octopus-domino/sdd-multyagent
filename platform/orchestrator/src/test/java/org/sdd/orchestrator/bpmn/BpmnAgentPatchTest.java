@@ -126,6 +126,18 @@ class BpmnAgentPatchTest {
             assertEquals("bpmn-agent-patch-node-delta",failure.code());
         }
     }
+    @Test void onlyRedundantRelationsCanBeRemovedFromAMixedEdit()throws Exception{
+        String template="""
+            [{"id":"AC_SUM","set":{"title":"Boundary","add":[],"drop":["REQ_DIV"]}}]
+            """;
+        var edited=BpmnAgentPatch.apply(mapper,base,patch(template),scope(),BpmnArtifactProtection.Locks.empty(),"requirements");
+        assertEquals("Boundary",mapper.readTree(edited.content()).at("/nodes/1/title").asText());
+        for(String bad:java.util.List.of("REQ_DIV","AC_SUM","invalid","REQ_SUM\",\"REQ_SUM")){
+            var raw=template.replace("[]","[\""+bad+"\"]");
+            assertThrows(ApiError.class,()->BpmnAgentPatch.apply(mapper,base,patch(raw),scope(),BpmnArtifactProtection.Locks.empty(),"requirements"));
+        }
+    }
+
     @Test void distinguishRejectedEditsAndPreserveOldRetryHints(){
         var inputs=java.util.Map.of(
             "exists","[{\"id\":\"REQ_SUM\",\"op\":\"CREATE\"}]",

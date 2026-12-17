@@ -75,3 +75,16 @@
 .route-stage-list .route-stage.active span{color:#194f92}
 .route-stage-list .route-stage.blocked span{color:#92362b}
 @media(max-width:600px){.route-stage-list .route-stage-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-height:240px;overflow:auto}}
+.run-nav .run-more {margin-left:auto}
+.run-nav .run-more[open] {flex-basis:100%;padding-bottom:10px}
+.run-more summary {padding-block:10px}
+.run-more div {display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center}
+.run-more div b {font-size:13px;color:#516778}
+.product-steps {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.product-steps div {border-top:3px solid #d5e0e6;padding:10px 0}
+.product-steps div[data-done=true] {border-color:#168472}
+.product-steps span {display:block;color:#536572;font-size:14px;margin-top:3px}
+.product-files {margin-bottom:12px}
+.product-files details {padding:8px 0 0 12px}
+.product-files pre {max-height:24rem;overflow:auto;background:#f4f7f9;padding:14px}
+@media(max-width:680px){.product-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.run-nav .run-more{margin-left:0}}

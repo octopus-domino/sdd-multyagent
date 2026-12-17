@@ -58,3 +58,35 @@ export function stageProgress(detail:import("./runtime-api.ts").Detail){
   return {type,owner,state};
  });
 }
+
+import {parseArtifact} from "./artifact-document.ts";
+import type {Detail} from "./runtime-api.ts";
+
+/** Display only files from the exact latest revision, never a partial private draft. */
+export function productProgress(detail:Detail){
+ const work=uniqueWork(detail.work);
+ function stage(type:string){
+   const view=(detail.artifacts??[]).filter(a=>a.revision.type===type).sort((a,b)=>b.revision.version-a.revision.version)[0];
+   const raw=view&&work.find(w=>w.taskId===view.revision.sourceTaskId&&w.state==="COMPLETE")?.result.artifact;
+   const doc=typeof raw==="string"?parseArtifact(raw):null;
+   const files=doc?.stepId===type?Object.entries(doc.files):[];
+   const accepted=!!view&&["ACCEPTED","PUBLISHED"].includes(view.status);
+   const state=accepted?"Принято":view?.status==="STALE"?"Устарело":view?"На проверке":"Нет редакции";
+   return {type,version:view?.revision.version,hash:view?.revision.sha256,files,accepted,state};
+ }
+ const code=stage("code"),tests=stage("automated-tests");
+ const commit=work.filter(w=>w.operation==="git.commit"&&w.state==="COMPLETE").at(-1);
+ const latest=work.filter(w=>w.operation==="sandbox.test").at(-1);
+ const pin=commit?.result._sdd as {codeSha256?:string;testsSha256?:string}|undefined;
+ const receipt=(latest?.result._sdd as {receipt?:{runId:string;commitSha:string;receiptId:string;status:string}}|undefined)?.receipt;
+ const sha=commit?.result.headSha;
+ const bound=!!(code.accepted&&tests.accepted&&code.hash&&tests.hash&&commit&&latest&&latest.state==="COMPLETE"&&
+   work.indexOf(latest)>work.indexOf(commit)&&typeof sha==="string"&&/^[a-f0-9]{40}$/.test(sha)&&
+   pin?.codeSha256===code.hash&&pin?.testsSha256===tests.hash&&receipt?.runId===detail.instance.id&&
+   receipt.commitSha===sha&&receipt.receiptId&&receipt.receiptId===latest.result.receipt&&receipt.status===latest.result.verdict);
+ const checked=bound&&receipt?.status==="PASS";
+ const ready=work.filter(w=>w.operation==="product.ready"&&w.state==="COMPLETE").at(-1);
+ const release=detail.instance.state==="ENDED"&&ready?.result.verdict==="READY";
+ return {code,tests,checked,release,verification:checked?"Сборка прошла":bound&&receipt?.status==="FAIL"?"Сборка не прошла":
+   latest?.state==="CLAIMED"?"Выполняется":latest?"Нет подтверждения":"Ещё не запускали"};
+}

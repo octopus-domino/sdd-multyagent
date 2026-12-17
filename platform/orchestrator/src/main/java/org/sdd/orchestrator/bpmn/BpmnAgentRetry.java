@@ -159,6 +159,7 @@ public final class BpmnAgentRetry {
             }
             if(code.startsWith("bpmn-assembly-"))hints.add(PART_HINT);
             if("bpmn-agent-plan-invalid".equals(code))hints.add("Проверь уникальность id задач, заголовок, statement, допустимые role и artifactType каждой работы.");
+            if(code.equals("bpmn-agent-patch-node-delta"))hints.add(FACT_HINT);
             hints.add(BpmnAgentPatch.correction(code));
             hints.add(BpmnCollectiveReview.correction(code));
         }

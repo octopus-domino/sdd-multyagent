@@ -93,6 +93,9 @@ class DraftRetryTest {
             var out=run(stage,focused,(request,op,w)->{
                 var user=BpmnReviewFeedback.parse(json,request.at("/messages/1/content").asText());
                 assertEquals("bpmn-agent-patch-node-delta",user.at("/retryRejected/TEST_SUM").asText());
+                assertEquals("6",user.at("/retryBase/TEST_SUM/facts/then").asText());
+                assertEquals("SCN_ONE",user.at("/retryBase/TEST_SUM/links/0").asText());
+                assertEquals("unknown",user.at("/retryBase/TEST_SUM/invalidKeys/0").asText());
                 assertEquals(1,user.at("/patchTemplate/resolutions").size());
                 assertEquals("qa-1",user.at("/patchTemplate/resolutions/0/id").asText());
                 return answer(FIX);
@@ -235,6 +238,19 @@ class DraftRetryTest {
         assertEquals("5",ModelFacts.parse("AUTOTEST",output.at("/nodes/0/statement").asText()).path("then").asText());
         assertEquals("division",output.at("/nodes/1/title").asText());
     }
+    @Test void fifthAttemptKeepsThreePartsAndAppliesOnlyRealChanges()throws Exception{
+        var result=run("automated-tests",true,(r,o,w)->answer("""
+            {"nodes":[["~","TEST_SUM",{"given":"2 and 3","then":"5"},{"add":["SCN_ONE","SCN_NEW"],"drop":["SCN_ABSENT"]}]],
+             "resolutions":[{"id":"qa-1","status":"APPLIED","rationale":"corrected"}],"done":true}
+            """));
+        assertEquals(3,result.resumed());
+        var applied=ModelResponseProcessor.patch(json,result.content(),base.toString(),scope,locks,"automated-tests",issues);
+        var doc=json.readTree(applied.patch().content());
+        assertEquals(json.readTree("[\"SCN_ONE\",\"SCN_NEW\"]"),doc.at("/nodes/0/links"));
+        assertEquals("division",doc.at("/nodes/1/title").asText());
+        assertEquals(2,applied.resolutions().size());
+    }
+
     @Test void wrappersDoNotBypassFieldValidation(){
         var saved=store.raw;
         for(var bad:List.of("unknown","file")){

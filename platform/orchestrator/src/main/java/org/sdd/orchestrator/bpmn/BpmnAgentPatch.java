@@ -30,7 +30,7 @@ public final class BpmnAgentPatch {
         Map.entry("node-relation","Неверная операция со связью. Проверь LINK или UNLINK и ID цели, отличной от исходного пункта."),
         Map.entry("node-link-state","Связь уже добавлена или уже отсутствует. Сверь links исходной редакции и передай только изменения."),
         Map.entry("node-set","Для изменения пункта нужны ID и непустой объект set. Не смешивай set с полями полного пункта."),
-        Map.entry("node-delta","Изменения не соответствуют исходным полям или связям. Сверь исходные facts и links. Передай только изменённые значения, добавляй только новые связи и удаляй только существующие."),
+        Map.entry("node-delta","Сверь исходную редакцию и retryBase при наличии. Не меняй file или links как facts. В add включай только новые связи, в drop только существующие. Не повторяй ID и не передавай пустую правку."),
         Map.entry("node-facts","Поля facts не соответствуют типу пункта. Проверь имена, значения и длину по схеме этого типа."),
         Map.entry("node-value","В set указано недопустимое поле или значение. Проверь непустой текст и заголовок до 200 символов."),
         Map.entry("node-duplicate","Один ID указан в нескольких правках. Объедини изменения пункта в одну операцию."),
@@ -145,6 +145,39 @@ public final class BpmnAgentPatch {
         return new Applied(changed.isEmpty()?previous:content,List.copyOf(changed),Workflow.hash(patch));
     }
 
+    // Compare against the signed base only. Validate every requested relation before
+    // filtering echoes so an add/drop conflict cannot disappear during normalization.
+    private static ObjectNode effectiveDelta(ObjectNode original,ObjectNode set){
+        var clean=set.deepCopy();
+        if(clean.has("statement")||clean.has("facts"))throw reject("node-delta");
+        if(clean.get("delta") instanceof ObjectNode edits){
+            var before=ModelFacts.parse(original.path("kind").asText(),original.path("statement").asText());
+            if(before!=null){
+                var keys=edits.fieldNames();
+                while(keys.hasNext()){
+                    String key=keys.next();
+                    if(edits.get(key).isTextual()&&edits.get(key).equals(before.get(key))&&!key.equals("source"))keys.remove();
+                }
+            }
+            if(edits.isEmpty())clean.remove("delta");
+        }
+        var present=new HashSet<String>();
+        original.path("links").forEach(ref->present.add(ref.asText()));
+        var seen=new HashSet<String>();
+        for(String op:List.of("add","drop"))if(set.has(op)){
+            if(!set.path(op).isArray()||!original.path("links").isArray())throw reject("node-delta");
+            var effective=clean.putArray(op);
+            for(var ref:set.path(op)){
+                if(!ref.isTextual()||!ref.asText().matches("[A-Z][A-Z0-9_]{2,63}")||
+                   ref.equals(original.get("id"))||!seen.add(ref.asText()))throw reject("node-delta");
+                if(present.contains(ref.asText())==op.equals("drop"))effective.add(ref);
+            }
+            if(effective.isEmpty())clean.remove(op);
+        }
+        if(clean.isEmpty()||clean.size()==1&&original.path("title").equals(clean.get("title")))throw reject("node-delta");
+        return clean;
+    }
+
     // Both checkpoint inspection and the final transaction use exactly the same node rules.
     private static Set<String> applyNodes(Iterable<JsonNode> operations,Map<String,JsonNode> oldNodes,
             Map<String,JsonNode> nextNodes,Set<String> allowed,BpmnReviewFeedback.Scope scope,
@@ -186,20 +219,7 @@ public final class BpmnAgentPatch {
                 var updated=original.deepCopy();
                 if(fieldsToSet.has("delta")||fieldsToSet.has("add")||fieldsToSet.has("drop")){
                     try{
-                        // Some producers echo unchanged scalar fields alongside real edits.
-                        // Remove exact matches only, never infer missing facts or change link intent.
-                        var clean=(ObjectNode)fieldsToSet.deepCopy();
-                        if(clean.get("delta") instanceof ObjectNode edits&&!edits.isEmpty()&&!clean.has("statement")&&!clean.has("facts")){
-                            var before=ModelFacts.parse(original.path("kind").asText(),original.path("statement").asText());
-                            if(before!=null){
-                                var keys=edits.fieldNames();
-                                while(keys.hasNext()){
-                                    String key=keys.next();
-                                    if(edits.get(key).isTextual()&&edits.get(key).equals(before.get(key))&&!key.equals("source"))keys.remove();
-                                }
-                                if(edits.isEmpty()&&clean.size()>1)clean.remove("delta");
-                            }
-                        }
+                        var clean=effectiveDelta(original,(ObjectNode)fieldsToSet);
                         GraphExchange.merge(original,updated,clean);
                     }catch(ApiError malformed){throw reject("node-delta");}
                 }

@@ -7,18 +7,18 @@ const sections={work:"Сейчас",map:"Карта проекта",graph:"Зн�
 export type Section=keyof typeof sections;
 export function RunNavigation({detail,section,go}:{detail:Detail;section:Section;go:(v:Section)=>void}){
  const count=new Set(detail.artifacts?.map(a=>a.revision.type)).size;
- const available:Section[]=["work","map","documents","history"];
- if(detail.project?.snapshot?.projectId)available.splice(2,0,"graph");
- if(detail.project||detail.passport)available.push("passport");
- if(detail.passport)available.push("memory","decisions","usage");
- return <nav className="run-nav" aria-label="Разделы задачи">
-  {available.map(key=><button type="button" key={key} aria-current={section===key?"page":undefined} onClick={()=>go(key)}>
+ const primary:Section[]=["work","documents","map","history"];
+ const button=(key:Section)=><button type="button" key={key} aria-current={section===key?"page":undefined} onClick={()=>go(key)}>
    {sections[key]}{key==="documents"&&count>0&&<span>{count}</span>}
-  </button>)}
-  <button type="button" className="run-tech" aria-pressed={section==="tech"} onClick={()=>go("tech")}>
-   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg>
-   {section==="tech"?"Скрыть технические данные":sections.tech}
-  </button>
+ </button>;
+ return <nav className="run-nav" aria-label="Разделы задачи">
+  {primary.map(button)}
+  <details className="run-more" key={section}>
+   <summary>{primary.includes(section)?"Ещё и настройки":sections[section]+" · все разделы"}</summary>
+   <div><b>Проект</b>{detail.project?.snapshot?.projectId&&button("graph")}{detail.passport&&button("decisions")}
+    {(detail.project||detail.passport)&&button("passport")}</div>
+   <div><b>Управление и диагностика</b>{detail.passport&&button("memory")}{detail.passport&&button("usage")}{button("tech")}</div>
+  </details>
  </nav>;
 }
 function performer(step:RouteStep|undefined,w:Work){

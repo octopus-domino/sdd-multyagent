@@ -5,12 +5,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 import java.util.function.Function;
 import org.sdd.common.ApiError;
+import org.sdd.common.Input;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /** One claim only. The persisted draft remains private and bound to the same signed input. */
 final class DraftRetry {
     static final String GUIDE="""
 
-        Повтор. В requiredReview все замечания. Ответь на каждый ID из patchTemplate.resolutions.
+        Повтор. В requiredReview все замечания. retryBase при наличии показывает исходные связи и допустимые ключи. invalidKeys запрещены. При typed=false не используй частичную замену facts. Ответь на каждый ID из patchTemplate.resolutions.
         Сохранённые ответы и правки сохранятся автоматически. Исправляй только ошибочные записи.
         Для замены передай новую правку к исходной редакции один раз с тем же ID, JSON Pointer или уникальным before.
         При необходимости уточни сохранённый ответ по его ID. Для каждого retryRejected верни исправленный узел. При доступе к MCP старая правка в draft по ID REJECTED:<ID>.
@@ -79,6 +81,48 @@ final class DraftRetry {
             }
         }
         stats.put("retained",retained).put("replaced",replaced).put("omitted",omitted).put("pending",pending);
+    }
+
+    // A bad new reply can fail validation before it reaches the checkpoint.
+    // Include unresolved targets as well as quarantined operations, without changing the binding.
+    void reference(ObjectMapper mapper,ObjectNode wire,ObjectNode state,ReworkReview review,int max){
+        var user=(ObjectNode)wire.at("/messages/1");
+        String raw=user.path("content").asText();
+        if(!raw.startsWith("{")||Input.utf8Bytes(wire.toString())+2304>max)return;
+        var packet=(ObjectNode)BpmnReviewFeedback.parse(mapper,raw);
+        var ids=new LinkedHashSet<String>();
+        state.path("retryRejected").fieldNames().forEachRemaining(ids::add);
+        for(var issue:review.issues)if(!state.path("resolutions").has(issue.id())||
+            "OPEN".equals(state.path("resolutions").path(issue.id()).path("status").asText()))ids.add(issue.target());
+        var originals=new HashMap<String,JsonNode>();
+        for(var node:base.path("nodes"))if(ids.contains(node.path("id").asText()))originals.put(node.path("id").asText(),node);
+        var refs=mapper.createObjectNode();
+        for(String id:ids){
+            var node=originals.get(id);
+            if(node==null||locks.nodes().containsKey(id))continue;
+            var row=refs.putObject(id).put("kind",node.path("kind").asText());
+            row.set("links",node.path("links"));
+            if(node.has("file"))row.set("file",node.get("file"));
+            var facts=ModelFacts.parse(node.path("kind").asText(),node.path("statement").asText());
+            if(facts==null)row.put("typed",false);
+            else{
+                var keys=row.putArray("keys");
+                facts.fieldNames().forEachRemaining(keys::add);
+                var edits=state.path("retryRejected").path(id).at("/edit/set/delta");
+                edits.fieldNames().forEachRemaining(k->{
+                    if(!facts.has(k)&&k.matches("[a-zA-Z_]{1,40}"))row.withArray("invalidKeys").add(k);
+                });
+                if(!facts.has("source")&&!facts.has("spec")&&Input.utf8Bytes(facts.toString())<=1400)
+                    row.set("facts",facts);
+            }
+            if(Input.utf8Bytes(refs.toString())>2800)row.remove("facts");
+            if(Input.utf8Bytes(refs.toString())>2800)refs.remove(id);
+            if(refs.size()>=4)break;
+        }
+        if(refs.isEmpty())return;
+        packet.set("retryBase",refs);
+        user.put("content",packet.toString());
+        if(Input.utf8Bytes(wire.toString())+2048>max)user.put("content",raw);
     }
 
     void describe(ObjectNode data,ObjectNode state){
