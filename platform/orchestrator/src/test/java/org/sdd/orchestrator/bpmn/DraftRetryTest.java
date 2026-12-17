@@ -1,0 +1,207 @@
+package org.sdd.orchestrator.bpmn;
+
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import org.sdd.common.ApiError;
+import org.sdd.orchestrator.Workflow;
+import static org.junit.jupiter.api.Assertions.*;
+
+class DraftRetryTest {
+    private final ObjectMapper json=new ObjectMapper();
+    private final BpmnArtifactProtection.Locks locks=BpmnArtifactProtection.Locks.empty();
+    private final List<BpmnCollectiveReview.Issue> issues=List.of(
+        new BpmnCollectiveReview.Issue("qa-1","t","qa","sdet","TEST_SUM","MAJOR","Correct result","add"),
+        new BpmnCollectiveReview.Issue("qa-2","t","qa","sdet","TEST_DIV","MAJOR","Check division","divide"));
+    private static final String FIX="""
+        {"nodes":[{"id":"TEST_SUM","set":{"delta":{"then":"5"}}}],
+         "resolutions":[{"id":"qa-1","status":"APPLIED","rationale":"corrected"}],"done":true}
+        """;
+    private static final class Store implements DocumentAssembly.Store{
+        String raw;
+        public String load(){return raw;}
+        public void save(String s){raw=s;}
+    }
+    private final Store store=new Store();
+    private final ObjectNode base=json.createObjectNode().put("schemaVersion","1.0");
+    private final ObjectNode wire=json.createObjectNode();
+    private BpmnReviewFeedback.Scope scope;
+    private String hint;
+    DraftRetryTest()throws Exception{
+        var nodes=base.putArray("nodes");
+        for(String id:List.of("TEST_SUM","TEST_DIV")){
+            var n=nodes.addObject().put("id",id).put("title",id).put("kind","AUTOTEST");
+            n.putArray("links").add("SCN_ONE");
+            n.put("statement",ModelFacts.render("AUTOTEST",json.createObjectNode().put("given","2 and 3").put("when","add").put("then","6")));
+        }
+        base.putObject("files").put("src/test.java","head wrong keep tail").put("spec.json","{\"a\":0,\"b\":1}");
+        var hash=Workflow.hash("demo");
+        var code="bpmn-agent-patch-node";
+        var first=BpmnAgentRetry.automatic(1,code,hash);
+        var work=new BpmnProcessRuntime.Work("task","a","collective.integrate","AGENT","sdet","UNKNOWN",Map.of(),hash,first,"worker",2,code);
+        var audit=BpmnAgentRetry.record(work,"operator","retry");
+        var claimed=new BpmnProcessRuntime.Work("task","a","collective.integrate","AGENT","sdet","CLAIMED",Map.of(),hash,audit,"worker",3,null);
+        var run=UUID.randomUUID();
+        var operation=BpmnProductRuntimeSupport.operationId(run,"task");
+        var node=new BpmnOperationContract.Node("a",BpmnOperationContract.Kind.AGENT,"sdet","collective.integrate",1,Map.of(),Map.of());
+        var context=new BpmnProductService.Context(run,operation,"team","story","creator",node,Map.of(),List.of(claimed));
+        var facts=BpmnProductService.withCorrection(context,Map.of());
+        assertTrue(facts.containsKey("retryOutputTokens"));
+        hint=(String)facts.get("patchCorrection");
+        assertTrue(hint.contains("set"));
+        var messages=wire.putArray("messages");
+        messages.addObject().put("role","system").put("content",hint+ObjectWorkspace.RULES);
+        messages.addObject().put("role","user").put("content","{\"objectTask\":{}}");
+        String draft=json.readTree("""
+            {"nodes":{"TEST_SUM":{"id":"TEST_SUM","set":{"delta":{"unknown":"wrong"}}},
+                      "TEST_DIV":{"id":"TEST_DIV","set":{"title":"division"}}},
+             "resolutions":{"qa-1":{"id":"qa-1","status":"APPLIED","rationale":"bad"},
+                            "qa-2":{"id":"qa-2","status":"APPLIED","rationale":"keep"}},
+             "textEdits":{"src/test.java":{"5":{"file":"src/test.java","before":"wrong","after":"prior"},
+                                        "11":{"file":"src/test.java","before":"keep","after":"retained"}}},
+             "replacements":{"spec.json":{"/a":2,"/b":3}}}
+            """).toString();
+        store.raw=json.createObjectNode().put("protocol",ObjectWorkspace.VERSION)
+            .put("binding",Workflow.hash(ObjectWorkspace.VERSION+"|bind")).put("draft",draft)
+            .put("hash",Workflow.hash(draft)).put("filled",3).put("total",4)
+            .put("revision","r").put("sha","s").toString();
+    }
+    private DocumentAssembly.Reply answer(String s){return new DocumentAssembly.Reply(s,"r","s");}
+    private DocumentAssembly.Result run(String type,boolean focused,ObjectWorkspace.Send send){
+        base.put("stepId",type);
+        scope=new BpmnReviewFeedback.Scope(Workflow.hash(base.toString()),"sdet","team-review",
+            List.of(new BpmnReviewFeedback.Remark("DOCUMENT","fix")),false);
+        var review=new ReworkReview(json,scope,issues,null,json.createObjectNode(),8,"task");
+        review.incremental=focused;
+        review.retry=new DraftRetry(base,scope,locks,type);
+        return ObjectWorkspace.run(json,store,(request,op,w)->{
+            w.plan(request,json.createObjectNode(),"task",new ArrayList<>(),65536);
+            ReplyDelivery.configure(request);
+            assertTrue(request.at("/messages/0/content").asText().contains(hint));
+            var user=BpmnReviewFeedback.parse(json,request.at("/messages/1/content").asText());
+            assertEquals(2,user.at("/requiredReview/issues").size());
+            assertEquals("qa-1",user.at("/requiredReview/issues/0/id").asText());
+            assertEquals("qa-2",user.at("/requiredReview/issues/1/id").asText());
+            return send.send(request,op,w);
+        },wire,"bind",type,true,"collective.integrate",new HashMap<>(Map.of("modelPin","pin")),
+           base.path("files"),new ObjectWorkspace.Pin("r","s",Map.of()),review);
+    }
+    @Test void repairInvalidSavedDeltaAndKeepEveryOtherChangeAcrossStages()throws Exception{
+        String saved=store.raw;
+        for(String stage:BpmnProductOperations.artifactTypes())for(boolean focused:List.of(true,false)){
+            var out=run(stage,focused,(request,op,w)->{
+                var user=BpmnReviewFeedback.parse(json,request.at("/messages/1/content").asText());
+                assertEquals("bpmn-agent-patch-node-delta",user.at("/retryRejected/TEST_SUM").asText());
+                assertEquals(1,user.at("/patchTemplate/resolutions").size());
+                assertEquals("qa-1",user.at("/patchTemplate/resolutions/0/id").asText());
+                return answer(FIX);
+            });
+            assertEquals(3,out.resumed());
+            var integrated=ModelResponseProcessor.patch(json,out.content(),base.toString(),scope,locks,stage,issues);
+            var result=json.readTree(integrated.patch().content());
+            assertEquals("5",ModelFacts.parse("AUTOTEST",result.at("/nodes/0/statement").asText()).path("then").asText());
+            assertEquals("division",result.at("/nodes/1/title").asText());
+            assertEquals("head prior retained tail",result.path("files").path("src/test.java").asText());
+            assertTrue(integrated.resolutions().stream().anyMatch(r->r.id().equals("qa-2")&&r.rationale().equals("keep")));
+            assertEquals(saved,store.raw);
+        }
+    }
+    @Test void failedCorrectionDoesNotWritePrefixOrReplaceGoodWork(){
+        String old=store.raw;
+        for(String invalid:List.of(FIX.replace("then","bogus"),"""
+            {"omitRejected":["TEST_DIV"],"done":true}
+            ""","""
+            {"batches":[{"nodes":[{"id":"TEST_DIV","set":{"title":"first"}}]},
+                        {"nodes":[{"id":"TEST_DIV","set":{"title":"second"}}]}],"done":true}
+            """)){
+            assertThrows(ApiError.class,()->run("automated-tests",true,(r,o,w)->answer(invalid)));
+            assertEquals(old,store.raw);
+        }
+    }
+    @Test void stagedCorrectionSurvivesInterruptAndCanResumeWithOtherFileOperations()throws Exception{
+        assertThrows(IllegalStateException.class,()->run("automated-tests",true,(r,o,w)->{
+            w.stage(FIX.replace("\"done\":true","\"done\":false"));
+            throw new IllegalStateException("gateway stopped");
+        }));
+        var result=run("automated-tests",true,(r,o,w)->answer("""
+            {"textEdits":[{"file":"src/test.java","before":"wrong","after":"correct"}],
+             "replacements":[{"file":"spec.json","pointer":"/a","value":4}],
+             "resolutions":[{"id":"qa-2","status":"APPLIED","rationale":"updated"}],"done":true}
+            """));
+        assertEquals(4,result.resumed());
+        var patch=json.readTree(result.content());
+        assertEquals(2,patch.path("resolutions").size());
+        assertEquals("head correct retained tail",patch.path("files").path("src/test.java").asText());
+        assertEquals(json.readTree("{\"a\":4,\"b\":3}"),json.readTree(patch.path("files").path("spec.json").asText()));
+    }
+    @Test void retryRequiresAllPagesIncludingPreviouslyAnsweredIssues()throws Exception{
+        var all=new ArrayList<>(issues);
+        for(int i=3;i<13;i++)all.add(new BpmnCollectiveReview.Issue("qa-"+i,"t","qa","sdet",
+            "TEST_DIV","MAJOR","observation "+i+"x".repeat(300),"suggestion "+i+"y".repeat(100)));
+        var s=new BpmnReviewFeedback.Scope("base","team-review","team-review",List.of(),false);
+        var review=new ReworkReview(json,s,all,null,json.createObjectNode(),8,"task");
+        review.incremental=true;
+        review.retry=new DraftRetry(base,s,locks,"automated-tests");
+        var state=json.createObjectNode();
+        state.putObject("resolutions").putObject("qa-1").put("id","qa-1").put("status","APPLIED").put("rationale","ok");
+        review.retry.inspect(state,review);
+        var delivery=review.attach(json,wire,state);
+        assertNotNull(delivery);
+        assertEquals(all.size(),json.readTree(delivery.entry.body()).path("issues").size());
+        var pages=List.copyOf(delivery.pending);
+        assertTrue(pages.size()>1);
+        for(var offset:pages){
+            delivery.accept("assignment","requiredReview","wrong",offset);
+            assertEquals("bpmn-agent-patch-unread",assertThrows(ApiError.class,delivery::requireComplete).code());
+            delivery.accept("assignment","requiredReview",delivery.entry.sha(),offset);
+        }
+        delivery.requireComplete();
+    }
+    @Test void retryCannotOverrideApprovalOrWriteOutsideReviewScope()throws Exception{
+        var s=new BpmnReviewFeedback.Scope("base","qa","human",
+            List.of(new BpmnReviewFeedback.Remark("TEST_SUM","result")),false);
+        var protectedNodes=new BpmnArtifactProtection.Locks(Map.of(),Map.of("TEST_SUM",base.at("/nodes/0")));
+        var retry=new DraftRetry(base,s,protectedNodes,"automated-tests");
+        for(var id:List.of("TEST_SUM","TEST_DIV")){
+            var edit=json.createObjectNode().put("id",id);
+            edit.putObject("set").put("title","replaced");
+            assertEquals(id.equals("TEST_SUM")?"bpmn-agent-protected-human-content":"bpmn-agent-patch-scope",
+                assertThrows(ApiError.class,()->retry.validate(json.createObjectNode(),id,edit)).code());
+        }
+    }
+    @Test void invalidSavedOperationCannotBeSilentlyLostAtDone()throws Exception{
+        var error=assertThrows(ApiError.class,()->run("automated-tests",true,(r,o,w)->answer("{\"done\":true}")));
+        assertEquals("bpmn-agent-patch-recovery",error.code());
+        var checkpoint=json.readTree(json.readTree(store.raw).path("draft").asText());
+        assertTrue(checkpoint.at("/retryRejected/TEST_SUM/edit/set/delta").has("unknown"));
+        assertEquals("division",checkpoint.at("/nodes/TEST_DIV/set/title").asText());
+        var result=run("automated-tests",true,(r,o,w)->answer(FIX));
+        assertEquals(2,json.readTree(result.content()).path("resolutions").size());
+    }
+    @Test void completionReportsOnlyRecheckedChangesAndKeepsTemplateAnswers()throws Exception{
+        run("automated-tests",true,(r,o,w)->{
+            assertTrue(w.entries(1).stream().anyMatch(e->e.id().equals("REJECTED:TEST_SUM")));
+            assertEquals(1,w.progress().at("/retry/pending").asInt());
+            assertEquals(1,w.progress().at("/retry/retained").asInt());
+            w.stage(FIX.replace("\"done\":true","\"done\":false"));
+            assertEquals(1,w.progress().at("/retry/replaced").asInt());
+            assertEquals(0,w.progress().at("/retry/pending").asInt());
+            return answer("{\"done\":true}");
+        });
+    }
+    @Test void orphanAppliedIsReopenedButValidAndOpenDecisionsSurvive()throws Exception{
+        var s=new BpmnReviewFeedback.Scope("base","team-review","team-review",
+            List.of(new BpmnReviewFeedback.Remark("DOCUMENT","fix")),false);
+        var review=new ReworkReview(json,s,issues,null,json.createObjectNode(),0,"task");
+        review.retry=new DraftRetry(base,s,locks,"automated-tests");
+        var state=json.createObjectNode();
+        var answers=state.putObject("resolutions");
+        answers.putObject("qa-1").put("id","qa-1").put("status","APPLIED").put("rationale","before write");
+        answers.putObject("qa-2").put("id","qa-2").put("status","OPEN").put("rationale","decision");
+        review.retry.inspect(state,review);
+        assertFalse(answers.has("qa-1"));
+        assertTrue(state.at("/retryReplies/qa-1").isObject());
+        assertTrue(answers.has("qa-2"));
+    }
+}

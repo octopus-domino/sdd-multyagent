@@ -128,6 +128,7 @@ public final class BpmnAgentRetry {
         return previous(result).stream().anyMatch(entry->entry instanceof Map<?,?> row&&
             BpmnAgentOutputBudget.oversized(Objects.toString(row.get("failureCode"),"")));
     }
+    static final String PART_HINT="Верни ровно один JSON. Для незаполненного statement используй \"statement\":{\"$part\":true}. Подсказка не нужна. Сохрани уникальные id, типы и массивы links. Для файлов используй такие же объекты в files. Не добавляй список parts.";
     static String correction(Map<String,Object> result){
         Set<String> hints=new LinkedHashSet<>();
         int oversized=0;
@@ -142,7 +143,7 @@ public final class BpmnAgentRetry {
                 hints.add("Укажи facts вместо statement. Используй все ключи текущего kind из MODEL/1, без лишних полей и переносов. Проверь примеры и полноту таблицы.");
                 continue;
             }
-            if(code.startsWith("bpmn-assembly-"))hints.add("Верни ровно один JSON. Для незаполненного statement используй \"statement\":{\"$part\":true}. Подсказка не нужна. Сохрани уникальные id, типы и массивы links. Для файлов используй такие же объекты в files. Не добавляй список parts.");
+            if(code.startsWith("bpmn-assembly-"))hints.add(PART_HINT);
             if("bpmn-agent-plan-invalid".equals(code))hints.add("Проверь уникальность id задач, заголовок, statement, допустимые role и artifactType каждой работы.");
             hints.add(BpmnAgentPatch.correction(code));
             hints.add(BpmnCollectiveReview.correction(code));

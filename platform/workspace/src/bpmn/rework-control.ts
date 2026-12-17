@@ -4,6 +4,7 @@ import {parseArtifact,documentDiff} from "./artifact-document.ts";
 export type Operation={offset?:number;newOffset?:number;removed?:number;inserted?:number;pointer?:string;fromDraft?:boolean;fix?:string};
 export type Transfer={existing:boolean;files?:number;chunks?:number;sections?:number;textEdits?:number;replacements?:number;ops?:Operation[];more?:boolean;unfinished?:boolean};
 export type TransferAudit={
+ retry?:{retained:number;replaced:number;omitted:number;pending:number};
  restored:number;importedFrom?:string;converted?:number;fragments?:number;recovered?:string[];pending?:number;
  checklist?:{id:string;target:string;status?:string}[];issues:number;delivered?:number;answered:number;pages?:number;read?:number;
  edits:number;full:number;created:number;bytes:number;equivalent?:number;open?:number;

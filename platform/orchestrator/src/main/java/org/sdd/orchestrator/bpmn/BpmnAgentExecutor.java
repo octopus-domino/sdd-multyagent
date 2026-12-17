@@ -122,6 +122,8 @@ public final class BpmnAgentExecutor {
             data.set("repairTargets",mapper.valueToTree(repair.edits()));
             data.set("definitions",repair.definitions());
         }
+        // withCorrection adds this server-only marker on every retry. Consume it outside the pinned inputs.
+        boolean retry=execution.containsKey("retryOutputTokens")||execution.containsKey("patchCorrection");
         Object correction=execution.remove("patchCorrection");
         boolean singleTarget=Boolean.TRUE.equals(execution.remove("singleTargetRetry"));
         Object previousShape=execution.remove("previousResponseShape");
@@ -162,7 +164,8 @@ public final class BpmnAgentExecutor {
         if(!objectMode&&"api".equals(type)&&!rework)
             systemMessage.put("content",systemMessage.path("content").asText()+DocumentAssembly.API_STRUCTURE);
         if(correction instanceof String hint){
-            if(objectMode&&hint.contains("$part"))hint="Продолжай объектными порциями по savedObjects. Уменьши размер одной порции.";
+            if(objectMode&&hint.contains("$part"))hint=hint.replace(BpmnAgentRetry.PART_HINT,
+                "Продолжай объектными порциями по savedObjects. Уменьши размер одной порции.");
             if(splitRetry&&!objectMode)hint+=" Сначала верни структуру. Для каждого длинного statement и файла обязательно используй $part. Не заполняй их в первом ответе.";
             systemMessage.put("content",systemMessage.path("content").asText()+"\nИсправь ошибку прошлой попытки. "+hint);
         }
@@ -245,7 +248,10 @@ public final class BpmnAgentExecutor {
         boolean inlineReview=!nativeObjects||correction instanceof String hint&&hint.contains("assignment/requiredReview");
         var review=objectMode&&rework?new ReworkReview(mapper,scope,collectiveIssues,teamReview,
             original.path("executionEvidence"),inlineReview?Math.min(reads,1):reads,taskKey):null;
-        if(review!=null)review.incremental=focused();
+        if(review!=null){
+            review.incremental=focused();
+            if(retry)review.retry=new DraftRetry(original.path("previousArtifact"),scope,locks,type);
+        }
         ObjectWorkspace.Send dispatch=(request,operation,workspace)->{
             inferenceGateway.budget(shared,type,false);
             // Keep the marker outside the pinned task and saved document. TIME and MCP wrap it later.

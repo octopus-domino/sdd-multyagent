@@ -7,7 +7,7 @@ import org.sdd.common.ApiError;
 import org.sdd.common.Input;
 import org.sdd.orchestrator.Workflow;
 
-/** Private, append-only object batches under the work order's lease. Only the final renderer emits an artifact. */
+/** Private object batches with scoped corrections on retry under the work order's lease. Only the final renderer emits an artifact. */
 final class ObjectWorkspace {
     static final String VERSION="objects-1";
     static final String RULES="""
@@ -86,6 +86,7 @@ final class ObjectWorkspace {
         if(patch){
             if(review!=null){
                 result.addAll(DraftMigration.missing(state));
+                state.path("retryRejected").fieldNames().forEachRemaining(id->result.add("REPAIR:"+id));
                 for(var issue:review.issues)if(!state.path("resolutions").has(issue.id()))result.add("RESOLUTION:"+issue.id());
             }
             return result;
@@ -146,6 +147,7 @@ final class ObjectWorkspace {
     private ObjectNode snapshot(){
         var files=parse(render()).path("files");
         var summary=ReworkTrace.snapshot(state,files,review.issues.size());
+        if(retry()!=null)retry().audit(summary,state);
         var checklist=summary.putArray("checklist");
         for(var issue:review.issues){
             var row=checklist.addObject().put("id",issue.id()).put("target",issue.target());
@@ -158,6 +160,12 @@ final class ObjectWorkspace {
     private void requireRewrite(String path){
         if(patch&&base.has(path)&&(review==null||!review.rewrites.contains(path)))
             throw ApiError.invalid("bpmn-agent-patch-rewrite");
+    }
+    private DraftRetry retry(){return patch&&review!=null?review.retry:null;}
+    private void write(ObjectNode map,String key,JsonNode value,String group,String owner){
+        if(retry()!=null&&retry().replaceable(map,key,group,owner)){
+            map.set(key,value.deepCopy());
+        }else insert(map,key,value);
     }
     private void apply(ObjectNode batch){
         // Accept an unambiguous single object where the protocol expects a list.
@@ -172,6 +180,7 @@ final class ObjectWorkspace {
         CoverageBoard.accept(state,batch,patch,type);
         CoverageBoard.expand(batch,type,patch);
         String prior=review==null?null:state.toString();
+        if(retry()!=null)retry().omit(state,batch);
         // Accept redundant envelope metadata only when it exactly matches the current output.
         if(!patch){
             if(batch.has("schemaVersion")&&"1.0".equals(batch.path("schemaVersion").textValue()))batch.remove("schemaVersion");
@@ -193,7 +202,7 @@ final class ObjectWorkspace {
             ReplyDelivery.checkHeader(batch.get(header));
             batch.get(header).fields().forEachRemaining(e->{
                 text(e.getValue());
-                insert(state.withObject("/meta"),e.getKey(),e.getValue());
+                write(state.withObject("/meta"),e.getKey(),e.getValue(),"meta",null);
             });
         }
         for(String key:List.of("nodes","resolutions","sections","chunks","replacements","textEdits"))
@@ -217,9 +226,13 @@ final class ObjectWorkspace {
                 (patch&&(node.path("set").isObject()||node.has("op"))||node.path("links").isArray()&&node.path("statement").isTextual())))throw ApiError.invalid("bpmn-assembly-object-node");
             if(review!=null&&"resolutions".equals(key)){
                 review.validate(node);
-                if(state.path(key).has(id))throw ApiError.invalid("bpmn-collective-reply-id");
+                if(state.path(key).has(id)&&(retry()==null||!retry().replaceable(state.path(key),id,key,null)))
+                    throw ApiError.invalid("bpmn-collective-reply-id");
             }
-            insert(state.withObject("/"+key),id,node);
+            if(retry()!=null&&"nodes".equals(key))retry().validate(state,id,node);
+            if(retry()!=null&&"resolutions".equals(key)&&state.get("retryReplies") instanceof ObjectNode priorReplies)
+                priorReplies.remove(id);
+            write(state.withObject("/"+key),id,node,key,null);
         }
         if(batch.has("resolutions"))state.withObject("/resolutions");
         var files=state.withObject("/files");
@@ -227,7 +240,7 @@ final class ObjectWorkspace {
         if(batch.has("files"))check(batch.path("files").isObject());
         batch.path("files").fields().forEachRemaining(e->{
             String path=file(e.getKey());requireRewrite(path);check(!path.endsWith(".json")&&!open.has(path));
-            text(e.getValue());insert(files,path,e.getValue());
+            text(e.getValue());write(files,path,e.getValue(),"files",null);
         });
         for(var chunk:batch.path("chunks")){
             keys(chunk,"file","text","last");
@@ -274,7 +287,7 @@ final class ObjectWorkspace {
             }
             var changes=state.withObject("/replacements");
             if(!changes.has(name))changes.putObject(name);
-            insert((ObjectNode)changes.get(name),pointer,value);
+            write((ObjectNode)changes.get(name),pointer,value,"replacements",name);
         }
         for(var edit:batch.path("textEdits")){
             keys(edit,"file","before","after");
@@ -287,7 +300,10 @@ final class ObjectWorkspace {
             String original=base.path(name).asText();
             int start=original.indexOf(before);
             if(start<0||original.indexOf(before,start+1)>=0)throw ApiError.invalid("bpmn-assembly-object-anchor");
-            insert(ranges,Integer.toString(start),edit);
+            String offset=Integer.toString(start);
+            if(ranges.has(offset)&&!before.equals(ranges.path(offset).path("before").asText()))
+                throw ApiError.invalid("bpmn-assembly-object-anchor");
+            write(ranges,offset,edit,"textEdits",name);
             check(ranges.size()<=128);
             int covered=0;
             for(var range:ranges)covered+=range.path("before").asText().length();
@@ -437,6 +453,10 @@ final class ObjectWorkspace {
             node.path("links").forEach(n->links.add(n.asText()));
             result.add(new ObjectLedger.Entry("draft",page,id,group,body,Workflow.hash(body),links));
         });
+        state.path("retryRejected").fields().forEachRemaining(e->{
+            String body=e.getValue().path("edit").toString();
+            result.add(new ObjectLedger.Entry("draft",page,"REJECTED:"+e.getKey(),"rejected",body,Workflow.hash(body),List.of()));
+        });
         state.path("fragments").fields().forEachRemaining(e->{
             var node=e.getValue();
             String body=node.isTextual()?node.asText():node.toString();
@@ -546,6 +566,7 @@ final class ObjectWorkspace {
             }
             if(review!=null){
                 DraftMigration.normalize(mapper,state,previousFiles,review);
+                if(review.retry!=null)review.retry.inspect(state,review);
                 if(!state.has("importedFrom")&&!state.has("deltaBytes")&&!state.has("transferAudit"))state.put("importedFrom",protocol);
                 if(parts){
                     // A rejected model answer clears legacy assembly. Promote the checked import
@@ -686,6 +707,7 @@ final class ObjectWorkspace {
                 save(store,state,hash,page,bytes,revision,sha,root,0);
                 if(completing&&missing.stream().anyMatch(m->m.startsWith("PLANNED:")))
                     throw ApiError.invalid("bpmn-assembly-object-missing");
+                if(completing&&!state.path("retryRejected").isEmpty())throw ApiError.invalid("bpmn-agent-patch-recovery");
                 if(completing&&review!=null)throw ApiError.invalid(DraftMigration.missing(state).isEmpty()
                     ?"bpmn-collective-reply-count":"bpmn-agent-patch-recovery");
                 if(completing&&missing.stream().anyMatch(m->m.startsWith("SCENARIO:")||m.startsWith("FILE:")))

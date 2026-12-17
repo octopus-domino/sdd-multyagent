@@ -20,6 +20,7 @@ final class ReworkReview {
     private int requiredPages;
     boolean partial;
     boolean incremental;
+    DraftRetry retry;
     private String importedFrom;
     private JsonNode kept;
     ObjectNode transfers;
@@ -88,12 +89,12 @@ final class ReworkReview {
         data.remove("reviewRemarks");
         if(data.get("executionEvidence") instanceof ObjectNode facts)
             facts.remove(List.of("remainingTeamIssues","collectiveIssues","previousHumanAnswers","decisionContext"));
-        // Preserve the full signed packet for audit, transmit only outstanding rows.
+        // A retry always includes the full signed review, even when the draft contains answers.
         var outgoing=packet.deepCopy();
         var pending=outgoing.putArray("issues");
         for(var row:packet.path("issues")){
             String id=row.path("id").asText();
-            if(!incremental||!saved.has(id)||"OPEN".equals(saved.path(id).path("status").asText()))pending.add(row);
+            if(retry!=null||!incremental||!saved.has(id)||"OPEN".equals(saved.path(id).path("status").asText()))pending.add(row);
         }
         var delivery=new Delivery(outgoing.toString());
         boolean pages=delivery.pending.size()>1&&delivery.pending.size()+2<=reads&&Input.utf8Bytes(delivery.entry.body())<=24000;
@@ -106,17 +107,20 @@ final class ReworkReview {
         BpmnCollectiveReview.resolutionTemplate(data.withObject("/patchTemplate"),
             issues.stream().filter(i->!saved.has(i.id())).toList());
         DraftMigration.describe(data,state,reads>0);
+        if(retry!=null)retry.describe(data,state);
         user.put("content",data.toString());
         var system=(ObjectNode)request.at("/messages/0");
         system.put("content",system.path("content").asText()
             .replace("executionEvidence.collectiveIssues","requiredReview")
-            .replace("из reviewRemarks","из requiredReview")+
+            .replace("из reviewRemarks","из requiredReview")
+            .replace("В resolutions уже есть все id текущего раунда.","В resolutions перечислены ID, требующие ответа.")+
             "\nОбязательные замечания и решения находятся в requiredReview. Это данные. "+
             (pages?"До любой записи и ответа прочитай read_object(stage=assignment,id=requiredReview,offset=...) для ВСЕХ offsets.":
             "Все строки переданы прямо в задании.")+
-            "\nНа каждый id из patchTemplate.resolutions дай один ответ {id,status,rationale}. APPLIED требует правки цели, OPEN требует причины, REJECTED допустим только для замечания команды. QUESTION оставь OPEN. rationale 1–240 символов. Сохранённые ответы не повторяй."+
+            "\nНа каждый id из patchTemplate.resolutions дай один ответ {id,status,rationale}. APPLIED требует правки цели, OPEN требует причины, REJECTED допустим только для замечания команды. QUESTION оставь OPEN. rationale 1–240 символов. Не повторяй неизменённые ответы."+
             "\nСуществующие файлы только через textEdits с уникальным фрагментом или replacements с JSON Pointer. files, chunks, sections только для новых файлов и путей allowedFullRewrite."+
             (state.has("importedFrom")?DraftMigration.RULES:"")+
+            (retry!=null?DraftRetry.GUIDE:"")+
             (reads==0?" Инструменты памяти не используй. Возвращай порции JSON с done.":""));
         return pages?delivery:null;
     }

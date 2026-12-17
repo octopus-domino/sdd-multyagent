@@ -112,8 +112,45 @@ public final class BpmnAgentPatch {
                 (!scope.whole()&&!val.equals(base.path(key))))throw reject("field");
             if(!val.equals(base.path(key))){next.set(key,val.deepCopy());changed.add("DOCUMENT:"+key);}
         }
+        var seen=applyNodes(delta.path("nodes"),oldNodes,nextNodes,allowed,scope,locks,changed);
+        if(nextNodes.isEmpty()&&!oldNodes.isEmpty())throw reject("node-empty");
+        for(var remaining:nextNodes.values())for(var link:remaining.path("links"))
+            if(oldNodes.containsKey(link.asText())&&!nextNodes.containsKey(link.asText()))throw reject("node-dangling");
+        if(nextNodes.size()>BpmnProductRuntimeSupport.MAX_NODES)throw reject("capacity");
+        var array=next.putArray("nodes");nextNodes.values().forEach(array::add);
+        var nextFiles=(ObjectNode)next.path("files");
+        var files=delta.path("files").fields();
+        while(files.hasNext()){
+            var file=files.next();String path=file.getKey();JsonNode val=file.getValue();
+            if(!path.matches("[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*")||path.length()>160||
+                Arrays.asList(path.split("/")).contains("..")||!val.isTextual()||val.asText().isBlank()||val.asText().length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)throw reject("file");
+            if(val.equals(base.path("files").path(path)))continue;
+            boolean fileAllowed=scope.whole()||allowed.contains("FILE:"+path);
+            if(!fileAllowed)for(var e:oldNodes.entrySet())if(allowed.contains(e.getKey())&&path.equals(e.getValue().path("file").asText()))fileAllowed=true;
+            if(!fileAllowed)throw reject("scope");
+            nextFiles.set(path,val.deepCopy());changed.add("FILE:"+path);
+        }
+        if(nextFiles.size()>BpmnProductRuntimeSupport.MAX_FILES)throw reject("capacity");
+        ModelResponseProcessor.bindModelFile(next,locks,id->scope.whole()||allowed.contains(id)||seen.contains(id)&&changed.contains(id),changed);
+        if(changed.contains("FILE:architecture-model.json"))
+            ArchitectureDescriptions.repair(mapper,next,locks,id->scope.whole()||allowed.contains(id)||changed.contains(id),changed);
+        try{BpmnArtifactProtection.verify(next,locks);}
+        catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-agent-protected-human-content");}
+        String content=next.toString();
+        Input.rejectKeyMaterial(content);
+        // Kaneo transport splits the complete accepted document into verified parts.
+        if(content.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)
+            throw ApiError.invalid("bpmn-agent-assembled-artifact-limit");
+        if(changed.isEmpty()&&!"team-review".equals(scope.actor()))throw ApiError.invalid("bpmn-agent-patch-no-change");
+        return new Applied(changed.isEmpty()?previous:content,List.copyOf(changed),Workflow.hash(patch));
+    }
+
+    // Both checkpoint inspection and the final transaction use exactly the same node rules.
+    private static Set<String> applyNodes(Iterable<JsonNode> operations,Map<String,JsonNode> oldNodes,
+            Map<String,JsonNode> nextNodes,Set<String> allowed,BpmnReviewFeedback.Scope scope,
+            BpmnArtifactProtection.Locks locks,Set<String> changed){
         Set<String> seen=new HashSet<>();
-        for(JsonNode node:delta.path("nodes")){
+        for(JsonNode node:operations){
             String id=node.path("id").asText();
             if(node instanceof ObjectNode item&&Set.of("CREATE","UPDATE").contains(item.path("op").asText())){
                 boolean create="CREATE".equals(item.path("op").asText());
@@ -201,35 +238,22 @@ public final class BpmnAgentPatch {
             }
             nextNodes.put(id,node.deepCopy());changed.add(id);
         }
-        if(nextNodes.isEmpty()&&!oldNodes.isEmpty())throw reject("node-empty");
-        for(var remaining:nextNodes.values())for(var link:remaining.path("links"))
-            if(oldNodes.containsKey(link.asText())&&!nextNodes.containsKey(link.asText()))throw reject("node-dangling");
-        if(nextNodes.size()>BpmnProductRuntimeSupport.MAX_NODES)throw reject("capacity");
-        var array=next.putArray("nodes");nextNodes.values().forEach(array::add);
-        var nextFiles=(ObjectNode)next.path("files");
-        var files=delta.path("files").fields();
-        while(files.hasNext()){
-            var file=files.next();String path=file.getKey();JsonNode val=file.getValue();
-            if(!path.matches("[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*")||path.length()>160||
-                Arrays.asList(path.split("/")).contains("..")||!val.isTextual()||val.asText().isBlank()||val.asText().length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)throw reject("file");
-            if(val.equals(base.path("files").path(path)))continue;
-            boolean fileAllowed=scope.whole()||allowed.contains("FILE:"+path);
-            if(!fileAllowed)for(var e:oldNodes.entrySet())if(allowed.contains(e.getKey())&&path.equals(e.getValue().path("file").asText()))fileAllowed=true;
-            if(!fileAllowed)throw reject("scope");
-            nextFiles.set(path,val.deepCopy());changed.add("FILE:"+path);
-        }
-        if(nextFiles.size()>BpmnProductRuntimeSupport.MAX_FILES)throw reject("capacity");
-        ModelResponseProcessor.bindModelFile(next,locks,id->scope.whole()||allowed.contains(id)||seen.contains(id)&&changed.contains(id),changed);
-        if(changed.contains("FILE:architecture-model.json"))
-            ArchitectureDescriptions.repair(mapper,next,locks,id->scope.whole()||allowed.contains(id)||changed.contains(id),changed);
-        try{BpmnArtifactProtection.verify(next,locks);}
-        catch(IllegalArgumentException ex){throw ApiError.invalid("bpmn-agent-protected-human-content");}
-        String content=next.toString();
-        Input.rejectKeyMaterial(content);
-        // Kaneo transport splits the complete accepted document into verified parts.
-        if(content.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)
-            throw ApiError.invalid("bpmn-agent-assembled-artifact-limit");
-        if(changed.isEmpty()&&!"team-review".equals(scope.actor()))throw ApiError.invalid("bpmn-agent-patch-no-change");
-        return new Applied(changed.isEmpty()?previous:content,List.copyOf(changed),Workflow.hash(patch));
+        return seen;
+    }
+
+    static java.util.function.Function<JsonNode,Set<String>> checker(JsonNode base,BpmnReviewFeedback.Scope scope,
+            BpmnArtifactProtection.Locks locks,String type){
+        var original=nodes(base);
+        var allowed=writable(base,scope,type);
+        return node->{
+            var output=new HashMap<String,JsonNode>();
+            var changed=new HashSet<String>();
+            applyNodes(List.of(node.deepCopy()),original,output,allowed,scope,locks,changed);
+            for(String id:changed)if(locks.nodes().containsKey(id)&&!locks.nodes().get(id).equals(output.get(id)))
+                throw ApiError.invalid("bpmn-agent-protected-human-content");
+            if(changed.isEmpty())return Set.of();
+            for(var updated:output.values())for(var link:updated.path("links"))changed.add(link.asText());
+            return changed;
+        };
     }
 }

@@ -62,6 +62,10 @@ export function ReworkControl({work,live,filled=0}:{work:Work;live?:TransferAudi
   {audit.importedFrom?<p role="status">Миграция завершена · {audit.importedFrom==="parts-1"?"сборка по частям":"объектная сборка"} · восстановлено порций {audit.restored}
     {!!audit.converted&&" · преобразовано файлов "+audit.converted}{!!audit.fragments&&" · сохранено фрагментов "+audit.fragments}</p>:
    !!audit.restored&&<p>Восстановлено порций · {audit.restored}</p>}
+  {audit.retry&&<p role="status">Повтор со всеми замечаниями · правки пунктов из черновика
+   {" · сохранено "+audit.retry.retained+" · заменено "+audit.retry.replaced}
+   {!!audit.retry.omitted&&" · отозвано "+audit.retry.omitted}
+   {!!audit.retry.pending&&" · требуют исправления "+audit.retry.pending}</p>}
   {!!audit.pending&&<p>Ждут решения после переноса · {audit.pending}</p>}
   <dl>
    {metric("Получено замечаний",audit.delivered==null?"Ожидается · "+audit.issues:audit.delivered+" из "+audit.issues,
