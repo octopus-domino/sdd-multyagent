@@ -19,6 +19,12 @@ final class ReworkReview {
     int deltaBytes;
     private int requiredPages;
     boolean partial;
+    private String importedFrom;
+    private JsonNode kept;
+    void recordImport(ObjectNode state){
+        importedFrom=state.path("importedFrom").asText(null);
+        kept=state.get("kept");
+    }
 
     ReworkReview(ObjectMapper mapper,BpmnReviewFeedback.Scope scope,List<Issue> collective,Object team,
                  JsonNode evidence,int reads,String taskKey){
@@ -72,7 +78,8 @@ final class ReworkReview {
         }
     }
 
-    Delivery attach(ObjectMapper mapper,ObjectNode request,JsonNode saved){
+    Delivery attach(ObjectMapper mapper,ObjectNode request,ObjectNode state){
+        var saved=state.path("resolutions");
         var user=(ObjectNode)request.at("/messages/1");
         var data=(ObjectNode)BpmnReviewFeedback.parse(mapper,user.path("content").asText());
         data.remove("reviewRemarks");
@@ -88,6 +95,7 @@ final class ReworkReview {
         if(!data.path("patchTemplate").isObject())data.putObject("patchTemplate");
         BpmnCollectiveReview.resolutionTemplate(data.withObject("/patchTemplate"),
             issues.stream().filter(i->!saved.has(i.id())).toList());
+        DraftMigration.describe(data,state,reads>0);
         user.put("content",data.toString());
         var system=(ObjectNode)request.at("/messages/0");
         system.put("content",system.path("content").asText()
@@ -98,6 +106,7 @@ final class ReworkReview {
             "Все строки переданы прямо в задании.")+
             "\nНа каждый id из patchTemplate.resolutions дай один ответ {id,status,rationale}. APPLIED требует правки цели, OPEN требует причины, REJECTED допустим только для замечания команды. QUESTION оставь OPEN. rationale 1–240 символов. Сохранённые ответы не повторяй."+
             "\nСуществующие файлы только через textEdits с уникальным фрагментом или replacements с JSON Pointer. files, chunks, sections только для новых файлов и путей allowedFullRewrite."+
+            (state.has("importedFrom")?DraftMigration.RULES:"")+
             (reads==0?" Инструменты памяти не используй. Возвращай порции JSON с done.":""));
         return pages?delivery:null;
     }
@@ -115,6 +124,8 @@ final class ReworkReview {
         var patch=result.patch();
         var report=summary(mapper,taskKey,patch.content(),patch.changedTargets(),deltaBytes);
         report.put("partial",partial).put("pagesPerCall",requiredPages).put("reviewSha256",Workflow.hash(packet.toString()));
+        if(importedFrom!=null)report.put("importedFrom",importedFrom);
+        if(kept!=null)report.set("kept",kept);
         report.set("allowedFullRewrite",mapper.valueToTree(rewrites));
         var rows=report.putArray("rows");
         for(var issue:issues){

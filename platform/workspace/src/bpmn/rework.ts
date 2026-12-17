@@ -1,7 +1,7 @@
 import type {Detail,Work} from "./runtime-api";
 
 type ResponseRow={id:string;target:string;observation:string;recommendation?:string;status:string;rationale:string;changes?:string[]};
-type Report={pagesPerCall?:number;taskKey:string;rows:ResponseRow[];allowedFullRewrite?:string[];deltaBytes:number;fullBytes:number;partial?:boolean};
+type Report={importedFrom?:string;kept?:Record<string,string>;pagesPerCall?:number;taskKey:string;rows:ResponseRow[];allowedFullRewrite?:string[];deltaBytes:number;fullBytes:number;partial?:boolean};
 type Meta={artifactSha256?:string;artifactType?:string;inference?:{rework?:Report}};
 
 export function reworkHistory(detail:Detail){

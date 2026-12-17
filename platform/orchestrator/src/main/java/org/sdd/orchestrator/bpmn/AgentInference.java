@@ -72,7 +72,6 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             if(context.board().containsKey("modelPin"))rows.addAll(ModelExchange.canonical(rows,source));
             rows.addAll(ObjectTasks.entries(source));
             if(workspace!=null&&workspace.delivery!=null)rows.add(workspace.delivery.entry);
-            if(workspace!=null)rows.addAll(workspace.entries(1+((Number)metrics.getOrDefault("objectBatches",0)).intValue()));
             if(modular())rows.addAll(practice().skills(project.practice()));
             int k=0;
             for(var item:source.path("knowledgeCandidates")){
@@ -87,6 +86,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
                 }
             }
         }
+        if(workspace!=null)rows.addAll(workspace.entries(1+((Number)metrics.getOrDefault("objectBatches",0)).intValue()));
         rows.addAll(ModelContext.generated(rows,source,stage));
         try(var session=new MemoryMcp(mapper,rows,context.policy().mcpReads(),workspace,AdaptiveContext.enabled(this,context))){
             var wire=request.deepCopy();

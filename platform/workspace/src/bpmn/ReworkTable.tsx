@@ -10,6 +10,8 @@ export function ReworkTable({detail}:{detail:Detail}){
   <p className="muted tiny">Проверка относится ко всей редакции. «Внесено» означает, что изменился указанный или связанный объект.</p>
   {history.map((item,i)=><details key={item.id} open={i===0}>
    <summary>{item.stage} · {item.sha.slice(0,10)} · замечаний {item.rows.length} · проверка редакции {item.verdict?(labels[item.verdict]??item.verdict):"без результата"}</summary>
+   {item.importedFrom&&<p>Доработка продолжена из сохранённого черновика · {item.importedFrom==="parts-1"?"сборка по частям":"объектная сборка"}</p>}
+   {Object.entries(item.kept??{}).map(([path,reason])=><p key={path}>Сохранён исходный файл {path} · {reason}</p>)}
    {item.pagesPerCall!=null&&<p>Замечания · {item.pagesPerCall?"через MCP, получены все страницы за вызов ("+item.pagesPerCall+")":"целиком в задании"}</p>}
    <p>Выходные токены задания с повторами · {item.output===null?"нет замера":(item.incomplete?"≥ ":"")+item.output.toLocaleString("ru")}
     {item.estimate!==null&&<> · изменения {item.deltaBytes} Б · целые объекты {item.fullBytes} Б · {item.estimate<0?"дополнительный расход":"экономия"} ≈ {Math.abs(item.estimate)} ток.</>}</p>

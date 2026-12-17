@@ -137,10 +137,8 @@ public final class BpmnAgentExecutor {
         var store=meter instanceof RunPassport.Account account?account.assembly():null;
         String taskKey=meter instanceof RunPassport.Account account?account.taskKey():"";
         boolean nativeObjects=shared!=null&&"OBJECT".equals(shared.policy().strategy())&&repair==null;
-        // Never reinterpret a partially written document-assembly checkpoint.
-        String checkpoint=!nativeObjects&&rework&&repair==null&&store!=null?store.load():null;
-        boolean objectMode=nativeObjects||rework&&repair==null&&store!=null&&
-            (checkpoint==null||ObjectWorkspace.VERSION.equals(BpmnReviewFeedback.parse(mapper,checkpoint).path("protocol").asText()));
+        // ObjectWorkspace imports both checkpoint formats after validating the original task binding.
+        boolean objectMode=nativeObjects||rework&&repair==null&&store!=null;
         var systemMessage=(ObjectNode)messages.get(0);
         systemMessage.put("content",systemMessage.path("content").asText()+"\n"+
             (rework?HumanDecisionLedger.RULE+BpmnAgentPatch.instruction(objectMode)+

@@ -16,6 +16,7 @@ public final class BpmnAgentPatch {
     private static ApiError invalid(){return ApiError.invalid("bpmn-agent-patch-source");}
     private static ApiError reject(String reason){return ApiError.invalid("bpmn-agent-patch-"+reason);}
     static final Map<String,String> CORRECTIONS=Map.ofEntries(
+        Map.entry("recovery","Заверши recoveredDraft.pending. Для существующих файлов передай правки или причину в keepOriginal."),
         Map.entry("unread","Прочитай все offsets объекта assignment/requiredReview до записи и завершения."),
         Map.entry("rewrite","Для существующего файла обязательны textEdits по фрагментам или replacements по JSON Pointer. Полная замена требует разрешения человека на конкретный файл."),
         Map.entry("invalid","Проверь формат PATCH, полные объекты и допустимые цели."),
