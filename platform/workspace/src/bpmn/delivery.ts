@@ -44,9 +44,10 @@ export async function adapt(role:string,text:string){
  if(!item)throw Error();
  return {role,stage:item.stage,name:item.name,instruction:item.instruction,enabled:false};
 }
-type Meta={testsSha256?:string;planSha256?:string;commitSha?:string;caseExecution?:Record<string,string>;
- receipt?:{status:string;receiptId:string;runId:string;commitSha:string};rootCauses?:{severity:string;ids:string[]}[];
- inference?:{mode?:string;modelCalled?:boolean;context?:{delivery?:{mode:string;risk:string;reasons:string[];lens:string;matrixSha256:string;obligations?:Record<string,string>;practiceVersion:number}}}};
+type Audit={objects:number;edges:number;files:number;javaFiles:number;tests:number;unresolved:number;duplicateIds:number;unboundFiles:number;cycles:number;findings:Record<string,number>;examples:string[]};
+type Meta={engineering?:Audit;codeSha256?:string;testsSha256?:string;planSha256?:string;commitSha?:string;caseExecution?:Record<string,string>;
+ receipt?:{coverage?:Record<string,number>;status:string;receiptId:string;runId:string;commitSha:string};rootCauses?:{severity:string;ids:string[]}[];
+ inference?:{mode?:string;modelCalled?:boolean;context?:{engineeringMode?:string;delivery?:{mode:string;risk:string;reasons:string[];lens:string;matrixSha256:string;obligations?:Record<string,string>;practiceVersion:number}}}};
 export const meta=(w?:Work)=>(w?.result._sdd??{}) as Meta;
 const accepted=(v:Vertex)=>["ACCEPTED","PUBLISHED"].includes(v.view.status);
 export function coverage(d:Detail){
@@ -77,7 +78,22 @@ export function coverage(d:Detail){
  });
  const missing=g.current.filter(v=>["REQUIREMENT","CRITERION"].includes(v.node.kind)&&
   !g.walk([v.key],true).some(t=>t.item.node.kind==="SCENARIO"&&plan?.items.includes(t.item))).map(v=>v.node.title);
- return {rows,missing,sha:bound?sha:undefined,plan:plan?.view.revision.sha256,receipt:bound?r?.receiptId:undefined};
+ const code=g.latest.get("code");
+ const current=bound&&code&&tests&&plan&&[code,tests,plan].every(x=>["ACCEPTED","PUBLISHED"].includes(x.view.status))
+   &&meta(commit).codeSha256===code.view.revision.sha256&&r?.status==="PASS";
+ const counters=current?r?.coverage:undefined;
+ const labels={LINE:"Строки",BRANCH:"Ветви",METHOD:"Методы",INSTRUCTION:"Инструкции"};
+ const measures=Object.entries(labels).flatMap(([key,label])=>{
+   const hit=counters?.[key+"_COVERED"],miss=counters?.[key+"_MISSED"];
+   if(hit===undefined||miss===undefined||![hit,miss].every(n=>Number.isSafeInteger(n)&&n>=0&&n<1e9)||hit+miss===0)return [];
+   return [{label,hit,total:hit+miss}];
+ });
+ const audits=Array.from(g.latest.entries()).flatMap(([stage,a])=>{
+   const w=d.work.find(x=>x.taskId===a.view.revision.sourceTaskId&&x.state==="COMPLETE");
+   const audit=meta(w).engineering;
+   return audit?[{stage,version:a.view.revision.version,audit,mode:meta(w).inference?.context?.engineeringMode}]:[];
+ });
+ return {rows,missing,measures,audits,sha:bound?sha:undefined,plan:plan?.view.revision.sha256,receipt:bound?r?.receiptId:undefined};
 }
 export function routes(rows:Usage[]){
  const groups=new Map<string,{stage:string;role:string;reason:string;strategy:string;model:string;operation:string;calls:number;tokens:number;unknown:number;failures:number}>();

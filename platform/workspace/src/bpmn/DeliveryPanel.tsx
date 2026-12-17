@@ -5,15 +5,23 @@ import {why} from "./InferenceReport";
 import type {Detail} from "./runtime-api";
 import "./delivery.css";
 
-const modes:Record<string,string>={REUSE:"Повторное использование",DERIVE:"Сборка по правилам",CONTRACT_COMPILER:"Сборка по контракту",COLLECTIVE_INTEGRATION:"Исправление по правилу",VERIFY:"Проверка",DELTA:"Правка",GENERATE:"Создание",CONSULT:"Консультация",UNIT_REUSE:"Перенос модульных тестов",HTTP_TEST_COMPILER:"Сборка HTTP-тестов"};
+const modes:Record<string,string>={QUALITY_REPORT:"Отчёт по выполненным проверкам",SPRING_API:"REST и DTO из OpenAPI",OPERATIONS:"Восстановление по плану поставки",REUSE:"Повторное использование",DERIVE:"Сборка по правилам",CONTRACT_COMPILER:"Сборка по контракту",COLLECTIVE_INTEGRATION:"Исправление по правилу",VERIFY:"Проверка",DELTA:"Правка",GENERATE:"Создание",CONSULT:"Консультация",UNIT_REUSE:"Перенос модульных тестов",HTTP_TEST_COMPILER:"Сборка HTTP-тестов"};
+const findings:Record<string,string>={UNIT_FILE:"нет привязанного модульного теста",UNIT_SCENARIO:"нет модульной проверки сценария",UNCOVERED:"нет обязательной связи",LONG_LINE:"длинные строки",LONG_METHOD:"длинные методы",MANY_PARAMETERS:"много параметров",TAB_INDENT:"табуляция",TRAILING_SPACE:"пробелы в конце строк",EMPTY_CATCH:"пустые catch",CONSOLE:"вывод в консоль",UNVERIFIED_JAVA:"файлы без полного разбора"};
 const risks:Record<string,string>={API_CHANGE:"изменение API",DATA_CHANGE:"данные",SECURITY:"контроль доступа",DEPLOYMENT:"поставка",HANDOFF:"переданы замечания",REMARKS:"доработка",BASELINE:"базовые проверки"};
 const names=(values:string[])=>values.length?values.join(" · "):"—";
 export function CoveragePanel({detail}:{detail:Detail}){
  const [gaps,filter]=useState(false);
- const {rows,missing,sha,plan,receipt}=coverage(detail);
+ const {rows,missing,sha,plan,receipt,measures,audits}=coverage(detail);
  const done=rows.filter(r=>r.status==="Выполнен").length;
  return <details className="panel delivery"><summary>Покрытие требований · выполнено сценариев {done} из {rows.length}</summary>
  <p>{sha?"Проверен коммит "+sha.slice(0,12):"Нет привязанного отчёта Sandbox для текущего коммита и редакций."} Успешная сборка сама по себе не подтверждает отдельные сценарии.</p>
+ <p><b>Покрытие Java · JaCoCo</b> {measures.length?names(measures.map(m=>m.label+" "+m.hit+" из "+m.total+" ("+(m.hit*100/m.total).toFixed(1)+"%)")):"Нет измерений для текущей сборки"}</p>
+ {!!audits.length&&<details><summary>Автоматические проверки по этапам</summary>
+ <p>Показаны последние редакции. Число найденных тестов не подтверждает их выполнение.</p>
+ <div className="delivery-scroll"><table><thead><tr><th>Этап и редакция</th><th>Объекты и связи</th><th>Файлы и тесты</th><th>Замечания</th></tr></thead>
+ <tbody>{audits.map(({stage,version,audit:a,mode})=><tr key={stage}><td>{artifactNames[stage]??stage} · {version}<small>{mode&&modes[mode]}</small></td>
+ <td>{a.objects} объектов · {a.edges} связей</td><td>{a.files} файлов{a.javaFiles>0&&<small>Java · {a.javaFiles} · тестов {a.tests}</small>}</td>
+ <td>{names(Object.entries({"Не найдена цель":a.unresolved,"Повтор ID":a.duplicateIds,"Без привязки":a.unboundFiles,"Зависит от цикла":a.cycles,...a.findings}).filter(([,n])=>n>0).map(([k,n])=>(findings[k]??k)+" · "+n))}<small>{a.examples.join(", ")}</small></td></tr>)}</tbody></table></div></details>}
  {plan&&<details><summary>Источник ожиданий</summary>SHA-256 плана проверок <code>{plan}</code>{receipt&&<p>Квитанция {receipt}</p>}</details>}
  {!!missing.length&&<p role="status">Нет связи со сценарием · {names(missing)}</p>}
  {!rows.length?<p>Для матрицы нужен тест-план со сценариями.</p>:<>

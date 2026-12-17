@@ -35,6 +35,7 @@ final class EvidenceReport {
             Workflow.hash(receipt.path("runId").asText()+"|"+sha).equals(receipt.path("snapshotSha256").asText());
         report.put("sameSnapshot",bound).put("handoffs",evidence.path("stageHandoffs").size());
         if(bound){
+            if(receipt.path("coverage").isObject())report.set("coverage",receipt.get("coverage"));
             report.put("commit",sha).put("browserCases",meta.path("verifiedCases").size())
                 .put("sandboxFiles",receipt.path("files").size());
         }

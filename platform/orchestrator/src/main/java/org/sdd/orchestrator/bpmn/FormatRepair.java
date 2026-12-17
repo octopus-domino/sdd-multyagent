@@ -9,7 +9,7 @@ import java.util.function.Function;
 import org.sdd.common.ApiError;
 import org.sdd.orchestrator.Workflow;
 
-/** Repair syntax only. A second call sees no keys, values, evidence, prompts or tools. */
+/** Repair separators only. No model dispatch or changes to scalar tokens. */
 final class FormatRepair {
     private FormatRepair(){}
     private static final ObjectMapper STRICT=new ObjectMapper()
@@ -142,37 +142,11 @@ final class FormatRepair {
     }
     static String apply(AgentInference gateway,SharedStoryContext story,ObjectNode body,String raw,String role,
                         String stage,String revision,String pin,Map<String,Object> metrics){
-        if(gateway!=null&&gateway.meter() instanceof RunPassport.Account a&&a.focused()){
-            String local=normalize(raw,FormatRepair::separators);
-            if(!raw.equals(local)){
-                metrics.put("beforeFormatSha256",Workflow.hash(raw));
-                metrics.put("localFormatRepair",true);
-                return local;
-            }
+        String local=normalize(raw,gateway==null?mask->mask:FormatRepair::separators);
+        if(!raw.equals(local)){
+            metrics.put("beforeFormatSha256",Workflow.hash(raw));
+            metrics.put("localFormatRepair",true);
         }
-        if(gateway==null||!AdaptiveContext.enabled(gateway,story)){
-            // Legacy runs get local syntax repair only. No extra inference or policy mutation.
-            String local=normalize(raw,mask->mask);
-            if(!raw.equals(local))metrics.put("beforeFormatSha256",Workflow.hash(raw));
-            return local;
-        }
-        String result=normalize(raw,mask->{
-            gateway.budget(story,stage,false);
-            var wire=gateway.mapper().createObjectNode().put("model",body.path("model").asText()).put("stream",false)
-                .put("max_tokens",Math.min(1024,body.path("max_tokens").asInt()));
-            var messages=wire.putArray("messages");
-            messages.addObject().put("role","system").put("content","S = JSON string, V = scalar. Return only the same skeleton inserting missing commas or colons. Keep S and V literally. No tools.");
-            messages.addObject().put("role","user").put("content",mask);
-            var response=BpmnCapacity.inference(()->gateway.infer(wire,story,null,revision,pin,
-                Map.of("inline",true,"route","REPAIR"),null,role,stage,"format.repair"));
-            if(!Objects.equals(revision,response.headers().firstValue("X-Model-Revision").orElse(""))||
-               !Objects.equals(pin,response.headers().firstValue("X-Model-Sha256").orElse("")))
-                throw ApiError.unavailable("model-version-changed");
-            var choice=response.body().path("choices").path(0);
-            metrics.merge("repairCalls",1,(a,b)->(int)a+1);
-            return "stop".equals(choice.path("finish_reason").asText())?choice.at("/message/content").asText(""):"";
-        });
-        if(!raw.equals(result))metrics.put("beforeFormatSha256",Workflow.hash(raw));
-        return result;
+        return local;
     }
 }

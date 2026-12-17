@@ -10,6 +10,13 @@ import org.sdd.orchestrator.Workflow;
 final class RuleScenarios {
     private RuleScenarios(){}
     static List<ObjectNode> build(ObjectMapper json,JsonNode deps){
+        return build(json,deps,false);
+    }
+    static List<ObjectNode> exhaustive(ObjectMapper json,JsonNode deps){
+        var rows=build(json,deps,true);
+        return rows.isEmpty()?build(json,deps):rows;
+    }
+    private static List<ObjectNode> build(ObjectMapper json,JsonNode deps,boolean exhaustive){
         var rows=new TreeMap<String,ObjectNode>();
         var ids=new HashSet<String>();
         int size=0;
@@ -21,7 +28,7 @@ final class RuleScenarios {
             if(facts==null||!facts.has("rule"))continue;
             try{
                 var program=ModelProgram.compile(facts.path("rule").asText(),TeamObjectMemory.canonical(facts.path("spec")));
-                for(var example:program.examples()){
+                for(var example:exhaustive?program.rows():program.examples()){
                     String input=json.valueToTree(example.input()).toString();
                     String key="SCN_UNIT_"+Workflow.hash(id+"|"+input).substring(0,20).toUpperCase(Locale.ROOT);
                     var node=json.createObjectNode().put("id",key).put("kind","SCENARIO")

@@ -35,6 +35,13 @@ def sandbox_call(payload, token, policy_sha=None, wire=None):
         result = decode(raw)
         keys = ("status", "exitCode", "reason", "outputSha256", "outputBytes", "imageId", "inputSha256", "durationMs")
         validation = payload["profile"] == "artifact-verify"
+        if "coverage" in result and payload["profile"] == "maven-verify" and result.get("status") == "PASS":
+            keys += ("coverage",)
+            counts = result["coverage"]
+            expected = {k+"_"+s for k in ("LINE", "BRANCH", "INSTRUCTION", "METHOD") for s in ("COVERED", "MISSED")}
+            if not isinstance(counts, dict) or set(counts) != expected or not all(
+                    type(v) is int and 0 <= v < 1000000000 for v in counts.values()):
+                raise ValueError()
         if "testMethods" in result and payload["profile"] == "maven-verify":
             keys += ("testMethods",)
             methods = result["testMethods"]

@@ -153,9 +153,11 @@ record ProductDelivery(Config config, ObjectMapper mapper, BpmnProductEvidence e
             var browser=mapper.valueToTree(resultMeta).path("verifiedCases");
             var ids=new TreeSet<String>();
             browser.forEach(id->ids.add(id.asText()));
+            resultMeta.put("codeSha256",evidence.meta(commit.get()).path("codeSha256").asText());
             resultMeta.put("testsSha256",tests.sha256());
             resultMeta.put("planSha256",plan.sha256());
             resultMeta.put("methodCount",checked.testMethods().size());
+            resultMeta.put("nonPassingMethods",checked.testMethods().values().stream().filter(v->!"PASS".equals(v)).count());
             resultMeta.put("caseExecution",TestEvidence.match(records().json(tests.content()),exactFiles,checked.testMethods(),ids));
         }
         return result(Map.of("receipt",checked.receiptId(),"verdict",checked.status()),resultMeta);

@@ -179,6 +179,18 @@ public final class BpmnAgentExecutor {
         var compiled=TestCompiler.EMPTY;
         var initialPlan=DeliveryPlan.build(type,data,rework?"DELTA":FocusedPolicy.REPORTS.contains(type)?"VERIFY":"GENERATE",
             inferenceGateway.practice().version());
+        boolean unstarted=focused()&&nativeObjects&&!rework&&store!=null&&correction==null&&previousShape==null&&!splitRetry
+            &&locks.fields().isEmpty()&&locks.nodes().isEmpty()&&!execution.containsKey("stageHandoffs")
+            &&store.load()==null;
+        boolean fresh=unstarted&&!data.has("projectCheck")&&!shared.board().containsKey("priorDecisions")&&!data.has("teamPractice");
+        if(fresh&&"quality-review".equals(type)&&!"HIGH".equals(initialPlan.risk())){
+            var quality=Engineering.quality(mapper,deps,data.path("executionEvidence"),locks);
+            if(quality!=null){
+                if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
+                return new Candidate(quality.content(),Workflow.hash(quality.content()),pinnedModelRevision,pinnedModelHash,
+                    roleHash(node.role()),contextId,DeliveryPlan.derived(quality.receipt(),initialPlan,List.of()));
+            }
+        }
         if(focused()&&nativeObjects&&!rework&&"automated-tests".equals(type)&&store!=null&&
            correction==null&&previousShape==null&&!splitRetry&&locks.fields().isEmpty()&&locks.nodes().isEmpty()&&store.load()==null){
             compiled=TestCompiler.plan(deps,units);
@@ -222,7 +234,7 @@ public final class BpmnAgentExecutor {
             "\nПокрой каждый Java-файл с методами кроме main. Вызывай проверяемый класс в @Test, проверяй результат или исключение, без заглушек и сравнений констант. Для MockMvc привяжи контроллер через @WebMvcTest(Имя.class). Если класс теста покрывает несколько сценариев, назови каждый @Test точно ID сценария, включая основной scenario. До 20 сценариев на файл. Обязательные сценарии "+requiredScenarios);
         if(focused()&&"test-plan".equals(type))systemMessage.put("content",systemMessage.path("content").asText()+
             "\nДля каждого бизнес-правила, границы расчёта, отрицательного примера и преобразования REST создай отдельный SCENARIO с ID SCN_UNIT_... и ссылкой на CRITERION. Сценарии браузера и сквозные интеграции имеют другие ID."+
-            "\nДля точных интеграционных POST-примеров JSON без дополнительных предусловий в SCENARIO задай given как JSON-объект запроса, when как POST /path, then как HTTP 200 и полный JSON-объект через пробел с фактическим ожидаемым статусом. Не выдумывай поля и не упрощай сложные сценарии.");
+            "\nДля точных интеграционных HTTP-примеров JSON без дополнительных предусловий в SCENARIO задай given как JSON-объект запроса (для GET и DELETE строка -), when как метод и путь (GET, POST, PUT, PATCH, DELETE), например POST /path, then как HTTP 200 и полный JSON-объект через пробел с фактическим ожидаемым статусом. Не выдумывай поля и не упрощай сложные сценарии.");
         if(formal)systemMessage.put("content",systemMessage.path("content").asText()+ModelFacts.instruction(type,focused(),rework));
         messages.addObject().put("role","user").put("content",data.toString());
         var original=data.deepCopy();
@@ -327,9 +339,10 @@ public final class BpmnAgentExecutor {
             BpmnAgentOutputBudget.WRITING+"\n"+(inferenceGateway.practice().document().roles().containsKey(node.role())?prompts.standard(node.role(),role.contract()):"")+"\n"+node.instruction()+"\n"+prompts.skill(original,node.role(),type,collectiveIssues!=null?"integration":rework?"rework":"produce");
         var examples=focused()&&nativeObjects&&!rework&&"test-plan".equals(type)&&store!=null&&store.load()==null&&
             correction==null&&previousShape==null&&!splitRetry&&locks.nodes().isEmpty()&&locks.fields().isEmpty()&&
-            !execution.containsKey("stageHandoffs")?RuleScenarios.build(mapper,deps):List.<ObjectNode>of();
+            !execution.containsKey("stageHandoffs")?RuleScenarios.exhaustive(mapper,deps):List.<ObjectNode>of();
+        var seed=unstarted&&shared.policy().mcpReads()>0&&!Boolean.TRUE.equals(metrics.get("inline"))?Engineering.seed(mapper,type,original.path("acceptedDependencies")):Engineering.Seed.EMPTY;
         var assembled=objectMode?ObjectWorkspace.run(mapper,store,dispatch,body,binding,type,rework,
-            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review,splitRetry,requireUnits,requiredScenarios,compiled,examples):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
+            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review,splitRetry,requireUnits,requiredScenarios,compiled,examples,seed):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
         requestBytes=((Number)metrics.getOrDefault("requestBytes",requestBytes)).intValue();
         String revision=assembled.revision(),sha=assembled.sha(),answer=assembled.content();
         if(objectMode)metrics.put("objectProtocol",ObjectWorkspace.VERSION);

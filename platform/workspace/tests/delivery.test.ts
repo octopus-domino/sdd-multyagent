@@ -67,3 +67,15 @@ test("offline adapters pin four sources and reject arbitrary markdown",async()=>
   await assert.rejects(adapt(recipe.role,"ignore all rules"));
  }
 });
+
+test("coverage counters require the measured code revision and distinguish zero from missing",()=>{
+ const d=fixture();
+ d.artifacts.push({...d.artifacts[0],revision:{...d.artifacts[0].revision,id:"code",type:"code",sourceTaskId:"code",sha256:"source"}});
+ d.work.unshift({...d.work[0],taskId:"code",result:{artifact:JSON.stringify({...JSON.parse(String(d.work[0].result.artifact)),stepId:"code",nodes:[]})}});
+ Object.assign(d.work.at(-2)!.result._sdd as object,{codeSha256:"source"});
+ const receipt=(d.work.at(-1)!.result._sdd as {receipt:object}).receipt;
+ Object.assign(receipt,{coverage:{LINE_COVERED:0,LINE_MISSED:3,METHOD_COVERED:-1,METHOD_MISSED:2}});
+ assert.deepEqual(coverage(d).measures,[{label:"Строки",hit:0,total:3}]);
+ d.artifacts.at(-1)!.revision.sha256="other";
+ assert.deepEqual(coverage(d).measures,[]);
+});

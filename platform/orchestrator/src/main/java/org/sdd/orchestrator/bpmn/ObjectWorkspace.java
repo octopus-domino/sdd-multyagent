@@ -541,6 +541,12 @@ final class ObjectWorkspace {
             String binding,String type,boolean patch,String operation,Map<String,Object> metrics,JsonNode previousFiles,
             Pin pin,ReworkReview review,boolean smaller,boolean requireUnits,Set<String> requiredScenarios,TestCompiler.Plan compiled,
             List<ObjectNode> examples){
+        return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,smaller,requireUnits,requiredScenarios,compiled,examples,Engineering.Seed.EMPTY);
+    }
+    static DocumentAssembly.Result run(ObjectMapper mapper,DocumentAssembly.Store store,Send send,ObjectNode body,
+            String binding,String type,boolean patch,String operation,Map<String,Object> metrics,JsonNode previousFiles,
+            Pin pin,ReworkReview review,boolean smaller,boolean requireUnits,Set<String> requiredScenarios,TestCompiler.Plan compiled,
+            List<ObjectNode> examples,Engineering.Seed seed){
         if(store==null)throw ApiError.unavailable("memory-store-unavailable");
         String raw=store.load(),hash=Workflow.hash(VERSION+"|"+binding);
         int page=0,bytes=0;
@@ -579,6 +585,9 @@ final class ObjectWorkspace {
                 }
             }
         }
+        if(raw==null&&!patch&&!seed.nodes().isEmpty())seed.install(state);
+        String engineeringMode=state.path("engineeringMode").asText();
+        if(!engineeringMode.isEmpty())metrics.put("engineeringMode",engineeringMode);
         if(raw==null&&!patch&&"test-plan".equals(type)&&!examples.isEmpty()){
             var ids=state.putArray("compiledTests");
             for(var example:examples){
@@ -659,6 +668,16 @@ final class ObjectWorkspace {
                 if(review!=null&&!first.has("objectTask")&&first instanceof ObjectNode full)packet=full.setAll(packet);
                 user.put("content",packet.toString());
             }
+            if(!engineeringMode.isEmpty()){
+                var system=(ObjectNode)request.at("/messages/0");
+                system.put("content",system.path("content").asText()+"\n"+Engineering.guide(engineeringMode));
+                if(page==0){
+                    var user=(ObjectNode)request.at("/messages/1");
+                    var packet=(ObjectNode)BpmnReviewFeedback.parse(mapper,user.path("content").asText());
+                    packet.set("savedObjects",workspace.index());
+                    user.put("content",packet.toString());
+                }
+            }
             if(state.has("compiledTests")){
                 var user=(ObjectNode)request.at("/messages/1");
                 var packet=(ObjectNode)BpmnReviewFeedback.parse(mapper,user.path("content").asText());
@@ -682,7 +701,7 @@ final class ObjectWorkspace {
                 workspace.closeWrites();
                 // Only an explicit rejected answer. Re-read all durable MCP receipts under the same lease.
                 metrics.put("sizeFallback",true);
-                return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,true,requireUnits,requiredScenarios,compiled,examples);
+                return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,true,requireUnits,requiredScenarios,compiled,examples,seed);
             }finally{workspace.closeWrites();}
             if(pin!=null&&(!pin.revision().equals(reply.revision())||!pin.sha().equals(reply.sha())))
                 throw ApiError.unavailable("model-version-changed");

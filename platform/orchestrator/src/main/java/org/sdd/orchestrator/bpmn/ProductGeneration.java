@@ -54,6 +54,7 @@ record ProductGeneration(Config config, ObjectMapper mapper, BpmnProductEvidence
             m.put("humanEditApplied",true);m.put("humanEditAuthor",proposal.actor());m.put("humanEditSourceTaskId",applied.sourceTaskId());
             m.put("humanEditBaseSha256",proposal.baseSha256());m.put("changedTargets",proposal.changedTargets());
             m.put("executionMode","EXACT_HUMAN_EDIT_NO_MODEL");
+            m.put("engineering",Engineering.audit(mapper,proposal.artifact(),records().dependencyContent(history,type)));
             return result(Map.of("artifact",proposal.artifact(),"outcome","COMPLETED"),m);
         }
         UUID ctx=UUID.fromString(value(in,"context"));
@@ -97,10 +98,12 @@ record ProductGeneration(Config config, ObjectMapper mapper, BpmnProductEvidence
                 break;
             }
         }
-        var candidate=agents.execute(n,x.story(),config.service(),ctx,in,records().dependencyContent(history,type),records().locks(history,type),pin.revision(),pin.sha256(),BpmnProductService.withCorrection(x,facts),originalStory,null,SharedStoryContext.snapshot(mapper,evidence,history,ctx,type,activation));
+        var dependencies=records().dependencyContent(history,type);
+        var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencies,records().locks(history,type),pin.revision(),pin.sha256(),BpmnProductService.withCorrection(x,facts),originalStory,null,SharedStoryContext.snapshot(mapper,evidence,history,ctx,type,activation));
         Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
         if(facts.get("technicalRepair") instanceof TechnicalRepair.Plan repair)
             m.put("technicalRepair",Map.of("source",repair.hash(),"rules",repair.edits().stream().map(TechnicalRepair.Edit::rule).distinct().toList()));
+        m.put("engineering",Engineering.audit(mapper,candidate.content(),dependencies));
         return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
     }
 }

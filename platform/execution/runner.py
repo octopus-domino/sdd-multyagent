@@ -52,12 +52,71 @@ def junit_methods(root):
     return methods
 
 
+# Optional, immutable offline tools installed by the image builder. Never use job-supplied jars.
+AGENT = Path("/opt/sdd/jacoco/agent.jar")
+CLI = Path("/opt/sdd/jacoco/cli.jar")
+
+
+def coverage_counts(csv_file):
+    import csv
+    import stat
+    counters = ("LINE", "BRANCH", "INSTRUCTION", "METHOD")
+    values = {k + "_" + side: 0 for k in counters for side in ("MISSED", "COVERED")}
+    info = csv_file.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > 4194304:
+        return {}
+    with csv_file.open(encoding="utf-8-sig", newline="") as stream:
+        rows = csv.DictReader(stream)
+        if not rows.fieldnames or len(set(rows.fieldnames)) != len(rows.fieldnames) or not values.keys() <= set(rows.fieldnames):
+            return {}
+        seen = set()
+        for row in rows:
+            identity = (row["PACKAGE"], row["CLASS"])
+            if not identity[1] or identity in seen or None in row:
+                return {}
+            seen.add(identity)
+            for key in values:
+                n = row[key]
+                if not n or not n.isascii() or not n.isdigit() or len(n) > 9:
+                    return {}
+                values[key] += int(n)
+                if values[key] > 999999999:
+                    return {}
+    return values if sum(values.values()) else {}
+
+
+def measure(root):
+    data = root / "sdd.exec"
+    classes = root / "target/classes"
+    if not CLI.is_file() or not AGENT.is_file() or not data.is_file() or not classes.is_dir():
+        return {}
+    if data.resolve() != data or classes.resolve() != classes or data.stat().st_size > 16777216:
+        return {}
+    if any(p.is_symlink() for p in classes.rglob("*")):
+        return {}
+    import tempfile
+    with tempfile.TemporaryDirectory(dir=root) as folder:
+        report = Path(folder) / "coverage.csv"
+        command = [JAVA, "-Xmx96m", "-jar", str(CLI), "report", str(data), "--classfiles", str(classes),
+                   "--csv", str(report), "--quiet"]
+        run = subprocess.run(command, cwd=root, env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6)
+        return coverage_counts(report) if run.returncode == 0 else {}
+
+
 def emit_tests(code):
     try:
         cases = junit_methods(WORK)
     except Exception:
         cases = {}
-    print("\nSDD-JUNIT/1 " + canonical(cases).decode("ascii"), flush=True)
+    try:
+        counters = measure(WORK) if code == 0 else {}
+    except Exception:  # measurements must never replace a test result
+        counters = {}
+    if counters:
+        print("\nSDD-JUNIT/2 " + canonical({"methods": cases, "coverage": counters}).decode("ascii"), flush=True)
+    else:
+        print("\nSDD-JUNIT/1 " + canonical(cases).decode("ascii"), flush=True)
     return code
 
 
@@ -90,7 +149,10 @@ def main():
     # cache is immutable, so cross-process file locking is unnecessary. Retain
     # read/write locks inside the Maven JVM instead of opening a file per artifact.
     # Do not use the noop lock factory or relax the container's descriptor limit.
-    code = invoke([MAVEN, "-o", "-B", "-ntp", "-e", "-Dmaven.repo.local=/opt/maven-repo",
+    extra = []
+    if AGENT.is_file() and CLI.is_file():
+        extra = ["-DargLine=-javaagent:/opt/sdd/jacoco/agent.jar=destfile=/work/sdd.exec,append=true,output=file"]
+    code = invoke([MAVEN, *extra, "-o", "-B", "-ntp", "-e", "-Dmaven.repo.local=/opt/maven-repo",
                    "-Daether.syncContext.named.factory=rwlock-local",
                    "-Daether.syncContext.named.nameMapper=gav",
                    "-DfailIfNoTests=true", "-DskipTests=false", "-Dmaven.test.skip=false", "verify"])

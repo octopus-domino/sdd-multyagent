@@ -31,6 +31,31 @@ final class JavaChecks {
             return unit.getTypeDecls().stream().filter(ClassTree.class::isInstance).map(ClassTree.class::cast).toList();
         }catch(java.io.IOException|StackOverflowError failure){throw ApiError.invalid("bpmn-assembly-object-facts");}
     }
+    static void inspect(String source,Map<String,Integer> findings){
+        for(String line:source.split("\\R")){
+            if(!line.stripTrailing().equals(line))findings.merge("TRAILING_SPACE",1,Integer::sum);
+            if(line.length()>140)findings.merge("LONG_LINE",1,Integer::sum);
+            if(line.startsWith("\t"))findings.merge("TAB_INDENT",1,Integer::sum);
+        }
+        var scanner=new TreeScanner<Void,Void>(){
+            void hit(String name){findings.merge(name,1,Integer::sum);}
+            @Override public Void visitCatch(CatchTree t,Void v){
+                if(t.getBlock().getStatements().isEmpty())hit("EMPTY_CATCH");
+                return super.visitCatch(t,v);
+            }
+            @Override public Void visitMethod(MethodTree t,Void v){
+                if(t.getParameters().size()>7)hit("MANY_PARAMETERS");
+                if(t.getBody()!=null&&t.getBody().getStatements().size()>30)hit("LONG_METHOD");
+                return super.visitMethod(t,v);
+            }
+            @Override public Void visitMethodInvocation(MethodInvocationTree t,Void v){
+                String target=t.getMethodSelect().toString();
+                if(target.startsWith("System.out.")||target.startsWith("System.err.")||target.endsWith(".printStackTrace"))hit("CONSOLE");
+                return super.visitMethodInvocation(t,v);
+            }
+        };
+        for(var type:parse(source))scanner.scan(type,null);
+    }
     static boolean executable(String source){
         for(var type:parse(source))for(var member:type.getMembers())
             if(member instanceof MethodTree m&&m.getBody()!=null&&m.getReturnType()!=null&&!m.getName().contentEquals("main"))return true;

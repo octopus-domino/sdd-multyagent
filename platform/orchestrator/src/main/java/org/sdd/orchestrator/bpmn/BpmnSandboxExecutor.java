@@ -10,11 +10,25 @@ import org.sdd.orchestrator.Workflow;
 /** Execute the exact read-back commit files through the existing rootless sandbox. */
 public final class BpmnSandboxExecutor {
     public record Evidence(String receiptId,String runId,String commitSha,String snapshotSha256,String inputSha256,String imageId,String status,Map<String,String> files,
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY) Map<String,String> testMethods){
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY) Map<String,String> testMethods,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY) Map<String,Integer> coverage){
         public Evidence(String receiptId,String runId,String commitSha,String snapshotSha256,String inputSha256,String imageId,String status,Map<String,String> files){
-            this(receiptId,runId,commitSha,snapshotSha256,inputSha256,imageId,status,files,Map.of());
+            this(receiptId,runId,commitSha,snapshotSha256,inputSha256,imageId,status,files,Map.of(),Map.of());
         }
-        Evidence summary(){return new Evidence(receiptId,runId,commitSha,snapshotSha256,inputSha256,imageId,status,files);}
+        Evidence summary(){return new Evidence(receiptId,runId,commitSha,snapshotSha256,inputSha256,imageId,status,files,Map.of(),coverage);}
+    }
+    static Map<String,Integer> coverage(JsonNode node,String status){
+        if(node.isMissingNode())return Map.of();
+        if(!"PASS".equals(status)||!node.isObject()||node.size()!=8)throw ApiError.unavailable("bpmn-sandbox-evidence");
+        var counts=new TreeMap<String,Integer>();
+        for(String kind:List.of("LINE","BRANCH","METHOD","INSTRUCTION"))for(String suffix:List.of("_MISSED","_COVERED")){
+            String key=kind+suffix;
+            var n=node.path(key);
+            if(!n.isIntegralNumber()||!n.canConvertToInt()||n.intValue()<0||n.intValue()>=1000000000)
+                throw ApiError.unavailable("bpmn-sandbox-evidence");
+            counts.put(key,n.intValue());
+        }
+        return Map.copyOf(counts);
     }
     private final OrchestratorSettings settings;private final LocalJsonClient client;private final ObjectMapper mapper;private final String token;private final String image;
     public BpmnSandboxExecutor(OrchestratorSettings settings,LocalJsonClient client,ObjectMapper mapper,String token,String image){
@@ -75,6 +89,6 @@ public final class BpmnSandboxExecutor {
             if(!image.equals(result.path("imageId").asText())||!result.path("exitCode").isIntegralNumber()||result.path("exitCode").intValue()!=0
                 ||!mapper.valueToTree(expected).equals(result.path("fileSha256")))throw ApiError.unavailable("bpmn-sandbox-evidence");
         }
-        return new Evidence(operation.toString(),run.toString(),sha,snapshot,confirmed.path("inputSha256").asText(),result.path("imageId").asText(),status,Map.copyOf(expected),TestEvidence.methods(result.path("testMethods")));
+        return new Evidence(operation.toString(),run.toString(),sha,snapshot,confirmed.path("inputSha256").asText(),result.path("imageId").asText(),status,Map.copyOf(expected),TestEvidence.methods(result.path("testMethods")),coverage(result.path("coverage"),status));
     }
 }

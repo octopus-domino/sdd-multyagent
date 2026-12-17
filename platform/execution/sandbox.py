@@ -120,30 +120,46 @@ def bounded_process(args, payload, seconds=HOST_SECONDS, limit=OUTPUT_LIMIT):
                 stream.close()
 
 
-def reported_methods(output):
-    """Optional observation, never used to turn an unsuccessful execution into PASS."""
-    prefix = b"SDD-JUNIT/1 "
+def observation(output):
+    """Only parse an exact final frame. A diagnostic never grants a PASS."""
+    prefix = b"SDD-JUNIT/"
     lines = output.splitlines()
-    if not lines or not lines[-1].startswith(prefix) or output.count(prefix) != 1:
-        return {}
+    if not lines or output.count(prefix) != 1 or not lines[-1].startswith(prefix):
+        return None
+    version, _, raw = lines[-1].partition(b" ")
+    if len(raw) > 40960:
+        return None
     try:
-        methods = decode(lines[-1][len(prefix):])
+        data = decode(raw)
+        if version == prefix + b"1":
+            methods, counts = data, {}
+        elif version == prefix + b"2" and set(data) == {"methods", "coverage"}:
+            methods, counts = data["methods"], data["coverage"]
+            keys = {k+"_"+s for k in ("LINE", "BRANCH", "INSTRUCTION", "METHOD") for s in ("COVERED", "MISSED")}
+            if not isinstance(counts, dict) or set(counts) != keys or not all(
+                    type(v) is int and 0 <= v < 1000000000 for v in counts.values()):
+                return None
+        else:
+            return None
         if isinstance(methods, dict) and len(methods) <= 512 and all(
                 re.fullmatch("[0-9a-f]{64}", k) and v in ("PASS", "FAIL", "SKIP", "UNKNOWN")
                 for k, v in methods.items()):
-            return methods
+            return methods, counts
     except (ValueError, TypeError, Rejected):
         pass
-    return {}
+    return None
+
+
+def reported_methods(output):
+    return (observation(output) or ({}, {}))[0]
 
 
 def output_within_limit(output):
     if len(output) <= OUTPUT_LIMIT:
         return True
-    console, marker, payload = output.rpartition(b"\nSDD-JUNIT/1 ")
+    console, marker, payload = output.rpartition(b"\nSDD-JUNIT/")
     return bool(marker and len(console) <= OUTPUT_LIMIT and len(payload) <= 40960
-                and output.count(b"SDD-JUNIT/1 ") == 1
-                and (payload == b"{}\n" or reported_methods(output)))
+                and observation(output) is not None)
 
 
 class Sandbox:
@@ -189,7 +205,9 @@ class Sandbox:
                           outputBytes=output_bytes, imageId=image, inputSha256=digest(payload),
                           durationMs=int((time.monotonic() - started) * 1000))
             if payload["profile"] == "maven-verify" and status in ("PASS", "FAIL"):
-                methods = reported_methods(output)
+                methods, counts = observation(output) or ({}, {})
+                if counts and status == "PASS":
+                    result["coverage"] = counts
                 if methods:
                     result["testMethods"] = methods
             if validation:

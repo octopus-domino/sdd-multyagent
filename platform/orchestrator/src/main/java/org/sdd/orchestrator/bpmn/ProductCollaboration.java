@@ -303,6 +303,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         meta.put("collectiveBaseSha256",Workflow.hash(material));meta.put("producerTaskId",round.producer().taskId());
         meta.put("peerReviewTaskIds",round.reviews().stream().map(Work::taskId).toList());meta.put("issues",round.issues());meta.put("rootCauses",DeliveryPlan.groups(round.issues()));
         meta.put("integrationRound",round.integrations()+1);
+        meta.put("engineering",Engineering.audit(mapper,candidate.content(),records().dependencyContent(history,type)));
         return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),meta);
     }
 
@@ -369,6 +370,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),"analyst"));
         meta.putAll(inferenceMeta(candidate,"analyst"));meta.put("peerReviewTaskIds",reviews.values().stream().map(Work::taskId).toList());
         meta.put("peerReviewBaseSha256",Workflow.hash(material));meta.put("actionable",findings.size());
+        meta.put("engineering",Engineering.audit(mapper,candidate.content(),records().dependencyContent(history,"requirements")));
         return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),meta);
     }
 

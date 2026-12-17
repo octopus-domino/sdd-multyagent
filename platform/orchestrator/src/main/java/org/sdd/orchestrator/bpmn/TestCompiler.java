@@ -14,7 +14,7 @@ final class TestCompiler {
         .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
         .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final Pattern PACKAGE=Pattern.compile("(?m)^package ([a-zA-Z_]\\w*(?:\\.[a-zA-Z_]\\w*)*);");
-    private static final Pattern POST=Pattern.compile("POST (/[a-zA-Z0-9_/-]+)");
+    private static final Pattern HTTP=Pattern.compile("(GET|POST|PUT|PATCH|DELETE) (/[a-zA-Z0-9_/-]*)");
     private static final Pattern RESPONSE=Pattern.compile("HTTP ([2-5][0-9]{2}) (\\{.*})");
     record Check(String path,String source,String id,JsonNode facts){}
     record Plan(List<Check> checks,boolean complete){
@@ -88,16 +88,21 @@ final class TestCompiler {
             if(DeveloperTests.independent(id)||!contract.contains(id)||checks.size()>=128)continue;
             var facts=ModelFacts.parse("SCENARIO",entry.getValue().path("statement").asText());
             if(facts==null)continue;
-            var when=POST.matcher(facts.path("when").asText());
+            var when=HTTP.matcher(facts.path("when").asText());
             var then=RESPONSE.matcher(facts.path("then").asText());
-            if(!when.matches()||!then.matches()||when.group(1).contains("//"))continue;
+            if(!when.matches()||!then.matches()||when.group(2).contains("//"))continue;
             String given=facts.path("given").asText(),expected=then.group(2);
             try{
-                if(!STRICT.readTree(given).isObject()||!STRICT.readTree(expected).isObject())continue;
+                String verb=when.group(1).toLowerCase(Locale.ROOT);
+                boolean withoutBody=Set.of("get","delete").contains(verb);
+                if(withoutBody?!given.equals("-"):!STRICT.readTree(given).isObject())continue;
+                if(!STRICT.readTree(expected).isObject())continue;
                 String name="Contract"+Workflow.hash(id).substring(0,16)+"Test";
                 String path="src/test/java/"+pkg.replace('.','/')+"/"+name+".java";
                 if(path.length()>160||units.containsKey(path))continue;
-                String java=SOURCE.formatted(pkg,id,name,when.group(1),STRICT.writeValueAsString(given),
+                String request=verb+"("+STRICT.writeValueAsString(when.group(2))+")";
+                if(!withoutBody)request+=".contentType(MediaType.APPLICATION_JSON)\n                .content("+STRICT.writeValueAsString(given)+")";
+                String java=SOURCE.formatted(pkg,verb,id,name,request,
                     then.group(1),STRICT.writeValueAsString(expected));
                 JavaChecks.tests(java,name,null);
                 checks.add(new Check(path,java,id,facts));
@@ -115,7 +120,7 @@ final class TestCompiler {
         import org.springframework.http.MediaType;
         import org.springframework.test.json.JsonCompareMode;
         import org.springframework.test.web.servlet.MockMvc;
-        import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+        import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.%s;
         import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
         import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -133,8 +138,7 @@ final class TestCompiler {
              */
             @Test
             void matchesContract() throws Exception {
-                mvc.perform(post("%s").contentType(MediaType.APPLICATION_JSON)
-                        .content(%s))
+                mvc.perform(%s)
                     .andExpect(status().is(%s))
                     .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                     .andExpect(content().json(%s, JsonCompareMode.STRICT));

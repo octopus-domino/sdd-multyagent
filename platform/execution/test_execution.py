@@ -136,5 +136,56 @@ class MethodEvidenceTest(unittest.TestCase):
             self.assertFalse(junit_methods(Path(root)))
 
 
+class CoverageTests(unittest.TestCase):
+    def test_strict_csv_and_compatible_wire_formats(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from runner import coverage_counts
+        from sandbox import observation
+        keys = [k+"_"+s for k in ("LINE","METHOD","BRANCH","INSTRUCTION") for s in ("COVERED","MISSED")]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"summary.csv"
+            path.write_text("PACKAGE,CLASS,"+",".join(keys)+"\na,A"+",2"*8+"\na,B"+",3"*8+"\n")
+            counts = coverage_counts(path)
+            self.assertEqual(dict.fromkeys(keys, 5), counts)
+            path.write_text(path.read_text()+"a,A"+",1"*8+"\n")
+            self.assertEqual({}, coverage_counts(path))
+        methods = {"a"*64:"PASS"}
+        def packet():
+            return b"SDD-JUNIT/2 "+json.dumps(dict(methods=methods,coverage=counts)).encode()+b"\n"
+        self.assertEqual((methods, counts), observation(packet()))
+        counts["LINE_MISSED"] = True
+        self.assertIsNone(observation(packet()))
+        counts["extra"] = 2
+        self.assertIsNone(observation(packet()))
+        self.assertEqual((methods, {}), observation(b"SDD-JUNIT/1 "+json.dumps(methods).encode()))
+
+    def test_offline_image_requires_verified_jars(self):
+        import build_coverage as builder
+        import tempfile, hashlib, zipfile
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            args = SimpleNamespace(base="local/java@sha256:"+"b"*64)
+            for name, entry in (("agent","agent/rt/RT"),("cli","cli/internal/Main")):
+                path = Path(d)/(name+".jar")
+                with zipfile.ZipFile(path, "w") as jar:
+                    jar.writestr("org/jacoco/"+entry+".class", b"fixture")
+                setattr(args,name,path)
+                setattr(args,name+"_sha256",hashlib.sha256(path.read_bytes()).hexdigest())
+            def fake(command, check):
+                self.assertIn("--network=none",command)
+                self.assertIn("--pull=never",command)
+                self.assertIn("COPY agent.jar cli.jar", (Path(command[-1])/"Containerfile").read_text())
+                (Path(command[-1])/"image.id").write_text("candidate")
+            with patch.object(builder.subprocess,"run",side_effect=fake):
+                self.assertEqual("candidate",builder.build(args))
+                args.agent_sha256="0"*64
+                with self.assertRaises(ValueError):
+                    builder.build(args)
+
+
 if __name__ == "__main__":
     unittest.main()
