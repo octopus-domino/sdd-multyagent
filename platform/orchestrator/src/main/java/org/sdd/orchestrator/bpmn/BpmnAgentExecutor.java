@@ -190,7 +190,7 @@ public final class BpmnAgentExecutor {
             "\nПокрой каждый Java-файл с методами кроме main. Вызывай проверяемый класс в @Test, проверяй результат или исключение, без заглушек и сравнений констант. Для MockMvc привяжи контроллер через @WebMvcTest(Имя.class). Если класс теста покрывает несколько сценариев, назови каждый @Test точно ID сценария, включая основной scenario. До 20 сценариев на файл. Обязательные сценарии "+requiredScenarios);
         if(focused()&&"test-plan".equals(type))systemMessage.put("content",systemMessage.path("content").asText()+
             "\nДля каждого бизнес-правила, границы расчёта, отрицательного примера и преобразования REST создай отдельный SCENARIO с ID SCN_UNIT_... и ссылкой на CRITERION. Сценарии браузера и сквозные интеграции имеют другие ID.");
-        if(formal)systemMessage.put("content",systemMessage.path("content").asText()+ModelFacts.instruction(type));
+        if(formal)systemMessage.put("content",systemMessage.path("content").asText()+ModelFacts.instruction(type,focused(),rework));
         messages.addObject().put("role","user").put("content",data.toString());
         var original=data.deepCopy();
         var metrics=new LinkedHashMap<>(AdaptiveContext.prepare(inferenceGateway,shared,body,data,node.role(),false));

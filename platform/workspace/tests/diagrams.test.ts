@@ -39,3 +39,25 @@ test("review round trip preserves UTF-8, edit ID and version without sharing pay
  await assert.rejects(pack("BPMN","<!DOCTYPE definitions>"));
  await assert.rejects(pack("ER","x".repeat(240001)));
 });
+
+import {ruleDiagram} from "../src/bpmn/rule-diagram.ts";
+import {BpmnModdle} from "bpmn-moddle";
+test("decision diagram roundtrips in BPMN 2 with geometry, escaped data and one outcome per group",async()=>{
+ const spec={fields:["x"],domains:[["0","1","2"]],rows:[["0","<err>"],["1","ok"],["2","ok"]],examples:[["1","ok"]]};
+ const xml=ruleDiagram("A & B",spec);
+ const {rootElement,warnings}=await new BpmnModdle().fromXML(xml);
+ assert.deepEqual(warnings,[]);
+ const process=rootElement.rootElements[0];
+ assert.equal(process.isExecutable,false);
+ assert.equal(process.name,"A & B");
+ assert.equal(process.flowElements.filter((e:any)=>e.$type==="bpmn:task"||e.$type==="bpmn:Task").length,2);
+ assert.equal(rootElement.diagrams[0].plane.planeElement.length,process.flowElements.length);
+ assert.deepEqual(JSON.parse(process.flowElements.find((e:any)=>e.id==="Rule").documentation[0].text),spec);
+ assert.throws(()=>ruleDiagram("bad",{...spec,rows:spec.rows.slice(1)}));
+ assert.throws(()=>ruleDiagram("bad",{...spec,examples:[["1","fail"]]}));
+});
+test("machine is projected as one step with valid target states",()=>{
+ const spec={fields:["state","event"],domains:[["A","B"],["go"]],initial:"A",rows:[["A","go","B"],["B","go","B"]],examples:[["A","go","B"]]};
+ assert.match(ruleDiagram("Switch",spec),/Перейти в B/);
+ assert.throws(()=>ruleDiagram("Switch",{...spec,rows:[["A","go","B"],["B","go","C"]]}));
+});

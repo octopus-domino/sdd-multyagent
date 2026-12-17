@@ -93,3 +93,10 @@ test("memory editor is available after a confirmed CALC6 rejection but not uncer
  assert.equal(configurationOpen("INCOMPATIBLE",[w]),false);
  assert.equal(configurationOpen("ENABLED",[{...w,kind:"HUMAN",state:"PENDING"}]),true);
 });
+test("exchange counters exclude retries, replay and source text",()=>{
+ const context={originalBytes:800,requestBytes:500,indexedNodes:2,role:"developer",graphRows:5,graphSavedBytes:98,graphOperations:3,graphUpdates:2,modelChanges:["secret"]};
+ const row=(taskId:string,state:string,meta:object)=>({taskId,state,operation:"agent.rework",result:{_sdd:{artifactType:"code",inference:{context},...meta}}} as Work);
+ const done=row("a","COMPLETE",{});
+ const result=contextSummary([done,done,row("b","UNKNOWN",{}),row("c","COMPLETE",{reusedOpinionTaskId:"a"})]);
+ assert.deepEqual(result.graphExchange,[{task:"a",type:"code",role:"developer",graphRows:5,graphSavedBytes:98,graphOperations:3,graphUpdates:2}]);
+});

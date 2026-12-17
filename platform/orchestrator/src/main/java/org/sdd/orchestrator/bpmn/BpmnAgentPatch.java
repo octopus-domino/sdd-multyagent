@@ -134,10 +134,14 @@ public final class BpmnAgentPatch {
                 if(node.size()!=2||!fieldsToSet.isObject()||fieldsToSet.isEmpty()||
                     !(oldNodes.get(id) instanceof ObjectNode original))throw reject("node");
                 var updated=original.deepCopy();
+                if(fieldsToSet.has("delta")||fieldsToSet.has("add")||fieldsToSet.has("drop")){
+                    try{GraphExchange.merge(original,updated,fieldsToSet);}catch(ApiError malformed){throw reject("node");}
+                }
                 var entries=fieldsToSet.fields();
                 while(entries.hasNext()){
                     var entry=entries.next();
                     String key=entry.getKey(),text=entry.getValue().asText("");
+                    if(Set.of("delta","add","drop").contains(key))continue;
                     if(key.equals("facts")){
                         if(fieldsToSet.has("statement"))throw reject("field");
                         var typed=original.deepCopy();typed.remove("statement");typed.set("facts",entry.getValue());

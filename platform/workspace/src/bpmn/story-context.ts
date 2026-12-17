@@ -31,7 +31,7 @@ export function budgetTotals(rows:Usage[]){
  }
  return {total,unknown,stages:[...stages]};
 }
-type Receipt={productRefs?:string[];readRefs?:string[];modelChanges?:string[];inlineRefs?:string[];indexRefs?:string[];formalCount?:number;nodeCount?:number;refsTruncated?:boolean;modelPin?:string;changeCount?:number;route?:string;prefetched?:number;repairCalls?:number;inlineBytes?:number;mcpObjects?:number;mcpCalls?:number;mcpBytes?:number;objectCount?:number;partCount?:number;resumedParts?:number;partCalls?:number;partBytes?:number;indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
+type Receipt={graphOperations?:number;graphUpdates?:number;graphRows?:number;graphSavedBytes?:number;productRefs?:string[];readRefs?:string[];modelChanges?:string[];inlineRefs?:string[];indexRefs?:string[];formalCount?:number;nodeCount?:number;refsTruncated?:boolean;modelPin?:string;changeCount?:number;route?:string;prefetched?:number;repairCalls?:number;inlineBytes?:number;mcpObjects?:number;mcpCalls?:number;mcpBytes?:number;objectCount?:number;partCount?:number;resumedParts?:number;partCalls?:number;partBytes?:number;indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
 type Meta={objectDelta?:string[];reviewReason?:string;unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
  inference?:{context?:Receipt;checks?:Check[]}};
 export function contextSummary(work:Work[]){
@@ -55,7 +55,10 @@ export function contextSummary(work:Work[]){
   indexed+=receipt.indexedNodes;
   return [{...receipt,delta:m?.objectDelta,reason:m?.reviewReason,task:w.taskId,type:m?.artifactType??"",checks:m?.inference?.checks??[]}];
  });
- return {policy,calls,carried,reused,bytes,original,indexed};
+ const graphExchange=calls.filter(c=>c.graphRows!=null||c.graphOperations!=null)
+  .map(({task,type,role,graphRows,graphSavedBytes,graphOperations,graphUpdates})=>
+   ({task,type,role,graphRows,graphSavedBytes,graphOperations,graphUpdates}));
+ return {policy,calls,carried,reused,bytes,original,indexed,graphExchange};
 }
 
 /** One completed routing decision references only the reviews for that exact producer. */

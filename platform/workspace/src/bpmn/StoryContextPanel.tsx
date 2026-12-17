@@ -124,7 +124,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
   return [{task:w.taskId,stage:m.artifactType,role:m.role,slot:m.riskSlot,rules}];
  });
  function downloadCosts(){
-  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:3,stages:costs,objectCosts:report,journal,reviewReasons,routes},null,2)],{type:"application/json"}));
+  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:3,stages:costs,objectCosts:report,journal,reviewReasons,routes,graphExchange:s.graphExchange},null,2)],{type:"application/json"}));
   const link=document.createElement("a");
   link.href=url;link.download="sdlc-costs.json";link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -148,10 +148,10 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
   <summary>Общая память · {s.policy.contextMode==="FULL"?"полная":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"по связям":s.policy.strategy==="SHADOW"?"сравнение":"по ролям"} · вызовов шлюза {journal.calls} · без консультаций · повторно использовано заключений {s.reused}
     {s.original>0&&<> · объём запросов завершённых заданий {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
   {!!s.calls.length&&<details><summary>Обмен объектами по этапам · заданий {s.calls.length}</summary>
-   <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Роль</th><th>По полям</th><th>Чтения MCP</th><th>Изменения</th></tr></thead>
+   <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Роль</th><th>По полям</th><th>Строк на входе G/1</th><th>Команд G/1 от агента</th><th>Сокращение, Б</th><th>Чтения MCP</th><th>Изменения</th></tr></thead>
     <tbody>{[...s.calls].reverse().map(c=><tr key={c.task}><td>{artifactNames[c.type]??c.type}</td><td>{roles[c.role]??c.role}</td>
-     <td>{c.formalCount==null?"—":c.formalCount+" из "+(c.nodeCount??"—")}</td><td>{c.mcpCalls??"—"}</td><td>{c.changeCount??"—"}</td></tr>)}</tbody>
-   </table></div><small>Показаны завершённые задания. Прочерк означает отсутствие замера. Адреса и правки доступны ниже в деталях задания.</small>
+     <td>{c.formalCount==null?"—":c.formalCount+" из "+(c.nodeCount??"—")}</td><td>{c.graphRows??"—"}</td><td>{c.graphOperations??"—"}{!!c.graphUpdates&&<small> · правок по полям и связям {c.graphUpdates}</small>}</td><td>{c.graphSavedBytes?n(c.graphSavedBytes):"—"}</td><td>{c.mcpCalls??"—"}</td><td>{c.changeCount??"—"}</td></tr>)}</tbody>
+   </table></div><small>Показаны завершённые задания. G/1 объединяет названия полей в заголовок таблицы. Сокращение измерено в байтах запроса до отправки, без учёта ответов и кеша. Прочерк означает отсутствие замера. Адреса и правки доступны ниже в деталях задания.</small>
   </details>}
   {!!routes.length&&<details><summary>Кто проверял · без вызова модели по правилам {routes.filter(r=>r.rules).length} из {routes.length}</summary>
    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Проверка</th></tr></thead><tbody>

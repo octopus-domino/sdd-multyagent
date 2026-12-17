@@ -89,8 +89,11 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         }
         if(workspace!=null)rows.addAll(workspace.entries(1+((Number)metrics.getOrDefault("objectBatches",0)).intValue()));
         rows.addAll(ModelContext.generated(rows,source,stage));
+        boolean graph=context.board().containsKey("modelPin")&&account.focused();
+        if(graph)rows.addAll(GraphExchange.impact(mapper,rows));
         try(var session=new MemoryMcp(mapper,rows,context.policy().mcpReads(),workspace,AdaptiveContext.enabled(this,context))){
             var wire=request.deepCopy();
+            if(graph)GraphExchange.pack(mapper,wire,metrics);
             session.attach(wire);
             ModelContext.attach(wire,rows,source,stage,context.policy().inputBytes(),metrics);
             if(Input.utf8Bytes(wire.toString())>context.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");

@@ -112,4 +112,120 @@ class FormalExchangeTest {
         assertEquals("E01",result.output());
         assertTrue(rows.stream().anyMatch(e->e.id().equals("rule:CRT_1")));
     }
+    @Test void graphFieldsAndEdgesAreAtomicAndScoped(){
+        String raw=base().toString(),hash=Workflow.hash(raw);
+        var scope=new BpmnReviewFeedback.Scope(hash,"analyst","person",List.of(new BpmnReviewFeedback.Remark("REQ_ONE","fix")),false);
+        var patch=json.createObjectNode().put("schemaVersion",BpmnAgentPatch.VERSION).put("baseSha256",hash);
+        patch.putObject("files");patch.putObject("fields");
+        var row=patch.putArray("nodes").addArray().add("~").add("REQ_ONE");
+        row.addObject().put("action","Вычесть");
+        row.addObject().putArray("add").add("REQ_TWO");
+        GraphExchange.expand(patch,true);
+        var locks=BpmnArtifactProtection.Locks.empty();
+        var result=BpmnAgentPatch.apply(json,raw,patch.toString(),scope,locks,"requirements");
+        var node=BpmnReviewFeedback.parse(json,result.content()).at("/nodes/0");
+        assertEquals(requirement().put("action","Вычесть"),ModelFacts.project(node).path("facts"));
+        assertEquals("REQ_TWO",node.at("/links/0").asText());
+        var op=(ObjectNode)patch.at("/nodes/0");
+        op.put("id","REQ_TWO");
+        assertThrows(ApiError.class,()->BpmnAgentPatch.apply(json,raw,patch.toString(),scope,locks,"requirements"));
+        op.put("id","REQ_ONE").withObject("/set/delta").put("other","bad");
+        assertThrows(ApiError.class,()->BpmnAgentPatch.apply(json,raw,patch.toString(),scope,locks,"requirements"));
+    }
+    @Test void graphRowsAreLosslessAndNeverIncreaseRequestSize(){
+        var data=json.createObjectNode();
+        var doc=base();
+        var nodes=doc.withArray("nodes");
+        for(int i=0;i<32;i++)nodes.add(((ObjectNode)nodes.get(0)).deepCopy().put("id","REQ_"+i));
+        data.set("artifact",doc);
+        var wire=json.createObjectNode();
+        var messages=wire.putArray("messages");messages.addObject();
+        var user=messages.addObject().put("content",data.toString());
+        int before=org.sdd.common.Input.utf8Bytes(wire.toString());
+        var metrics=new HashMap<String,Object>();
+        GraphExchange.pack(json,wire,metrics);
+        assertEquals(34,metrics.get("graphRows"));
+        assertEquals(before-org.sdd.common.Input.utf8Bytes(wire.toString()),metrics.get("graphSavedBytes"));
+        assertTrue((int)metrics.get("graphSavedBytes")>0);
+        var table=BpmnReviewFeedback.parse(json,user.path("content").asText()).at("/artifact/nodes");
+        for(int i=0;i<nodes.size();i++){
+            var decoded=json.createObjectNode();
+            if(table.get("common") instanceof ObjectNode common)decoded.setAll(common);
+            int j=0;
+            for(var key:table.path("columns"))decoded.set(key.asText(),table.path("rows").get(i).get(j++));
+            assertEquals(nodes.get(i),decoded);
+        }
+        var mixed=json.createArrayNode();
+        for(int i=0;i<8;i++)mixed.addObject().put("id","REQ_"+i).set("facts",requirement().put("result","value"+i));
+        var flat=GraphExchange.columns(mixed);
+        assertEquals("Клиент",flat.at("/common/facts/actor").asText());
+        assertEquals("facts.result",flat.at("/columns/1").asText());
+        assertEquals("value7",flat.at("/rows/7/1").asText());
+        var batch=json.createObjectNode();
+        var row=batch.putArray("nodes").addArray().add("+").add("REQ_3").add("REQUIREMENT").add("Title");
+        row.addArray();row.add(requirement());
+        var bad=batch.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ArrayNode)bad.at("/nodes/0")).addObject().put("op","DELETE");
+        assertThrows(ApiError.class,()->GraphExchange.expand(bad,false));
+        GraphExchange.expand(batch,false);
+        assertEquals(requirement(),batch.at("/nodes/0/facts"));
+    }
+    @Test void impactIsTransitiveCycleSafeAndDoesNotGuessAmbiguousIds(){
+        var rows=new ArrayList<ObjectLedger.Entry>();
+        for(String[] pair:new String[][]{{"a/AAA","CCC"},{"b/BBB","AAA"},{"c/CCC","BBB"}})
+            rows.add(new ObjectLedger.Entry("model",1,pair[0],"TASK","{}","hash",List.of(pair[1])));
+        var a=GraphExchange.impact(json,rows).getFirst();
+        assertEquals("a/AAA",a.id());
+        assertEquals(List.of("b/BBB","c/CCC"),json.convertValue(BpmnReviewFeedback.parse(json,a.body()).get("affected"),List.class));
+        rows.add(new ObjectLedger.Entry("model",1,"other/BBB","TASK","{}","hash",List.of()));
+        var limited=BpmnReviewFeedback.parse(json,GraphExchange.impact(json,rows).getFirst().body());
+        assertTrue(limited.path("affected").isEmpty());
+        assertTrue(limited.path("ambiguous").asBoolean());
+    }
+    @Test void changeOneRuleWithoutResendingTheTable()throws Exception{
+        var original=json.createObjectNode().put("kind","CRITERION");
+        original.putObject("facts").put("rule","TABLE").set("spec",json.readTree(ProductModelTest.TABLE));
+        ModelFacts.materialize(original);
+        var set=json.createObjectNode();
+        var spec=set.putObject("delta").putObject("spec");
+        var row=spec.putArray("rows").addArray().add("yes").add("E01").add("E02");
+        assertThrows(ApiError.class,()->GraphExchange.merge(original,original.deepCopy(),set));
+        spec.putArray("examples").add(row);
+        var changed=original.deepCopy();
+        GraphExchange.merge(original,changed,set);
+        assertEquals("E02",ModelFacts.project(changed).at("/facts/spec/rows/0/1").asText());
+        assertEquals("OK",ModelFacts.project(changed).at("/facts/spec/rows/1/1").asText());
+        assertThrows(ApiError.class,()->GraphExchange.merge(changed,changed.deepCopy(),set));
+    }
+    @Test void changeUnitSourceByUniqueAnchor(){
+        var original=json.createObjectNode().put("kind","IMPLEMENTATION");
+        original.putObject("facts").put("unitTest","src/test/java/SumTest.java").put("scenario","SCN_SUM")
+            .put("source","class SumTest { @Test void sum(){assertEquals(3,Sum.add(2,2));} }");
+        ModelFacts.materialize(original);
+        var set=json.createObjectNode();
+        var edits=set.putObject("delta").putArray("source");
+        edits.addArray().add("Equals(3,").add("Equals(4,");
+        var changed=original.deepCopy();
+        GraphExchange.merge(original,changed,set);
+        assertTrue(ModelFacts.project(changed).at("/facts/source").asText().contains("assertEquals(4,"));
+        edits.addArray().add("2").add("0");
+        assertThrows(ApiError.class,()->GraphExchange.merge(original,original.deepCopy(),set));
+    }
+    @Test void compactRowsReachSignedArtifactThroughWorkspace()throws Exception{
+        var store=new DocumentAssembly.Store(){public String load(){return null;}public void save(String s){}};
+        var metrics=new HashMap<String,Object>();metrics.put("modelPin",pin);
+        var response=json.createObjectNode().put("done",true);
+        response.putObject("meta").put("title","Title").put("summary","Summary").put("apiChange","NONE");
+        var row=response.putArray("nodes").addArray().add("+").add("REQ_A").add("REQUIREMENT").add("Sum");
+        row.addArray();row.add(requirement());
+        var result=ObjectWorkspace.run(json,store,(request,op,w)->new DocumentAssembly.Reply(response.toString(),"v","sha"),
+            json.createObjectNode(),"pin","requirements",false,"agent.execute",metrics);
+        assertEquals(requirement(),ModelFacts.project(json.readTree(result.content()).at("/nodes/0")).get("facts"));
+        assertEquals(1,metrics.get("graphOperations"));
+        assertEquals(0L,metrics.get("graphUpdates"));
+        for(String stage:BpmnProductOperations.artifactTypes()){
+            assertTrue(ModelFacts.instruction(stage,true,false).contains("G/1"));
+            assertTrue(ModelFacts.instruction(stage,true,true).contains("impact"));
+        }
+    }
 }

@@ -1,3 +1,4 @@
+import {RulePreview} from "./DiagramStudio";
 import {useState} from "react";
 import {spec} from "./model";
 import {apiChanges,finiteRule,decode,encodeFacts,fields,modelRows,options,affected,difference,type Facts} from "./formal";
@@ -55,6 +56,7 @@ export function StageModel({doc}:{doc:ArtifactDocument}){
      {selected.n.operationId??selected.n.file??String(selected.n.role??"")}</div>
     <div><small>Зависимые объекты</small>{selected.incoming.length?selected.incoming.map(ref):"—"}</div>
    </div>
+   {finite&&<RulePreview key={selected.n.id} rule={finite} title={selected.n.title}/>}
    {finite?<div className="formal-scroll"><table className="formal-table"><thead><tr>{[...finite.fields,"Результат"].map((k,i)=><th key={i}>{k}</th>)}</tr></thead>
     <tbody>{finite.rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div>:selected.parts?<FactTable kind={selected.n.kind} facts={selected.parts}/>:<details><summary>Исходная формулировка · без разбивки на поля</summary><p>{selected.n.statement}</p></details>}
    <div className="formal-scroll"><table className="formal-table"><thead><tr><th>Объект</th><th>Результат или назначение</th><th>Связи</th></tr></thead>

@@ -105,7 +105,8 @@ final class ModelFacts {
         node.put("statement",render(kind,facts));
         if(kind.equals("INTERFACE"))require(facts.path("operation").equals(node.path("operationId")));
     }
-    static String instruction(String stage){
+    static String instruction(String stage){return instruction(stage,false,false);}
+    static String instruction(String stage,boolean graph,boolean patch){
         String types=switch(stage){
             case "requirements"->"REQUIREMENT CRITERION";
             case "implementation-plan"->"TASK";
@@ -122,6 +123,7 @@ final class ModelFacts {
         };
         var shape=JSON.createObjectNode();
         for(String kind:types.split(" "))shape.set(kind,SCHEMA.get(type(kind)));
+        if(graph)return GraphExchange.guide(stage,patch,shape);
         return "\nMODEL/1. Для каждого нового nodes[] вместо statement передавай facts с обязательными строковыми полями по kind: "+
             shape+("requirements".equals(stage)?
               ". Для явно заданных конечных правил CRITERION предпочтителен facts={rule:TABLE,spec:{fields,domains,rows,examples}} или {rule:MACHINE,spec:{initial,states,events,rows,examples}}. Все значения строки, строки таблицы — массивы входов и результата, полное покрытие комбинаций, минимум один независимый пример, до 1170 символов. Не придумывай отсутствующие случаи":"")+". Значения без переносов, до 480 знаков каждое, суммарно до 1000. Для INTERFACE operation=operationId. Остальные поля и links сохрани. "+

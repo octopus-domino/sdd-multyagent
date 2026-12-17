@@ -1,3 +1,6 @@
+import {ruleDiagram} from "./rule-diagram";
+import {finiteRule} from "./formal";
+import {spec,statement,type Spec} from "./model";
 import {useEffect,useRef,useState} from "react";
 import Modeler from "bpmn-js/lib/Modeler";
 import "bpmn-js/dist/assets/diagram-js.css";
@@ -10,7 +13,7 @@ import type {Frame,Note,Patch,Vertex} from "./product-network";
 import "./diagram-studio.css";
 
 type Props={f:Frame;edit:boolean;submit:(p:Patch)=>void};
-type Source={mode:Mode;old?:Vertex;body?:string;name?:string};
+type Source={rule?:Spec;key?:string;mode:Mode;old?:Vertex;body?:string;name?:string};
 type Exporter=()=>Promise<string>;
 const titles={BPMN:"Бизнес-процесс",C4:"Архитектура",ER:"Модель данных"};
 const message=(e:unknown)=>e instanceof Error?e.message:"Не удалось открыть схему.";
@@ -78,7 +81,9 @@ function Studio({f,edit,submit,source,close}:{source:Source;close:()=>void}&Part
   const node=dialog.current!;node.showModal();
   let active=true;
   const saved=body??old?.body;
-  if(saved){
+  if(source.rule){
+   try{load(ruleDiagram(title,source.rule));link(source.key?[source.key]:[]);}catch(e){fail(message(e));}
+  }else if(saved){
    link(old?.links.map(e=>e.target)??[]);
    unpack(saved).then(text=>{if(active)load(normalize(mode,text));}).catch(e=>fail(message(e)));
   }else if(f){
@@ -149,12 +154,25 @@ export function DiagramPreview({n}:{n:Pick<Note,"body">}){
  return mode?<><button onClick={()=>show(true)}>Просмотреть {mode}</button>
   {open&&<Studio source={{mode,body:n.body}} close={()=>show(false)}/>}</>:null;
 }
+export function RulePreview({rule,title}:{rule:Spec;title:string}){
+ const [open,show]=useState(false);
+ return <><button type="button" onClick={()=>show(true)}>BPMN · {rule.initial?"один переход":"решение"}</button>
+  {open&&<Studio source={{mode:"BPMN",rule,name:title}} close={()=>show(false)}/>}</>;
+}
 export function DiagramStudio(props:Props){
  const [source,open]=useState<Source>();
  const list=props.f.nodes.filter(n=>n.kind==="NOTE"&&diagramMode(n.body));
  return <section className="ds-home">
   <strong>Схемы продукта</strong>
   <div className="pn-tools">{modes.map(mode=><button key={mode} onClick={()=>open({mode})}>{mode} · {titles[mode]}</button>)}</div>
+  {props.f.nodes.map(n=>{
+   if(props.f.stale[n.key]||n.key.length>100)return null;
+   const candidate=n.kind==="CRITERION"?finiteRule(statement(n)):n;
+   const rule=candidate&&spec(candidate);
+   if(!rule)return null;
+   return <div key={n.key}><button type="button" onClick={()=>open({mode:"BPMN",rule,key:n.key,name:n.title})}>
+    BPMN · {n.title} · из модели v{n.version}</button></div>;
+  })}
   {list.map(n=><div key={n.key}><button onClick={()=>open({mode:diagramMode(n.body)!,old:n})}>{diagramMode(n.body)} · {n.title}</button> v{n.version} {props.f.stale[n.key]?"· проверить связи":""}</div>)}
   {source&&<Studio {...props} source={source} close={()=>open(undefined)}/>}
  </section>;

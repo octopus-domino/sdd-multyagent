@@ -137,6 +137,11 @@ final class ObjectWorkspace {
             throw ApiError.invalid("bpmn-agent-patch-rewrite");
     }
     private void apply(ObjectNode batch){
+        if(formal){
+            for(var row:batch.path("nodes"))if(row.isArray()&&row.path(1).isTextual())
+                state.withObject("/graphOps").put(row.get(1).asText(),row.path(0).asText());
+            GraphExchange.expand(batch,patch);
+        }
         String prior=review==null?null:state.toString();
         // Accept redundant envelope metadata only when it exactly matches the current output.
         if(!patch){
@@ -619,6 +624,11 @@ final class ObjectWorkspace {
                 review.recordImport(state);
                 review.transfers=review.progress(workspace.snapshot(),workspace.delivery,true);
                 review.transfers.remove("checklist"); // The complete report already has the authoritative rows.
+            }
+            if(done&&state.has("graphOps")){
+                metrics.put("graphOperations",state.path("graphOps").size());
+                metrics.put("graphUpdates",java.util.stream.StreamSupport.stream(state.path("graphOps").spliterator(),false)
+                    .filter(op->"~".equals(op.asText())).count());
             }
             if(done)return new DocumentAssembly.Result(workspace.render(),revision,sha,page,resumed,bytes,page-1,root);
             if(page==8192)throw ApiError.invalid("bpmn-assembly-part-count");
