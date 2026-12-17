@@ -210,3 +210,20 @@ export function epochLabel(epoch:string){
  const date=start==="initial"?"Старт":isNaN(Date.parse(start))?start:new Date(start).toLocaleString("ru-RU");
  return date+(epoch.endsWith("|objects-v2")?" · ревью v2":"");
 }
+
+export function costGroups(rows:Usage[],byTask=false){
+ const groups=new Map<string,Usage[]>();
+ for(const r of rows){
+  if(byTask&&(!r.taskKey?.trim()||r.operation!=="collective.review"))continue;
+  const key=JSON.stringify([r.stage,r.role,r.operation,...(byTask?[r.taskKey]:[r.model,r.strategy])]);
+  const items=groups.get(key)??[];
+  items.push(r);groups.set(key,items);
+ }
+ return [...groups].map(([key,items])=>{
+  const traffic=measuredTraffic(items);
+  const known=items.filter(x=>x.input!=null&&x.output!=null&&!x.unconfirmed);
+  const measured=known.reduce((n,x)=>n+x.calls,0);
+  const tokens=known.reduce((n,x)=>n+x.input!+x.output!,0);
+  return {key,first:items[0],items,...traffic,measured,tokens,average:measured?tokens/measured:null};
+ }).filter(g=>!byTask||g.calls>1).sort((a,b)=>b.tokens-a.tokens);
+}

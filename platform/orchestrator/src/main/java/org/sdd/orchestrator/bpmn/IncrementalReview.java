@@ -146,8 +146,35 @@ final class IncrementalReview {
     }
 
     /** A local receipt covers only disconnected, byte-stable objects. Global edits invalidate the set. */
+    // A changed edge can affect either endpoint and all their consumers. Only local edges qualify.
+    static List<String> linkedDelta(JsonNode before,JsonNode after){
+        var full=List.of("DOCUMENT");
+        if(!before.path("nodes").isArray()||!after.path("nodes").isArray()||
+           before.path("nodes").size()!=after.path("nodes").size()||!before.path("files").equals(after.path("files")))return full;
+        var copy=after.deepCopy();
+        var roots=new TreeSet<String>();
+        var ids=new HashSet<String>();
+        int i=0;
+        for(var node:copy.path("nodes")){
+            var old=before.path("nodes").get(i++);
+            String id=node.path("id").asText();
+            if(!ids.add(id)||!old.path("id").asText().equals(id)||!(node instanceof ObjectNode item))return full;
+            if(old.path("links").equals(node.path("links")))continue;
+            roots.add(id);
+            for(var links:List.of(old.path("links"),node.path("links"))){
+                if(!links.isArray())return full;
+                for(var link:links)if(link.isTextual())roots.add(link.asText());else return full;
+            }
+            item.set("links",old.path("links"));
+        }
+        if(roots.isEmpty()||!ids.containsAll(roots))return full;
+        roots.addAll(delta(before,copy));
+        return roots.contains("DOCUMENT")?full:List.copyOf(roots);
+    }
+
     static Map<String,String> retained(JsonNode before,JsonNode after,Set<String> required){
         var delta=delta(before,after);
+        if(delta.contains("DOCUMENT"))delta=linkedDelta(before,after);
         if(delta.contains("DOCUMENT"))delta=additions(before,after);
         if(delta.isEmpty()||delta.contains("DOCUMENT"))return Map.of();
         var graph=new HashMap<String,Set<String>>();

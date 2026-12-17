@@ -26,6 +26,7 @@ public final class RunPassport {
         BudgetPause(String code){super(code);this.code=code;}
     }
     interface Account extends java.util.function.Consumer<Meter> {
+        default UUID dispatchId(String op){return UUID.randomUUID();}
         default boolean focused(){return false;}
         default String taskKey(){return "";}
         List<Usage> totals();

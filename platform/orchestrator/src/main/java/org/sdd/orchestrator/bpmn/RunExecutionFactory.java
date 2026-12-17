@@ -111,6 +111,11 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
                 runStore.scoped(actor,team,()->{memory.checkOperation(actor.scope(),team,id,task,limit);return null;});
             }
             public Map<String,String> timingPolicy(){return limits;}
+            public UUID dispatchId(String op){
+                // The dispatch primary key fences concurrent duplicate sends. Retries have a new claim.
+                if(!focused||claim==null||task==null||!"collective.review".equals(op))return UUID.randomUUID();
+                return UUID.nameUUIDFromBytes((claim+"|"+task+"|"+op).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
             public boolean focused(){return focused;}
             public Runnable startTimer(org.sdd.common.CodexTiming timing){
                 return AgentTiming.start(new AgentTiming.Key(actor.scope(),team,id,task),timing);

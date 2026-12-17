@@ -100,3 +100,13 @@ test("exchange counters exclude retries, replay and source text",()=>{
  const result=contextSummary([done,done,row("b","UNKNOWN",{}),row("c","COMPLETE",{reusedOpinionTaskId:"a"})]);
  assert.deepEqual(result.graphExchange,[{task:"a",type:"code",role:"developer",graphRows:5,graphSavedBytes:98,graphOperations:3,graphUpdates:2}]);
 });
+
+import {costGroups} from "../src/bpmn/story-context.ts";
+test("review repeats require one task, averages exclude missing samples",()=>{
+ const a={stage:"code",role:"qa",model:"m",operation:"collective.review",calls:1,input:30,cached:20,output:5};
+ const data=[a,a,{...a,taskKey:"x"},{...a,taskKey:"x",input:null},{...a,taskKey:"y",model:"other"}];
+ assert.equal(costGroups(data,true).length,1);
+ assert.equal(costGroups(data,true)[0].calls,2);
+ assert.equal(costGroups(data).length,2);
+ assert.equal(costGroups(data)[0].average,35);
+});

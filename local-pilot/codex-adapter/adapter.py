@@ -105,10 +105,12 @@ def arguments(cli, output, model=None, port=None):
     return [*args, "-"]
 
 
-def read_events(raw, final, memory=False):
+def read_events(raw, final, memory=False, diagnostics=None):
     """Reject unexpected event types, tool calls and unconfirmed final answer.
     This checks reported events; it is not proof of absence of all side effects.
     """
+    stats = {} if diagnostics is None else diagnostics
+    stats.update(eventBytes=len(raw), reconnects=0, tools={}, reasoningItems=0, messages=0)
     completed = []
     last = None
     started = False
@@ -135,6 +137,7 @@ def read_events(raw, final, memory=False):
             match = isinstance(message, str) and re.fullmatch(
                 r"Reconnecting\.\.\. ([1-9][0-9]?)/([1-9][0-9]?)(?: \(.+\))?", message)
             if match and int(match[1]) <= int(match[2]):
+                stats["reconnects"] += 1
                 last = None
                 continue
         if kind == "turn.completed":
@@ -145,11 +148,17 @@ def read_events(raw, final, memory=False):
             if (memory and isinstance(item, dict) and item.get("type") == "mcp_tool_call"
                     and item.get("server") == "team_memory"
                     and item.get("tool") in ("find_objects", "read_object", "related_objects", "stage_objects")):
+                if kind == "item.completed":
+                    tools = stats["tools"]
+                    tools[item["tool"]] = tools.get(item["tool"], 0) + 1
                 continue
             if not isinstance(item, dict) or item.get("type") not in ("reasoning", "agent_message"):
                 raise Rejected(502, "unexpected-codex-tool-event")
             if kind == "item.completed" and item["type"] == "agent_message":
+                stats["messages"] += 1
                 last = item.get("text")
+            elif kind == "item.completed":
+                stats["reasoningItems"] += 1
             continue
         raise Rejected(502, "unexpected-codex-event")
     if len(completed) != 1 or not isinstance(last, str) or last.strip() != final.strip():
@@ -157,6 +166,9 @@ def read_events(raw, final, memory=False):
     usage = completed[0].get("usage", {})
     if not isinstance(usage, dict):
         usage = {}
+    reasoning = usage.get("reasoning_output_tokens")
+    if type(reasoning) is int and reasoning >= 0:
+        stats["reasoningTokens"] = reasoning
     return {key: usage[key] for key in ("input_tokens", "cached_input_tokens", "output_tokens")
             if type(usage.get(key)) is int and usage[key] >= 0}
 
@@ -324,7 +336,7 @@ def artifact_session(value):
     return True
 
 
-def run(cli, value, model=None, timeout=TIMEOUT):
+def run(cli, value, model=None, timeout=TIMEOUT, diagnostics=None):
     """Separate temporary workspace, bounded request/time/output; no application retries."""
     prompt(value)
     hard, idle = time_limits(value, timeout)
@@ -332,6 +344,8 @@ def run(cli, value, model=None, timeout=TIMEOUT):
     port = memory_session(value, env)
     artifact = artifact_session(value)
     request = prompt(value, port is not None)
+    if diagnostics is not None:
+        diagnostics.update(promptBytes=len(request), memory=port is not None)
     with tempfile.TemporaryDirectory(prefix="sdd-codex-") as directory:
         root = Path(directory)
         work = root / "work"
@@ -357,7 +371,7 @@ def run(cli, value, model=None, timeout=TIMEOUT):
         if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
             raise Rejected(502, "codex-output-limit")
         content = read_answer(final, artifact)
-        return content, read_events(events.read_bytes(), content, port is not None)
+        return content, read_events(events.read_bytes(), content, port is not None, diagnostics)
 
 
 def read_answer(final, artifact=False):
@@ -411,18 +425,18 @@ def main():
             value = self.read_body()
             started = time.monotonic()
             request_id = str(uuid.uuid4())
+            stats = {}
             try:
-                text, usage = run(cli, value, model)
+                text, usage = run(cli, value, model, diagnostics=stats)
             except Rejected as failure:
-                if failure.code.startswith("codex-exit-"):
-                    print(json.dumps({"requestId": request_id, "durationMs": int((time.monotonic()-started)*1000),
+                print(json.dumps({"diagnostics": stats, "requestId": request_id, "durationMs": int((time.monotonic()-started)*1000),
                                       "code": failure.code}), flush=True)
                 raise
             except RuntimeError:
                 blocked = True
                 raise Rejected(503, "adapter-quarantined") from None
             print(json.dumps({"requestId": request_id, "durationMs": int((time.monotonic()-started)*1000),
-                              "usage": usage, "profile": PROFILE}), flush=True)
+                              "usage": usage, "diagnostics": stats, "profile": PROFILE}), flush=True)
             return 200, {"id": request_id, "object": "chat.completion", "model": PROFILE,
                          "choices": [{"index": 0, "finish_reason": "stop",
                                       "message": {"role": "assistant", "content": text}}], "usage": usage}

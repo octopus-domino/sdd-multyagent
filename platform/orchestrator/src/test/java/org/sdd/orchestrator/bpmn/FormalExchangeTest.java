@@ -104,6 +104,11 @@ class FormalExchangeTest {
         task.putArray("acceptedDependencies").add(doc);
         var rows=ModelExchange.canonical(List.of(row),task);
         assertEquals(4,ModelContext.generated(rows,task,"code").size());
+        var vectors=CheckedRevision.vectors(json,rows,task,"automated-tests");
+        assertEquals(1,vectors.size());
+        assertFalse(json.readTree(vectors.get(0).body()).path("cases").isEmpty());
+        assertEquals(Workflow.hash(vectors.get(0).body()),vectors.get(0).sha());
+        assertTrue(CheckedRevision.vectors(json,rows,task,"requirements").isEmpty());
         var graph=new ProductGraph();
         graph.artifact("run","requirements",doc,"rev",json.createObjectNode());
         var frame=new ProductGraphStore.Frame("head",2,List.of(),graph.nodes.values(),Map.of(),List.of(),UUID.randomUUID());
@@ -227,5 +232,53 @@ class FormalExchangeTest {
             assertTrue(ModelFacts.instruction(stage,true,false).contains("G/1"));
             assertTrue(ModelFacts.instruction(stage,true,true).contains("impact"));
         }
+    }
+    @Test void exactMeaningAndLocalRepairs(){
+        assertTrue(CheckedRevision.equivalent("{\"a\":2,\"b\":1}","{\"b\":1,\"a\":2}"));
+        assertFalse(CheckedRevision.equivalent("{\"a\":2,\"a\":1}","{\"a\":1}"));
+        assertFalse(CheckedRevision.equivalent("{\"a\":[1,2]}","{\"a\":[2,1]}"));
+        var doc=base();
+        ((ObjectNode)doc.at("/nodes/0")).put("title","Мой  заголовок");
+        var revised=doc.deepCopy();
+        ((ObjectNode)revised.at("/nodes/0")).put("title","Мой заголовок");
+        var issue=new BpmnCollectiveReview.Issue("qa-1","t","qa","analyst","REQ_ONE","MINOR","spaces","Мой заголовок","SET_TITLE");
+        assertEquals(List.of("title"),CheckedRevision.fields(doc,revised,List.of(issue)).get("qa-1"));
+        assertEquals(List.of("UNCHANGED"),CheckedRevision.fields(doc,doc,List.of(issue)).get("qa-1"));
+        assertTrue(CheckedRevision.matches(doc.toString(),revised.toString(),List.of(issue)));
+        assertFalse(CheckedRevision.matches(doc.toString(),revised.put("summary","other").toString(),List.of(issue)));
+        String bad="{\"a\" [1 2] \"b\":{\"x\":true}}";
+        assertEquals("{\"a\":[1,2],\"b\":{\"x\":true}}",FormatRepair.normalize(bad,FormatRepair::separators));
+        String duplicate="{\"x\":1 \"x\":2}";
+        assertEquals(duplicate,FormatRepair.normalize(duplicate,FormatRepair::separators));
+    }
+    @Test void localEdgeChangeIncludesBothEnds(){
+        var old=base();
+        old.withArray("nodes").addObject().put("id","OTHER").putArray("links");
+        var next=old.deepCopy();
+        ((ObjectNode)next.at("/nodes/0")).withArray("links").add("REQ_TWO");
+        assertEquals(Set.of("OTHER"),IncrementalReview.retained(old,next,Set.of()).keySet());
+        assertEquals(Set.of("OTHER"),IncrementalReview.retained(next,old,Set.of()).keySet());
+        assertTrue(IncrementalReview.retained(next,old,Set.of("DOCUMENT")).isEmpty());
+    }
+    @Test void boundedReviewKeepsDecisionsAndChecks(){
+        var story=new SharedStoryContext(SharedStoryContext.Policy.read(config),"v",Map.of("priorDecisions",List.of("human")));
+        var data=json.createObjectNode();
+        data.set("artifact",base());
+        data.putObject("retainedObjects").put("REQ_TWO","sha");
+        data.putArray("verifyIds").add("qa-1");
+        var wire=json.createObjectNode();
+        var msgs=wire.putArray("messages");
+        msgs.addObject().put("content","system");
+        msgs.addObject().put("content","body");
+        var m=new HashMap<String,Object>();
+        assertTrue(FocusedContext.direct(json,wire,data,story,List.of(),m));
+        assertEquals("DELTA",m.get("route"));
+        String text=wire.at("/messages/1/content").asText();
+        assertTrue(text.contains("human")&&text.contains("qa-1"));
+        assertEquals(1,BpmnReviewFeedback.parse(json,text).at("/artifact/nodes").size());
+        assertEquals(2,data.at("/artifact/nodes").size());
+        var snapshot=wire.deepCopy();
+        assertFalse(FocusedContext.direct(json,wire,data.put("originalStory","a".repeat(100000)),story,List.of(),m));
+        assertEquals(snapshot,wire);
     }
 }

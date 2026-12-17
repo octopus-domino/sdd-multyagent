@@ -28,7 +28,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
                 throw pause;
             }
         }
-        UUID dispatch=UUID.randomUUID();
+        UUID dispatch=meter instanceof RunPassport.Account a?a.dispatchId(operation):UUID.randomUUID();
         if(meter instanceof RunPassport.Account account)
             account.dispatch(dispatch,role,stage,operation,context==null?"LEGACY":String.valueOf(metrics.getOrDefault("route",context.policy().strategy())),Input.utf8Bytes(wire.toString()));
         Runnable stop=codex&&meter instanceof RunPassport.Account a?a.startTimer(timing):()->{};
@@ -90,10 +90,21 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         if(workspace!=null)rows.addAll(workspace.entries(1+((Number)metrics.getOrDefault("objectBatches",0)).intValue()));
         rows.addAll(ModelContext.generated(rows,source,stage));
         boolean graph=context.board().containsKey("modelPin")&&account.focused();
-        if(graph)rows.addAll(GraphExchange.impact(mapper,rows));
+        if(graph){
+            FocusedContext.restrict(rows,source,role);
+            rows.addAll(CheckedRevision.vectors(mapper,rows,source,stage));
+            if(workspace==null&&"collective.review".equals(operation)){
+                if(FocusedContext.direct(mapper,request,source,context,rows,metrics))
+                    return post(request,context,metrics,null,null,role,stage,operation,revision,pin);
+            }
+            rows.addAll(GraphExchange.impact(mapper,rows));
+        }
         try(var session=new MemoryMcp(mapper,rows,context.policy().mcpReads(),workspace,AdaptiveContext.enabled(this,context))){
             var wire=request.deepCopy();
-            if(graph)GraphExchange.pack(mapper,wire,metrics);
+            if(graph){
+                FocusedContext.prefetch(mapper,wire,source,context.policy().inputBytes(),metrics);
+                GraphExchange.pack(mapper,wire,metrics);
+            }
             session.attach(wire);
             ModelContext.attach(wire,rows,source,stage,context.policy().inputBytes(),metrics);
             if(Input.utf8Bytes(wire.toString())>context.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");

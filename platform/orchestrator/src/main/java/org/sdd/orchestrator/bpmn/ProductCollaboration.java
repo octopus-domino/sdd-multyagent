@@ -54,6 +54,8 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             Set.of("collective.integrate","agent.rework").contains(producer.operation())){
             Object base=producer.inputs().get("collective.integrate".equals(producer.operation())?"artifact":"previousRevision");
             var delta=base instanceof String raw?IncrementalReview.delta(records().json(raw),records().json(material)):List.of("DOCUMENT");
+            if(focused&&delta.contains("DOCUMENT")&&base instanceof String raw)
+                delta=IncrementalReview.linkedDelta(records().json(raw),records().json(material));
             if(!delta.isEmpty()){
                 meta.put("objectDelta",delta);
                 reviewMessages.add(Map.of("kind","REVIEW_DELTA","changedTargets",delta));
@@ -98,7 +100,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             if(!reviewer.equals(m.path("role").asText()))continue;
             boolean same=material.equals(w.inputs().get("artifact"));
             boolean formatOnly=!same&&shared!=null&&assignment.checks().isEmpty()&&w.inputs().get("artifact") instanceof String prior
-                &&layout.equals(IncrementalReview.layoutKey(prior));
+                &&(layout.equals(IncrementalReview.layoutKey(prior))||focused&&CheckedRevision.equivalent(prior,material));
             // Report the closest eligible predecessor, even if older candidates also fail.
             boolean nearest="FIRST".equals(reason);
             if(!approvedSource.isEmpty()&&!approvedSource.equals(w.taskId()))continue;
@@ -119,6 +121,29 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             }
             if(nearest)reason=formatOnly?"FINDINGS":List.of("DOCUMENT").equals(meta.get("objectDelta"))?"GLOBAL":"NO_INDEPENDENT";
             if(!same){
+                if(focused&&partial&&!assignment.checks().isEmpty()&&"collective.integrate".equals(producer.operation())
+                    &&producer.inputs().get("artifact") instanceof String base&&base.equals(w.inputs().get("artifact"))
+                    &&CheckedRevision.proven(mapper,evidence.meta(producer),m,w.taskId(),reviewer,type,
+                        value(w.result(),"opinion"),base,material,assignment.checks())){
+                    var receipt=new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,type,Workflow.hash(material),reviewer,
+                        "Проверено автоматически. Исправлены только пробелы в указанных заголовках.",List.of());
+                    com.fasterxml.jackson.databind.node.ObjectNode answer=mapper.valueToTree(receipt);
+                    var rows=answer.putArray("checks");
+                    for(var issue:assignment.checks())rows.addObject().put("id",issue.id()).put("status","VERIFIED")
+                        .put("reason","Заголовок совпал с предложением. Остальные поля проверены.");
+                    var verified=CollaborationEngine.verify(mapper,answer.toString(),assignment.checks());
+                    String carried=verified.opinion();
+                    BpmnCollectiveReview.parse(mapper,carried,material,type,reviewer);
+                    for(String field:List.of("modelProfile","modelRevision","modelSha256","roleSha256","contextId"))
+                        meta.put(field,m.path(field).asText());
+                    meta.put("inference",Map.of("checks",verified.checks()));
+                    meta.put("modelCalled",false);
+                    meta.put("opinionSha256",Workflow.hash(carried));
+                    meta.put("reusedOpinionTaskId",w.taskId());
+                    meta.put("reviewRoute","EXACT");
+                    ObjectReviewLedger.attach(mapper,meta,carried,material,type,reviewer);
+                    return result(Map.of("opinion",carried),meta);
+                }
                 Set<String> changes;
                 if(formatOnly){
                     String raw=value(w.result(),"opinion");
@@ -165,6 +190,12 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         meta.put("reviewReason",reason);
         if(focused)meta.put("assignedReviewer",reviewer);
         meta.put("reviewRoute",!assignment.checks().isEmpty()?"AUTHOR":meta.containsKey("retainedObjects")?"DELTA":"FULL");
+        if(focused&&!assignment.checks().isEmpty()&&"collective.integrate".equals(producer.operation())
+            &&producer.inputs().get("artifact") instanceof String prior){
+            var fields=CheckedRevision.fields(records().json(prior),records().json(material),assignment.checks());
+            reviewFacts.put("changedFieldsByIssue",fields);
+            meta.put("changedFieldsByIssue",fields);
+        }
         var candidate=agents.collectiveOpinion(reviewer,type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
             pin.revision(),pin.sha256(),records().dependencyContent(history,type),withCorrection(x,reviewFacts),messages,"",shared,assignment.checks());
         meta.putAll(inferenceMeta(candidate,reviewer));meta.put("opinionSha256",candidate.sha256());

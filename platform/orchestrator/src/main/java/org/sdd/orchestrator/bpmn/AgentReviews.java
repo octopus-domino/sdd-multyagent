@@ -35,7 +35,7 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
             Ответ на русском, обычный текст, до 8000 символов. Не возвращай весь документ.
             """:BpmnPeerReview.instruction(roleKey);
         if(!conversation.isEmpty())instruction+="\nУчитывай реальные сообщения коллег в conversation. При командном обсуждении отвечай на доводы предыдущих ролей, явно отмечай согласие, возражения и нерешённые вопросы. Аналитик завершает обсуждение синтезом, а не утверждает ТЗ. При заключении сохраняй требуемый JSON; замечания прошлой редакции не считай автоматически актуальными.";
-        messages.addObject().put("role","system").put("content",prompts.transportContract()+"\n"+inferenceGateway.practice().standard(roleKey,role.contract())+prompts.skill(data,roleKey,"requirements",consult?"consultation":"review")+"\n"+instruction);
+        messages.addObject().put("role","system").put("content",prompts.transportContract()+"\n"+prompts.standard(roleKey,role.contract())+prompts.skill(data,roleKey,"requirements",consult?"consultation":"review")+"\n"+instruction);
         messages.addObject().put("role","user").put("content",data.toString());
         String request=body.toString();
         if(Input.utf8Bytes(request)>240000)throw ApiError.unavailable("context-budget-exceeded");
@@ -85,9 +85,12 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
             """:BpmnCollectiveReview.instruction(roleKey,type)+CollaborationEngine.instruction(checks);
         if("code".equals(type))instruction+="\nРевью реализации и приложенных модульных тестов UNIT/1. Проверь конкретные дефекты и пробелы по задаче. Отдельные файлы src/test/java, интеграционные и браузерные тесты собираются на automated-tests. Sandbox запускается после коммита. Отсутствие результатов будущих шагов само по себе не дефект текущей редакции. Не повторяй замечания коллег без нового факта.";
         if("automated-tests".equals(type))instruction+="\nПроверь совокупное покрытие, включая перенесённые тесты разработчика. Результаты Sandbox появятся после коммита.";
+        if(evidence.containsKey("changedFieldsByIssue"))instruction+="\nchangedFieldsByIssue показывает затронутые поля по замечаниям. Проверяй результат по существу. Если цель не изменилась, для VERIFIED укажи конкретное исправление в связанном объекте.";
         if(evidence.containsKey("stageHandoffs"))instruction+="\nПроверь исполнение переданных замечаний executionEvidence.stageHandoffs по ID. Не подменяй фактические подтверждения планами.";
         if(conversation.stream().anyMatch(row->"HUMAN_DECISION".equals(row.get("kind"))))instruction+=HumanDecisionLedger.RULE;
         if(!consult){
+            if(inferenceGateway.meter() instanceof RunPassport.Account a&&a.focused())
+                instruction+="\nДля MINOR только о лишних пробелах заголовка укажи topic SET_TITLE и точный новый заголовок в recommendation. Для содержательных изменений этот код запрещён.";
             var template=data.putObject("opinionTemplate").put("summary","");
             template.putArray("findings");
             if(!checks.isEmpty()){
@@ -104,7 +107,7 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
         if(!checks.isEmpty()) data.set("verifyIds",mapper.valueToTree(checks.stream().map(BpmnCollectiveReview.Issue::id).toList()));
         var body=mapper.createObjectNode().put("model",role.profile()).put("max_tokens",reviewBudget).put("stream",false);
         var messages=body.putArray("messages");
-        messages.addObject().put("role","system").put("content",prompts.transportContract()+"\n"+inferenceGateway.practice().standard(roleKey,role.contract())+prompts.skill(data,roleKey,type,consult?"consultation":"review")+"\n"+instruction);
+        messages.addObject().put("role","system").put("content",prompts.transportContract()+"\n"+prompts.standard(roleKey,role.contract())+prompts.skill(data,roleKey,type,consult?"consultation":"review")+"\n"+instruction);
         messages.addObject().put("role","user").put("content",data.toString());
         var allowed=shared!=null&&shared.policy().mcpReads()>0?data.deepCopy():null;
         var original=shared!=null&&shared.policy().expand()&&!consult&&"GRAPH".equals(shared.policy().strategy())?data.deepCopy():null;
@@ -118,6 +121,7 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
             if(Input.utf8Bytes(request)>240000)throw ApiError.unavailable("context-budget-exceeded");
             String action=consult?"consultation":pass==0?"collective.review":"context.expand";
             var response=BpmnCapacity.inference(()->inferenceGateway.infer(body,shared,allowed,pinnedRevision,pinnedHash,metrics,null,roleKey,type,action));
+            if("DIRECT".equals(metrics.get("route"))||"DELTA".equals(metrics.get("route")))request=body.toString();
             JsonNode choice=response.body().path("choices").path(0);
             text=choice.path("message").path("content");
             if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>16000)

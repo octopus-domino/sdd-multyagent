@@ -17,6 +17,10 @@ record AgentPrompts(ObjectMapper mapper, RoleRegistry roles, ProjectRegistry.Set
         for(var id:data.path("skillIds"))if("frontend".equals(id.textValue()))
             receipt.put("frontendContractSha256",RoleRegistry.passports().get("frontend").sha256());
     }
+    String standard(String role,String contract){
+        String full=inference.practice().standard(role,contract);
+        return inference.meter() instanceof RunPassport.Account a&&a.focused()?FocusedContext.standard(full):full;
+    }
     String skill(ObjectNode data,String role,String type,String operation){
         // The producer receives the same contract with its output budget.
         String planning="implementation-plan".equals(type)&&!"produce".equals(operation)
@@ -36,7 +40,7 @@ record AgentPrompts(ObjectMapper mapper, RoleRegistry roles, ProjectRegistry.Set
         String trusted=profile.instructions(trustedKeys);
         if(keys.contains("frontend")){
             String frontend=RoleRegistry.passports().get("frontend").contract();
-            trusted=trusted.replace(frontend,team.standard("frontend",frontend));
+            trusted=trusted.replace(frontend,standard("frontend",frontend));
             if(!team.document().instructions().containsKey("frontend"))
                 trusted+="\n"+profile.skills().get("frontend").instruction();
         }

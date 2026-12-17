@@ -109,8 +109,47 @@ final class FormatRepair {
             return answer.toString();
         }catch(java.io.IOException ex){return raw;}
     }
+    // Each frame expects a key (K), colon (:), value (V), or separator (,).
+    // normalize replays the original tokens and validates the whole document strictly.
+    static String separators(String mask){
+        var states=new ArrayDeque<Character>();
+        var kinds=new ArrayDeque<Character>();
+        var result=new StringBuilder();
+        states.push('V');
+        for(char token:mask.toCharArray()){
+            char state=states.pop();
+            if("SV{[".indexOf(token)>=0){
+                if(state==','){
+                    if(kinds.isEmpty())return mask;
+                    result.append(',');
+                    state=kinds.peek()=='{'?'K':'V';
+                }
+                if(state==':'){result.append(':');state='V';}
+                if(state=='K'&&token!='S')return mask;
+                states.push(state=='K'?':':',');
+                if(token=='{'||token=='['){
+                    kinds.push(token);
+                    states.push(token=='{'?'K':'V');
+                }
+            }else if(token=='}'||token==']'){
+                if(kinds.isEmpty()||kinds.pop()!=(token=='}'?'{':'['))return mask;
+            }else if(token==':'&&state==':')states.push('V');
+            else if(token==','&&state==','&&!kinds.isEmpty())states.push(kinds.peek()=='{'?'K':'V');
+            else return mask;
+            result.append(token);
+        }
+        return result.toString();
+    }
     static String apply(AgentInference gateway,SharedStoryContext story,ObjectNode body,String raw,String role,
                         String stage,String revision,String pin,Map<String,Object> metrics){
+        if(gateway.meter() instanceof RunPassport.Account a&&a.focused()){
+            String local=normalize(raw,FormatRepair::separators);
+            if(!raw.equals(local)){
+                metrics.put("beforeFormatSha256",Workflow.hash(raw));
+                metrics.put("localFormatRepair",true);
+                return local;
+            }
+        }
         if(!AdaptiveContext.enabled(gateway,story)){
             // Legacy runs get local syntax repair only. No extra inference or policy mutation.
             String local=normalize(raw,mask->mask);

@@ -184,3 +184,17 @@ print(json.dumps({'type':'turn.completed','usage':{'output_tokens':1234}}))
             self.assertEqual(usage["output_tokens"], 1234)
             with self.assertRaisesRegex(adapter.Rejected, "codex-answer-too-long"):
                 attempt("")
+
+class Diagnostics(unittest.TestCase):
+    def test_only_safe_counters(self):
+        raw = b"""{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"team_memory","tool":"read_object","arguments":"private"}}
+{"type":"item.completed","item":{"type":"reasoning","text":"private"}}
+{"type":"item.completed","item":{"type":"agent_message","text":"private"}}
+{"type":"turn.completed","usage":{"input_tokens":10,"reasoning_output_tokens":3}}"""
+        stats = {}
+        self.assertEqual(adapter.read_events(raw, "private", True, stats), {"input_tokens": 10})
+        self.assertNotIn("private", str(stats))
+        self.assertEqual(stats["tools"], {"read_object": 1})
+        self.assertEqual(stats["reasoningTokens"], 3)
+        self.assertEqual(stats["messages"], 1)
