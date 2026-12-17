@@ -14,18 +14,24 @@ public final class WorkspaceHeaders extends OncePerRequestFilter {
     @org.springframework.beans.factory.annotation.Value("${SDD_KEYCLOAK_LOCAL:false}")
     private boolean localKeycloak;
 
-    private DiagramAssets diagrams;
+    private volatile DiagramAssets diagrams;
 
-    @jakarta.annotation.PostConstruct
-    void startDiagrams(){
+    // Spring calls this hook before servlet registration. Only Tomcat supplies FilterConfig.
+    @Override protected synchronized void initFilterBean(){
+        if(getFilterConfig()==null||diagrams!=null)return;
         String path=System.getProperty("sdd.drawio.path","");
         if(path.isBlank())return;
         try{diagrams=new DiagramAssets(java.nio.file.Path.of(path));}
         catch(Exception ex){logger.warn("Local draw.io unavailable. Check archive and port 5182.",ex);}
     }
 
-    @jakarta.annotation.PreDestroy
-    void stopDiagrams() throws IOException {if(diagrams!=null)diagrams.close();}
+    // Tomcat and the Spring context can both destroy the same filter instance.
+    @Override public synchronized void destroy(){
+        var active=diagrams;
+        diagrams=null;
+        if(active!=null)try{active.close();}
+        catch(IOException ex){logger.warn("Failed to close local draw.io archive.",ex);}
+    }
 
     /** Не кеширует API, запрещает сторонние ресурсы, фреймы и передачу referrer. */
     @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,
