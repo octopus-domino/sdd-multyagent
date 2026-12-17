@@ -21,6 +21,7 @@ final class ReworkReview {
     boolean partial;
     private String importedFrom;
     private JsonNode kept;
+    ObjectNode transfers;
     void recordImport(ObjectNode state){
         importedFrom=state.path("importedFrom").asText(null);
         kept=state.get("kept");
@@ -73,6 +74,7 @@ final class ReworkReview {
         synchronized void accept(String stage,String id,String sha,int offset){
             if(entry.stage().equals(stage)&&entry.id().equals(id)&&entry.sha().equals(sha))pending.remove(offset);
         }
+        synchronized int remaining(){return pending.size();}
         synchronized void requireComplete(){
             if(!pending.isEmpty())throw ApiError.invalid("bpmn-agent-patch-unread");
         }
@@ -111,6 +113,14 @@ final class ReworkReview {
         return pages?delivery:null;
     }
 
+    ObjectNode progress(ObjectNode snapshot,Delivery delivery,boolean confirmed){
+        var view=snapshot.deepCopy();
+        int remaining=delivery==null?0:delivery.remaining();
+        view.put("pages",requiredPages).put("read",requiredPages-remaining);
+        if(remaining==0&&(delivery!=null||confirmed))view.put("delivered",issues.size());
+        return view;
+    }
+
     void validate(JsonNode row){
         String id=row.path("id").asText(),status=row.path("status").asText(),reason=row.path("rationale").asText("").strip();
         var issue=issues.stream().filter(i->i.id().equals(id)).findFirst().orElseThrow(()->ApiError.invalid("bpmn-collective-reply-id"));
@@ -124,6 +134,7 @@ final class ReworkReview {
         var patch=result.patch();
         var report=summary(mapper,taskKey,patch.content(),patch.changedTargets(),deltaBytes);
         report.put("partial",partial).put("pagesPerCall",requiredPages).put("reviewSha256",Workflow.hash(packet.toString()));
+        if(transfers!=null)report.set("transfers",transfers);
         if(importedFrom!=null)report.put("importedFrom",importedFrom);
         if(kept!=null)report.set("kept",kept);
         report.set("allowedFullRewrite",mapper.valueToTree(rewrites));

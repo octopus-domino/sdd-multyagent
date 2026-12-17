@@ -1,0 +1,20 @@
+.rc-card{border:1px solid var(--line,#cedadd);border-radius:12px;padding:16px;margin:14px 0;background:#f6fafb;color:#163541;overflow-wrap:anywhere;min-width:0}
+.rc-card header{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.rc-card h3{margin:0;font-size:15px}
+.rc-card header span{background:#e0f1ee;color:#165d58;border-radius:20px;padding:4px 10px;font-size:12px}
+.rc-card dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:1px;background:#dce7ea;border:1px solid #dce7ea;border-radius:8px;overflow:hidden;margin:12px 0}
+.rc-card dl>div{background:white;padding:12px}
+.rc-card dt,.rc-card .rc-note,.rc-card small{font-size:12px;color:#49626b}
+.rc-card dd{font-weight:650;font-size:17px;font-variant-numeric:tabular-nums;margin:5px 0 0}
+.rc-card p{font-size:13px;margin:10px 0}
+.rc-card summary{padding:9px 0;color:#115869;cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+.rc-card details{border-top:1px solid #d4e4e6}
+.rc-card .rc-comparison{padding-inline:6px;min-width:0}
+.rc-card .rc-ops{font-size:12px;max-height:12rem;overflow:auto}
+.rc-card .rc-diff{max-height:28rem;overflow:auto;background:white;font:12px/1.6 ui-monospace,Consolas,monospace}
+.rc-card .rc-line{display:grid;grid-template-columns:5ch 5ch 2ch minmax(0,1fr);gap:4px;padding:2px 6px}
+.rc-card .rc-line span{text-align:right;color:#5a6871;user-select:none}
+.rc-card .rc-line code{white-space:pre-wrap;overflow-wrap:anywhere;background:none;color:inherit;padding:0;font:inherit;tab-size:4}
+.rc-card .rc-add{background:#daf5e6;color:#10563b}
+.rc-card .rc-delete{background:#ffe5e1;color:#842d25}
+.rc-card .rc-gap{border-top:6px solid #e8eff4}

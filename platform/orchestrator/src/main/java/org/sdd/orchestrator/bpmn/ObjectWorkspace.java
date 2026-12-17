@@ -110,6 +110,23 @@ final class ObjectWorkspace {
     }
     ReworkReview review;
     ReworkReview.Delivery delivery;
+    // The timer only sees immutable snapshots. A failed stage/save cannot advance the UI.
+    private volatile ObjectNode current;
+    JsonNode progress(){
+        var view=current;
+        return view==null?null:review.progress(view,delivery,view.path("staged").asBoolean());
+    }
+    private ObjectNode snapshot(){
+        var files=parse(render()).path("files");
+        var summary=ReworkTrace.snapshot(state,files,review.issues.size());
+        var checklist=summary.putArray("checklist");
+        for(var issue:review.issues){
+            var row=checklist.addObject().put("id",issue.id()).put("target",issue.target());
+            var reply=state.path("resolutions").path(issue.id());
+            if(reply.has("status"))row.put("status",reply.path("status").asText());
+        }
+        return summary;
+    }
 
     private void requireRewrite(String path){
         if(patch&&base.has(path)&&(review==null||!review.rewrites.contains(path)))
@@ -243,6 +260,7 @@ final class ObjectWorkspace {
         int pending=0;
         for(var value:open)pending+=value.toString().length();
         if(review!=null&&!prior.equals(state.toString())){
+            ReworkTrace.record(state,batch,base);
             var payload=mapper.createObjectNode();
             for(String key:List.of("fields","nodes","files","sections","chunks","replacements","textEdits"))
                 if(!batch.path(key).isEmpty())payload.set(key,batch.get(key));
@@ -313,6 +331,7 @@ final class ObjectWorkspace {
             preview.state.remove("next");
             checkpoint.accept(preview.state);
         }
+        if(review!=null)current=preview.snapshot().put("staged",true);
         stagedMissing=preview.missing();
         staged.add(batch);
         return staged.size();
@@ -441,7 +460,7 @@ final class ObjectWorkspace {
             }
             if(review!=null){
                 DraftMigration.normalize(mapper,state,previousFiles,review);
-                if(!state.has("importedFrom")&&!state.has("deltaBytes"))state.put("importedFrom",protocol);
+                if(!state.has("importedFrom")&&!state.has("deltaBytes")&&!state.has("transferAudit"))state.put("importedFrom",protocol);
                 if(parts){
                     // A rejected model answer clears legacy assembly. Promote the checked import
                     // under the current claim before dispatch, including all unfinished material.
@@ -454,6 +473,7 @@ final class ObjectWorkspace {
         }
         int resumed=page;
         if(review!=null){
+            ReworkTrace.begin(state,page);
             review.partial=state.path("partialDelta").asBoolean()||page>0&&!state.has("deltaBytes");
             if(review.partial)state.put("partialDelta",true);
             if(review.issues.isEmpty())state.withObject("/resolutions");
@@ -509,7 +529,10 @@ final class ObjectWorkspace {
                 if(review!=null&&!first.has("objectTask")&&first instanceof ObjectNode full)packet=full.setAll(packet);
                 user.put("content",packet.toString());
             }
-            if(review!=null)workspace.delivery=review.attach(mapper,request,state);
+            if(review!=null){
+                workspace.delivery=review.attach(mapper,request,state);
+                workspace.current=workspace.snapshot();
+            }
             int nextPage=page+1, sent=bytes+(page==0?0:Input.utf8Bytes(request.toString()));
             String initial=root;
             if(pin!=null)workspace.checkpoint=partial->save(store,partial,hash,nextPage,sent,
@@ -544,6 +567,8 @@ final class ObjectWorkspace {
             if(done&&review!=null){
                 review.deltaBytes=state.path("deltaBytes").asInt();
                 review.recordImport(state);
+                review.transfers=review.progress(workspace.snapshot(),workspace.delivery,true);
+                review.transfers.remove("checklist"); // The complete report already has the authoritative rows.
             }
             if(done)return new DocumentAssembly.Result(workspace.render(),revision,sha,page,resumed,bytes,page-1,root);
             if(page==8192)throw ApiError.invalid("bpmn-assembly-part-count");

@@ -225,6 +225,7 @@ public final class BpmnAgentExecutor {
             Map<String,Object> info=new LinkedHashMap<>();
             prompts.recordSkills(info,data);
             var report=ReworkReview.summary(mapper,taskKey,content,scope.targets(),Input.utf8Bytes(reply.text()));
+            report.set("transfers",ReworkTrace.technical(mapper,repair,content,Input.utf8Bytes(reply.text())));
             var rows=report.putArray("rows");
             for(var edit:repair.edits()){
                 var row=rows.addObject().put("id","FIX-"+(rows.size()+1)).put("observation",edit.rule())

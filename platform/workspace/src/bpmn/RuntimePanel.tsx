@@ -1,3 +1,4 @@
+import {ReworkControl} from "./ReworkControl";
 import {retrySummary,preflightGuidance} from "./retry-guidance";
 import ProductNetwork from "./ProductNetwork";
 import {GitHandoff,type SignedPacket} from "./GitHandoff";
@@ -263,6 +264,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      {w.state==="UNKNOWN"&&w.failureCode?.startsWith("bpmn-assembly-")&&<div className="notice error">
       {!status?.total&&"Структура ещё не сохранена. "}{slotIssue&&<>Ошибка сборки · {slotIssue}</>}
      </div>}
+     <ReworkControl key={w.taskId} work={w} live={status?.progress?.rework} filled={status?.filled}/>
      {status?.progress&&<div className="notice" role="status">
       <strong>Codex · прошло {status.progress.elapsed} с · до предела {Math.max(0,status.progress.hard-status.progress.elapsed)} с</strong>
       <progress aria-label="Время текущего вызова" max={status.progress.hard} value={status.progress.elapsed}/>

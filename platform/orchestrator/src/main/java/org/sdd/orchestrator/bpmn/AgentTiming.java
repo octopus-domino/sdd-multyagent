@@ -23,17 +23,28 @@ final class AgentTiming {
         return new CodexTiming(hard,Math.min(idle,hard));
     }
     record Key(String scope,String team,UUID run,String task){}
-    record Progress(int elapsed,int hard,int idle){}
-    record Running(long start,CodexTiming timing){}
+    record Progress(int elapsed,int hard,int idle,com.fasterxml.jackson.databind.JsonNode rework){}
+    private static final class Running implements Runnable {
+        final long start=System.nanoTime();
+        final Key key;
+        final CodexTiming timing;
+        volatile java.util.function.Supplier<com.fasterxml.jackson.databind.JsonNode> rework;
+        Running(Key key,CodexTiming timing){this.key=key;this.timing=timing;}
+        public void run(){LIVE.remove(key,this);}
+    }
+    static void observe(Runnable stop,java.util.function.Supplier<com.fasterxml.jackson.databind.JsonNode> source){
+        if(stop instanceof Running running)running.rework=source;
+    }
     private static final Map<Key,Running> LIVE=new ConcurrentHashMap<>();
     static Runnable start(Key key,CodexTiming timing){
         if(key.task()==null)return ()->{};
-        var entry=new Running(System.nanoTime(),timing);
+        var entry=new Running(key,timing);
         LIVE.put(key,entry);
-        return ()->LIVE.remove(key,entry);
+        return entry;
     }
     static Progress progress(Key key){
         var entry=LIVE.get(key);
-        return entry==null?null:new Progress((int)((System.nanoTime()-entry.start())/1_000_000_000L),entry.timing().hard(),entry.timing().idle());
+        return entry==null?null:new Progress((int)((System.nanoTime()-entry.start)/1_000_000_000L),entry.timing.hard(),entry.timing.idle(),
+            entry.rework==null?null:entry.rework.get());
     }
 }

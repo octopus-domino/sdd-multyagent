@@ -12,7 +12,7 @@ import org.sdd.orchestrator.Workflow;
 record AgentInference(OrchestratorSettings settings, LocalJsonClient client, ObjectMapper mapper,
                       java.util.function.Consumer<RunPassport.Meter> meter, ProjectRegistry.Settings project) {
     private java.net.http.HttpResponse<JsonNode> post(ObjectNode wire,SharedStoryContext context,Map<String,Object> metrics,
-            MemoryMcp session,String role,String stage,String operation,String revision,String pin){
+            MemoryMcp session,ObjectWorkspace workspace,String role,String stage,String operation,String revision,String pin){
         boolean codex=revision!=null&&revision.startsWith("codex-cli-")&&pin!=null;
         var timing=AgentTiming.read(meter instanceof RunPassport.Account a?a.timingPolicy():Map.of(),stage);
         if(codex){
@@ -33,6 +33,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             account.dispatch(dispatch,role,stage,operation,context==null?"LEGACY":String.valueOf(metrics.getOrDefault("route",context.policy().strategy())),Input.utf8Bytes(wire.toString()));
         Runnable stop=codex&&meter instanceof RunPassport.Account a?a.startTimer(timing):()->{};
         java.net.http.HttpResponse<JsonNode> response;
+        if(workspace!=null&&workspace.review!=null)AgentTiming.observe(stop,workspace::progress);
         try{response=client.post(settings.gatewayEndpoint(),"/v1/chat/completions",wire,settings.gatewayToken(),
                 codex?timing.caller():settings.timeoutSeconds());}
         finally{
@@ -63,7 +64,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
     java.net.http.HttpResponse<JsonNode> infer(ObjectNode request,SharedStoryContext context,JsonNode source,
             String revision,String pin,Map<String,Object> metrics,ObjectWorkspace workspace,String role,String stage,String operation){
         if(context==null||context.policy().mcpReads()==0||Boolean.TRUE.equals(metrics.get("inline")))
-            return post(request,context,metrics,null,role,stage,operation,revision,pin);
+            return post(request,context,metrics,null,workspace,role,stage,operation,revision,pin);
         if(!(meter instanceof RunPassport.Account account)||revision==null||!revision.startsWith("codex-cli-"))
             throw ApiError.unavailable("memory-mcp-profile");
         var rows=new ArrayList<>(account.objects(context,source));
@@ -93,7 +94,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             session.attach(wire);
             ModelContext.attach(wire,rows,source,stage,context.policy().inputBytes(),metrics);
             if(Input.utf8Bytes(wire.toString())>context.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");
-            return post(wire,context,metrics,session,role,stage,operation,revision,pin);
+            return post(wire,context,metrics,session,workspace,role,stage,operation,revision,pin);
         }catch(java.io.IOException e){throw ApiError.unavailable("memory-mcp-unavailable");}
     }
     void budget(SharedStoryContext shared,String stage,boolean consult){
