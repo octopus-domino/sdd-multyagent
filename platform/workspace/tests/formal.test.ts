@@ -37,3 +37,19 @@ test("decision table escapes model text and preserves every tuple",()=>{
  assert.equal(xml.match(/<rule id/g)?.length,2);
  assert.ok(xml.includes("hitPolicy=\"UNIQUE\"")&&xml.includes("&lt;zero&gt;")&&xml.includes("&amp;"));
 });
+
+import {planRows,planCoverage} from "../src/bpmn/formal.ts";
+test("work plan preserves task order, resolves roles and groups references once",()=>{
+ const doc={schemaVersion:"1.0",stepId:"implementation-plan",title:"",summary:"",files:{},apiChange:"NONE",nodes:[
+  {kind:"TASK",title:"Контракт",id:"TASK_API",role:"architect",artifactType:"api",links:["REQ_ONE","REQ_TWO","REQ_ONE"],statement:encodeFacts("TASK",{action:"Описать",dependency:"Решения",result:"OpenAPI",check:"Примеры"})},
+  {kind:"TASK",title:"Проверки",id:"TASK_QA",role:"qa",links:["REQ_ONE"],statement:"Старая редакция"},
+  {kind:"TASK",title:"Форма",id:"TASK_WEB",role:"developer",links:[],statement:"UI"}
+ ]};
+ const rows=(q="")=>planRows(doc,{architect:"Архитектор",developer:"Разработчик"},{api:"Контракт API"},q);
+ assert.deepEqual(rows().map(r=>r.owner),["Архитектор","Тестировщик","Разработчик"]);
+ assert.equal(rows("архитектор")[0].parts?.result,"OpenAPI");
+ assert.equal(rows("Проверки")[0].parts,undefined);
+ assert.equal(rows("req_one").length,2);
+ assert.deepEqual(planCoverage(rows()).map(([id,tasks])=>[id,tasks.length]),[["REQ_ONE",2],["REQ_TWO",1]]);
+ assert.equal(doc.nodes[0].links.length,3);
+});

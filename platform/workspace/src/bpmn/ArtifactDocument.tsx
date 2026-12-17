@@ -13,8 +13,9 @@ export function ArtifactDocument({raw,heading="Артефакт",status}:{raw:st
  const doc=parseArtifact(raw);
  if(!doc)return <section className="artifact-document"><p className="notice error">Не удалось открыть структурированный документ. Это не подтверждённая спецификация.</p><details><summary>Исходный текст</summary><pre>{raw}</pre></details></section>;
  const {groups,remaining}=requirementGroups(doc);
- return <section className="artifact-document"><div className="artifact-doc-heading"><span className="eyebrow">{heading}{status?" · "+status:""}</span><h2>{doc.title}</h2><p className="muted tiny">{doc.nodes.length} инженерных объектов · схема {doc.schemaVersion}</p></div><details><summary>Описание редакции</summary><Readable content={doc.summary}/></details>
+ return <section className="artifact-document"><div className="artifact-doc-heading"><span className="eyebrow">{heading}{status?" · "+status:""}</span><h2>{doc.title}</h2></div>
   <StageModel doc={doc}/><ApiOverview doc={doc}/>{doc.stepId==="architecture-model"&&doc.files[modelFile]!==undefined&&<ArchitectureModel raw={doc.files[modelFile]}/>}
+ <details><summary>Описание редакции</summary><Readable content={doc.summary}/></details>
  <details><summary>Все формулировки и критерии</summary>
  {doc.stepId==="requirements"?<><h3>Требования и критерии приёмки</h3>{groups.map(({requirement,criteria},i)=><article className="requirement-card" key={requirement.id}><NodeView node={requirement} number={String(i+1)}/><div className="requirement-criteria"><h4>Критерии приёмки ({criteria.length})</h4>{criteria.map((criterion,j)=><NodeView node={criterion} key={criterion.id} number={String(i+1)+"."+String(j+1)}/>)}{!criteria.length&&<p className="notice error">Критерий приёмки отсутствует.</p>}</div></article>)}{remaining.length>0&&<><h3>Несвязанные объекты</h3>{remaining.map(n=><NodeView key={n.id} node={n}/>)}</>}</>:<><h3>Инженерные объекты и связи</h3>{doc.nodes.map(n=><article className="requirement-card" key={n.id}><span className="eyebrow">{labels[n.kind]??n.kind}</span><NodeView node={n}/></article>)}</>}
  </details>

@@ -142,3 +142,25 @@ export function decisionXml(title:string,labels:string[],rows:string[][]){
  '<decisionTable id="table" hitPolicy="UNIQUE">'+inputs+'<output id="out" typeRef="string"/>'+
  rows.map((r,i)=>'<rule id="rule_'+i+'">'+cells(r,i)+'</rule>').join("")+'</decisionTable></decision></definitions>';
 }
+
+/** Links identify related objects, not a workflow order. Keep the author's task order. */
+export function planRows(doc:ArtifactDocument,roles:Record<string,string>,stages:Record<string,string>,query=""){
+ const term=query.trim().toLocaleLowerCase("ru");
+ const names=new Map(doc.nodes.map(n=>[n.id,n.title]));
+ return modelRows(doc).map(({n,parts},index)=>{
+  const role=String(n.role??""),stage=String(n.artifactType??"");
+  const owner=role==="qa"?"Тестировщик":Object.hasOwn(roles,role)?roles[role]:role||"Роль не указана";
+  const area=Object.hasOwn(stages,stage)?stages[stage]:stage;
+  const links=[...new Set(n.links)];
+  return {n,parts,owner,area,links,index};
+ }).filter(({n,owner,area,links})=>[n.id,n.title,n.statement,owner,area,n.role,n.artifactType,...links,...links.map(k=>names.get(k))]
+   .some(v=>typeof v==="string"&&v.toLocaleLowerCase("ru").includes(term)));
+}
+export function planCoverage(rows:ReturnType<typeof planRows>){
+ const map=new Map<string,typeof rows>();
+ for(const row of rows)for(const id of row.links){
+  const tasks=map.get(id)??[];
+  tasks.push(row);map.set(id,tasks);
+ }
+ return [...map];
+}
