@@ -370,7 +370,8 @@ public final class BpmnProductService {
         var producer=history.get(evidence.currentIndex(history,type,material));
         var deps=evidence.dependencies(history,type);
         if(x.node().settings().containsKey("developerTests")&&Set.of("code","automated-tests").contains(type)){
-            var inputs=mapper.createArrayNode().add(records().json(deps.get("test-plan").content()));
+            var inputs=mapper.createArrayNode();
+            for(String key:List.of("requirements","test-plan","contract-tests"))inputs.add(records().json(deps.get(key).content()));
             var candidate=records().json(material);
             var code="code".equals(type)?candidate:records().json(deps.get("code").content());
             var units=DeveloperTests.collect(code,inputs,true);
@@ -508,6 +509,7 @@ public final class BpmnProductService {
         if(!x.team().equals(value(in,"team")))throw ApiError.invalid("bpmn-work-team");
         var ctx=agents.pin(x.story(),config.service(),config.query(),x.operation());
         var policy=new java.util.TreeMap<>(projectMemory.isEmpty()?n.settings():projectMemory);
+        if(agents.focused())policy.putAll(FocusedPolicy.limits(policy,true));
         // Existing knowledge.pin receipts are immutable. Only new object runs opt in here.
         if("OBJECT".equals(policy.get("strategy")))policy.put("modelPin","launch");
         return result(Map.of("contextPackage",ctx.id().toString()),policy.isEmpty()?Map.of("contextId",ctx.id().toString()):Map.of("contextId",ctx.id().toString(),"storySettings",policy));

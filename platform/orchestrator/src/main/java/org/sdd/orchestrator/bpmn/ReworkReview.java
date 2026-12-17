@@ -19,6 +19,7 @@ final class ReworkReview {
     int deltaBytes;
     private int requiredPages;
     boolean partial;
+    boolean incremental;
     private String importedFrom;
     private JsonNode kept;
     ObjectNode transfers;
@@ -87,12 +88,19 @@ final class ReworkReview {
         data.remove("reviewRemarks");
         if(data.get("executionEvidence") instanceof ObjectNode facts)
             facts.remove(List.of("remainingTeamIssues","collectiveIssues","previousHumanAnswers","decisionContext"));
-        var delivery=new Delivery(packet.toString());
+        // Preserve the full signed packet for audit, transmit only outstanding rows.
+        var outgoing=packet.deepCopy();
+        var pending=outgoing.putArray("issues");
+        for(var row:packet.path("issues")){
+            String id=row.path("id").asText();
+            if(!incremental||!saved.has(id)||"OPEN".equals(saved.path(id).path("status").asText()))pending.add(row);
+        }
+        var delivery=new Delivery(outgoing.toString());
         boolean pages=delivery.pending.size()>1&&delivery.pending.size()+2<=reads&&Input.utf8Bytes(delivery.entry.body())<=24000;
         requiredPages=pages?delivery.pending.size():0;
         if(pages)data.putObject("requiredReview").put("stage","assignment").put("id","requiredReview")
             .set("offsets",mapper.valueToTree(delivery.pending));
-        else data.set("requiredReview",packet);
+        else data.set("requiredReview",outgoing);
         data.set("allowedFullRewrite",mapper.valueToTree(rewrites));
         if(!data.path("patchTemplate").isObject())data.putObject("patchTemplate");
         BpmnCollectiveReview.resolutionTemplate(data.withObject("/patchTemplate"),

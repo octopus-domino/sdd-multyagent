@@ -22,8 +22,11 @@ STORY = """Как пользователь хочу выполнять слож�
 Поддержать отрицательные и дробные числа. Понятно объяснять пустой ввод, неверное число и деление на ноль. Согласовать точность, округление и диапазоны в ТЗ.
 Для приёмки нужны расчёт с клавиатуры, доступные сообщения об ошибках и повтор после исправления. В Chromium проверить мобильную и настольную ширину и совпадение ответов UI и API, включая 8 / 2 и 8 / 0. Одного макета недостаточно."""
 
-OBJECT_MEMORY = dict(contextMode="COMPACT",strategy="OBJECT",mcpReads="16",
+PRIOR_OBJECT_MEMORY = dict(contextMode="COMPACT",strategy="OBJECT",mcpReads="16",
                      reuse="true",targetedReview="true",verifyChanges="true")
+
+
+OBJECT_MEMORY = dict(PRIOR_OBJECT_MEMORY, operationBudget="350000", stageBudget="700000", storyBudget="4000000")
 
 
 def require(ok, message):
@@ -109,7 +112,7 @@ def prepare(folder,key,source,preview=False):
             print("Preview only. New board, one story, BPMN v7, COMPACT + OBJECT, MCP 16, new passport v1.")
             return
         state={k:str(uuid4()) for k in ("draft","publication","passport","run")}
-        state.update(source=str(source),team=team,key=key,original=config["projectId"],templateRevision=7,objectMemory=True)
+        state.update(source=str(source),team=team,key=key,original=config["projectId"],templateRevision=7,objectMemory=True,budgetVersion=1)
         save(journal,state)
     require(state["source"]==str(source) and state["original"]==config["projectId"] and state["team"]==team
             and state["key"]==key,"Unexpected source or key")
@@ -198,6 +201,7 @@ def runtime(folder,start=False):
     revision=state.get("templateRevision",5)  # Existing v5 journals predate this field.
     require(revision in (5,6,7),"Unsupported BPMN template revision")
     template={5:LEGACY_TEMPLATE,6:CONTEXT_TEMPLATE,7:TEMPLATE}[revision]
+    memory=OBJECT_MEMORY if state.get("budgetVersion")==1 else PRIOR_OBJECT_MEMORY
     project=next((x for x in catalog["projects"] if x["id"]==passport),None)
     if not start and project is None:
         row=call("/clone",dict(id=draft,templateId=template,templateRevision=revision))
@@ -229,7 +233,7 @@ def runtime(folder,start=False):
                       reviewers=", ".join(git["reviewers"]),focus=default["focus"],
                       profiles={k:v["profile"] for k,v in default["models"].items()})
         if state.get("objectMemory"):
-            settings["memory"]=OBJECT_MEMORY.copy()
+            settings["memory"]=memory.copy()
         for k in ("projectId","openStatus","reworkStatus","doneStatus","assignees"):
             settings[k]=default["kaneo"][k]
         project=rt("/passports",dict(id=passport,expectedVersion=0,publicationId=pub,settings=settings,synthetic=True))
@@ -237,7 +241,7 @@ def runtime(folder,start=False):
             project["settings"]["publicationId"]==pub and project["settings"]["kaneo"]==default["kaneo"]
             and project["settings"]["github"]==git,"Missing or modified passport. Check the project.")
     if state.get("objectMemory"):
-        require(project["settings"].get("memory")==OBJECT_MEMORY,"Unexpected object memory policy. Start blocked.")
+        require(project["settings"].get("memory")==memory,"Unexpected object memory policy. Start blocked.")
     print("SDLC v%d. Passport v1:" % revision,passport,"Publication:",pub)
     if not start:
         return

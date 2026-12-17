@@ -170,6 +170,8 @@ final class ObjectWorkspace {
                 if(!patch&&"CREATE".equals(item.path("op").asText()))item.remove("op");
                 if(!patch&&item.has("op"))throw ApiError.invalid("bpmn-assembly-object-node");
                 ModelFacts.materialize(item);
+                if(requireUnits&&item.path("statement").asText().startsWith(DeveloperTests.PREFIX))
+                    DeveloperTests.checkedMethods(ModelFacts.parse(item.path("kind").asText(),item.path("statement").asText()),item.path("file").asText());
                 if(formal&&!item.has("op")&&!item.has("set")&&
                     ModelFacts.parse(item.path("kind").asText(),item.path("statement").asText())==null)
                     throw ApiError.invalid("bpmn-assembly-object-facts");
@@ -460,6 +462,11 @@ final class ObjectWorkspace {
     static DocumentAssembly.Result run(ObjectMapper mapper,DocumentAssembly.Store store,Send send,ObjectNode body,
             String binding,String type,boolean patch,String operation,Map<String,Object> metrics,JsonNode previousFiles,
             Pin pin,ReworkReview review,boolean smaller,boolean requireUnits){
+        return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,smaller,requireUnits,Set.of());
+    }
+    static DocumentAssembly.Result run(ObjectMapper mapper,DocumentAssembly.Store store,Send send,ObjectNode body,
+            String binding,String type,boolean patch,String operation,Map<String,Object> metrics,JsonNode previousFiles,
+            Pin pin,ReworkReview review,boolean smaller,boolean requireUnits,Set<String> requiredScenarios){
         if(store==null)throw ApiError.unavailable("memory-store-unavailable");
         String raw=store.load(),hash=Workflow.hash(VERSION+"|"+binding);
         int page=0,bytes=0;
@@ -543,6 +550,10 @@ final class ObjectWorkspace {
                 }
                 packet.set("savedObjects",index);
                 var missing=workspace.missing();
+                if(workspace.requireUnits&&state.has("unitGaps")&&!BoundedBatches.pending(state)){
+                    missing.addAll(DeveloperTests.missing(state,requiredScenarios));
+                    if(missing.isEmpty())state.remove("unitGaps");
+                }
                 if(!missing.isEmpty()){
                     packet.set("missingRequired",mapper.valueToTree(missing));
                     if(completing||state.path("completionPending").asBoolean()){
@@ -572,7 +583,7 @@ final class ObjectWorkspace {
                 workspace.closeWrites();
                 // Only an explicit rejected answer. Re-read all durable MCP receipts under the same lease.
                 metrics.put("sizeFallback",true);
-                return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,true,requireUnits);
+                return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,true,requireUnits,requiredScenarios);
             }finally{workspace.closeWrites();}
             if(pin!=null&&(!pin.revision().equals(reply.revision())||!pin.sha().equals(reply.sha())))
                 throw ApiError.unavailable("model-version-changed");
@@ -588,11 +599,16 @@ final class ObjectWorkspace {
             page++;
             metrics.put("objectBatches",page);
             var missing=workspace.missing();
+            if(done&&workspace.requireUnits){
+                missing.addAll(DeveloperTests.missing(state,requiredScenarios));
+                if(!missing.isEmpty())state.set("unitGaps",mapper.valueToTree(missing));
+            }
             if(done&&!missing.isEmpty()){
                 state.put("completionPending",true);
                 save(store,state,hash,page,bytes,revision,sha,root,0);
                 if(completing&&review!=null)throw ApiError.invalid(DraftMigration.missing(state).isEmpty()
                     ?"bpmn-collective-reply-count":"bpmn-agent-patch-recovery");
+                if(completing&&workspace.requireUnits)throw ApiError.invalid("bpmn-assembly-object-missing-unit-tests");
                 if(completing)throw ApiError.invalid("bpmn-assembly-object-missing-"+String.join("-",missing).replace("meta.","").toLowerCase(Locale.ROOT));
                 completing=true;
                 continue;

@@ -40,6 +40,7 @@ public final class BpmnAgentExecutor {
         prompts = new AgentPrompts(mapper,roles,effective,inferenceGateway);
         reviews = new AgentReviews(settings,roles,mapper,knowledge,inferenceGateway,prompts);
     }
+    boolean focused(){return inferenceGateway.meter() instanceof RunPassport.Account account&&account.focused();}
     String roleHash(String key){return inferenceGateway.practice().fingerprint(roles.role(key).contractSha256());}
     static String webContract(String text){
         return AgentPrompts.webContract(text);
@@ -110,7 +111,7 @@ public final class BpmnAgentExecutor {
             units=DeveloperTests.collect(d,deps,node.settings().containsKey("developerTests"));
             if(!units.isEmpty()){
                 var provided=data.putObject("providedUnitTests");
-                units.forEach((path,f)->provided.set(path,f.get("scenario")));
+                units.forEach((path,f)->provided.set(path,f.get("covered")));
             }
         }
         var execution=new LinkedHashMap<>(factualEvidence);
@@ -184,6 +185,11 @@ public final class BpmnAgentExecutor {
             "\nОбязательно приложи исполняемые JUnit 5. Отдельный IMPLEMENTATION с file проверяемого Java-исходника, links на REQUIREMENT и вместо statement поле facts={unitTest:\"src/test/java/pkg/NameTest.java\",scenario:\"ID SCENARIO из test-plan\",source:\"Java с @Test и проверками\"}. Тестовый файл добавляет сервер на automated-tests.");
         if(!units.isEmpty())systemMessage.put("content",systemMessage.path("content").asText()+
             "\nФайлы UNIT/1 из code и связи со сценариями добавит сервер. Не возвращай их. Дополни набор собственными проверками интеграций.");
+        var requiredScenarios=requireUnits?DeveloperTests.requiredScenarios(deps):Set.<String>of();
+        if(requireUnits)systemMessage.put("content",systemMessage.path("content").asText()+
+            "\nПокрой каждый Java-файл с методами кроме main. Вызывай проверяемый класс в @Test, проверяй результат или исключение, без заглушек и сравнений констант. Для MockMvc привяжи контроллер через @WebMvcTest(Имя.class). Если класс теста покрывает несколько сценариев, назови каждый @Test точно ID сценария, включая основной scenario. До 20 сценариев на файл. Обязательные сценарии "+requiredScenarios);
+        if(focused()&&"test-plan".equals(type))systemMessage.put("content",systemMessage.path("content").asText()+
+            "\nДля каждого бизнес-правила, границы расчёта, отрицательного примера и преобразования REST создай отдельный SCENARIO с ID SCN_UNIT_... и ссылкой на CRITERION. Сценарии браузера и сквозные интеграции имеют другие ID.");
         if(formal)systemMessage.put("content",systemMessage.path("content").asText()+ModelFacts.instruction(type));
         messages.addObject().put("role","user").put("content",data.toString());
         var original=data.deepCopy();
@@ -209,6 +215,7 @@ public final class BpmnAgentExecutor {
         boolean inlineReview=!nativeObjects||correction instanceof String hint&&hint.contains("assignment/requiredReview");
         var review=objectMode&&rework?new ReworkReview(mapper,scope,collectiveIssues,teamReview,
             original.path("executionEvidence"),inlineReview?Math.min(reads,1):reads,taskKey):null;
+        if(review!=null)review.incremental=focused();
         ObjectWorkspace.Send dispatch=(request,operation,workspace)->{
             inferenceGateway.budget(shared,type,false);
             // Keep the marker outside the pinned task and saved document. TIME and MCP wrap it later.
@@ -273,7 +280,7 @@ public final class BpmnAgentExecutor {
         String roleInstruction=(splitRetry?"После превышения размера передавай результат по частям, сохрани все условия и подробности. ":"")+"Ты "+node.role()+". Только текст. Запрещены инструменты, команды, секреты и вымышленные доказательства. "+
             BpmnAgentOutputBudget.WRITING+"\n"+(inferenceGateway.practice().document().roles().containsKey(node.role())?inferenceGateway.practice().standard(node.role(),role.contract()):"")+"\n"+node.instruction()+"\n"+prompts.skill(original,node.role(),type,collectiveIssues!=null?"integration":rework?"rework":"produce");
         var assembled=objectMode?ObjectWorkspace.run(mapper,store,dispatch,body,binding,type,rework,
-            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review,splitRetry,requireUnits):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
+            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review,splitRetry,requireUnits,requiredScenarios):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
         requestBytes=((Number)metrics.getOrDefault("requestBytes",requestBytes)).intValue();
         String revision=assembled.revision(),sha=assembled.sha(),answer=assembled.content();
         if(objectMode)metrics.put("objectProtocol",ObjectWorkspace.VERSION);

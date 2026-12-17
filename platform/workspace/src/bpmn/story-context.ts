@@ -141,6 +141,7 @@ export function objectCosts(usage:Usage[],artifacts:import("./runtime-api.ts").A
    const m=w.result._sdd as {artifactType?:string;retainedObjects?:Record<string,string>;reviewRoute?:string;
     reusedOpinionTaskId?:string;objectReviews?:Record<string,{mode:string}>;inference?:{generatedChecks?:string[]}}|undefined;
    if(w.state!=="COMPLETE"||m?.artifactType!==stage)return n;
+   if(m.reviewRoute==="RULES")return n;
    if(m.reusedOpinionTaskId){if(m.reviewRoute==="INDEPENDENT")independent++;return n;}
    if(m.reviewRoute==="AUTHOR")authorReviews++;
    generated+=m.inference?.generatedChecks?.length??0;

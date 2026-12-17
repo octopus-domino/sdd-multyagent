@@ -34,6 +34,10 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
         if(receipt!=null&&!product.matches(team,receipt.snapshot().profile()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-project-profile-mismatch");
         var activation=runStore.scoped(actor,team,()->memory.read(actor.scope(),team,id));
         var settings=receipt==null?projects.defaults(null):product.runSettings(receipt.snapshot());
+        // A prepared passport may predate the runtime defaults. Never infer v7 from a project name.
+        boolean focused=receipt!=null&&settings.publicationId()!=null&&runStore.scoped(actor,team,()->
+            FocusedPolicy.matches(runStore.bound(actor.scope(),team,settings.publicationId())));
+        var limits=FocusedPolicy.limits(activation==null?settings.memory():activation.policy(),focused&&activation==null);
         var guidance=runStore.scoped(actor,team,()->{
             var store=runStore.practice(actor,team);
             return store.get(store.pinned(id));
@@ -106,7 +110,8 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
             public void operationBudget(int limit){
                 runStore.scoped(actor,team,()->{memory.checkOperation(actor.scope(),team,id,task,limit);return null;});
             }
-            public Map<String,String> timingPolicy(){return activation==null?settings.memory():activation.policy();}
+            public Map<String,String> timingPolicy(){return limits;}
+            public boolean focused(){return focused;}
             public Runnable startTimer(org.sdd.common.CodexTiming timing){
                 return AgentTiming.start(new AgentTiming.Key(actor.scope(),team,id,task),timing);
             }

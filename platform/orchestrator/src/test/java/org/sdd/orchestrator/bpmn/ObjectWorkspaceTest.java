@@ -460,4 +460,84 @@ class ObjectWorkspaceTest {
         },request(),"p","code",false,"agent.execute",new HashMap<>(),json.createObjectNode(),pin,null,false,true);
         assertEquals(2,json.readTree(result.content()).path("nodes").size());
     }
+    @Test void testMustCheckTheActualProductionClass(){
+        String body="class SumTest { @Test void adds(){ %s } }";
+        for(String bad:List.of("","/* Sum.add(1,2) */ assertTrue(true);","Sum.add(1,2); assertEquals(3,3);",
+            "assertEquals(3, Other.add(1,2));","int n=3;assertEquals(3,n);","assertEquals(Sum.add(1,2),Sum.add(1,2));",
+            "if(false) assertEquals(3,Sum.add(1,2));"))
+            assertThrows(ApiError.class,()->JavaChecks.tests(body.formatted(bad),"SumTest","Sum"),bad);
+        String good=body.formatted("int n=Sum.add(1,2); assertEquals(3,n);");
+        assertEquals(Set.of("adds"),JavaChecks.tests(good,"SumTest","Sum"));
+        for(String mods:List.of("@Disabled","private","static"))
+            assertThrows(ApiError.class,()->JavaChecks.tests(good.replace("void",mods+" void"),"SumTest","Sum"));
+        String mvc="@WebMvcTest(CalcController.class) class CalcTest { MockMvc mvc; @Test void bad(){mvc.perform(post(\"/calculate\")).andExpect(status().isBadRequest());}}";
+        assertEquals(Set.of("bad"),JavaChecks.tests(mvc,"CalcTest","CalcController"));
+        assertThrows(ApiError.class,()->JavaChecks.tests(mvc,"CalcTest","OtherController"));
+    }
+    @Test void mandatoryScenariosAndFilesAreTrackedSeparately(){
+        var deps=json.createArrayNode();
+        deps.addObject().put("stepId","requirements").putArray("nodes").addObject().put("id","AC_1").put("kind","CRITERION").put("statement","RULE/1 xyz");
+        deps.addObject().put("stepId","contract-tests").putArray("nodes").addObject().put("kind","CONTRACT_TEST").putArray("links").add("SCN_API");
+        var plan=deps.addObject().put("stepId","test-plan").putArray("nodes");
+        for(String id:List.of("SCN_UNIT_SUM","SCN_API","SCN_UI"))plan.addObject().put("kind","SCENARIO").put("id",id);
+        plan.addObject().put("kind","SCENARIO").put("id","SCN_RULE").putArray("links").add("AC_1");
+        assertEquals(Set.of("SCN_UNIT_SUM","SCN_API","SCN_RULE"),DeveloperTests.requiredScenarios(deps));
+        var doc=json.createObjectNode();
+        var files=doc.putObject("files").put("src/main/java/Sum.java","class Sum {static int add(){return 1;}}");
+        files.put("src/main/java/Other.java","class Other {int run(){return 0;}}");
+        var impl=doc.putArray("nodes").addObject().put("file","src/main/java/Sum.java").put("kind","IMPLEMENTATION");
+        var facts=impl.putObject("facts").put("unitTest","src/test/java/SumTest.java").put("scenario","SCN_UNIT_SUM");
+        String method="@Test void %s(){assertEquals(1,Sum.add());}";
+        facts.put("source","class SumTest {"+method.formatted("SCN_UNIT_SUM")+method.formatted("SCN_RULE")+"}");
+        ModelFacts.materialize(impl);
+        assertEquals(List.of("UNIT_FILE:src/main/java/Other.java","UNIT_SCENARIO:SCN_API"),DeveloperTests.missing(doc,DeveloperTests.requiredScenarios(deps)));
+        assertThrows(ApiError.class,()->DeveloperTests.collect(doc,deps,true));
+    }
+    @Test void closedItemsStayInAuditButAreNotSentAgain(){
+        var r=review("DOCUMENT","unique-remark");
+        r.incremental=true;
+        var state=json.createObjectNode();
+        var saved=state.putObject("resolutions").putObject("HUMAN-1");
+        for(String status:List.of("APPLIED","OPEN")){
+            saved.put("status",status);
+            var req=request();
+            r.attach(json,req,state);
+            assertEquals(status.equals("OPEN"),req.toString().contains("unique-remark"));
+        }
+    }
+    @Test void focusedReportsRequireSameRunAndTestedHead(){
+        String sha="a".repeat(40);
+        UUID run=UUID.randomUUID();
+        var sandbox=Map.of("verdict","PASS","receipt","r1","_sdd",Map.of("commitSha",sha,"receipt",Map.of("receiptId","r1","status","PASS","commitSha",sha,"runId",run.toString())));
+        Map<String,Object> facts=Map.of("sandbox",sandbox,"pullRequest",Map.of("headSha",sha,"_sdd",Map.of("verifiedReceipt","r1")));
+        for(String type:FocusedPolicy.REPORTS){
+            String doc="{\"stepId\":\""+type+"\",\"nodes\":[{\"kind\":\"REVIEW\",\"statement\":\"checked\",\"links\":[\"OBJ_A\"]}],\"files\":{}}";
+            String opinion=FocusedPolicy.report(json,type,"lead",doc,facts,run);
+            assertTrue(BpmnCollectiveReview.parse(json,opinion,doc,type,"lead").findings().isEmpty());
+            assertThrows(ApiError.class,()->FocusedPolicy.report(json,type,"lead",doc,facts,UUID.randomUUID()));
+            assertThrows(ApiError.class,()->FocusedPolicy.report(json,type,"lead",doc,Map.of("sandbox",sandbox,"pullRequest",Map.of("headSha","b".repeat(40),"_sdd",Map.of("verifiedReceipt","r1"))),run));
+            assertThrows(ApiError.class,()->FocusedPolicy.report(json,type,"lead",doc.replace("\"OBJ_A\"",""),facts,run));
+        }
+    }
+    @Test void focusedLimitsAndRiskRouting(){
+        var old=Map.of("contextMode","COMPACT","mcpReads","16","strategy","OBJECT","stageBudget","123456");
+        assertEquals(old,FocusedPolicy.limits(old,false));
+        var limits=FocusedPolicy.limits(old,true);
+        assertEquals("123456",limits.get("stageBudget"));
+        assertEquals("4000000",limits.get("storyBudget"));
+        assertEquals("350000",limits.get("operationBudget"));
+        var policy=SharedStoryContext.Policy.read(limits);
+        var usage=new RunPassport.Usage("developer","code","agent.execute","m",120000L,3456L,100000L,1);
+        RunPassport.checkBudget(policy,"api",List.of(usage));
+        assertEquals("stage-token-limit",assertThrows(RunPassport.BudgetPause.class,()->RunPassport.checkBudget(policy,"code",List.of(usage))).code);
+        assertEquals("story-token-limit",assertThrows(RunPassport.BudgetPause.class,()->RunPassport.checkBudget(policy,"api",Collections.nCopies(33,usage))).code);
+        var doc=json.createObjectNode();
+        doc.putObject("files").put("src/main/java/CalcController.java","a").put("src/main/resources/static/app.js","a");
+        var revised=doc.deepCopy();
+        revised.withObject("/files").put("src/main/resources/static/app.js","b");
+        assertEquals("qa",FocusedPolicy.reviewer("code","lead",revised,doc));
+        revised.withObject("/files").put("src/main/java/CalcController.java","b");
+        assertEquals("architect",FocusedPolicy.reviewer("code","lead",revised,doc));
+        assertEquals("lead",FocusedPolicy.reviewer("code","lead",revised,json.createObjectNode()));
+    }
 }

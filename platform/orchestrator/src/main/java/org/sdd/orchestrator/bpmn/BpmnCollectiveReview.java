@@ -195,12 +195,18 @@ public final class BpmnCollectiveReview {
             Work w=history.get(i);
             if(!done(w)||!"collective.review".equals(w.operation())||!type.equals(evidence.type(w)))continue;
             JsonNode m=evidence.meta(w);
-            if(result.size()>=p.reviewers().size()||!p.reviewers().get(result.size()).equals(m.path("role").asText())||
+            if(result.size()>=p.reviewers().size())throw invalid();
+            String expected=p.reviewers().get(result.size());
+            if(m.has("riskSlot")){
+                if(p.reviewers().size()!=1||p.rounds()!=1||!expected.equals(m.path("riskSlot").asText()))throw invalid();
+                expected=FocusedPolicy.select(mapper,type,expected,material,producer);
+            }
+            if(expected.equals(p.owner())||!expected.equals(m.path("role").asText())||
                 !p.canonical().equals(m.path("collectivePolicy").asText())||!producer.taskId().equals(m.path("producerTaskId").asText())||
                 !material.equals(w.inputs().get("artifact"))||!Workflow.hash(material).equals(m.path("artifactSha256").asText())||
                 !hashes.equals(m.path("dependencyHashes"))||!revisions.equals(m.path("dependencyRevisions"))||
                 !(w.result().get("opinion") instanceof String raw)||!Workflow.hash(raw).equals(m.path("opinionSha256").asText()))throw invalid();
-            parse(mapper,raw,material,type,p.reviewers().get(result.size()));result.add(w);
+            parse(mapper,raw,material,type,expected);result.add(w);
         }
         return List.copyOf(result);
     }

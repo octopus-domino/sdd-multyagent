@@ -103,6 +103,17 @@ class CalculatorRun(unittest.TestCase):
         self.assertEqual([len(x) for x in (self.projects,self.tasks,self.passports,self.instances)],[1,1,1,1])
         self.assertEqual(c.read(self.source),self.cfg)
 
+    def test_start_preserves_pre_budget_v7_passport(self):
+        self.prepare()
+        journal=self.folder/"run.json"
+        state=c.read(journal)
+        state.pop("budgetVersion")
+        c.save(journal,state)
+        c.runtime(self.folder)
+        c.runtime(self.folder,True)
+        self.assertEqual(self.passports[0]["settings"]["memory"],c.PRIOR_OBJECT_MEMORY)
+        self.assertEqual(len(self.instances),1)
+
     def test_new_run_clones_catalog_v7_with_graph_policy(self):
         self.prepare()
         c.runtime(self.folder)

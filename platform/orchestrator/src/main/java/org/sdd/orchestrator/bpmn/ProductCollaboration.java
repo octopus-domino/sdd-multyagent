@@ -27,13 +27,28 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         var policy=BpmnCollectiveReview.policy(BpmnCollectiveReview.policyOf(n));
         var reviews=BpmnCollectiveReview.currentReviews(mapper,evidence,history,type,material,policy);
         if(reviews.size()>=policy.reviewers().size()||!n.role().equals(policy.reviewers().get(reviews.size())))throw blocked();
-        var ctx=records().collectiveContext(history,type,material);var pin=modelPins.get(n.role());if(pin==null)throw blocked();
-        Map<String,Object> meta=records().collectiveMeta(type,material,n.role(),policy,history);
+        Work producer=history.get(evidence.currentIndex(history,type,material));
+        boolean focused=policy.reviewers().size()==1&&policy.rounds()==1&&agents.focused();
+        String reviewer=focused?FocusedPolicy.select(mapper,type,n.role(),material,producer):n.role();
+        if(policy.owner().equals(reviewer)||!BpmnCollectiveReview.AGENTS.contains(reviewer))throw blocked();
+        var ctx=records().collectiveContext(history,type,material);var pin=modelPins.get(reviewer);if(pin==null)throw blocked();
+        Map<String,Object> meta=records().collectiveMeta(type,material,reviewer,policy,history);
+        if(!reviewer.equals(n.role()))meta.put("riskSlot",n.role());
         var actualFacts=records().factualEvidence(history,type);
+        if(focused&&FocusedPolicy.REPORTS.contains(type)){
+            String checked=FocusedPolicy.report(mapper,type,reviewer,material,actualFacts,x.run());
+            BpmnCollectiveReview.parse(mapper,checked,material,type,reviewer);
+            meta.put("opinionSha256",Workflow.hash(checked));
+            meta.put("reviewRoute","RULES");
+            meta.put("reviewReason","REPORT_EVIDENCE");
+            meta.put("verification","LINKS_AND_SANDBOX_COMMIT");
+            meta.put("modelCalled",false);
+            return result(Map.of("opinion",checked),meta);
+        }
         String factsHash=Workflow.hash(records().encode(new TreeMap<>(actualFacts)));
         meta.put("collectiveFactsSha256",factsHash);
         var shared=SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation);
-        Work producer=history.get(evidence.currentIndex(history,type,material));
+
         var reviewMessages=new ArrayList<>(records().collectiveMessages(history,type,material,reviews));
         if(shared!=null&&shared.policy().targeted()&&Set.of("GRAPH","OBJECT").contains(shared.policy().strategy())&&
             Set.of("collective.integrate","agent.rework").contains(producer.operation())){
@@ -44,7 +59,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
                 reviewMessages.add(Map.of("kind","REVIEW_DELTA","changedTargets",delta));
             }
         }
-        var assignment=CollaborationEngine.assign(mapper,shared,n.role(),reviewMessages);
+        var assignment=CollaborationEngine.assign(mapper,shared,reviewer,reviewMessages);
         var messages=assignment.messages();
         if(shared!=null){
             meta.put("storyContextRevision",shared.revision());
@@ -80,7 +95,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             if(!"COMPLETE".equals(w.state())||!"collective.review".equals(w.operation())||!type.equals(evidence.type(w)))continue;
             if(!enabled&&approvedSource.isEmpty())break;
             var m=evidence.meta(w);
-            if(!n.role().equals(m.path("role").asText()))continue;
+            if(!reviewer.equals(m.path("role").asText()))continue;
             boolean same=material.equals(w.inputs().get("artifact"));
             boolean formatOnly=!same&&shared!=null&&assignment.checks().isEmpty()&&w.inputs().get("artifact") instanceof String prior
                 &&layout.equals(IncrementalReview.layoutKey(prior));
@@ -95,7 +110,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             else if((same||formatOnly)&&!w.taskId().equals(approvedSource)&&!conversationHash.equals(m.path("conversationSha256").asText()))mismatch="DISCUSSION";
             else if(!factsHash.equals(m.path("collectiveFactsSha256").asText()))mismatch="EVIDENCE";
             else if(!pin.revision().equals(m.path("modelRevision").asText())||!pin.sha256().equals(m.path("modelSha256").asText()))mismatch="MODEL";
-            else if(!agents.roleHash(n.role()).equals(m.path("roleSha256").asText()))mismatch="ROLE";
+            else if(!agents.roleHash(reviewer).equals(m.path("roleSha256").asText()))mismatch="ROLE";
             else if(!ctx.contextId().toString().equals(m.path("contextId").asText()))mismatch="KNOWLEDGE";
             else if(approvedSource.isEmpty()&&shared!=null&&!meta.get("opinionContextKey").equals(m.path("opinionContextKey").asText(m.path("storyContextRevision").asText())))mismatch="MEMORY";
             if(mismatch!=null){
@@ -108,12 +123,12 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
                 if(formatOnly){
                     String raw=value(w.result(),"opinion");
                     if(!Workflow.hash(raw).equals(m.path("opinionSha256").asText())||!m.path("inference").path("checks").isEmpty()||
-                        !BpmnCollectiveReview.parse(mapper,raw,(String)w.inputs().get("artifact"),type,n.role()).findings().isEmpty())continue;
+                        !BpmnCollectiveReview.parse(mapper,raw,(String)w.inputs().get("artifact"),type,reviewer).findings().isEmpty())continue;
                     changes=Set.of("JSON_LAYOUT");
-                }else changes=incremental?IncrementalReview.carry(mapper,evidence,producer,w,reviews,material,n.role()):Set.of();
+                }else changes=incremental?IncrementalReview.carry(mapper,evidence,producer,w,reviews,material,reviewer):Set.of();
                 if(changes.isEmpty()){
                     if(partial){
-                        var kept=IncrementalReview.partial(mapper,evidence,history,producer,w,material,n.role(),assignment.checks());
+                        var kept=IncrementalReview.partial(mapper,evidence,history,producer,w,material,reviewer,assignment.checks());
                         if(!kept.isEmpty()){
                             meta.put("retainedOpinionTaskId",w.taskId());
                             meta.put("retainedObjects",kept);
@@ -124,10 +139,10 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
                     }
                     continue;
                 }
-                var receipt=new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,type,Workflow.hash(material),n.role(),
+                var receipt=new BpmnCollectiveReview.Opinion(BpmnCollectiveReview.OPINION,type,Workflow.hash(material),reviewer,
                     formatOnly?"Содержание не изменилось. Сохранено заключение без замечаний.":"Без нового вызова модели. Ранее замечаний не было. Локальная правка независимого пункта проверяется автором замечания.",List.of());
                 String carried=mapper.valueToTree(receipt).toString();
-                BpmnCollectiveReview.parse(mapper,carried,material,type,n.role());
+                BpmnCollectiveReview.parse(mapper,carried,material,type,reviewer);
                 for(String field:List.of("modelProfile","modelRevision","modelSha256","roleSha256","contextId"))
                     meta.put(field,m.path(field).asText());
                 meta.put("opinionSha256",Workflow.hash(carried));
@@ -135,25 +150,26 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
                 meta.put("unaffectedChanges",changes);
                 meta.put("reviewRoute",formatOnly?"LAYOUT":"INDEPENDENT");
                 meta.put("priorArtifactSha256",m.path("artifactSha256").asText());
-                ObjectReviewLedger.attach(mapper,meta,carried,material,type,n.role());
+                ObjectReviewLedger.attach(mapper,meta,carried,material,type,reviewer);
                 return result(Map.of("opinion",carried),meta);
             }
-            String raw=value(w.result(),"opinion");BpmnCollectiveReview.parse(mapper,raw,material,type,n.role());
+            String raw=value(w.result(),"opinion");BpmnCollectiveReview.parse(mapper,raw,material,type,reviewer);
             if(!Workflow.hash(raw).equals(m.path("opinionSha256").asText()))throw blocked();
             var old=records().decodeOpinionMeta(w);old.remove("agentRetryHistory");old.putAll(meta);
             old.put("reusedOpinionTaskId",w.taskId());
             old.put("reviewRoute","REPLAY");
-            ObjectReviewLedger.attach(mapper,old,raw,material,type,n.role());
+            ObjectReviewLedger.attach(mapper,old,raw,material,type,reviewer);
             return result(Map.of("opinion",raw),old);
         }
         if(!approvedSource.isEmpty())throw ApiError.invalid("bpmn-approved-review-mismatch");
         meta.put("reviewReason",reason);
+        if(focused)meta.put("assignedReviewer",reviewer);
         meta.put("reviewRoute",!assignment.checks().isEmpty()?"AUTHOR":meta.containsKey("retainedObjects")?"DELTA":"FULL");
-        var candidate=agents.collectiveOpinion(n.role(),type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
+        var candidate=agents.collectiveOpinion(reviewer,type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
             pin.revision(),pin.sha256(),records().dependencyContent(history,type),withCorrection(x,reviewFacts),messages,"",shared,assignment.checks());
-        meta.putAll(inferenceMeta(candidate,n.role()));meta.put("opinionSha256",candidate.sha256());
+        meta.putAll(inferenceMeta(candidate,reviewer));meta.put("opinionSha256",candidate.sha256());
         meta.put("receivedOpinionTaskIds",messages.stream().map(m->m.get("taskId")).toList());
-        ObjectReviewLedger.attach(mapper,meta,candidate.content(),material,type,n.role());
+        ObjectReviewLedger.attach(mapper,meta,candidate.content(),material,type,reviewer);
         return result(Map.of("opinion",candidate.content()),meta);
     }
 

@@ -98,9 +98,16 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         }catch(java.io.IOException e){throw ApiError.unavailable("memory-mcp-unavailable");}
     }
     void budget(SharedStoryContext shared,String stage,boolean consult){
-        if(shared==null||shared.policy().stageBudget()==0&&shared.policy().storyBudget()==0)return;
+        if(shared==null)return;
+        var policy=shared.policy();
+        if(meter instanceof RunPassport.Account a&&a.focused()){
+            var settings=a.timingPolicy();
+            if(settings.containsKey("stageBudget")||settings.containsKey("storyBudget"))
+                policy=SharedStoryContext.Policy.read(settings);
+        }
+        if(policy.stageBudget()==0&&policy.storyBudget()==0)return;
         if(!(meter instanceof RunPassport.Account account))throw ApiError.unavailable("missing-token-usage");
-        try{RunPassport.checkBudget(shared.policy(),stage,account.totals());}
+        try{RunPassport.checkBudget(policy,stage,account.totals());}
         catch(RunPassport.BudgetPause pause){
             if(consult)throw ApiError.invalid(pause.code);
             throw pause;
