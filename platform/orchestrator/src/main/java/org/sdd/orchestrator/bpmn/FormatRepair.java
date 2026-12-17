@@ -142,7 +142,7 @@ final class FormatRepair {
     }
     static String apply(AgentInference gateway,SharedStoryContext story,ObjectNode body,String raw,String role,
                         String stage,String revision,String pin,Map<String,Object> metrics){
-        if(gateway.meter() instanceof RunPassport.Account a&&a.focused()){
+        if(gateway!=null&&gateway.meter() instanceof RunPassport.Account a&&a.focused()){
             String local=normalize(raw,FormatRepair::separators);
             if(!raw.equals(local)){
                 metrics.put("beforeFormatSha256",Workflow.hash(raw));
@@ -150,7 +150,7 @@ final class FormatRepair {
                 return local;
             }
         }
-        if(!AdaptiveContext.enabled(gateway,story)){
+        if(gateway==null||!AdaptiveContext.enabled(gateway,story)){
             // Legacy runs get local syntax repair only. No extra inference or policy mutation.
             String local=normalize(raw,mask->mask);
             if(!raw.equals(local))metrics.put("beforeFormatSha256",Workflow.hash(raw));

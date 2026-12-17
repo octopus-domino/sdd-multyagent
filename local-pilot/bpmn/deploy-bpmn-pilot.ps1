@@ -99,7 +99,37 @@ try {
     }else{
         cmd.exe /d /c "mvn.cmd $offline -f platform/pom.xml -pl orchestrator -am -P bpmn-pilot -Dpilot.output=$buildOutput package 2>&1"
     }
-    if($LASTEXITCODE -ne 0){throw 'BPMN candidate build/tests failed. Old runtime unchanged.'}
+    if($LASTEXITCODE -ne 0){
+        # The isolated build tree is removed in finally. Keep only failure details, never JVM properties.
+        try {
+            $failures=@()
+            foreach($module in @('orchestrator','model-gateway')){
+                if($module -eq 'model-gateway' -and !$RefreshStack){continue}
+                $reports=Join-Path $root "platform\$module\$buildOutput\surefire-reports"
+                if(!(Test-Path -LiteralPath $reports -PathType Container)){continue}
+                foreach($file in Get-ChildItem -LiteralPath $reports -Filter 'TEST-*.xml' -File){
+                    if($file.LastWriteTimeUtc -lt $started.AddSeconds(-2)){continue}
+                    try {
+                        [xml]$suite=[IO.File]::ReadAllText($file.FullName)
+                        foreach($failure in $suite.SelectNodes('/testsuite/testcase/error | /testsuite/testcase/failure')){
+                            $case=$failure.ParentNode
+                            $label=$case.GetAttribute('classname')+'.'+$case.GetAttribute('name')
+                            Write-Warning ("Failed test: "+$label+" ("+$failure.GetAttribute('type')+")")
+                            $failures+=@($label,$failure.GetAttribute('message'),$failure.InnerText,'')
+                        }
+                    }catch{Write-Warning ("Unable to read test report: "+$file.Name)}
+                }
+            }
+            if($failures.Count -gt 0){
+                $logDir=Join-Path $env:LOCALAPPDATA 'SDD-LocalPilot\bpmn-runtime'
+                [IO.Directory]::CreateDirectory($logDir) | Out-Null
+                $logPath=Join-Path $logDir ('build-'+[guid]::NewGuid().ToString('N')+'.failures.log')
+                [IO.File]::WriteAllLines($logPath,[string[]]$failures,[Text.Encoding]::UTF8)
+                Write-Warning ("Test failure details: "+$logPath)
+            }
+        }catch{Write-Warning 'Unable to save test failure details. See Maven output above.'}
+        throw 'BPMN candidate build/tests failed. Old runtime unchanged.'
+    }
     } finally {
         foreach($key in $buildSecrets.Keys){[Environment]::SetEnvironmentVariable($key,$buildSecrets[$key],'Process')}
     }

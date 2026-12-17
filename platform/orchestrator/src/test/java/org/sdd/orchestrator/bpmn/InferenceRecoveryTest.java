@@ -48,6 +48,16 @@ class InferenceRecoveryTest {
         var failure=new ModelResponseProcessor.Rejected(ApiError.invalid(CHECK),"{}",null,List.of());
         assertTrue(BpmnAgentRetry.correct(work(2,null,prior),POLICY,failure));
     }
+    @Test void compactSnapshotWithoutGatewayUsesOnlyLegacyRepair(){
+        var policy=new SharedStoryContext.Policy("COMPACT",48000,2048,true,true);
+        var story=new SharedStoryContext(policy,"saved",Map.of());
+        var metrics=new HashMap<String,Object>();
+        String ambiguous="{\"a\":1 \"b\":2}";
+        assertEquals(ambiguous,FormatRepair.apply(null,story,null,ambiguous,"qa","code",null,null,metrics));
+        assertTrue(metrics.isEmpty());
+        assertEquals("{\"a\":1}",FormatRepair.apply(null,story,null,"{\"a\":1,}","qa","code",null,null,metrics));
+        assertTrue(metrics.containsKey("beforeFormatSha256"));
+    }
     @Test void oldRunsRepairOnlyUnambiguousShapes(){
         var json=new ObjectMapper();
         var expected=List.of(new BpmnCollectiveReview.Issue("qa-1","first","qa","lead","AAA","MAJOR","Missing","Fix"));
