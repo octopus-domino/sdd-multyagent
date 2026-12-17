@@ -164,6 +164,7 @@ public final class BpmnAgentExecutor {
         if(!objectMode&&"api".equals(type)&&!rework)
             systemMessage.put("content",systemMessage.path("content").asText()+DocumentAssembly.API_STRUCTURE);
         if(correction instanceof String hint){
+            hint=BpmnAgentRetry.forStage(hint,type,focused()&&nativeObjects&&shared.board().containsKey("modelPin"),rework);
             if(objectMode&&hint.contains("$part"))hint=hint.replace(BpmnAgentRetry.PART_HINT,
                 "Продолжай объектными порциями по savedObjects. Уменьши размер одной порции.");
             if(splitRetry&&!objectMode)hint+=" Сначала верни структуру. Для каждого длинного statement и файла обязательно используй $part. Не заполняй их в первом ответе.";

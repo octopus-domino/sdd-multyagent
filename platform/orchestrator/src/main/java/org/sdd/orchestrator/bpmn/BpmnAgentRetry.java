@@ -128,6 +128,20 @@ public final class BpmnAgentRetry {
         return previous(result).stream().anyMatch(entry->entry instanceof Map<?,?> row&&
             BpmnAgentOutputBudget.oversized(Objects.toString(row.get("failureCode"),"")));
     }
+    static final String FACT_HINT="Проверь формат операции и поля facts по схеме текущего типа. Не переноси служебные сообщения в документ.";
+    static String forStage(String hint,String stage,boolean graph,boolean patch){
+        if(!hint.contains(FACT_HINT))return hint;
+        String guide=FACT_HINT+" В новом объекте заполни все обязательные поля facts. Не передавай statement.";
+        if(patch)guide+=" Если меняешь только файл, оставь nodes пустым. "+
+            (graph?"В G/1 для существующего ID используй ~ и только изменённые ключи без обёртки facts. Для нового ID используй +.":
+                "В MODEL/1 для замены фактов существующего ID укажи set.facts со всеми полями его типа.");
+        if("automated-tests".equals(stage)){
+            guide+=" Для AUTOTEST поля given, when, then — непустые строки без переносов, до 480 знаков каждая, вместе до 1000. file и links находятся вне facts.";
+            if(patch&&graph)guide+=" Пример изменения ожидаемого результата: nodes=[[\"~\",\"TEST_ID\",{\"then\":\"Ожидаемый результат\"}]]. Подставь реальный ID и результат.";
+        }
+        if("requirements".equals(stage))guide+=" Для конечных правил проверь полноту комбинаций и примеры.";
+        return hint.replace(FACT_HINT,guide);
+    }
     static final String PART_HINT="Верни ровно один JSON. Для незаполненного statement используй \"statement\":{\"$part\":true}. Подсказка не нужна. Сохрани уникальные id, типы и массивы links. Для файлов используй такие же объекты в files. Не добавляй список parts.";
     static String correction(Map<String,Object> result){
         Set<String> hints=new LinkedHashSet<>();
@@ -140,7 +154,7 @@ public final class BpmnAgentRetry {
                 continue;
             }
             if(code.equals("bpmn-assembly-object-facts")){
-                hints.add("Укажи facts вместо statement. Используй все ключи текущего kind из MODEL/1, без лишних полей и переносов. Проверь примеры и полноту таблицы.");
+                hints.add(FACT_HINT);
                 continue;
             }
             if(code.startsWith("bpmn-assembly-"))hints.add(PART_HINT);

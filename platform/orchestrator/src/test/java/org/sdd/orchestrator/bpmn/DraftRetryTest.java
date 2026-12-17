@@ -204,4 +204,43 @@ class DraftRetryTest {
         assertTrue(state.at("/retryReplies/qa-1").isObject());
         assertTrue(answers.has("qa-2"));
     }
+    @Test void fourthAttemptUsesGraphGuidanceAndRechecksTheSavedPatch()throws Exception{
+        var policy=BpmnAgentRetry.Policy.read(Map.of());
+        var hash=Workflow.hash("demo");
+        var old="bpmn-agent-patch-node";
+        var first=BpmnAgentRetry.automatic(1,old,hash);
+        var second=new BpmnProcessRuntime.Work("task","a","collective.integrate","AGENT","sdet","UNKNOWN",Map.of(),hash,first,"worker",2,old);
+        var log=BpmnAgentRetry.record(second,"operator","retry");
+        var third=new BpmnProcessRuntime.Work("task","a","collective.integrate","AGENT","sdet","UNKNOWN",Map.of(),hash,log,"worker",3,"bpmn-assembly-object-facts");
+        assertTrue(BpmnAgentRetry.canRebuild(third,policy));
+        var audit=BpmnAgentRetry.rebuild(third,policy,"operator");
+        var fourth=new BpmnProcessRuntime.Work("task","a","collective.integrate","AGENT","sdet","CLAIMED",Map.of(),hash,audit,"worker",4,null);
+        var runId=UUID.randomUUID();
+        var node=new BpmnOperationContract.Node("a",BpmnOperationContract.Kind.AGENT,"sdet","collective.integrate",1,Map.of(),Map.of());
+        var ctx=new BpmnProductService.Context(runId,BpmnProductRuntimeSupport.operationId(runId,"task"),"team","story","creator",node,Map.of(),List.of(fourth));
+        var raw=(String)BpmnProductService.withCorrection(ctx,Map.of()).get("patchCorrection");
+        hint=BpmnAgentRetry.forStage(raw,"automated-tests",true,true);
+        assertTrue(hint.contains("given, when, then")&&hint.contains("G/1"));
+        assertFalse(hint.contains("комбинаций"));
+        assertTrue(BpmnAgentRetry.forStage(raw,"automated-tests",false,true).contains("set.facts"));
+        ((ObjectNode)wire.at("/messages/0")).put("content",hint+ObjectWorkspace.RULES);
+        var result=run("automated-tests",true,(r,o,w)->answer("""
+            {"nodes":["~","TEST_SUM",{"facts":{"then":"5"}}],
+             "resolutions":[{"id":"qa-1","status":"APPLIED","rationale":"corrected"}],"done":true}
+            """));
+        assertEquals(3,result.resumed());
+        var applied=ModelResponseProcessor.patch(json,result.content(),base.toString(),scope,locks,"automated-tests",issues);
+        assertEquals(2,applied.resolutions().size());
+        var output=json.readTree(applied.patch().content());
+        assertEquals("5",ModelFacts.parse("AUTOTEST",output.at("/nodes/0/statement").asText()).path("then").asText());
+        assertEquals("division",output.at("/nodes/1/title").asText());
+    }
+    @Test void wrappersDoNotBypassFieldValidation(){
+        var saved=store.raw;
+        for(var bad:List.of("unknown","file")){
+            String response="{\"nodes\":[[\"~\",\"TEST_SUM\",{\"facts\":{\""+bad+"\":\"x\"}}]],\"done\":true}";
+            assertThrows(ApiError.class,()->run("automated-tests",true,(r,o,w)->answer(response)));
+            assertEquals(saved,store.raw);
+        }
+    }
 }

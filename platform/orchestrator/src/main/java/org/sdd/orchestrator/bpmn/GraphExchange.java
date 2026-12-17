@@ -21,8 +21,18 @@ final class GraphExchange {
         return out.toString();
     }
     private static void check(boolean ok){if(!ok)throw ApiError.invalid("bpmn-assembly-object-facts");}
+    // A MODEL/1 wrapper has no independent meaning inside the G/1 fact column.
+    // Unwrap only an exact singleton. The same typed validators still check every key and value.
+    private static JsonNode factColumn(JsonNode value){
+        return value.size()==1&&value.path("facts").isObject()?value.get("facts"):value;
+    }
     static void expand(ObjectNode batch,boolean patch){
         if(!(batch.get("nodes") instanceof ArrayNode rows))return;
+        if(rows.path(0).isTextual()&&Set.of("+","~","-").contains(rows.get(0).asText())){
+            var single=rows.deepCopy();
+            rows.removeAll();
+            rows.add(single);
+        }
         for(int i=0;i<rows.size();i++){
             var r=rows.get(i);
             if(!r.isArray())continue; // signed v1 and in-flight checkpoints
@@ -32,7 +42,7 @@ final class GraphExchange {
                 case "+" -> {
                     check((r.size()==6||r.size()==7)&&r.get(2).isTextual()&&r.get(3).isTextual()&&r.get(4).isArray()&&r.get(5).isObject());
                     n.put("kind",r.get(2).asText()).put("title",r.get(3).asText());
-                    n.set("links",r.get(4));n.set("facts",r.get(5));
+                    n.set("links",r.get(4));n.set("facts",factColumn(r.get(5)));
                     if(patch)n.put("op","CREATE");
                     if(r.size()==7){
                         check(r.get(6).isObject());
@@ -46,7 +56,7 @@ final class GraphExchange {
                     check(patch&&(r.size()==3||r.size()==4)&&r.get(2).isObject());
                     n.put("op","UPDATE");
                     var set=n.putObject("set");
-                    if(!r.get(2).isEmpty())set.set("delta",r.get(2));
+                    if(!r.get(2).isEmpty())set.set("delta",factColumn(r.get(2)));
                     if(r.size()==4){
                         check(r.get(3).isObject());
                         r.get(3).fields().forEachRemaining(e->{
