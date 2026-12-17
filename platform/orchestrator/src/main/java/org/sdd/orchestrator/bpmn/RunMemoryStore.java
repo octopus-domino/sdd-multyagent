@@ -82,11 +82,6 @@ final class RunMemoryStore {
             ON CONFLICT DO NOTHING
             """,scope,team,run,dispatch,t.calls(),t.bytes(),t.batches(),t.reads(),t.repeats(),t.omittedBytes(),t.writes(),pages);
     }
-    private static int earlier(Set<String> seen,String pages){
-        int count=0;
-        if(!pages.isEmpty())for(String hash:pages.split(","))if(!seen.add(hash))count++;
-        return count;
-    }
     List<Usage> usage(String scope,String team,UUID run){
         // Scope to one run. Hashes never leave the store.
         var seen=new HashSet<String>();
@@ -106,7 +101,7 @@ final class RunMemoryStore {
                 rs.getObject(5,Long.class),rs.getObject(6,Long.class),rs.getObject(7,Long.class),rs.getLong(8),
                 rs.getString(9),rs.getString(10),rs.getLong(11),rs.getLong(12),rs.getLong(13),rs.getLong(14),
                 rs.getTimestamp(15).toInstant().toString(),rs.getObject(16)==null?null:
-                new Trace(rs.getInt(12),rs.getInt(13),rs.getInt(16),rs.getInt(17),rs.getInt(18),rs.getInt(19),rs.getInt(20),earlier(seen,rs.getString(21))),
+                PageHistory.decode(seen,rs.getString(21),new Trace(rs.getInt(12),rs.getInt(13),rs.getInt(16),rs.getInt(17),rs.getInt(18),rs.getInt(19),rs.getInt(20),0)),
                 rs.getString(22)==null?null:org.sdd.orchestrator.Workflow.hash(run+"|"+rs.getString(22))),
                 scope,team,run,scope,team,run);
     }

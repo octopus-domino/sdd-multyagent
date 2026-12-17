@@ -152,6 +152,7 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
         }
         if(!consult)content=FormatRepair.apply(inferenceGateway,shared,body,content,roleKey,type,revision,sha,metrics);
         if(!consult){
+            content=ReviewFields.repair(inferenceGateway,shared,body,content,roleKey,type,revision,sha,metrics);
             String corrected=FormatRepair.checks(content,checks);
             if(!corrected.equals(content))metrics.put("checksNormalized",true);
             content=corrected;

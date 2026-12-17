@@ -25,6 +25,7 @@ final class AdaptiveContext {
         if(!required){
             var input=data.deepCopy();
             var wire=body.deepCopy();
+            int omitted=delta?ReviewInputs.slice(input):0;
             if(delta){
                 var kept=input.remove("retainedObjects");
                 kept.fieldNames().forEachRemaining(input.putArray("retainedObjects")::add);
@@ -35,9 +36,12 @@ final class AdaptiveContext {
                 "GRAPH",p.tokenBudget(),p.reuse(),p.stageBudget(),p.storyBudget(),p.expand(),0,p.batchNodes());
             try{
                 var m=new LinkedHashMap<>(ContextManager.prepare(new SharedStoryContext(plan,story.revision(),story.board()),wire,input,role,review));
+                if(omitted>0)m.put("retainedOnlyInputs",omitted);
                 inlineBytes=(int)m.get("requestBytes");
                 int soft=p.tokenBudget()==0?90000:Math.min(90000,p.tokenBudget()*3);
-                if(p.mcpReads()==0||inlineBytes<=soft&&(int)m.get("indexedNodes")==0&&!input.toString().contains("INDEX_ONLY")){
+                boolean preferMcp=review&&p.mcpReads()>0&&!rows.isEmpty()&&ReviewInputs.preferTools(((RunPassport.Account)gateway.meter()).totals(),
+                    data.path("artifactType").asText(),role,inlineBytes,delta);
+                if(p.mcpReads()==0||!preferMcp&&inlineBytes<=soft&&(int)m.get("indexedNodes")==0&&!input.toString().contains("INDEX_ONLY")){
                     body.removeAll();body.setAll(wire);
                     data.removeAll();data.setAll(input);
                     m.put("inline",true);

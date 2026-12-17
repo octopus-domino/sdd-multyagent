@@ -46,6 +46,7 @@ final class FocusedContext {
             if(room<0)return false;
             data.withArray("derived").addObject().put("id",e.id()).put("content",e.body()).set("sources",mapper.valueToTree(e.links()));
         }
+        int omitted=ReviewInputs.slice(data);
         var retained=data.get("retainedObjects");
         var artifact=data.withObject("/artifact");
         if(retained!=null&&!retained.isEmpty()){
@@ -93,6 +94,7 @@ final class FocusedContext {
         if(size>limit){metrics.put("inlineBytes",size);return false;}
         request.set("messages",copy.get("messages"));
         metrics.putAll(measured);
+        if(omitted>0)metrics.put("retainedOnlyInputs",omitted);
         metrics.put("route",retained==null||retained.isEmpty()?"DIRECT":"DELTA");
         metrics.put("inline",true);
         metrics.put("indexedNodes",0);

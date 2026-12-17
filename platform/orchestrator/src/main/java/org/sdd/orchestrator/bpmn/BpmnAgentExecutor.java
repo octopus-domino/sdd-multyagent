@@ -226,6 +226,9 @@ public final class BpmnAgentExecutor {
         java.util.function.Function<String,String> bind=transport->Workflow.hash("parts-1|"+DocumentAssembly.CHECKPOINT_PROTOCOL+"|"+type+"|"+node.role()+"|"+contextId+"|"+roleHash(node.role())+"|"+
             pinnedModelRevision+"|"+transport+"|"+node.instruction()+"|"+(formal?"MODEL/1|"+shared.board().get("modelPin")+"|":"")+TeamObjectMemory.canonical(original));
         String binding=bind.apply(pinnedModelHash);
+        // Delivery-only projection. Canonical inputs above are identical for old and resumed drafts.
+        var evidenceTable=EvidenceReport.build(mapper,type,deps,original.path("executionEvidence"));
+        if(evidenceTable!=null)metrics.put("evidenceReport",evidenceTable);
         // Diagnostics belong to this attempt only. They must not invalidate an existing draft.
         if(previousShape!=null){
             data.set("previousResponseShape",mapper.valueToTree(previousShape));
@@ -306,8 +309,11 @@ public final class BpmnAgentExecutor {
         },singleTarget?1:shared==null?8:shared.policy().batchNodes(),splitRetry);
         String roleInstruction=(splitRetry?"После превышения размера передавай результат по частям, сохрани все условия и подробности. ":"")+"Ты "+node.role()+". Только текст. Запрещены инструменты, команды, секреты и вымышленные доказательства. "+
             BpmnAgentOutputBudget.WRITING+"\n"+(inferenceGateway.practice().document().roles().containsKey(node.role())?prompts.standard(node.role(),role.contract()):"")+"\n"+node.instruction()+"\n"+prompts.skill(original,node.role(),type,collectiveIssues!=null?"integration":rework?"rework":"produce");
+        var examples=focused()&&nativeObjects&&!rework&&"test-plan".equals(type)&&store!=null&&store.load()==null&&
+            correction==null&&previousShape==null&&!splitRetry&&locks.nodes().isEmpty()&&locks.fields().isEmpty()&&
+            !execution.containsKey("stageHandoffs")?RuleScenarios.build(mapper,deps):List.<ObjectNode>of();
         var assembled=objectMode?ObjectWorkspace.run(mapper,store,dispatch,body,binding,type,rework,
-            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review,splitRetry,requireUnits,requiredScenarios,compiled):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
+            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review,splitRetry,requireUnits,requiredScenarios,compiled,examples):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
         requestBytes=((Number)metrics.getOrDefault("requestBytes",requestBytes)).intValue();
         String revision=assembled.revision(),sha=assembled.sha(),answer=assembled.content();
         if(objectMode)metrics.put("objectProtocol",ObjectWorkspace.VERSION);

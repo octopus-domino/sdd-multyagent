@@ -1,4 +1,5 @@
 import {uniqueWork} from "./runtime-work";
+import {qualitySamples} from "./cost-comparison";
 import {CostComparison} from "./CostComparison";
 import {epochLabel,componentLabels} from "./story-context";
 import {InferenceReport} from "./InferenceReport";
@@ -19,7 +20,7 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
  const stages=new Set(String(settings.fullStages??"").split(",").filter(Boolean));
  const change=(key:string,value:string)=>onChange(changePolicy(settings,key,value));
  return <fieldset className="story-config"><legend>Совместная работа · SDLC</legend>
-  <small>Для коллективной подготовки SDLC v4–v6</small>
+  <small>Для маршрутов SDLC с общей памятью</small>
   <label>Контекст всей истории<select data-field="contextMode" value={mode} onChange={e=>change("contextMode",e.target.value)}>
    {!live&&<option value="LEGACY">Исходные настройки процесса</option>}
    <option value="COMPACT">Компактный по роли и связям</option>
@@ -125,6 +126,12 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
  const costs=stageCosts(detail.work,detail.passport?.usage??[],Object.keys(artifactNames));
  const journal=inferenceReport(detail.passport?.usage??[]);
  const report=objectCosts(detail.passport?.usage??[],detail.artifacts,detail.work);
+ type ProofTable={inputs:{stage:string;digest:string;nodes:number;files:number}[];sameSnapshot:boolean;commit?:string;browserCases?:number;handoffs:number;scenarios?:number;unlinked?:number;missingStages:string[];scope:string};
+ const proofs=uniqueWork(detail.work).flatMap(w=>{
+  const meta=w.result._sdd as {artifactType?:string;inference?:{context?:{evidenceReport?:ProofTable}}}|undefined;
+  const report=meta?.inference?.context?.evidenceReport;
+  return w.state==="COMPLETE"&&meta?.artifactType&&report?[{report,stage:meta.artifactType,id:w.taskId}]:[];
+ });
  const generated=uniqueWork(detail.work).flatMap(w=>{
   const meta=w.result._sdd as {artifactType?:string;inference?:{modelCalled?:boolean;mode?:string;generatedChecks?:string[];developerTests?:number;context?:{compiledTests?:number}}}|undefined;
   const receipt=meta?.inference;
@@ -139,7 +146,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
   return [{task:w.taskId,stage:m.artifactType,role:m.role,slot:m.riskSlot,rules,review:m.reviewRoute,reason:m.reviewReason,impact:m.impact,transport:m.inference?.context?.route,toolLimit:m.inference?.context?.toolLimit}];
  });
  function downloadCosts(){
-  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:4,commit:detail.passport?.currentCommit,stages:costs,objectCosts:report,journal,reviewReasons,routes,generated,graphExchange:s.graphExchange},null,2)],{type:"application/json"}));
+  const url=URL.createObjectURL(new Blob([JSON.stringify({schemaVersion:4,quality:qualitySamples(detail),proofs,commit:detail.passport?.currentCommit,stages:costs,objectCosts:report,journal,reviewReasons,routes,generated,graphExchange:s.graphExchange},null,2)],{type:"application/json"}));
   const link=document.createElement("a");
   link.href=url;link.download="sdlc-costs.json";link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -168,6 +175,14 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
      <td>{c.formalCount==null?"—":c.formalCount+" из "+(c.nodeCount??"—")}</td><td>{c.graphRows??"—"}</td><td>{c.graphOperations??"—"}{!!c.graphUpdates&&<small> · правок по полям и связям {c.graphUpdates}</small>}</td><td>{c.graphSavedBytes?n(c.graphSavedBytes):"—"}</td><td>{c.mcpCalls??"—"}</td><td>{c.changeCount??"—"}</td></tr>)}</tbody>
    </table></div><small>Показаны завершённые задания. G/1 объединяет названия полей в заголовок таблицы. Сокращение измерено в байтах запроса до отправки, без учёта ответов и кеша. Прочерк означает отсутствие замера. Адреса и правки доступны ниже в деталях задания.</small>
   </details>}
+  {!!proofs.length&&<details><summary>Фактическая часть отчётов · {proofs.length}</summary>
+    {proofs.map(({stage,id,report:r})=><details key={id}><summary>{artifactNames[stage]??stage} · {r.sameSnapshot?r.commit?.slice(0,12):"Нет единого подтверждения SHA"}</summary>
+      <p>{r.scope}. Передано замечаний {r.handoffs}. Подтверждённых браузерных случаев {r.browserCases??"—"}.</p>
+      {!!r.missingStages.length&&<p>Нет входных редакций · {r.missingStages.map(s=>artifactNames[s]??s).join(", ")}</p>}
+      {!!r.scenarios&&<p>Сценариев {r.scenarios} · без связанного теста {r.unlinked}. Связь не подтверждает прогон.</p>}
+      <table><thead><tr><th>Источник</th><th>Узлы</th><th>Файлы</th><th>Хеш данных</th></tr></thead><tbody>
+      {r.inputs.map(i=><tr key={i.stage}><td>{artifactNames[i.stage]??i.stage}</td><td>{i.nodes}</td><td>{i.files}</td><td title={i.digest}>{i.digest.slice(0,12)}</td></tr>)}</tbody></table>
+    </details>)}</details>}
   {!!generated.length&&<details><summary>Проверки, созданные по правилам · {generated.reduce((n,r)=>n+r.count,0)}</summary>
    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Создано</th><th>Из разработки</th><th>Подготовка</th></tr></thead>
     <tbody>{generated.map(r=><tr key={r.task}><td>{artifactNames[r.stage]??r.stage}</td><td>{r.count}</td><td>{r.developerTests}</td><td>{r.modelSkipped?"Без вызова модели":"Совместно с агентом"}</td></tr>)}</tbody>
@@ -204,7 +219,7 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
     </table></div>
    </section>)}
    <button type="button" onClick={downloadCosts}>Скачать замеры по версиям</button>
-   <CostComparison current={costs} names={artifactNames}/>
+   <CostComparison current={costs} names={artifactNames} samples={qualitySamples(detail)}/>
   </details>
   {s.policy.operationBudget&&<p>Лимит на задание со всеми попытками · {n(Number(s.policy.operationBudget))} токенов</p>}
   {(s.policy.stageBudget||s.policy.storyBudget)&&<section>

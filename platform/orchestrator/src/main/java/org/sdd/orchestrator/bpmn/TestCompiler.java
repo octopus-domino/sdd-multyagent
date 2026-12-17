@@ -80,11 +80,11 @@ final class TestCompiler {
             }
         }
         if(pkg==null||scenarios.isEmpty())return EMPTY;
-        for(var unit:units.values())for(var id:unit.path("covered"))scenarios.remove(id.asText());
+        for(var unit:units.values())for(var id:unit.path("covered"))if(!DeveloperTests.independent(id.asText()))scenarios.remove(id.asText());
         var checks=new ArrayList<Check>();
         for(var entry:scenarios.entrySet()){
             String id=entry.getKey();
-            if(!contract.contains(id)||checks.size()>=128)continue;
+            if(DeveloperTests.independent(id)||!contract.contains(id)||checks.size()>=128)continue;
             var facts=ModelFacts.parse("SCENARIO",entry.getValue().path("statement").asText());
             if(facts==null)continue;
             var when=POST.matcher(facts.path("when").asText());

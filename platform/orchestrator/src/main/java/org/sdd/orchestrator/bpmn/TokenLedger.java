@@ -28,7 +28,7 @@ final class TokenLedger {
 
     // Versioned dispatch strategy. Preserve existing rows and expose only numeric sizes and known field names.
     public record Packet(int batch,int systemBytes,int userBytes,int saved,int focus,int unlinked,
-                         int toolLimit,Map<String,Integer> fields){}
+                         int toolLimit,Map<String,Integer> fields,int planned,int outstanding,int excluded,boolean replyDelivery){}
     private static final ObjectMapper JSON=new ObjectMapper();
     private static final Set<String> FIELDS=Set.of("savedObjects","workSession","objectTask","providedUnitTests",
         "compiledTests","teamPractice","skillIds","acceptedDependencies","workOrder","executionEvidence","project",
@@ -49,7 +49,9 @@ final class TokenLedger {
             var detail=new Packet(packet.path("batch").asInt(packet.has("objectTask")?1:0),
                 Input.utf8Bytes(wire.at("/messages/0/content").asText()),Input.utf8Bytes(raw),count,
                 packet.at("/workSession/focus").size(),packet.at("/workSession/unlinked").asInt(-1),
-                ((Number)metrics.getOrDefault("toolLimit",0)).intValue(),fields);
+                ((Number)metrics.getOrDefault("toolLimit",0)).intValue(),fields,packet.at("/workSession/planned").asInt(),
+                packet.at("/workSession/outstanding").asInt(),packet.path("inputsOfRetainedOnly").size(),
+                "REPLY".equals(metrics.get("draftDelivery")));
             return strategy+"|packet1|"+JSON.writeValueAsString(detail);
         }catch(Exception ignored){return strategy;}
     }

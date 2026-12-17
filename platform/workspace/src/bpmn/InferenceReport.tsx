@@ -56,13 +56,20 @@ export function InferenceReport({report:r,reasons}:{report:Report;reasons:Record
      {x.packet&&<details><summary>{x.packet.batch?"Порция "+x.packet.batch:"Состав запроса"} · {number(x.requestBytes)} Б</summary>
       <p>Инструкции {number(x.packet.systemBytes)} Б · данные {number(x.packet.userBytes)} Б · ответы MCP {number(x.mcpBytes)} Б</p>
       {x.packet.unlinked>=0&&<p>Сохранено объектов и файлов {x.packet.saved} · без прямых связей {x.packet.unlinked} · выбрано {x.packet.focus}</p>}
+      {x.packet.replyDelivery&&<p>Запись порций через проверенный ответ · MCP только для чтения</p>}
+      {!!x.packet.planned&&<p>Запланировано строк {x.packet.planned} · осталось {x.packet.outstanding}</p>}
+      {!!x.packet.excluded&&<p>Входы только для уже проверенных объектов исключены · {x.packet.excluded}</p>}
       <table><tbody>{Object.entries(x.packet.fields).sort((a,b)=>b[1]-a[1]).map(([key,value])=><tr key={key}><td>{sections[key]??"Прочее"}</td><td>{number(value)} Б</td></tr>)}</tbody></table>
       <small>Размеры полей до экранирования. Токены измеряются за вызов целиком.</small>
      </details>}<small>{roles[x.role]??x.role} · {modelLabel(x.model)} · {x.strategy??"—"}</small></td>
      <td>{number(x.input)}</td><td>{number(x.input==null||x.cached==null?null:x.input-x.cached)}</td><td>{number(x.cached)}</td><td>{number(x.output)}</td>
      <td>{x.unconfirmed?"Нет ответа":x.input==null||x.output==null?"Без замера":number(x.input+x.output)}</td>
      <td>{x.trace||x.epoch&&!x.unconfirmed?number(x.mcpCalls):"—"}</td><td>{x.trace?x.trace.repeats+" / "+x.trace.reads:"—"}</td>
-     <td>{number(x.trace?.earlierPages)}</td><td>{number(x.trace?.batches)}</td><td>{number(x.trace?.omittedBytes)}</td></tr>)}</tbody></table></div>
+     <td>{number(x.trace?.earlierPages)}
+       {!!x.trace?.earlierPages&&<details><summary>Повторные страницы</summary>
+        <p>Передано повторно {number(x.trace.earlierBytes)} Б · без размера {number(x.trace.unknownPageSizes??x.trace.earlierPages)}</p>
+        {Object.entries(x.trace.pageKinds??{}).map(([k,v])=><div key={k}>{({REQUIRED:"Обязательные замечания",CONTINUATION:"Продолжение",FILE:"Файл",RULES:"Знания и правила",INPUT:"Задание",DRAFT:"Черновик",OBJECT:"Связанный объект"} as Record<string,string>)[k]??"Прочее"} · {v}</div>)}
+        <small>Размер текста страниц без обёртки. Совпадение не доказывает лишнее чтение.</small></details>}</td><td>{number(x.trace?.batches)}</td><td>{number(x.trace?.omittedBytes)}</td></tr>)}</tbody></table></div>
    <small>Codex сообщает токены за весь вызов. Внутренние шаги MCP отдельно в токенах не измеряются.</small>
   </details>
   <details><summary>Почему потребовалось новое ревью · все этапы</summary>

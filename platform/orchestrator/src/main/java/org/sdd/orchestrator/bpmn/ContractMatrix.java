@@ -42,7 +42,7 @@ final class ContractMatrix {
     private static boolean matches(String text,String route,String key,String status){
         if(!contains(text,route)&&!contains(text,key))return false;
         // A numeric operand, timeout or pixel width is not evidence of an HTTP status.
-        return Pattern.compile("(?iu)(?:HTTP(?:/\\d(?:[.]\\d)?)?|статус(?:ом|а)?|код(?:ом|а)?(?: ответа)?|ответ(?:ом|а)?)\\s*[:=–—-]?\\s*"+status+"(?![0-9])").matcher(text).find();
+        return Pattern.compile("(?iu)(?:REST|HTTP(?:/\\d(?:[.]\\d)?)?|статус(?:ом|а)?|код(?:ом|а)?(?: ответа)?|ответ(?:ом|а)?)\\s*[:=–—-]?\\s*"+status+"(?![0-9])").matcher(text).find();
     }
     static List<ObjectNode> build(ObjectMapper mapper,JsonNode dependencies){
         JsonNode api=null,plan=null;
@@ -77,7 +77,11 @@ final class ContractMatrix {
                         if(!"SCENARIO".equals(scenario.path("kind").asText()))continue;
                         String text=scenario.path("operationId").asText()+" "+scenario.path("title").asText()+" "+scenario.path("statement").asText();
                         if(operations.stream().anyMatch(other->!other.equals(key)&&contains(text,other)))continue;
-                        if(matches(text,route,key,status))links.add(scenario.path("id").asText());
+                        var facts=ModelFacts.parse("SCENARIO",scenario.path("statement").asText());
+                        boolean explicit=facts!=null&&contains(facts.path("when").asText(),route)&&
+                            facts.path("given").asText().contains("MockMvc")&&
+                            facts.path("then").asText().matches("^(?:Каждый раз )?"+status+", JSON .*");
+                        if(explicit||matches(text,route,key,status))links.add(scenario.path("id").asText());
                     }
                     if(links.isEmpty()||links.size()>20)continue;
                     String id="CT_AUTO_"+Workflow.hash(route+"|"+status).substring(0,20).toUpperCase(Locale.ROOT);

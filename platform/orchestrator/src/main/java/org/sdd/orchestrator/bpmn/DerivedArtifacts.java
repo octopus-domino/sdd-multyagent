@@ -43,6 +43,7 @@ final class DerivedArtifacts {
     static Output contracts(ObjectMapper mapper,JsonNode deps,List<ObjectNode> matrix,BpmnArtifactProtection.Locks locks){
         if(matrix.isEmpty()||!locks.fields().isEmpty()||!locks.nodes().isEmpty())return null;
         var scenarios=new TreeMap<String,JsonNode>();
+        var delegated=new TreeMap<String,String>();
         var ids=new HashSet<String>();
         JsonNode spec=null;
         for(var doc:deps){
@@ -54,6 +55,14 @@ final class DerivedArtifacts {
                     var facts=ModelFacts.parse("SCENARIO",node.path("statement").asText());
                     if(facts==null||facts.path("given").asText().isBlank()||facts.path("when").asText().isBlank()||
                         facts.path("then").asText().isBlank())return null;
+                    if(!node.hasNonNull("operationId")&&id.startsWith("SCN_WEB_")&&
+                        facts.path("given").asText().contains("Chromium")&&!facts.path("then").asText().matches("(?is).*HTTP\\s+[1-5][0-9]{2}.*")){
+                        delegated.put(id,"automated-tests:browser");continue;
+                    }
+                    if(!node.hasNonNull("operationId")&&id.startsWith("SCN_UNIT_")&&
+                        facts.path("given").asText().startsWith("JUnit")&&!node.path("statement").asText().matches("(?is).*(MockMvc|HTTP|REST|(?:GET|POST|DELETE|PUT|PATCH) /).*")){
+                        delegated.put(id,"code:unit");continue;
+                    }
                     scenarios.put(id,node);
                 }
             }
@@ -91,7 +100,16 @@ final class DerivedArtifacts {
             if(!expected.remove(key)||!ids.add(key)||row.path("links").isEmpty())return null;
             for(var link:row.path("links")){
                 String id=link.asText();
-                if(!scenarios.containsKey(id)||!covered.add(id))return null;
+                if(!scenarios.containsKey(id))return null;
+                if(!covered.add(id)){
+                    // A composite scenario may cover multiple statuses of the SAME operation.
+                    String text=scenarios.get(id).path("statement").asText();
+                    var routes=java.util.regex.Pattern.compile("(?:GET|POST|DELETE|PUT|PATCH|HEAD|TRACE|OPTIONS) /[A-Za-z0-9_./{}-]*")
+                        .matcher(text).results().map(java.util.regex.MatchResult::group).distinct().toList();
+                    if(routes.size()!=1)return null;
+                    for(var candidate:matrix)for(var other:candidate.path("links"))
+                        if(other.asText().equals(id)&&!candidate.path("title").asText().startsWith(routes.getFirst()+" · HTTP "))return null;
+                }
             }
             nodes.add(row.deepCopy());
         }
@@ -106,7 +124,7 @@ final class DerivedArtifacts {
         if(nodes.size()>BpmnProductRuntimeSupport.MAX_NODES||doc.toString().length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)return null;
         String content=ModelResponseProcessor.artifact(mapper,doc.toString(),"contract-tests",locks);
         return new Output(content,Map.of("mode","CONTRACT_COMPILER","modelCalled",false,"sourceSha256",
-            Workflow.hash(TeamObjectMemory.canonical(deps)),"generatedChecks",nodes.findValuesAsText("id"),"scenarios",covered));
+            Workflow.hash(TeamObjectMemory.canonical(deps)),"generatedChecks",nodes.findValuesAsText("id"),"scenarios",covered,"otherChecks",delegated));
     }
 
     static Output normalize(ObjectMapper mapper,String base,String stage,List<Issue> issues,

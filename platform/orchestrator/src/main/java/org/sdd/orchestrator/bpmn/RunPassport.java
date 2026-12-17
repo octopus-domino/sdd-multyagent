@@ -12,7 +12,11 @@ public final class RunPassport {
     public record Activation(UUID contextId,Map<String,String> policy,String actor,String createdAt,String checkpoint){}
     public record Contract(String version,String sha256,String mission,List<String> outputs){}
     public record Knowledge(String documentId,String revision,String approvalRef,String sha256){}
-    public record Trace(int calls,int bytes,int batches,int reads,int repeats,int omittedBytes,int writes,int earlierPages){}
+    public record Trace(int calls,int bytes,int batches,int reads,int repeats,int omittedBytes,int writes,int earlierPages,int earlierBytes,int unknownPageSizes,Map<String,Integer> pageKinds){
+        public Trace(int calls,int bytes,int batches,int reads,int repeats,int omittedBytes,int writes,int earlierPages){
+            this(calls,bytes,batches,reads,repeats,omittedBytes,writes,earlierPages,0,earlierPages,Map.of());
+        }
+    }
     public record Usage(String role,String stage,String operation,String model,Long input,Long output,Long cached,long calls,
         String epoch,String strategy,long requestBytes,long mcpCalls,long mcpBytes,long unconfirmed,String startedAt,Trace trace,String taskKey,
         String dispatchReason,String previousFailure,TokenLedger.Packet packet){

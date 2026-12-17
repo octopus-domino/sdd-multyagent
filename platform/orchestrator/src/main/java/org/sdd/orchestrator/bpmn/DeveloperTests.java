@@ -29,6 +29,7 @@ final class DeveloperTests {
         for(var n:nodes)if("IMPLEMENTATION".equals(n.path("kind").asText())&&n.path("statement").asText().startsWith(PREFIX))return true;
         return false;
     }
+    static boolean independent(String id){return id.startsWith("SCN_WEB_")||id.startsWith("SCN_E2E_");}
     static Set<String> requiredScenarios(JsonNode deps){
         var mandatory=new TreeSet<String>();
         var business=new HashSet<String>();
@@ -46,6 +47,7 @@ final class DeveloperTests {
             for(var link:n.path("links"))if(business.contains(link.asText()))mandatory.add(id);
         }
         mandatory.retainAll(scenarios);
+        mandatory.removeIf(DeveloperTests::independent);
         return mandatory;
     }
     static String target(String file){return file.substring(file.lastIndexOf('/')+1,file.length()-5);}

@@ -99,8 +99,18 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             rows.addAll(CheckedRevision.vectors(mapper,rows,source,stage));
             metrics.put("derivedCount",rows.stream().filter(r->"generated".equals(r.stage())).count());
             if(workspace==null&&"collective.review".equals(operation)){
-                if(FocusedContext.direct(mapper,request,source,context,rows,metrics))
-                    return post(request,context,metrics,null,null,role,stage,operation,revision,pin);
+                var candidate=request.deepCopy();
+                var direct=new LinkedHashMap<>(metrics);
+                if(FocusedContext.direct(mapper,candidate,source,context,rows,direct)){
+                    boolean tools=context.policy().mcpReads()>0&&AdaptiveContext.enabled(this,context)&&ReviewInputs.preferTools(account.totals(),stage,role,
+                        Input.utf8Bytes(candidate.toString()),!source.path("retainedObjects").isEmpty());
+                    if(!tools){
+                        request.set("messages",candidate.get("messages"));
+                        metrics.clear();metrics.putAll(direct);
+                        return post(request,context,metrics,null,null,role,stage,operation,revision,pin);
+                    }
+                    metrics.put("routeByUsage",true);
+                }
             }
             var trace=DerivedArtifacts.trace(mapper,rows,stage);
             rows.addAll(trace);
@@ -128,6 +138,11 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
                 system.put("content",old+"\nЛимит MCP "+limit+". Собирай до 8 ID в одном чтении. Повторно текст не возвращается. При недостатке данных явно укажи ограничение.");
                 FocusedContext.prefetch(mapper,wire,source,context.policy().inputBytes(),metrics);
                 GraphExchange.pack(mapper,wire,metrics);
+            }
+            if(workspace!=null&&"OBJECT".equals(context.policy().strategy())&&(account.focused()||AdaptiveContext.enabled(this,context))){
+                session.readOnly();
+                ReplyDelivery.configure(wire);
+                metrics.put("draftDelivery","REPLY");
             }
             session.attach(wire);
             ModelContext.attach(wire,rows,source,stage,context.policy().inputBytes(),metrics);
