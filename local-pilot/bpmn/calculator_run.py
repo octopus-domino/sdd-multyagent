@@ -9,7 +9,8 @@ from urllib.error import HTTPError, URLError
 from uuid import uuid4
 from xml.sax.saxutils import quoteattr
 
-TEMPLATE = "SDD_Pilot_Context_Overview"
+TEMPLATE = "SDD_Pilot_Focused_Overview"
+CONTEXT_TEMPLATE = "SDD_Pilot_Context_Overview"
 LEGACY_TEMPLATE = "SDD_Pilot_Decisions_Overview"
 REPO = "octopus-domino/sdd-calculator-pilot"
 READ, WRITE = "KANEO_API_KEY", "SDD_BPMN_KANEO_WRITE_TOKEN"
@@ -105,10 +106,10 @@ def prepare(folder,key,source,preview=False):
     if not state:
         require(not matches,"Project already exists. Choose a new key.")
         if preview:
-            print("Preview only. New board, one story, BPMN v6, COMPACT + OBJECT, MCP 16, new passport v1.")
+            print("Preview only. New board, one story, BPMN v7, COMPACT + OBJECT, MCP 16, new passport v1.")
             return
         state={k:str(uuid4()) for k in ("draft","publication","passport","run")}
-        state.update(source=str(source),team=team,key=key,original=config["projectId"],templateRevision=6,objectMemory=True)
+        state.update(source=str(source),team=team,key=key,original=config["projectId"],templateRevision=7,objectMemory=True)
         save(journal,state)
     require(state["source"]==str(source) and state["original"]==config["projectId"] and state["team"]==team
             and state["key"]==key,"Unexpected source or key")
@@ -195,14 +196,14 @@ def runtime(folder,start=False):
             "Wrong live pilot. Prepare this key first.")
     draft,pub,passport,run=(ident(state[k]) for k in ("draft","publication","passport","run"))
     revision=state.get("templateRevision",5)  # Existing v5 journals predate this field.
-    require(revision in (5,6),"Unsupported BPMN template revision")
-    template=TEMPLATE if revision==6 else LEGACY_TEMPLATE
+    require(revision in (5,6,7),"Unsupported BPMN template revision")
+    template={5:LEGACY_TEMPLATE,6:CONTEXT_TEMPLATE,7:TEMPLATE}[revision]
     project=next((x for x in catalog["projects"] if x["id"]==passport),None)
     if not start and project is None:
         row=call("/clone",dict(id=draft,templateId=template,templateRevision=revision))
         require(row["id"]==draft and row["templateId"]==template and row["templateRevision"]==revision,"Wrong draft")
         original=(Path(__file__).resolve().parents[2]/"architecture/bpmn"/(template+".bpmn")).read_text(encoding="utf-8")
-        xml=original if revision==6 else compact(original)
+        xml=original if revision>=6 else compact(original)
         name="Calculator "+state["key"]+" · SDLC v"+str(revision)
         # ProcessDraftStore clones every member at v0. Only the root is saved.
         if row["version"]==0:

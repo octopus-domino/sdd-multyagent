@@ -33,6 +33,18 @@ class BpmnTeamReviewFlowableTest {
         assertTrue(admission.ready(),()->admission.issues().toString());
         return new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(xml,key,humans);
     }
+    @Test void focusedPackageHasOneIndependentReviewPerStage()throws Exception{
+        var process=compile("SDD_Pilot_Focused_Overview","Focused");
+        var reviews=process.nodes().values().stream().filter(n->"collective.review".equals(n.operationKey())).toList();
+        assertEquals(16,reviews.size());
+        for(String type:BpmnProductOperations.artifactTypes()){
+            var reviewer=reviews.stream().filter(n->type.equals(n.settings().get("artifactType"))).findFirst().orElseThrow();
+            var policy=BpmnCollectiveReview.policy(BpmnCollectiveReview.policyOf(reviewer));
+            assertEquals(1,policy.rounds());
+            assertEquals(List.of(reviewer.role()),policy.reviewers());
+            if(type.equals("code"))assertEquals("lead",reviewer.role());
+        }
+    }
     @Test void finalDecisionPackagePreservesAllExistingTaskContracts()throws Exception{
         var old=compile("SDD_Pilot_Collective_Overview","OldDecision");
         var next=compile("SDD_Pilot_Decisions_Overview","NewDecision");

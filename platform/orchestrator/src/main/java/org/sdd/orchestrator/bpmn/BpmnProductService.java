@@ -369,6 +369,13 @@ public final class BpmnProductService {
         if(!type.equals(evidence.artifactType(material)))throw blocked();
         var producer=history.get(evidence.currentIndex(history,type,material));
         var deps=evidence.dependencies(history,type);
+        if(x.node().settings().containsKey("developerTests")&&Set.of("code","automated-tests").contains(type)){
+            var inputs=mapper.createArrayNode().add(records().json(deps.get("test-plan").content()));
+            var candidate=records().json(material);
+            var code="code".equals(type)?candidate:records().json(deps.get("code").content());
+            var units=DeveloperTests.collect(code,inputs,true);
+            if("automated-tests".equals(type))DeveloperTests.verify(candidate,units);
+        }
         String snapshot=Workflow.hash(records().encode(new TreeMap<>(in))+"|"+producer.taskId()+"|"+records().encode(evidence.hashes(deps))+"|"+records().encode(evidence.revisions(deps)));
         String latest=effects.last(x.operation(),"VALIDATION_ID");
         UUID id=latest.isEmpty()?x.operation():UUID.fromString(latest);

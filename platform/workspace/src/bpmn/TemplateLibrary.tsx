@@ -7,6 +7,7 @@ import {templates as library,templateNames,type Template} from "./template-libra
 import type {Draft} from "./ProcessDesigner";
 
 const previewSteps:Record<string,string[]>={
+ SDD_Pilot_Focused_Overview:["История","Проект","Код + JUnit","Тесты","PR","Выпуск"],
  SDD_Pilot_Decisions_Overview:["История","ТЗ","Задачи","Проект","PR","Выпуск"],
  SDD_Overview:["История","ТЗ","Задачи","Проект","PR","Выпуск"],
  SDD_Requirements:["Задача ТЗ","Агент","Ревью","Согласования","Итог"],

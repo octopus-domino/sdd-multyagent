@@ -235,6 +235,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         // The ordinary PATCH transport and all existing protection/size checks remain authoritative.
         Map<String,String> settings=new LinkedHashMap<>();settings.put("artifactType",type);
         if(n.settings().containsKey("maxOutputTokens"))settings.put("maxOutputTokens",n.settings().get("maxOutputTokens"));
+        if(n.settings().containsKey("developerTests"))settings.put("developerTests",n.settings().get("developerTests"));
         var adapter=new Node(n.activityId(),Kind.AGENT,policy.owner(),"agent.rework",1,Map.of(),Map.of(),n.instruction(),settings,"EXISTING");
         var ownerFacts=new LinkedHashMap<>(records().factualEvidence(history,type));
         ownerFacts.put("priorOwnerContext",records().collectiveMessages(history,type,material,List.of()));

@@ -913,6 +913,288 @@
     "revision": 4
   },
   {
+    "id": "SDD_Pilot_Focused_Overview",
+    "name": "SDLC v7 · профильное ревью",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [
+      "SDD_C7_requirements",
+      "SDD_C7_implementation_plan",
+      "SDD_C7_Design",
+      "SDD_C7_Implementation",
+      "SDD_C7_Release"
+    ],
+    "tasks": 8,
+    "roles": [],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_requirements",
+    "name": "Требования / ТЗ · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 17,
+    "roles": [
+      "analyst",
+      "architect",
+      "qa",
+      "product"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_implementation_plan",
+    "name": "Декомпозиция · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "lead",
+      "architect"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_Design",
+    "name": "Проектирование · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [
+      "SDD_C7_architecture",
+      "SDD_C7_architecture_model",
+      "SDD_C7_api",
+      "SDD_C7_test_plan",
+      "SDD_C7_contract_tests"
+    ],
+    "tasks": 5,
+    "roles": [],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_architecture",
+    "name": "ADR · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "architect",
+      "lead"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_architecture_model",
+    "name": "Архитектурная модель · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "architect",
+      "lead",
+      "developer"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_api",
+    "name": "API-контракт · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 18,
+    "roles": [
+      "architect",
+      "analyst",
+      "developer",
+      "qa",
+      "sdet"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_test_plan",
+    "name": "План тестирования · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "qa",
+      "analyst",
+      "sdet"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_contract_tests",
+    "name": "Контрактные тесты · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "sdet",
+      "qa"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_Implementation",
+    "name": "Разработка и PR · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [
+      "SDD_C7_quality_review",
+      "SDD_C7_developer_review",
+      "SDD_C7_architecture_review",
+      "SDD_C7_pr_review"
+    ],
+    "tasks": 43,
+    "roles": [
+      "developer",
+      "lead",
+      "peer",
+      "sdet",
+      "qa"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_quality_review",
+    "name": "Ревью качества · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "qa",
+      "lead",
+      "sdet"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_developer_review",
+    "name": "Ревью разработчика · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "developer",
+      "peer",
+      "lead"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_architecture_review",
+    "name": "Ревью архитектуры · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "architect",
+      "lead",
+      "developer"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_pr_review",
+    "name": "Ревью PR · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "lead",
+      "peer",
+      "qa",
+      "architect"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_Release",
+    "name": "Подготовка выпуска · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [
+      "SDD_C7_deployment",
+      "SDD_C7_runbook",
+      "SDD_C7_release_review"
+    ],
+    "tasks": 3,
+    "roles": [],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_deployment",
+    "name": "Комплект поставки · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 16,
+    "roles": [
+      "devops",
+      "lead",
+      "operations"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_runbook",
+    "name": "Runbook · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 15,
+    "roles": [
+      "operations",
+      "devops"
+    ],
+    "revision": 7
+  },
+  {
+    "id": "SDD_C7_release_review",
+    "name": "Ревью выпуска · v7",
+    "description": "Один профильный рецензент и одна автоматическая доработка. Разработчик пишет JUnit, SDET дополняет покрытие. Обязательные согласования сохранены.",
+    "category": "Пилот · профильное ревью",
+    "status": "v7 · один рецензент на этап",
+    "children": [],
+    "tasks": 17,
+    "roles": [
+      "lead",
+      "qa",
+      "devops",
+      "operations"
+    ],
+    "revision": 7
+  },
+  {
     "id": "SDD_Pilot_Context_Overview",
     "name": "SDLC v6 · общая память по связям",
     "description": "16 этапов с отбором контекста по связям, итоговыми решениями человека и передачей замечаний.",

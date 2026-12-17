@@ -96,6 +96,13 @@ export function Names({ids}:{ids:string[]}){
 }
 export function Readable({content}:{content:string}){
  const reader=useContext(Context),rev=useContext(Revision);
+ if(content.startsWith("UNIT/1 ")){
+  try{
+   const test=JSON.parse(content.slice(7));
+   if(typeof test?.unitTest==="string"&&typeof test.scenario==="string"&&typeof test.source==="string")
+    return <details className="artifact-node"><summary>JUnit 5 · {test.unitTest}</summary><p>Сценарий · <Names ids={[test.scenario]}/></p><pre><code>{test.source}</code></pre></details>;
+  }catch{ /* Show malformed source as supplied. */ }
+ }
  const renderTerms=(text:string)=>text.split(/(?<![\p{L}\p{N}_])([A-ZА-ЯЁ][A-ZА-ЯЁ_0-9]{1,63})(?![\p{L}\p{N}_])/gu).map((token,i)=>{
   if(i%2===0)return token;
   const item=reader?.graph.resolve(token,rev);

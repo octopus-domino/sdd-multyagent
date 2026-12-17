@@ -96,6 +96,13 @@ public final class BpmnDataflowAdmission {
                 !receive.inputs().get("task").equals(produce.inputs().get("task")))
                 problems.add(new Problem(receive.activityId(),"Перед созданием документа необходимо получить поручения по этой задаче"));
             var validate=steps.get("artifact.validate");
+            if(Set.of("code","automated-tests").contains(type)){
+                boolean required=validate.settings().containsKey("developerTests");
+                if(nodes.values().stream().filter(n->Set.of("code","automated-tests").contains(n.settings().getOrDefault("artifactType",""))
+                    &&Set.of("agent.execute","agent.rework","collective.integrate","artifact.validate").contains(n.operationKey()))
+                    .anyMatch(n->n.settings().containsKey("developerTests")!=required))
+                    problems.add(new Problem(validate.activityId(),"Для кода и автотестов нужен единый режим модульных тестов разработчика"));
+            }
             var validOut=out.getOrDefault(validate.activityId(),List.of());
             String validGate=validOut.size()==1?validOut.getFirst().getAttribute("targetRef"):"";
             var pass=out.getOrDefault(validGate,List.of()).stream().filter(f->register.activityId().equals(f.getAttribute("targetRef"))&&

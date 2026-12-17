@@ -104,6 +104,15 @@ public final class BpmnAgentExecutor {
             try{deps.add(mapper.readTree(dependency));}catch(Exception invalid){throw ApiError.invalid("bpmn-dependency-artifact");}
         }
         data.set("protectedHumanContent",mapper.valueToTree(locks));
+        boolean requireUnits="code".equals(type)&&node.settings().containsKey("developerTests");
+        Map<String,JsonNode> units=Map.of();
+        if("automated-tests".equals(type)&&!rework)for(var d:deps)if("code".equals(d.path("stepId").asText())){
+            units=DeveloperTests.collect(d,deps,node.settings().containsKey("developerTests"));
+            if(!units.isEmpty()){
+                var provided=data.putObject("providedUnitTests");
+                units.forEach((path,f)->provided.set(path,f.get("scenario")));
+            }
+        }
         var execution=new LinkedHashMap<>(factualEvidence);
         Object teamReview=execution.remove("_reviewItems");
         var repair=(TechnicalRepair.Plan)execution.remove("technicalRepair");
@@ -138,7 +147,7 @@ public final class BpmnAgentExecutor {
         String taskKey=meter instanceof RunPassport.Account account?account.taskKey():"";
         boolean nativeObjects=shared!=null&&"OBJECT".equals(shared.policy().strategy())&&repair==null;
         // ObjectWorkspace imports both checkpoint formats after validating the original task binding.
-        boolean objectMode=nativeObjects||rework&&repair==null&&store!=null;
+        boolean objectMode=nativeObjects||(rework||requireUnits)&&repair==null&&store!=null;
         var systemMessage=(ObjectNode)messages.get(0);
         systemMessage.put("content",systemMessage.path("content").asText()+"\n"+
             (rework?HumanDecisionLedger.RULE+BpmnAgentPatch.instruction(objectMode)+
@@ -171,6 +180,10 @@ public final class BpmnAgentExecutor {
                 "\nПосле превышения размера сначала сохрани одну правку через stage_objects. Не дублируй её в ответе. По одному файлу за порцию. Для продолжения верни done=false и next, в конце done=true.":""));
         }
         boolean formal=nativeObjects&&shared.board().containsKey("modelPin");
+        if(requireUnits)systemMessage.put("content",systemMessage.path("content").asText()+
+            "\nОбязательно приложи исполняемые JUnit 5. Отдельный IMPLEMENTATION с file проверяемого Java-исходника, links на REQUIREMENT и вместо statement поле facts={unitTest:\"src/test/java/pkg/NameTest.java\",scenario:\"ID SCENARIO из test-plan\",source:\"Java с @Test и проверками\"}. Тестовый файл добавляет сервер на automated-tests.");
+        if(!units.isEmpty())systemMessage.put("content",systemMessage.path("content").asText()+
+            "\nФайлы UNIT/1 из code и связи со сценариями добавит сервер. Не возвращай их. Дополни набор собственными проверками интеграций.");
         if(formal)systemMessage.put("content",systemMessage.path("content").asText()+ModelFacts.instruction(type));
         messages.addObject().put("role","user").put("content",data.toString());
         var original=data.deepCopy();
@@ -260,7 +273,7 @@ public final class BpmnAgentExecutor {
         String roleInstruction=(splitRetry?"После превышения размера передавай результат по частям, сохрани все условия и подробности. ":"")+"Ты "+node.role()+". Только текст. Запрещены инструменты, команды, секреты и вымышленные доказательства. "+
             BpmnAgentOutputBudget.WRITING+"\n"+(inferenceGateway.practice().document().roles().containsKey(node.role())?inferenceGateway.practice().standard(node.role(),role.contract()):"")+"\n"+node.instruction()+"\n"+prompts.skill(original,node.role(),type,collectiveIssues!=null?"integration":rework?"rework":"produce");
         var assembled=objectMode?ObjectWorkspace.run(mapper,store,dispatch,body,binding,type,rework,
-            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
+            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review,splitRetry,requireUnits):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
         requestBytes=((Number)metrics.getOrDefault("requestBytes",requestBytes)).intValue();
         String revision=assembled.revision(),sha=assembled.sha(),answer=assembled.content();
         if(objectMode)metrics.put("objectProtocol",ObjectWorkspace.VERSION);
@@ -288,9 +301,17 @@ public final class BpmnAgentExecutor {
             inference.put("reviewerRole",scope.role());inference.put("legacyRemarkScope",scope.legacy());
         }else {
             content=ModelResponseProcessor.artifact(mapper,answer,type,locks);
+            if(!units.isEmpty()){
+                content=ModelResponseProcessor.artifact(mapper,DeveloperTests.attach(mapper,content,units),type,locks);
+                inference.put("developerTests",units.size());
+            }
             if(!matrix.isEmpty())content=ModelResponseProcessor.artifact(mapper,ContractMatrix.merge(mapper,content,matrix,inference),type,locks);
         }
         if(content.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)throw ApiError.invalid("bpmn-agent-assembled-artifact-limit");
+        if("code".equals(type)){
+            var tests=DeveloperTests.collect(BpmnReviewFeedback.parse(mapper,content),deps,requireUnits);
+            if(!tests.isEmpty())inference.put("developerTests",tests.size());
+        }
         if("implementation-plan".equals(type)){
             var draft=BpmnReviewFeedback.parse(mapper,content);
             try{PlanTasks.read(draft);}

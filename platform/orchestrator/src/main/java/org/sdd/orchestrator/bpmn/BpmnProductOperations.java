@@ -70,6 +70,14 @@ public final class BpmnProductOperations {
             case "git.pr.upsert"->Set.of("checkedCommit");
             default->Set.of();
         };
+        if(node.settings().containsKey("developerTests")){
+            if(!"REQUIRED".equals(node.settings().get("developerTests"))||
+                !Set.of("code","automated-tests").contains(node.settings().getOrDefault("artifactType",""))||
+                !Set.of("agent.execute","agent.rework","collective.integrate","artifact.validate").contains(node.operationKey()))
+                throw new IllegalArgumentException("developerTests setting");
+            allowed=new java.util.HashSet<>(allowed);
+            allowed.add("developerTests");
+        }
         if ("knowledge.pin".equals(node.operationKey())) SharedStoryContext.Policy.read(node.settings());
         if(allowed.contains("maxAttempts"))BpmnAgentRetry.Policy.read(node.settings());
         if(!allowed.containsAll(node.settings().keySet()))throw new IllegalArgumentException("operation settings not admitted");

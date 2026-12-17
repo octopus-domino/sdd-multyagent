@@ -342,4 +342,122 @@ class ObjectWorkspaceTest {
             request(),"p","code",true,"agent.rework",new HashMap<>(),base,null,review));
         assertEquals("bpmn-agent-patch-unread",error.code());
     }
+    private ObjectNode piece(int i,String text,boolean last){
+        var batch=json.createObjectNode();
+        var part=batch.putObject("piece").put("index",i).put("text",text).put("last",last);
+        if(i==0)part.put("file","src/main.js").put("before","OLD");
+        return batch;
+    }
+    @Test void largeEditSurvivesInterruptAndPrematureDoneAcrossEveryStage()throws Exception{
+        var pin=new ObjectWorkspace.Pin("v","sha",Map.of());
+        var base=json.createObjectNode().put("src/main.js","left OLD right");
+        String text="аб🚀".repeat(500);
+        for(String type:BpmnProductOperations.artifactTypes()){
+            var store=new Store();
+            assertThrows(IllegalStateException.class,()->ObjectWorkspace.run(json,store,(req,op,w)->{
+                w.stage(piece(0,text,false).toString());
+                assertTrue(w.stagedMissing().contains("piece.index=1"));
+                String saved=store.raw;
+                assertThrows(ApiError.class,()->w.stage(piece(2,text,false).toString()));
+                assertThrows(ApiError.class,()->w.stage(START));
+                assertEquals(saved,store.raw);
+                throw new IllegalStateException("interrupted");
+            },request(),"p",type,true,"collective.integrate",new HashMap<>(),base,pin,review("FILE:src/main.js","fix")));
+            var review=review("FILE:src/main.js","fix");
+            int[] calls={0};
+            var outcome=ObjectWorkspace.run(json,store,(req,op,w)->{
+                assertTrue(req.toString().contains("HUMAN-1"));
+                var packet=BpmnReviewFeedback.parse(json,req.at("/messages/1/content").asText());
+                int i=packet.at("/continuePiece/index").asInt();
+                assertEquals(1+16*calls[0]++,i);
+                assertTrue(text.endsWith(packet.at("/continuePiece/tail").asText()));
+                for(int end=i+16;i<end;i++)w.stage(piece(i,text,i==48).toString());
+                return reply(i==49?RESPONSE:"{\"done\":true}");
+            },request(),"p",type,true,"collective.integrate",new HashMap<>(),base,pin,review);
+            assertEquals(3,calls[0]);
+            assertEquals("left "+text.repeat(49)+" right",json.readTree(outcome.content()).path("files").path("src/main.js").asText());
+            assertEquals(1,review.transfers.path("edits").asInt());
+            assertEquals(0,review.transfers.path("full").asInt());
+        }
+    }
+    @Test void rejectedAnswerResumesOnceAndTimeoutNeverReplays(){
+        var pin=new ObjectWorkspace.Pin("v","sha",Map.of());
+        for(String code:List.of("gateway-codex-answer-too-long","gateway-timeout")){
+            int[] calls={0};
+            var store=new Store();
+            var error=assertThrows(ApiError.class,()->ObjectWorkspace.run(json,store,(req,op,w)->{
+                if(calls[0]++==0)w.stage(START);
+                else{
+                    assertEquals(1200,req.path("max_tokens").asInt());
+                    assertTrue(req.toString().contains("OBJ_A"));
+                }
+                throw ApiError.unavailable(code);
+            },request(),"p","api",false,"agent.execute",new HashMap<>(),json.createObjectNode(),pin));
+            assertEquals(code,error.code());
+            assertEquals(code.endsWith("timeout")?1:2,calls[0]);
+        }
+    }
+    @Test void jsonObjectCanSpanBatchesWithoutLosingEscapesOrPrecision()throws Exception{
+        String large="Ж\\\"🚀".repeat(4200);
+        var obj=json.createObjectNode();
+        obj.putArray("replacements").addObject().put("file","a.json").put("pointer","/x").put("value",large);
+        var parts=BoundedBatches.split(obj.toString());
+        assertTrue(parts.size()>5);
+        var files=json.createObjectNode().put("a.json","{\"x\":1,\"y\":2}");
+        int[] calls={0};
+        var outcome=ObjectWorkspace.run(json,new Store(),(req,op,w)->{
+            int i=calls[0]++;
+            var batch=json.createObjectNode().put("done",true);
+            batch.putObject("piece").put("index",i).put("last",i+1==parts.size()).put("text",parts.get(i));
+            assertTrue(batch.toString().length()<=3500);
+            return reply(batch.toString());
+        },request(),"p","api",true,"agent.rework",new HashMap<>(),files);
+        var result=json.readTree(json.readTree(outcome.content()).path("files").path("a.json").asText());
+        assertEquals(large,result.path("x").asText());
+        assertEquals(2,result.path("y").asInt());
+    }
+    @Test void developerTestsAreBoundToProductionFileAndScenarioAndTransferredExactly()throws Exception{
+        var doc=(ObjectNode)json.readTree(START);
+        var deps=json.createArrayNode();
+        deps.addObject().put("stepId","test-plan").putArray("nodes").addObject().put("kind","SCENARIO").put("id","SCN_ERR");
+        assertThrows(ApiError.class,()->DeveloperTests.collect(doc,deps,true));
+        assertTrue(DeveloperTests.collect(doc,deps,false).isEmpty());
+        String file="src/main/java/Sum.java",path="src/test/java/SumTest.java";
+        String source="class SumTest { @Test void adds(){ assertEquals(4, Sum.add(2,2)); } }";
+        doc.putObject("files").put(file,"class Sum {}");
+        var node=doc.withArray("nodes").addObject().put("file",file).put("kind","IMPLEMENTATION");
+        var facts=node.putObject("facts").put("unitTest",path).put("source",source).put("scenario","SCN_ERR");
+        assertThrows(ApiError.class,()->DeveloperTests.encode(facts.deepCopy().put("source","class SumTest { /* @Test assertTrue(true) */ }")));
+        assertThrows(ApiError.class,()->DeveloperTests.encode(facts.deepCopy().put("unitTest","src/test/java/../SumTest.java")));
+        ModelFacts.materialize(node);
+        var units=DeveloperTests.collect(doc,deps,true);
+        var out=(ObjectNode)json.readTree(DeveloperTests.attach(json,"{\"nodes\":[],\"files\":{}}",units));
+        DeveloperTests.verify(out,units);
+        assertEquals(source,out.path("files").path(path).asText());
+        assertThrows(ApiError.class,()->DeveloperTests.attach(json,out.toString(),units));
+        out.withObject("/files").put(path,"changed");
+        assertThrows(ApiError.class,()->DeveloperTests.verify(out,units));
+        assertThrows(ApiError.class,()->DeveloperTests.collect(doc,json.createArrayNode(),true));
+    }
+    @Test void newCodeGateRequestsOnlyMissingTestsBeforeSendingForReview()throws Exception{
+        var store=new Store();
+        var pin=new ObjectWorkspace.Pin("v","sha",Map.of());
+        var result=ObjectWorkspace.run(json,store,(req,op,w)->{
+            if(op.equals("agent.execute")){
+                w.stage(START);
+                assertEquals(List.of("UNIT/1"),w.stagedMissing());
+                return reply("{\"done\":true}");
+            }
+            assertTrue(req.toString().contains("completionRequest"));
+            assertTrue(req.toString().contains("UNIT/1"));
+            assertTrue(req.toString().contains("OBJ_A"));
+            var batch=json.createObjectNode().put("done",true);
+            var n=batch.putArray("nodes").addObject().put("kind","IMPLEMENTATION").put("id","CHECK_SUM").put("file","src/main/java/Sum.java");
+            n.putArray("links").add("REQ_SUM");
+            n.putObject("facts").put("unitTest","src/test/java/SumTest.java").put("scenario","SCN_SUM")
+                .put("source","class SumTest { @Test void adds(){ assertEquals(4, Sum.add(2,2)); } }");
+            return reply(batch.toString());
+        },request(),"p","code",false,"agent.execute",new HashMap<>(),json.createObjectNode(),pin,null,false,true);
+        assertEquals(2,json.readTree(result.content()).path("nodes").size());
+    }
 }

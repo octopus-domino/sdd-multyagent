@@ -103,13 +103,13 @@ class CalculatorRun(unittest.TestCase):
         self.assertEqual([len(x) for x in (self.projects,self.tasks,self.passports,self.instances)],[1,1,1,1])
         self.assertEqual(c.read(self.source),self.cfg)
 
-    def test_new_run_clones_catalog_v6_with_graph_policy(self):
+    def test_new_run_clones_catalog_v7_with_graph_policy(self):
         self.prepare()
         c.runtime(self.folder)
         clone=next(body for _,path,body in self.calls if path=="team/clone")
-        self.assertEqual((clone["templateId"],clone["templateRevision"]),("SDD_Pilot_Context_Overview",6))
+        self.assertEqual((clone["templateId"],clone["templateRevision"]),("SDD_Pilot_Focused_Overview",7))
         draft=next(body for _,path,body in self.calls if path.startswith("team/drafts/"))
-        self.assertEqual(draft["name"],"Calculator CALC3 · SDLC v6")
+        self.assertEqual(draft["name"],"Calculator CALC3 · SDLC v7")
         root=ElementTree.fromstring(draft["xml"])
         pins=[n for n in root.iter() if "knowledge.pin" in n.attrib.values()]
         self.assertEqual(len(pins),1)
@@ -134,6 +134,16 @@ class CalculatorRun(unittest.TestCase):
         c.runtime(self.folder)
         self.assertEqual(sum(path.startswith("team/drafts/") for _,path,_ in self.calls),1)
         self.assertEqual(len(self.passports),1)
+
+    def test_v6_journal_keeps_original_package(self):
+        self.prepare()
+        journal=self.folder/"run.json"
+        state=c.read(journal)
+        state["templateRevision"]=6
+        c.save(journal,state)
+        c.runtime(self.folder)
+        clone=next(body for _,path,body in self.calls if path=="team/clone")
+        self.assertEqual((clone["templateId"],clone["templateRevision"]),("SDD_Pilot_Context_Overview",6))
 
     def test_unversioned_preparation_keeps_its_v5_draft(self):
         self.prepare()

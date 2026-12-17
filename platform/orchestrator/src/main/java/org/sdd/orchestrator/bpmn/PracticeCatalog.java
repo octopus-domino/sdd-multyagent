@@ -109,6 +109,10 @@ public final class PracticeCatalog {
         if("implementation-plan".equals(key)&&"lead".equals(saved.role())&&"1.0".equals(saved.version())
             &&"e6b7393f8a0dcf16708b2ad8ccadbfd82e7b1baddef9ac479fa1bb00c739a102".equals(org.sdd.orchestrator.Workflow.hash(saved.instruction())))
             return SKILLS.get(key);
+        if("code".equals(key)&&"1.1".equals(saved.version())&&"developer".equals(saved.role())
+            &&"a38ca715a69ba0c218c73c0e40436c7f8134d12f849963c6648e0b1e140c03f2".equals(org.sdd.orchestrator.Workflow.hash(saved.instruction())))return SKILLS.get(key);
+        if("automated-tests".equals(key)&&"1.1".equals(saved.version())&&"sdet".equals(saved.role())
+            &&"5673b390ff200ccf14225b12230b7527023f6f53aa8a14a00fe6bc2cc4cb0458".equals(org.sdd.orchestrator.Workflow.hash(saved.instruction())))return SKILLS.get(key);
         return saved;
     }
     static Project current(Project saved){
