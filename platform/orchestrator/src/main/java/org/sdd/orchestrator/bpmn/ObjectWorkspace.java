@@ -208,7 +208,8 @@ final class ObjectWorkspace {
             GraphExchange.expand(batch,patch,index->{position="nodes";rowIndex=index;});
             position="batch";rowIndex=0;
         }
-        CoverageBoard.accept(state,batch,patch,type);
+        CoverageBoard.accept(state,batch,patch,type,index->{position="planrows";rowIndex=index;});
+        position="batch";rowIndex=0;
         CoverageBoard.expand(batch,type,patch);
         String prior=review==null?null:state.toString();
         if(retry()!=null)retry().omit(state,batch);

@@ -192,4 +192,50 @@ class CostControlsTest {
         assertFalse(ReviewInputs.preferTools(history,"api","qa",1000,true));
         assertFalse(ReviewInputs.preferTools(history,"code","qa",1000,false));
     }
+    @Test void automatedTestsUseAcceptedScenariosUntilTheLinkedFileIsClosed()throws Exception{
+        var input=json.createObjectNode();
+        input.putArray("acceptedDependencies").addObject().put("stepId","test-plan").putArray("nodes")
+            .addObject().put("kind","SCENARIO").put("id","SCN_E2E_SUM");
+        var session=new WorkSession(json,"automated-tests",input,"task",false,null);
+        var state=json.createObjectNode();
+        var request=wire();
+        session.prepare(request,state,new ArrayList<>(),64000);
+        assertTrue(request.at("/messages/0/content").asText().contains("Не передавай planRows"));
+        assertTrue(request.at("/messages/1/content").asText().contains("SCENARIO:SCN_E2E_SUM"));
+        state.putObject("nodes").putObject("TEST_SUM").put("kind","AUTOTEST").put("file","SumTest.java")
+            .putArray("links").add("SCN_E2E_SUM");
+        assertFalse(session.missingTests(state).isEmpty());
+        state.putObject("files").put("SumTest.java","partial");
+        state.putObject("open").put("SumTest.java",true);
+        assertFalse(session.missingTests(state).isEmpty());
+        state.remove("open");
+        assertTrue(session.missingTests(state).isEmpty());
+        assertTrue(AssemblyFormat.hint("bpmn-assembly-object-format-plan-at-1-batch-0").contains("пропусти planRows"));
+    }
+
+    @Test void oldPlansNormalizeWithoutLosingOrOverwritingRows()throws Exception{
+        var state=json.createObjectNode();
+        var tuple=json.readTree("[\"TEST_ONE\",\"SCN_ONE\",\"api\",\"error\"]");
+        for(var rows:List.of(tuple,json.createArrayNode().add(tuple),
+            json.createObjectNode().put("id","TEST_ONE").put("ref","SCN_ONE").put("level","api").put("variant","error"))){
+            CoverageBoard.accept(state,json.createObjectNode().set("planRows",rows),false,"automated-tests",i->{});
+            assertEquals(List.of(tuple),CoverageBoard.pending(state));
+        }
+        var batch=json.createObjectNode();
+        batch.putArray("planRows").addArray().add("TEST_TWO").add("SCN_TWO").add("api").add("ok");
+        batch.withArray("planRows").addArray().add("TEST_ONE").add("SCN_OTHER").add("api").add("error");
+        var failure=assertThrows(ApiError.class,()->CoverageBoard.accept(state,batch,false,"automated-tests",i->{}));
+        assertTrue(failure.code().endsWith("plan-conflict"));
+        assertEquals(List.of(tuple),CoverageBoard.pending(state));
+        assertThrows(ApiError.class,()->CoverageBoard.accept(state,batch,true,"automated-tests",i->{}));
+    }
+
+    @Test void firstBatchLocatesInvalidPlanCellWithoutEchoingTheResponse(){
+        var store=new Draft();
+        var error=assertThrows(ApiError.class,()->run(store,(r,o,w)->new DocumentAssembly.Reply(
+            FIRST.replace("zero","secret".repeat(18)),"rev","sha")));
+        String hint=AssemblyFormat.hint(error.code());
+        assertTrue(hint.contains("planRows[1]")&&hint.contains("Четвёртое поле"),hint);
+        assertFalse(hint.contains("secret"));
+    }
 }

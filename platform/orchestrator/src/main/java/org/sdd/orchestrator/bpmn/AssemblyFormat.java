@@ -43,7 +43,15 @@ final class AssemblyFormat {
         Map.entry("keep","keepOriginal · только для импортированного черновика без других правок того же файла"),
         Map.entry("count","Превышено допустимое число файлов или узлов, не повторяй готовые объекты"),
         Map.entry("piece","piece · передай только ожидаемый index, непустой text и логическое last. Для замены file и before укажи только при index=0"),
-        Map.entry("plan","planRows · только при создании, массив строк [ID,ссылка,описание,результат] по 1–100 знаков без конфликтующих ID"),
+        Map.entry("plan","В старой попытке причина ошибки planRows не уточнена. Для автотестов пропусти planRows, сразу передай AUTOTEST с links на сценарии и файлы. На других этапах используй [[ID,ссылка,уровень,вариант]]."),
+        Map.entry("plan-patch","При доработке пропусти planRows, передай только изменения"),
+        Map.entry("plan-shape","Нужны четыре строки [ID результата, ID входа, уровень, вариант]. Для автотестов пропусти planRows"),
+        Map.entry("plan-id","Первое поле — ID результата по [A-Z][A-Z0-9_]{2,63}, без пути и префикса"),
+        Map.entry("plan-ref","Второе поле — один ID входа по [A-Z][A-Z0-9_]{2,63}, без пути и префикса. Только для ТЗ допустим дефис"),
+        Map.entry("plan-level","Третье поле — уровень, непустая строка до 100 знаков без переносов и управляющих символов"),
+        Map.entry("plan-variant","Четвёртое поле — вариант, непустая строка до 100 знаков без переносов и управляющих символов"),
+        Map.entry("plan-conflict","Повторный ID результата с другими данными. Сохрани прежнюю строку, дополнительные связи укажи в nodes.links"),
+        Map.entry("plan-limit","Превышено допустимое число строк плана"),
         Map.entry("coverage","nodes.links · добавь ссылку из соответствующей строки planRows"),
         Map.entry("cases","caseGroups · только test-plan без nodes, массив [ссылка,дано,[[ID,название,когда,тогда]]]"),
         Map.entry("stage","stage_objects · до 16 порций по 3500 символов, без done=true"),
@@ -62,7 +70,7 @@ final class AssemblyFormat {
             String[] parts=code.split("-at-",2);
             if(parts[1].matches("[0-9]{1,2}-[a-z]{1,20}-[0-9]{1,6}")){
                 var location=parts[1].split("-");
-                String field=location[1].equals("textedits")?"textEdits":location[1];
+                String field=switch(location[1]){case "textedits"->"textEdits";case "planrows"->"planRows";default->location[1];};
                 return "Порция "+location[0]+", "+field+"["+location[2]+"] · "+hint(parts[0]);
             }
         }
