@@ -53,6 +53,7 @@ public final class RunPassport {
     interface Account extends java.util.function.Consumer<Meter> {
         default UUID dispatchId(String op){return UUID.randomUUID();}
         default boolean focused(){return false;}
+        default String sessionScope(){return ""; }
         default String taskKey(){return "";}
         List<Usage> totals();
         default void operationBudget(int limit){throw new BudgetPause("missing-token-usage");}

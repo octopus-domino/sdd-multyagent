@@ -1,4 +1,7 @@
 """Loopback Codex CLI adapter. Synthetic cloud pilot only, not a production model runtime."""
+import hashlib
+import sqlite3
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -83,7 +86,136 @@ def cli_command():
     return [str(Path(cli).resolve())]
 
 
-def arguments(cli, output, model=None, port=None):
+def session_dir():
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "SDD-LocalPilot" / "author-sessions"
+
+
+def session_db():
+    root = session_dir()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    db = sqlite3.connect(root / "sessions.sqlite", timeout=2)
+    try:
+        db.execute("PRAGMA secure_delete=ON")
+        db.execute("""CREATE TABLE IF NOT EXISTS continuation(
+            scope TEXT, ticket TEXT, task TEXT, backend TEXT, expires INTEGER,
+            turns INTEGER, volume INTEGER, thread TEXT, memory TEXT, system_hash TEXT,
+            PRIMARY KEY(scope,ticket,backend))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS samples(
+            ts INTEGER, stage TEXT, role TEXT, engine TEXT, mode TEXT,
+            input INTEGER, cached INTEGER, output INTEGER, omitted_bytes INTEGER)""")
+        return db
+    except Exception:
+        db.close()
+        raise
+
+
+def session_report():
+    with closing(session_db()) as db:
+        db.row_factory = sqlite3.Row
+        return [dict(row) for row in db.execute("""SELECT stage,role,engine,mode,count(*) calls,
+            count(input) measured,count(cached) cache_measured,round(avg(input)) avg_input,
+            round(avg(input-cached)) avg_uncached,round(avg(output)) avg_output,
+            sum(omitted_bytes) omitted_bytes FROM samples WHERE ts>=?
+            GROUP BY stage,role,engine,mode ORDER BY stage,role,engine,mode""", (int(time.time())-2592000,))]
+
+
+def thread_available(thread):
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    return (bool(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", thread))
+            and any(p.is_file() for p in (home / "sessions").glob("*/*/*/rollout-*-" + thread + ".jsonl")))
+
+
+class AuthorSession:
+    """Single-use continuation. The orchestrator decides which answer can become a parent."""
+    active = False
+    thread = ""
+    memory = ""
+    turns = volume = omitted = 0
+
+    def __init__(self, value, artifact, backend, stats, local=False):
+        self.stats = stats if stats is not None else {}
+        first = value["messages"][0]
+        if not artifact or not first["content"].startswith("SDD-SESSION/"):
+            return
+        header, _, body = first["content"].partition("\n")
+        match = re.fullmatch(r"SDD-SESSION/1 ([a-f0-9]{64}) ([a-f0-9]{64}) (-|[a-f0-9]{64}) "
+                             r"([a-f0-9]{64}) ([A-Za-z0-9_.-]{1,80}) ([A-Za-z0-9_.-]{1,80})", header)
+        if not match or not body.strip():
+            raise Rejected(400, "invalid-author-session")
+        first["content"] = body
+        scope, task, parent, ticket, self.stage, self.role = match.groups()
+        self.engine = "local" if local else "codex"
+        self.backend = hashlib.sha256(canonical([self.engine, backend])).hexdigest()
+        self.scope, self.task, self.ticket = scope, task, ticket
+        self.system = hashlib.sha256(body.encode()).hexdigest()
+        self.mode = "fresh" if parent == "-" else "fallback"
+        now = int(time.time())
+        try:
+            with closing(session_db()) as db, db:
+                # Reserve before dispatch. A timeout may already have mutated a native thread.
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("DELETE FROM continuation WHERE expires<=?", (now,))
+                db.execute("DELETE FROM samples WHERE ts<?", (now-2592000,))
+                key = (scope, parent, self.backend)
+                row = db.execute("""SELECT task,turns,volume,thread,memory,system_hash FROM continuation
+                                    WHERE scope=? AND ticket=? AND backend=?""", key).fetchone()
+                if row:
+                    db.execute("DELETE FROM continuation WHERE scope=? AND ticket=? AND backend=?", key)
+            self.active = os.environ.get("SDD_AUTHOR_SESSIONS", "1") != "0"
+            if not self.active:
+                self.mode = "disabled"
+            elif row:
+                previous, turns, volume, thread, memory, system = row
+                if turns >= 6 or volume >= 48000:
+                    self.mode = "compact"
+                elif (local and memory and len(memory.encode()) <= 8192 and
+                      len(canonical(value))+len(memory.encode()) < 238000) or (not local and thread_available(thread)):
+                    self.mode = "resume" if previous == task else "review"
+                    self.turns, self.volume = turns, volume
+                    self.thread, self.memory = thread, memory
+                    note = "История справочная. Приоритет у текущего задания, его исходных данных, замечаний и ограничений. "
+                    if not local and system == self.system and len(body.encode()) > 1024:
+                        self.omitted = len(body.encode())
+                        body = "Действуют те же инструкции system, что в предыдущей порции."
+                    first["content"] = note + body
+        except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError):
+            self.active = False
+            self.mode = "unavailable"
+        self.stats.update(session=self.mode, sessionTurn=self.turns+1, omittedBytes=self.omitted)
+
+    def complete(self, usage, answer, thread=""):
+        if not hasattr(self, "mode"):
+            return
+        now = int(time.time())
+        incoming, cached, outgoing = (usage.get(k) for k in ("input_tokens","cached_input_tokens","output_tokens"))
+        # Local models receive bounded assistant output only. Never replay previous tool grants or requests.
+        memory = answer if self.engine == "local" and len(answer.encode()) <= 8192 else ""
+        if self.engine == "local" and not memory:
+            # Compact long outputs to object references. Values come from the current validated checkpoint.
+            try:
+                obj = json.loads(answer)
+                if isinstance(obj, dict):
+                    refs = {"nodes": [n.get("id") for n in obj.get("nodes", []) if isinstance(n, dict)][:32],
+                            "files": list(obj["files"])[:32] if isinstance(obj.get("files"), dict) else []}
+                    if any(refs.values()) and len(canonical(refs)) <= 8192:
+                        memory = canonical(refs).decode()
+            except (ValueError, TypeError, RecursionError, UnicodeError):
+                pass
+        if self.thread and self.thread != thread:
+            thread = ""
+        try:
+            with closing(session_db()) as db, db:
+                db.execute("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?)",
+                           (now,self.stage,self.role,self.engine,self.mode,incoming,cached,outgoing,self.omitted))
+                if self.active and (thread or memory):
+                    db.execute("INSERT INTO continuation VALUES(?,?,?,?,?,?,?,?,?,?)",
+                               (self.scope,self.ticket,self.task,self.backend,now+86400,self.turns+1,
+                                self.volume+(incoming if incoming is not None else 48000),thread,memory,self.system))
+        except (OSError, sqlite3.Error, OverflowError):
+            self.stats["sessionSave"] = "unavailable"
+
+
+def arguments(cli, output, model=None, port=None, session=None):
     """Only operator-owned flags. Never interpolate user text into command arguments."""
     args = [*cli, "exec", "--sandbox", "read-only", "--ignore-user-config", "--ephemeral",
             "--skip-git-repo-check", "--json", "--color", "never",
@@ -102,10 +234,14 @@ def arguments(cli, output, model=None, port=None):
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", model):
             raise RuntimeError("Invalid operator model name")
         args += ["--model", model]
+    if session and session.active:
+        args.remove("--ephemeral")
+        if session.thread:
+            args.extend(["resume", session.thread])
     return [*args, "-"]
 
 
-def read_events(raw, final, memory=False, diagnostics=None):
+def read_events(raw, final, memory=False, diagnostics=None, session=None):
     """Reject unexpected event types, tool calls and unconfirmed final answer.
     This checks reported events; it is not proof of absence of all side effects.
     """
@@ -125,6 +261,11 @@ def read_events(raw, final, memory=False, diagnostics=None):
         if completed:
             raise Rejected(502, "codex-result-unconfirmed")
         if kind == "thread.started" and not started:
+            if session and session.active:
+                try:
+                    session.observed = str(uuid.UUID(str(event.get("thread_id"))))
+                except ValueError:
+                    session.observed = ""
             continue
         if kind == "turn.started" and not started:
             started = True
@@ -350,18 +491,21 @@ def run(cli, value, model=None, timeout=TIMEOUT, diagnostics=None):
     env = child_env()
     port = memory_session(value, env)
     artifact = artifact_session(value)
+    session = AuthorSession(value, artifact, [CLI_VERSION,model], diagnostics)
     request = prompt(value, port is not None)
     if diagnostics is not None:
         diagnostics.update(promptBytes=len(request), memory=port is not None)
     with tempfile.TemporaryDirectory(prefix="sdd-codex-") as directory:
         root = Path(directory)
         work = root / "work"
-        work.mkdir()
+        if session.active:
+            work = session_dir() / "empty" / session.scope
+        work.mkdir(parents=True, exist_ok=True)
         final = root / "answer.txt"
         input_path, events, errors = root / "input.txt", root / "events.jsonl", root / "stderr.txt"
         input_path.write_bytes(request)
         with input_path.open("rb") as stdin, events.open("wb") as stdout, errors.open("wb") as stderr:
-            process = subprocess.Popen(arguments(cli, final, model, port), cwd=work, env=env,
+            process = subprocess.Popen(arguments(cli, final, model, port, session), cwd=work, env=env,
                 stdin=stdin, stdout=stdout, stderr=stderr, shell=False,
                 start_new_session=(os.name != "nt"))
             try:
@@ -382,7 +526,9 @@ def run(cli, value, model=None, timeout=TIMEOUT, diagnostics=None):
         if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
             raise Rejected(502, "codex-output-limit")
         content = read_answer(final, artifact)
-        return content, read_events(events.read_bytes(), content, port is not None, diagnostics)
+        usage = read_events(events.read_bytes(), content, port is not None, diagnostics, session)
+        session.complete(usage, content, getattr(session, "observed", ""))
+        return content, usage
 
 
 def read_answer(final, artifact=False):
@@ -467,4 +613,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--sessions-report"]:
+        print(json.dumps(session_report(), indent=2))
+    else:
+        main()

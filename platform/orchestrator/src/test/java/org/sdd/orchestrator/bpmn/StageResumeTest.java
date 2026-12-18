@@ -28,6 +28,41 @@ class StageResumeTest {
     DocumentAssembly.Result run(Store s,ObjectWorkspace.Pin pin,ObjectWorkspace.Send send){
         return ObjectWorkspace.run(json,s,send,body(),binding(pin.sha()),stage,false,"agent.execute",new HashMap<>(),json.createObjectNode(),pin);
     }
+    @Test void authorControlDoesNotDisplaceRequiredInput(){
+        var sent=new java.util.concurrent.atomic.AtomicReference<String>();
+        var next=new AgentInference.Continuation(Workflow.hash("scope"),Workflow.hash("task"),"-",Workflow.hash("ticket"),sent);
+        var wire=body();
+        var system=(ObjectNode)wire.at("/messages/0");
+        var prefix="SDD-TIME/1 600 300 hash\nSDD-MCP/1 grant\nSDD-ARTIFACT/1\n";
+        system.put("content",prefix+"обязательные данные");
+        var original=wire.deepCopy();
+        next.attach(wire,"code","developer",wire.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        assertEquals(original,wire);
+        assertNull(sent.get());
+        next.attach(wire,"code","developer",240000);
+        assertEquals(next.ticket(),sent.get());
+        assertTrue(system.path("content").asText().startsWith(prefix+"SDD-SESSION/1 "));
+        assertTrue(system.path("content").asText().endsWith("обязательные данные"));
+        assertEquals(original.at("/messages/1"),wire.at("/messages/1"));
+    }
+    @Test void onlyExactAuthorMaterialCanContinueAfterReview(){
+        var run=UUID.randomUUID();
+        var ticket=Workflow.hash("session");
+        var node=new BpmnOperationContract.Node("step",BpmnOperationContract.Kind.AGENT,"developer","collective.integrate",
+            1,Map.of(),Map.of(),"",Map.of("artifactType","code"),"EXISTING");
+        var author=new BpmnProcessRuntime.Work("author","a","agent.execute","AGENT","developer","COMPLETE",Map.of(),"",
+            Map.of("artifact","base","_sdd",Map.of("artifactType","code","inference",Map.of("sessionTicket",ticket))),"agent");
+        var validation=new BpmnProcessRuntime.Work("check","b","artifact.validate","SERVICE","worker","COMPLETE",
+            Map.of(),"",Map.of("artifact","base"),"worker");
+        for(String source:List.of("base","edited")){
+            var ctx=new BpmnProductService.Context(run,UUID.randomUUID(),"team","story","worker",node,
+                Map.of("artifact",source),List.of(author,validation));
+            var evidence=BpmnProductService.withCorrection(ctx,Map.of("remarks","all"));
+            assertEquals("all",evidence.get("remarks"));
+            if(source.equals("base"))assertEquals(Map.of("ticket",ticket,"source",Workflow.hash(source)),evidence.get("_sessionParent"));
+            else assertFalse(evidence.containsKey("_sessionParent"));
+        }
+    }
     @Test void resumesEveryStageAcrossApprovedAdapters()throws Exception{
         assertTrue(BpmnProductOperations.artifactTypes().size()>=16);
         for(String type:new TreeSet<>(BpmnProductOperations.artifactTypes())){
@@ -51,6 +86,10 @@ class StageResumeTest {
         for(var start:versions){
             var store=new Store();int[] calls={0};
             assertThrows(RunPassport.BudgetPause.class,()->run(store,new ObjectWorkspace.Pin(rev,start,Map.of()),(r,op,w)->{
+                if(start.equals(current)){
+                    assertEquals(calls[0]==0?"-":Workflow.hash("page"+calls[0]),w.parentTicket("-"));
+                    w.pendingTicket(Workflow.hash("page"+(calls[0]+1)));
+                }
                 String response=switch(++calls[0]){
                     case 1->"{\"meta\":{\"title\":\"Autotests\",\"summary\":\"Test suite\",\"apiChange\":\"NONE\"},\"nodes\":[{\"id\":\"TEST_A\",\"kind\":\"TEST\",\"title\":\"A\",\"statement\":\"first\",\"links\":[]}],\"done\":false}";
                     case 2->"{\"files\":{\"src/test/java/ATest.java\":\"class ATest {}\"},\"done\":false}";
@@ -66,6 +105,8 @@ class StageResumeTest {
             assertEquals(before,store.raw);
             int[] count={0};
             var result=run(store,pin,(r,op,w)->{
+                assertEquals(start.equals(current)?Workflow.hash("page3"):"-",w.parentTicket("-"));
+                assertFalse(r.toString().contains(Workflow.hash("page3")));
                 assertEquals("artifact.part",op);count[0]++;
                 var packet=BpmnReviewFeedback.parse(json,r.at("/messages/1/content").asText());
                 assertEquals(4,packet.path("batch").asInt());
@@ -76,6 +117,7 @@ class StageResumeTest {
             });
             assertEquals(1,count[0]);assertEquals(3,result.resumed());
             var doc=json.readTree(result.content());
+            assertFalse(doc.has("authorTicket"));
             assertEquals("first",doc.at("/nodes/0/statement").asText());
             assertEquals("class ATest {}",doc.path("files").path("src/test/java/ATest.java").asText());
             assertEquals("class BTest {}",doc.path("files").path("src/test/java/BTest.java").asText());

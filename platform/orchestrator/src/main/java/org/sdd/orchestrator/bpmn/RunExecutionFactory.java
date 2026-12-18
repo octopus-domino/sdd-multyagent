@@ -77,6 +77,9 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
                     }
                 };
             }
+            public String sessionScope(){
+                return org.sdd.orchestrator.Workflow.hash(mapper.valueToTree(List.of(actor.scope(),team,id)).toString());
+            }
             public String taskKey(){return org.sdd.orchestrator.Workflow.hash(id+"|"+task);}
             public DocumentAssembly.Store assembly(){
                 if(claim==null)return null;

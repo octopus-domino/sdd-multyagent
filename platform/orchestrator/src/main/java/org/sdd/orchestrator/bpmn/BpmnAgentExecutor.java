@@ -116,6 +116,9 @@ public final class BpmnAgentExecutor {
             }
         }
         var execution=new LinkedHashMap<>(factualEvidence);
+        Object parent=execution.remove("_sessionParent");
+        String parentTicket=parent instanceof Map<?,?> ref&&rework&&Workflow.hash(previous).equals(ref.get("source"))
+            &&ref.get("ticket") instanceof String id&&id.matches("[a-f0-9]{64}")?id:"-";
         Object teamReview=execution.remove("_reviewItems");
         var repair=(TechnicalRepair.Plan)execution.remove("technicalRepair");
         if(repair!=null){
@@ -287,6 +290,11 @@ public final class BpmnAgentExecutor {
             review.sourceContext=new DraftRetry(original.path("previousArtifact"),scope,locks,type);
             if(retry)review.retry=review.sourceContext;
         }
+        String runScope=meter instanceof RunPassport.Account account?account.sessionScope():"";
+        String sessionScope=runScope.isBlank()?"":Workflow.hash(mapper.valueToTree(Arrays.asList(
+            runScope,storyId,service,contextId,type,node.role(),roleHash(node.role()),inputs.get("task"),
+            pinnedModelRevision,pinnedModelHash,dependencyArtifacts,context.items())).toString());
+        var lastTicket=new java.util.concurrent.atomic.AtomicReference<String>();
         ObjectWorkspace.Send dispatch=(request,operation,workspace)->{
             inferenceGateway.budget(shared,type,false);
             // Keep the marker outside the pinned task and saved document. TIME and MCP wrap it later.
@@ -300,9 +308,13 @@ public final class BpmnAgentExecutor {
                 var system=(ObjectNode)wire.at("/messages/0");
                 system.put("content","SDD-ARTIFACT/1\n"+system.path("content").asText());
             }
+            lastTicket.set(null);
+            var continuation=sessionScope.isEmpty()||!taskKey.matches("[a-f0-9]{64}")||repair!=null?null:
+                new AgentInference.Continuation(sessionScope,taskKey,workspace==null?parentTicket:workspace.parentTicket(parentTicket),
+                    Workflow.hash(UUID.randomUUID().toString()),lastTicket);
             int bytes=Input.utf8Bytes(wire.toString());
             if(bytes>240000||shared!=null&&bytes>shared.policy().inputBytes())throw ApiError.unavailable("context-budget-exceeded");
-            var response=BpmnCapacity.inference(()->inferenceGateway.infer(wire,shared,original,pinnedModelRevision,pinnedModelHash,metrics,workspace,node.role(),type,operation));
+            var response=BpmnCapacity.inference(()->inferenceGateway.infer(wire,shared,original,pinnedModelRevision,pinnedModelHash,metrics,workspace,node.role(),type,operation,continuation));
             JsonNode choice=response.body().path("choices").path(0),text=choice.path("message").path("content");
             if(!"stop".equals(choice.path("finish_reason").asText())||!text.isTextual()||text.asText().isBlank()||text.asText().length()>64000)
                 throw ApiError.unavailable("incomplete-or-oversized-draft");
@@ -311,7 +323,10 @@ public final class BpmnAgentExecutor {
                 ||pinnedModelRevision!=null&&!pinnedModelRevision.equals(rev)||pinnedModelHash!=null&&!pinnedModelHash.equals(digest))
                 throw ApiError.unavailable("model-version-changed");
             Input.rejectKeyMaterial(text.asText());
-            return new DocumentAssembly.Reply(FormatRepair.apply(inferenceGateway,shared,request,text.asText(),node.role(),type,rev,digest,metrics),rev,digest);
+            String checked=FormatRepair.apply(inferenceGateway,shared,request,text.asText(),node.role(),type,rev,digest,metrics);
+            if(!checked.equals(text.asText()))lastTicket.set(null);
+            if(workspace!=null)workspace.pendingTicket(lastTicket.get());
+            return new DocumentAssembly.Reply(checked,rev,digest);
         };
         DocumentAssembly.Inference send=(request,operation)->dispatch.send(request,operation,null);
         if(repair!=null){
@@ -375,6 +390,7 @@ public final class BpmnAgentExecutor {
         }
         String content;
         Map<String,Object> inference=new LinkedHashMap<>();
+        if(lastTicket.get()!=null)inference.put("sessionTicket",lastTicket.get());
         inference.put("decision",decision);
         if(chosen!=null)inference.put("selectedProfile",chosen.profile());
         prompts.recordSkills(inference,data);

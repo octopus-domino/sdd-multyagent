@@ -415,6 +415,27 @@ public final class BpmnProductService {
     public Result reconcile(Context x){return execute(x,true);}
     /** Use only a fixed server hint from the same work order, never the rejected answer or the operator comment. */
     static Map<String,Object> withCorrection(Context x,Map<String,Object> facts){
+        if(Set.of("agent.rework","collective.integrate","agent.integrate").contains(x.node().operationKey())){
+            Object source=x.input().getOrDefault("previousRevision",x.input().get("artifact"));
+            if(source instanceof String text&&!text.isBlank()){
+                for(int i=x.history().size()-1;i>=0;i--){
+                    var producer=x.history().get(i);
+                    if(!"COMPLETE".equals(producer.state())||!Set.of("agent.execute","agent.rework","agent.integrate",
+                        "collective.integrate","human.review","human.produce","human.rework").contains(producer.operation()))continue;
+                    var result=producer.result();
+                    if(!(result.get("_sdd") instanceof Map<?,?> meta)||
+                        !Objects.equals(x.node().settings().get("artifactType"),meta.get("artifactType")))continue;
+                    if(!text.equals(result.get("artifact")))break;
+                    if("human.review".equals(producer.operation())&&text.equals(producer.inputs().get("artifact")))continue;
+                    if(!producer.operation().startsWith("human.")&&meta.get("inference") instanceof Map<?,?> info
+                        &&info.get("sessionTicket") instanceof String ticket&&ticket.matches("[a-f0-9]{64}")){
+                        facts=new LinkedHashMap<>(facts);
+                        facts.put("_sessionParent",Map.of("source",Workflow.hash(text),"ticket",ticket));
+                    }
+                    break;
+                }
+            }
+        }
         for(var work:x.history()){
             if(!x.operation().equals(BpmnProductRuntimeSupport.operationId(x.run(),work.taskId())))continue;
             String hint=BpmnAgentRetry.correction(work.result());

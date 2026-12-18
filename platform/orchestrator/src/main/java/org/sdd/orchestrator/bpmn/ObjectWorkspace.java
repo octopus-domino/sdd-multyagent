@@ -50,6 +50,9 @@ final class ObjectWorkspace {
     private final boolean patch;
     private final String type;
     private final ObjectNode state;
+    private String pendingTicket;
+    String parentTicket(String fallback){return state.path("authorTicket").asText(fallback);}
+    void pendingTicket(String ticket){pendingTicket=ticket;}
     private ObjectNode stagedState;
     private int staged;
     private WorkSession session;
@@ -828,6 +831,9 @@ final class ObjectWorkspace {
                 if(!workspace.formal||!"bpmn-assembly-object-facts".equals(error.code()))throw error;
                 throw new ModelResponseProcessor.Rejected(error,reply.text(),null,List.of());
             }
+            // Never promote a staged or rejected reply to the continuation of an accepted page.
+            if(workspace.pendingTicket==null)state.remove("authorTicket");
+            else state.put("authorTicket",workspace.pendingTicket);
             if(page>0)bytes+=Input.utf8Bytes(request.toString());
             page++;
             metrics.put("objectBatches",page);

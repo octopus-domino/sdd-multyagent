@@ -88,8 +88,13 @@ def run(value, stats, send=post):
     env = {}
     memory = pilot.memory_session(value, env)
     artifact = pilot.artifact_session(value)
+    session = pilot.AuthorSession(value, artifact, profile(), stats, local=True)
     request = {"model": model, "messages": copy.deepcopy(value["messages"]),
                "max_tokens": value.get("max_tokens", 1024), "stream": False}
+    if session.memory:
+        request["messages"][1:1] = [
+            {"role": "user", "content": "Предыдущая порция для справки"},
+            {"role": "assistant", "content": session.memory}]
     stats.update(promptBytes=len(canonical(request)), memory=bool(memory), tools={}, turns=0)
     seq = 0
 
@@ -159,6 +164,7 @@ def run(value, stats, send=post):
                 raise Rejected(502, "direct-incomplete")
             if len(answer.encode("utf-16-le")) // 2 > (pilot.MAX_ARTIFACT_REPLY if artifact else pilot.MAX_TEXT):
                 raise Rejected(502, "codex-answer-too-long")
+            session.complete(usage, answer.strip())
             return answer.strip(), usage
         if not memory or choice.get("finish_reason") != "tool_calls" or not isinstance(calls, list) or len(seen)+len(calls)>limit:
             raise Rejected(502, "direct-tool-limit")
@@ -274,7 +280,7 @@ def verify_binding(manifest, root):
     index = allowed["adapter"].index(values[0])
     suffix = [*values[1:], "codex-cli-0.170.0-pilot1", model]
     accepted = {digest("|".join([allowed[name][index], *suffix]).encode())
-                for name in ("adapter", "beforeBoundedAdapter", "beforeDiagnosticsAdapter",
+                for name in ("adapter", "beforeSessionAdapter", "beforeBoundedAdapter", "beforeDiagnosticsAdapter",
                              "beforeArtifactAdapter", "beforeRecoveryAdapter", "timingAdapter", "previousAdapter")}
     roles = {"analyst", "architect", "lead", "developer", "qa", "sdet", "devops", "operations"}
     if (set(pins) != roles or len({p.get("sha256") for p in pins.values()}) != 1
