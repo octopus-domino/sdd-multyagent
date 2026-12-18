@@ -51,14 +51,15 @@ final class BoundedBatches {
     }
 
     /** Bound escaped JSON, leaving supplementary characters intact. */
-    static List<String> split(String text){
+    static List<String> split(String text){return split(text,LIMIT-100);}
+    private static List<String> split(String text,int budget){
         List<String> parts=new ArrayList<>();
         int start=0,used=0;
         for(int i=0;i<text.length();){
             int cp=text.codePointAt(i);
             check(cp<0xd800||cp>0xdfff);
             int size=cp<32?6:cp=='"'||cp=='\\'?2:Character.charCount(cp);
-            if(used+size>LIMIT-100){
+            if(used+size>budget){
                 parts.add(text.substring(start,i));start=i;used=0;
             }
             used+=size;i+=Character.charCount(cp);
@@ -81,7 +82,33 @@ final class BoundedBatches {
             return completed;
         }
         check(batch.size()==1&&batch.get("piece") instanceof ObjectNode);
-        return append(state,(ObjectNode)batch.get("piece"),parse);
+        var frame=(ObjectNode)batch.get("piece");
+        if(frame.toString().length()+10<=LIMIT)return append(state,frame,parse);
+        // Keep the external index stable even when one logical piece spans multiple internal frames.
+        check(frame.path("last").isBoolean()&&frame.path("text").isTextual());
+        var text=frame.get("text").textValue();
+        check(!text.isEmpty());
+        var header=frame.deepCopy().put("text","");
+        int budget=LIMIT-10-header.toString().length();
+        AssemblyFormat.require(budget>=12,"longpiece");
+        var parts=split(text,Math.min(LIMIT-100,budget));
+        var scratch=state.objectNode();
+        if(pending(state))scratch.set(OPEN,state.get(OPEN).deepCopy());
+        int index=scratch.path(OPEN).path("parts").size();
+        ObjectNode result=null;
+        for(int i=0;i<parts.size();i++){
+            var row=i==0?header:state.objectNode().put("index",index+i);
+            row.put("text",parts.get(i)).put("last",i+1==parts.size()&&frame.get("last").asBoolean());
+            result=append(scratch,row,parse);
+        }
+        if(result==null){
+            var saved=(ObjectNode)scratch.get(OPEN);
+            var chunks=saved.withArray("parts");
+            while(chunks.size()>index)chunks.remove(chunks.size()-1);
+            chunks.add(text);
+            state.set(OPEN,saved);
+        }else state.remove(OPEN);
+        return result;
     }
     private static ObjectNode append(ObjectNode state,ObjectNode frame,Function<String,ObjectNode> parse){
         if(frame.path("index").isTextual()&&frame.path("index").asText().matches("0|[1-9][0-9]{0,5}"))

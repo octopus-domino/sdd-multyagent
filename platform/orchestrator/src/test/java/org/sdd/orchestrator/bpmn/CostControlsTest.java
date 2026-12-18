@@ -68,9 +68,9 @@ class CostControlsTest {
     }
     @Test void enforceLimitsAndRejectNestedFrames()throws Exception{
         for(String invalid:List.of("{\"batches\":[],\"done\":true}",FIRST.replace("planRows","done"),
-            FIRST.replace("Examples","x".repeat(3501)),FIRST.replace("meta","batches"))){
+            FIRST.replace("Examples","x".repeat(12001)),FIRST.replace("meta","batches"))){
             var obj=(ObjectNode)json.readTree(invalid);
-            assertThrows(ApiError.class,()->ReplyDelivery.unpack(obj,invalid.length()));
+            assertThrows(ApiError.class,()->ReplyDelivery.unpack(obj,invalid.length(),v->fail(),new ArrayList<>()));
         }
         assertThrows(ApiError.class,()->ReplyDelivery.checkHeader(json.createObjectNode().put("summary","Ошибка stage_objects")));
     }

@@ -159,6 +159,10 @@ final class MemoryMcp implements AutoCloseable {
         var system=(ObjectNode)wire.at("/messages/0");
         system.put("content","SDD-MCP/1 "+ticket+"\n"+system.path("content").asText());
     }
+    synchronized ActiveInference.Memory live(){
+        return new ActiveInference.Memory(sessionMode,listed,entries.size(),calls,reads,bytes,priorHits,priorBytes,
+            omitted,writes,Set.copyOf(deliveredStages));
+    }
     synchronized void record(Map<String,Object> metrics){
         if(!listed)throw ApiError.unavailable("memory-mcp-not-connected");
         metrics.merge("mcpCalls",calls,(a,b)->(int)a+(int)b);

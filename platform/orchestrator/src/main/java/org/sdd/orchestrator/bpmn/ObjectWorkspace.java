@@ -508,7 +508,12 @@ final class ObjectWorkspace {
         closed=true;
         var batch=parse(raw);
         AssemblyFormat.normalize(batch);
-        var frames=ReplyDelivery.unpack(batch,raw.length());
+        var frames=new ArrayList<ObjectNode>();
+        try{ReplyDelivery.unpack(batch,raw.length(),this::parse,frames);}
+        catch(ApiError invalid){
+            if(!frames.isEmpty())retainIndependent(stagedState==null?state:stagedState,frames,invalid);
+            throw invalid;
+        }
         if(!batch.path("done").isBoolean()){
             var rejected=ApiError.invalid("bpmn-assembly-object-end");
             batch.remove(List.of("done","next"));

@@ -40,7 +40,16 @@ public final class RunPassport {
     }
     public record View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,
                        Activation activation,String checkpoint,String availability,boolean collective,List<Usage> usage,List<HumanDecisionLedger.Reply> replies,
-                       Map<String,String> pausedTaskKeys){
+                       Map<String,String> pausedTaskKeys,List<ActiveInference.Snapshot> live){
+        View observe(String scope){
+            return new View(currentCommit,contracts,contextId,policy,activation,checkpoint,availability,collective,usage,replies,
+                pausedTaskKeys,ActiveInference.read(scope));
+        }
+        public View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,
+                    Activation activation,String checkpoint,String availability,boolean collective,List<Usage> usage,List<HumanDecisionLedger.Reply> replies,
+                    Map<String,String> pausedTaskKeys){
+            this(currentCommit,contracts,contextId,policy,activation,checkpoint,availability,collective,usage,replies,pausedTaskKeys,List.of());
+        }
         public View(String currentCommit,Map<String,Contract> contracts,UUID contextId,Map<String,String> policy,
                     Activation activation,String checkpoint,String availability,boolean collective,List<Usage> usage,List<HumanDecisionLedger.Reply> replies){
             this(currentCommit,contracts,contextId,policy,activation,checkpoint,availability,collective,usage,replies,Map.of());

@@ -1,3 +1,4 @@
+import {LiveInference} from "./LiveInference";
 import {Decisions,Explain} from "./EngineeringBoard";
 import {ReworkControl} from "./ReworkControl";
 import {retrySummary,preflightGuidance} from "./retry-guidance";
@@ -69,16 +70,22 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   if(active)setActive(await R.detail(connection,active.instance.id));
  }catch(e){setError(errorText(e));}finally{setBusy(false);}}
  useEffect(()=>{void refresh();},[]);
+ const hasClaim=active?.work.some(w=>w.state==="CLAIMED");
+ const [pollFailed,setPollFailed]=useState(false);
  const activeId=active?.instance.id,activeState=active?.instance.state;
  useEffect(()=>{
-  if(listing||!activeId||activeState!=="ACTIVE"||busy||consultBusy||waitingForUser)return;
+  setPollFailed(false);
+  if(listing||!activeId||activeState!=="ACTIVE"||busy||(waitingForUser&&!consultBusy&&!hasClaim))return;
   let live=true,inFlight=false;
   const timer=window.setInterval(()=>{
    if(inFlight||document.hidden)return;inFlight=true;
-   void R.detail(connection,activeId).then(row=>{if(live){setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);}}).catch(()=>{/* Manual refresh shows API diagnostics. */}).finally(()=>{inFlight=false;});
+   void R.detail(connection,activeId).then(row=>{if(live){setPollFailed(false);
+    if(consultBusy){setActive(old=>old?.instance.id===activeId&&old.passport&&row.passport?
+     {...old,passport:{...old.passport,live:row.passport.live,usage:row.passport.usage}}:old);return;}
+    setActive(row);setRuns(old=>[row.instance,...old.filter(x=>x.id!==row.instance.id)]);}}).catch(()=>{if(live)setPollFailed(true);}).finally(()=>{inFlight=false;});
   },5000);
   return()=>{live=false;window.clearInterval(timer);};
- },[listing,connection.token,connection.team.id,activeId,activeState,busy,consultBusy,waitingForUser]);
+ },[listing,connection.token,connection.team.id,activeId,activeState,busy,consultBusy,waitingForUser,hasClaim]);
  useEffect(()=>{if(!project){setStories(null);setStory("");return;}let live=true;setStories(null);setStory("");void R.stories(connection,project,page).then(x=>{if(live)setStories(x);}).catch(e=>{if(live)setError(errorText(e));});return()=>{live=false;};},[project,page]);
  const draftName=(id:string)=>drafts.find(x=>x.id===id)?.name??"Сохранённая редакция";
  async function action(fn:()=>Promise<R.Detail>,inline=false){setBusy(true);setError("");try{const row=await fn();
@@ -140,6 +147,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  {active&&<div className="run-view" hidden={listing} key={active.instance.id}>
  <h1>{title}</h1>
  <RunNavigation detail={active} section={section} go={go}/>
+ {active.passport&&["work","usage","memory"].includes(section)&&<LiveInference data={active.passport} stale={pollFailed}/>}
  {section==="graph"&&identity&&!listing&&<ProductNetwork connection={connection} id={active.instance.id} actor={identity}/>}
  <GraphProvider actor={identity?.id} review={()=>go("work")} detail={active} show={section==="map"} go={()=>go("map")}>
  <div hidden={section!=="documents"} className="run-docs">

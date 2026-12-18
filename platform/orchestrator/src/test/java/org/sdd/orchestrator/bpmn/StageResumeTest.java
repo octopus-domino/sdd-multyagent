@@ -177,4 +177,58 @@ class StageResumeTest {
         AssemblyFormat.normalize(frame);
         assertTrue(frame.get("files").isArray());
     }
+    @Test void boundedRecoveryAfterOneSavedPageAcrossStages()throws Exception{
+        for(var type:BpmnProductOperations.artifactTypes()){
+            stage=type;
+            var store=new Store();
+            var pin=new ObjectWorkspace.Pin(rev,"sha",Map.of());
+            int[] calls={0};
+            var failure=assertThrows(ApiError.class,()->run(store,pin,(r,o,w)->new DocumentAssembly.Reply(++calls[0]==1?"""
+                {"meta":{"title":"Task","summary":"Summary","apiChange":"NONE"},"nodes":[{"id":"TEST_A","kind":"TEST","title":"A","statement":"first","links":[]}],"done":false}
+                """:"""
+                {"batches":[{"files":{"A.java":"class A {}"}},null],"done":true}
+                """,rev,"sha")));
+            assertEquals("bpmn-assembly-object-format-frame-at-2-batches-1",failure.code());
+            var text="class B {/*"+"ю😀".repeat(1450)+"*/}";
+            var frame=json.createObjectNode().put("done",true);
+            frame.putObject("files").put("B.java",text);
+            var envelope=json.createObjectNode().put("done",true);
+            envelope.putArray("batches").add(frame.toString());
+            var result=run(store,pin,(r,o,w)->new DocumentAssembly.Reply(envelope.toString(),rev,"sha"));
+            var doc=json.readTree(result.content());
+            assertEquals(2,result.resumed());
+            assertEquals("TEST_A",doc.at("/nodes/0/id").asText());
+            assertEquals("class A {}",doc.at("/files/A.java").asText());
+            assertEquals(text,doc.at("/files/B.java").asText());
+        }
+    }
+    @Test void activeObservationsAreScopedAndRemovedOnClose()throws Exception{
+        var scope=Workflow.hash("CALC8");
+        try(var session=new MemoryMcp(json,List.of(),5)){
+            var finish=ActiveInference.start(UUID.randomUUID(),scope,"task","developer","code","agent.execute",
+                3100,65536,Set.of("api"),session);
+            try{
+                assertTrue(ActiveInference.read(Workflow.hash("CALC7")).isEmpty());
+                var view=json.valueToTree(ActiveInference.read(scope));
+                assertEquals(3100,view.at("/0/requestBytes").asInt());
+                assertEquals("api",view.at("/0/available/0").asText());
+                assertTrue(view.at("/0/memory/connected").isBoolean());
+                assertFalse(view.toString().contains(scope));
+            }finally{finish.run();}
+            assertTrue(ActiveInference.read(scope).isEmpty());
+        }
+    }
+    @Test void splitLargePieceKeepsNextLogicalIndex(){
+        var state=json.createObjectNode();
+        var body=json.createObjectNode();
+        var text="я😀".repeat(1500);
+        var piece=body.putObject("piece").put("text",text).put("file","A.java").put("before","abc").put("index",0).put("last",false);
+        assertNull(BoundedBatches.receive(state,body,v->fail()));
+        assertEquals("piece.index=1",BoundedBatches.cursor(state));
+        piece.remove(List.of("before","file"));
+        piece.put("index",1).put("last",true);
+        var result=BoundedBatches.receive(state,body,v->fail());
+        assertEquals(text+text,result.at("/textEdits/0/after").asText());
+        assertFalse(BoundedBatches.pending(state));
+    }
 }

@@ -11,7 +11,10 @@ final class AssemblyFormat {
     private static final String PREFIX="bpmn-assembly-object-format-";
     private static final Map<String,String> RULES=Map.ofEntries(
         Map.entry("batch","batches · массив из 1–4 объектов без соседних данных кроме done и next, весь ответ до 12000 знаков"),
-        Map.entry("frame","batches[] · непустой объект до 3500 знаков без вложенных batches, next и done"),
+        Map.entry("frame","ожидается непустой JSON-объект порции с данными"),
+        Map.entry("nested","вложенный batches запрещён, перенеси порции в общий массив batches"),
+        Map.entry("control","противоречивый done, укажи один логический done на уровне ответа"),
+        Map.entry("longpiece","слишком длинный заголовок piece, сократи before до уникального фрагмента"),
         Map.entry("object","Ожидается объект JSON с именованными полями"),
         Map.entry("fields","Оставь только разрешённые поля текущей порции"),
         Map.entry("mode","Для новой редакции используй meta, для правок fields и resolutions. Удали маркеры $part"),

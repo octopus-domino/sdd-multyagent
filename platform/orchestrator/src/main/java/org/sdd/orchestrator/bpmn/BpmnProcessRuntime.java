@@ -257,7 +257,8 @@ public class BpmnProcessRuntime {
                 (project==null||product.matches(team,project.snapshot().profile())),
                 b.nodes().values().stream().anyMatch(n->"collective.review".equals(n.operationKey())),
                 memory.read(actor.scope(),team,id),product.contracts(project==null?projects.defaults(null):project.snapshot().settings()),
-                memory.usage(actor.scope(),team,id)):null;
+                memory.usage(actor.scope(),team,id))
+                .observe(Workflow.hash(mapper.valueToTree(List.of(actor.scope(),team,id)).toString())):null;
         var recovery=new HashMap<String,RecoveryPolicy.View>();
         var indexed=new HashMap<String,Work>();
         for(var item:items)indexed.put(item.taskId(),item);

@@ -68,9 +68,13 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         Runnable stop=codex&&meter instanceof RunPassport.Account a?a.startTimer(timing):()->{};
         java.net.http.HttpResponse<JsonNode> response;
         if(workspace!=null&&workspace.review!=null)AgentTiming.observe(stop,workspace::progress);
+        var finishLive=ActiveInference.start(dispatch,sessionScope(),sessionTask(),role,stage,operation,
+            Input.utf8Bytes(wire.toString()),context==null?0:context.policy().inputBytes(),
+            context==null||context.product()==null?Set.of():context.product().stages(),session);
         try{response=client.post(settings.gatewayEndpoint(),"/v1/chat/completions",wire,settings.gatewayToken(),
                 codex?timing.caller():settings.timeoutSeconds());}
         finally{
+            finishLive.run();
             stop.run();
             if(session!=null&&meter instanceof RunPassport.Account account){
                 // Optional telemetry cannot invalidate a paid response or hide a timeout.
