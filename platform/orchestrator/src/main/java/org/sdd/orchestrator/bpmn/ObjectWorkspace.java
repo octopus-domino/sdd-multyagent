@@ -450,6 +450,20 @@ final class ObjectWorkspace {
         var completed=BoundedBatches.receive(state,batch,this::parse);
         if(completed!=null&&!completed.isEmpty())apply(completed);
     }
+    // Scoped to this dispatch. An ignored MCP plan must never become a checkpoint.
+    private boolean ignoredMcpPlan;
+
+    private static boolean emptyPayload(ObjectNode frame){
+        return frame.properties().stream().allMatch(e->switch(e.getKey()){
+            case "nodes","chunks","sections","resolutions","textEdits","replacements" ->
+                e.getValue().isArray()&&e.getValue().isEmpty();
+            case "files","fields","meta" -> e.getValue().isObject()&&e.getValue().isEmpty();
+            case "done" -> e.getValue().isBoolean();
+            case "next" -> true;
+            default -> false;
+        });
+    }
+
     synchronized int stage(String raw){
         if(delivery!=null)delivery.requireComplete();
         AssemblyFormat.require(!closed&&raw.length()<=BoundedBatches.LIMIT&&staged<16,"stage");
@@ -458,7 +472,10 @@ final class ObjectWorkspace {
         boolean retired=AssemblyFormat.normalize(batch);
         if(batch.path("done").isBoolean()&&!batch.get("done").asBoolean())batch.remove("done");
         AssemblyFormat.require(!batch.has("done"),"stage");
-        if(retired&&batch.isEmpty())return 0;
+        if(retired&&emptyPayload(batch)){
+            ignoredMcpPlan=true;
+            return 0;
+        }
         var preview=new ObjectWorkspace(mapper,type,patch,(stagedState==null?state:stagedState).deepCopy());
         preview.integrity=integrity;preview.base=base;preview.review=review;preview.formal=formal;
         preview.requireUnits=requireUnits;
@@ -534,8 +551,8 @@ final class ObjectWorkspace {
             if(!frames.isEmpty())retainIndependent(stagedState==null?state:stagedState,frames,invalid);
             throw invalid;
         }
-        if(retired&&stagedState==null&&frames.stream().allMatch(ObjectNode::isEmpty)&&
-            batch.properties().stream().allMatch(e->Set.of("next","done").contains(e.getKey()))){
+        if((retired||ignoredMcpPlan)&&stagedState==null&&emptyPayload(batch)&&
+            frames.stream().allMatch(ObjectWorkspace::emptyPayload)){
             planOnly=true;
             return false;
         }

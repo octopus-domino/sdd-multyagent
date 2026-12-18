@@ -287,12 +287,58 @@ class CostControlsTest {
         node.putArray("links").add("SCN_SUM");
         var batch=json.createObjectNode().put("done",true);
         batch.putObject("piece").put("index",0).put("last",true).put("text",data.toString());
-        var result=ObjectWorkspace.run(json,store,(r,o,w)->new DocumentAssembly.Reply(batch.toString(),"rev","sha"),
-            wire(),"bind",type,false,"agent.execute",new HashMap<>(),json.createObjectNode());
+        String original=store.raw;
+        int[] calls={0};
+        var result=ObjectWorkspace.run(json,store,(r,o,w)->{
+            assertEquals(original,store.raw);
+            if(calls[0]++==0){
+                assertEquals(0,w.stage("{\"planRows\":123,\"nodes\":[],\"files\":{}}"));
+                return new DocumentAssembly.Reply("{\"done\":false}","rev","sha");
+            }
+            assertTrue(r.at("/messages/0/content").asText().contains("План не записан"));
+            return new DocumentAssembly.Reply(batch.toString(),"rev","sha");
+        },wire(),"bind",type,false,"agent.execute",new HashMap<>(),json.createObjectNode());
         assertEquals(1,result.resumed());
         var out=json.readTree(result.content());
         assertEquals("unchanged",out.path("files").path("src/test/java/SumTest.java").asText());
         assertEquals("TEST_SUM",out.at("/nodes/0/id").asText());
         assertFalse(out.has("planRows"));
+    }
+    @Test void emptyContainersWithObsoletePlanRetryOnceOnly(){
+        for(String reply:List.of(
+                "{\"planRows\":123,\"nodes\":[],\"files\":{},\"done\":false}",
+                "{\"batches\":[{\"planRows\":null,\"chunks\":[]},{\"files\":{}}],\"done\":true}",
+                "{\"done\":true}")){
+            var store=new Draft();
+            int[] calls={0};
+            var error=assertThrows(ApiError.class,()->run(store,(r,o,w)->{
+                calls[0]++;
+                if(!reply.contains("planRows"))assertEquals(0,w.stage("{\"planRows\":[]}"));
+                return new DocumentAssembly.Reply(reply,"rev","sha");
+            }));
+            assertEquals("bpmn-assembly-object-stalled",error.code());
+            assertEquals(2,calls[0]);
+            assertNull(store.raw);
+        }
+    }
+
+    @Test void ignoredMcpPlanDoesNotHideRealWritesOrInvalidFields()throws Exception{
+        var store=new Draft();
+        var frames=json.readTree(FIRST).path("batches");
+        var frame=((ObjectNode)frames.get(0)).setAll((ObjectNode)frames.get(1)).toString();
+        int[] calls={0};
+        run(store,(r,o,w)->{
+            calls[0]++;
+            assertEquals(0,w.stage("{\"planRows\":false}"));
+            assertTrue(w.stage(frame)>0);
+            return new DocumentAssembly.Reply("{\"done\":true}","rev","sha");
+        });
+        assertEquals(1,calls[0]);
+        calls[0]=0;
+        assertThrows(ApiError.class,()->run(new Draft(),(r,o,w)->{
+            calls[0]++;
+            return new DocumentAssembly.Reply("{\"planRows\":[],\"files\":[],\"done\":false}","rev","sha");
+        }));
+        assertEquals(1,calls[0]);
     }
 }

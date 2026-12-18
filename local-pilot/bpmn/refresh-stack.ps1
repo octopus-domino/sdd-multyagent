@@ -114,7 +114,11 @@ function Initialize-PilotRefresh([string]$Root,[string]$Path) {
         throw 'Validator policy changed. Verify the validator independently before updating.'
     }
     $env:SDD_VALIDATION_POLICY_SHA256=$policy
-    foreach ($port in @(8087,8089,8093,8095,55432)) {if (!(Test-Port $port)) {throw "Required dependency on $port is offline."}}
+    $services=[ordered]@{'Knowledge Service'=8087;'Tool Gateway'=8089;'Sandbox'=8093;'Kaneo'=8095;'PostgreSQL'=55432}
+    $offline=@(foreach($entry in $services.GetEnumerator()){
+        if(!(Test-Port $entry.Value)){"$($entry.Key) ($($entry.Value))"}
+    })
+    if($offline.Count){throw "Offline: $($offline -join ', '). Retry restart-bpmn-pilot.ps1 with -ResumeDependencies. No services stopped."}
     if (!(Test-Health 8187 '/actuator/health' 'UP') -or
         !(Test-ExecutionAuth 8089 '/v1/tools/validate' $env:SDD_ARTIFACT_VALIDATE_TOKEN) -or
         !(Test-ExecutionAuth 8089 '/v1/tools/execute' $env:SDD_TOOL_EXEC_TOKEN)) {throw 'Knowledge / tool service preflight failed.'}

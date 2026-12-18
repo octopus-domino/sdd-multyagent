@@ -15,6 +15,13 @@ if($ProductManifest -cne $expected){throw "Wrong manifest selected: $ProductMani
 if($failDeploy){throw 'Test deployment rejected'}
 [IO.File]::WriteAllText($marker,$ProductManifest)
 '@ | Set-Content -LiteralPath (Join-Path $root 'deploy-bpmn-pilot.ps1') -Encoding UTF8
+    @'
+param([string]$ProductManifest)
+if($ProductManifest -cne $expected){throw 'Wrong dependency manifest'}
+if($rejectResume){throw 'Dependency check failed'}
+[IO.File]::WriteAllText($resumed,$ProductManifest)
+'@ | Set-Content -LiteralPath (Join-Path $root 'resume-dependencies.ps1') -Encoding UTF8
+    $resumed=Join-Path $root 'resumed.txt'
     $marker=Join-Path $root 'selected.txt'
     $pointer=Join-Path $dir 'last-product-manifest.txt'
     $manifest=Join-Path $dir 'stale.json'
@@ -26,6 +33,18 @@ if($failDeploy){throw 'Test deployment rejected'}
     $failDeploy=$false
     & $restart
     if([IO.File]::ReadAllText($marker) -cne $current){throw 'Stale session won'}
+    if(Test-Path $resumed){throw 'Unexpected dependency startup'}
+    $expected=$other
+    $rejectResume=$true
+    try { & $restart -ResumeDependencies -ProductManifest $other; throw 'Failure expected' }
+    catch {if($_.Exception.Message -cne 'Dependency check failed'){throw}}
+    if([IO.File]::ReadAllText($marker) -cne $current -or [IO.File]::ReadAllText($pointer).Trim() -cne $current){
+        throw 'Dependency failure did not preserve the current deployment'
+    }
+    $rejectResume=$false
+    $expected=$current
+    & $restart -ResumeDependencies
+    if([IO.File]::ReadAllText($resumed) -cne $current){throw 'Wrong resume selection'}
     $expected=$other
     $failDeploy=$true
     try { & $restart -ProductManifest $other; throw 'Failure expected' }
