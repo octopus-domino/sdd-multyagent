@@ -14,16 +14,16 @@ import org.sdd.common.ApiError;
 import org.w3c.dom.Element;
 import org.xml.sax.InputSource;
 
-/** Only the server's v7 package and four curated method bindings can be compiled.
+/** Only the server's v7 package and the registered method bindings can be compiled.
  * Imported Markdown is never executable. A draft still needs normal publication admission. */
 final class BmadPackage {
     static final String ROOT="SDD_Pilot_Focused_Overview", REV="466d3822ba28eeff215d08a52500b2aa4df06cf3";
     static final String LABEL="SDLC v7 · BMAD 466d382";
     private static final String S="urn:sdd:bpmn:authoring:1";
     private static final ObjectMapper JSON=new ObjectMapper();
-    private static final Map<String,String> OWNERS=Map.of("SLICE","lead","CONTEXT","architect","BUILD","developer","TRIAGE","developer");
+
     static boolean allowed(String stage,String role,String method){
-        return method!=null&&role!=null&&role.equals(OWNERS.get(method))&&stage.equals(EngineeringDecisions.METHODS.get(method));
+        return method!=null&&role!=null&&MethodLibrary.recipes.containsKey(method)&&role.equals(MethodLibrary.recipes.get(method).owner())&&stage.equals(EngineeringDecisions.METHODS.get(method));
     }
     static Map<String,String> generate(Map<String,String> templates){
         if(!templates.containsKey(ROOT))throw ApiError.invalid("bpmn-method-package");
@@ -66,7 +66,7 @@ final class BmadPackage {
                 }
                 output.put(entry.getKey(),xml);
             }
-            if(!seen.equals(OWNERS.keySet()))throw new IllegalArgumentException(seen.toString());
+            if(!seen.equals(MethodLibrary.recipes.keySet()))throw new IllegalArgumentException(seen.toString());
             return Map.copyOf(output);
         }catch(Exception invalid){throw ApiError.invalid("bpmn-method-package");}
     }

@@ -100,7 +100,7 @@ record ProductGeneration(Config config, ObjectMapper mapper, BpmnProductEvidence
         }
         var dependencies=records().dependencyContent(history,type);
         var candidate=agents.execute(n,x.story(),config.service(),ctx,in,dependencies,records().locks(history,type),pin.revision(),pin.sha256(),BpmnProductService.withCorrection(x,facts),originalStory,null,SharedStoryContext.snapshot(mapper,evidence,history,ctx,type,activation));
-        Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",pin.profile());m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
+        Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",candidate.inference().getOrDefault("selectedProfile",pin.profile()));m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
         if(facts.get("technicalRepair") instanceof TechnicalRepair.Plan repair)
             m.put("technicalRepair",Map.of("source",repair.hash(),"rules",repair.edits().stream().map(TechnicalRepair.Edit::rule).distinct().toList()));
         m.put("engineering",Engineering.audit(mapper,candidate.content(),dependencies));

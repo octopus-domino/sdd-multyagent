@@ -86,7 +86,9 @@ class EngineeringDecisionsTest {
             assertTrue(choice.steps().contains("BMAD_"+method));
             admitted.add(method);
         }
-        assertEquals(Set.of("SLICE","BUILD","CONTEXT","TRIAGE"),admitted);
+        assertEquals(16,admitted.size());
+        assertEquals(MethodLibrary.recipes.keySet(),admitted);
+        assertEquals(BpmnProductOperations.artifactTypes(),new HashSet<>(MethodLibrary.stages().values()));
         raw.remove("SDD_C7_Implementation");
         assertThrows(ApiError.class,()->BmadPackage.generate(raw));
     }
@@ -101,5 +103,85 @@ class EngineeringDecisionsTest {
         var result=DecisionChecks.run(c,doc,null,deps);
         assertEquals(List.of("orphan"),result.examples());
         assertEquals(Workflow.hash(doc.toString()),result.artifactSha256());
+    }
+    @Test void pinnedDraftSurvivesConsecutiveTeamRevisions(){
+        var original=new TeamPractice.Binding(0,Map.of());
+        var first=original.advance(3,List.of("partial","parked"));
+        var next=first.advance(5,List.of("partial","parked","newDraft"));
+        assertEquals(0,next.effective("partial"));
+        assertEquals(0,next.effective("parked"));
+        assertEquals(3,next.effective("newDraft"));
+        assertEquals(5,next.effective("future"));
+        assertEquals(5,next.effective(null));
+        assertEquals(6,next.advance(6,List.of()).effective("partial"));
+        assertThrows(ApiError.class,()->next.advance(4,List.of("partial")));
+        assertThrows(ApiError.class,()->new TeamPractice.Binding(2,Map.of("partial",3)));
+    }
+    @Test void prioritiesCollectAndUniqueCheckTheWholeDomain(){
+        var rules=List.of(new EngineeringDecisions.Row("broad","*","*","*","*","AUTO","AUTO","SAFE","BASE","NONE"),
+            row("selected","MEDIUM,HIGH"));
+        var input=json.valueToTree(rules);
+        assertThrows(ApiError.class,()->EngineeringDecisions.parse(input,"UNIQUE"));
+        var facts=new EngineeringDecisions.Facts("code","HIGH","JAVA","CREATE");
+        var winner=EngineeringDecisions.decide(2,EngineeringDecisions.parse(input,"PRIORITY"),facts,"NONE","PRIORITY");
+        assertEquals("selected",winner.rule().id());
+        var union=EngineeringDecisions.decide(2,EngineeringDecisions.parse(input,"COLLECT"),facts,"NONE","COLLECT");
+        assertEquals(List.of("broad","selected"),union.matches());
+        assertTrue(union.expert());assertTrue(union.fresh());
+        assertTrue(union.controls().contains("TRACE"));
+        assertThrows(ApiError.class,()->EngineeringDecisions.parse(json.valueToTree(List.of(row("bad","HIGH,HIGH"))),"PRIORITY"));
+        assertThrows(ApiError.class,()->EngineeringDecisions.parse(input,"SHELL"));
+        var other=new EngineeringDecisions.Row("two","*","*","*","*","AUTO","AUTO","SAFE","FAILURE","NONE");
+        assertThrows(ApiError.class,()->EngineeringDecisions.parse(json.valueToTree(List.of(other,row("b","HIGH"))),"COLLECT"));
+    }
+    @Test void auditBoundToRunAndInputsWithTransitiveImpact()throws Exception{
+        var doc=json.readTree("""
+            {"stepId":"code","files":{},"nodes":[{"id":"a","links":[]},{"id":"b","links":["a"]},{"id":"c","links":["b"]}]}
+            """);
+        var old=doc.deepCopy();((com.fasterxml.jackson.databind.node.ObjectNode)old.at("/nodes/0")).put("title","old");
+        assertEquals(Set.of("a","b","c"),DecisionChecks.impact(old,doc,json.createArrayNode()));
+        var facts=new EngineeringDecisions.Facts("code","HIGH","JAVA","REVIEW");
+        var rule=new EngineeringDecisions.Row("audit","*","*","*","REVIEW","AUTO","AUTO","SAFE","AUDIT","NONE");
+        var plan=EngineeringDecisions.decide(1,List.of(rule),facts);
+        var run=UUID.randomUUID();var meta=new HashMap<String,Object>();
+        var report=DecisionChecks.review(run,plan,doc,old,json.createArrayNode(),meta);
+        assertEquals(List.of(),meta.get("cachedChecks"));
+        assertEquals("STRUCTURAL_AUDIT",report.measure());
+        DecisionChecks.review(run,plan,doc,doc,json.createArrayNode(),meta);
+        assertEquals(List.of("TRACE","FAILURE"),meta.get("cachedChecks"));
+        DecisionChecks.review(UUID.randomUUID(),plan,doc,doc,json.createArrayNode(),meta);
+        assertEquals(List.of(),meta.get("cachedChecks"));
+        var gate=DecisionChecks.observe("TRACE",doc,old,json.createArrayNode());
+        String raw=DecisionChecks.blocker(json,gate,doc.toString(),"code","qa");
+        assertEquals("BLOCKER",BpmnCollectiveReview.parse(json,raw,doc.toString(),"code","qa").findings().getFirst().severity());
+        assertThrows(ApiError.class,()->BpmnCollectiveReview.parse(json,raw,old.toString(),"code","qa"));
+    }
+    @Test void titleNormalizationIsLimitedToCosmeticContent(){
+        assertEquals("A B é",CheckedRevision.cleanTitle(" A\u00a0  B\te\u0301 "));
+        assertEquals("A + B",CheckedRevision.cleanTitle("A + B"));
+    }
+    @Test void linkedTablesNeverLowerRiskOrAcceptExternalModels()throws Exception{
+        var raw=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree("""
+            {"roles":{},"rules":"","disabled":[],"instructions":{},"skills":[],"riskFloors":{"automated-tests/TEST":"MEDIUM"},
+             "riskModels":{"automated-tests/MEDIUM":"lead"}}
+            """);
+        var doc=TeamPractice.parse(raw);
+        var pin=new BpmnProductService.ModelPin("selected","rev","a".repeat(64));
+        var input=new EngineeringDecisions.Facts("automated-tests","STANDARD","TEST","REVIEW");
+        var result=EngineeringDecisions.decide(new TeamPractice.Revision(3,"","",doc),input);
+        assertEquals("MEDIUM",result.facts().risk());
+        assertEquals(pin,doc.model(result.facts(),Map.of("lead",pin)));
+        assertNull(doc.model(result.facts(),Map.of()));
+        var high=new EngineeringDecisions.Facts("automated-tests","HIGH","TEST","CREATE");
+        assertEquals(high,EngineeringDecisions.classify(high,doc.riskFloors()));
+        raw.withObject("/riskModels").put("automated-tests/HIGH","unknown-profile");
+        assertThrows(ApiError.class,()->TeamPractice.parse(raw));
+    }
+    @Test void calc8DeltaRejectionIsIdleButAnAmbiguousCallIsNot(){
+        for(String failure:List.of("bpmn-agent-patch-node-delta","bpmn-agent-patch-source","model-gateway-timeout")){
+            var work=new BpmnProcessRuntime.Work("task","activity","collective.integrate","AGENT","worker","UNKNOWN",
+                Map.of(),"a".repeat(64),Map.of(),null,4,failure);
+            assertEquals(failure.endsWith("-delta"),RunPassport.configurable(work));
+        }
     }
 }

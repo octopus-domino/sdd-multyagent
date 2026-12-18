@@ -49,3 +49,13 @@
 .decisions .dm-controls label {display:grid;gap:4px;font-size:13px}
 .decisions .dm-controls input:not([type=checkbox]) {max-width:190px}
 .decisions [role=alert] {color:#963518}
+.dm-graph{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px;margin:12px 0}
+.dm-graph section{position:relative;padding:14px;background:#eff7fa;border:1px solid #c8dce2;border-radius:8px;min-width:0}
+.dm-graph section:last-child{background:#e5f5ee}
+.dm-graph section+section:before{content:"→";position:absolute;left:-23px;top:44%;font-size:18px;color:#297b74}
+.dm-graph select{display:block;width:100%;margin-block:7px}
+@media(max-width:850px){.dm-graph{grid-template-columns:1fr}.dm-graph section+section:before{content:"↓";left:50%;top:-25px}}
+.decisions [hidden]{display:none!important}
+.decisions .dm-nav{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid #d5e0e6;margin:8px 0 15px}
+.decisions .dm-nav button{background:transparent;color:#395360;border:0;border-bottom:3px solid transparent;border-radius:0;padding:9px 14px}
+.decisions .dm-nav button[aria-pressed=true]{color:#145864;border-bottom-color:#167872;font-weight:650}

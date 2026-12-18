@@ -105,7 +105,9 @@ export function stageCosts(work:Work[],usage:Usage[],stages:string[]){
 export function rejectedDraft(w:Work){
  const code=w.failureCode??"";
  return w.kind==="AGENT"&&w.state==="UNKNOWN"&&(w.attempts??0)>0&&
-  (code.startsWith("bpmn-collective-reply-")||code.startsWith("bpmn-assembly-")||code==="codex-answer-too-long"||code.endsWith("-codex-answer-too-long")||
+  (["agent.rework","agent.integrate","collective.integrate"].includes(w.operation)&&
+    (code==="bpmn-collective-resolution-unproven"||/^bpmn-agent-patch-(recovery|unread|rewrite|invalid|json|format|hash|field|node|node-(exists|missing|relation|link-state|set|delta|facts|value|duplicate|shape|empty|dangling)|kind|partial|scope|file|capacity|no-change)$/.test(code))||
+   code.startsWith("bpmn-collective-reply-")||code.startsWith("bpmn-assembly-")||code==="codex-answer-too-long"||code.endsWith("-codex-answer-too-long")||
     ["bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit"].includes(code));
 }
 export function adapterStopped(w:Work){

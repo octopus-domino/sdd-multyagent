@@ -46,15 +46,29 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             !policy.owner().equals(decision.rule().review())&&!StageHandoff.approved(producer);
         final String reviewer=delegated?decision.rule().review():proposed;
         if(policy.owner().equals(reviewer)||!BpmnCollectiveReview.AGENTS.contains(reviewer))throw blocked();
-        var ctx=records().collectiveContext(history,type,material);var pin=modelPins.get(reviewer);if(pin==null)throw blocked();
+        var ctx=records().collectiveContext(history,type,material);var routed=agents.practice().document().model(decision.facts(),modelPins);
+        var pin=routed==null?modelPins.get(reviewer):routed;
+        if(pin==null)throw blocked();
         Map<String,Object> meta=records().collectiveMeta(type,material,reviewer,policy,history);
         if(!reviewer.equals(n.role()))meta.put("riskSlot",n.role());
         meta.put("decision",decision);
         if(delegated)meta.put("decisionReviewer",reviewer);
-        if(!"BASE".equals(decision.rule().check()))meta.put("control",DecisionChecks.run(decision,materialDoc,baseline,input.path("acceptedDependencies")));
+        String gate="";
+        if(!"BASE".equals(decision.rule().check())){
+            var deps=input.path("acceptedDependencies");
+            var observation=DecisionChecks.review(x.run(),decision,materialDoc,baseline,deps,meta);
+            meta.put("control",observation);
+            if(decision.rule().check().endsWith("_GATE")&&!StageHandoff.approved(producer))
+                gate=DecisionChecks.blocker(mapper,observation,material,type,reviewer);
+            if(baseline.has("nodes")){
+                var affected=DecisionChecks.impact(baseline,materialDoc,deps);
+                meta.put("affectedCount",affected.size());
+                meta.put("affectedObjects",affected.stream().limit(32).toList());
+            }
+        }
         if(focused&&FocusedPolicy.REPORTS.contains(type)){
             String checked=FocusedPolicy.report(mapper,type,reviewer,material,actualFacts,x.run());
-            if(!"EXPERT".equals(decision.rule().review())&&decision.instruction().isEmpty()&&!decision.fresh()){
+            if(gate.isEmpty()&&!"EXPERT".equals(decision.rule().review())&&decision.instruction().isEmpty()&&!decision.fresh()){
             BpmnCollectiveReview.parse(mapper,checked,material,type,reviewer);
             meta.put("opinionSha256",Workflow.hash(checked));
             meta.put("reviewRoute","RULES");
@@ -63,6 +77,13 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             meta.put("modelCalled",false);
             return result(Map.of("opinion",checked),meta);
             }
+        }
+        if(!gate.isEmpty()){
+            meta.put("opinionSha256",Workflow.hash(gate));
+            meta.put("reviewRoute","RULES");
+            meta.put("reviewReason","REQUIRED_CHECK");
+            meta.put("modelCalled",false);
+            return result(Map.of("opinion",gate),meta);
         }
         String factsHash=Workflow.hash(records().encode(new TreeMap<>(actualFacts)));
         meta.put("collectiveFactsSha256",factsHash);
@@ -137,7 +158,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
                 !mapper.valueToTree(meta.get("dependencyRevisions")).equals(m.path("dependencyRevisions")))mismatch="DEPENDENCIES";
             else if((same||formatOnly)&&!w.taskId().equals(approvedSource)&&!conversationHash.equals(m.path("conversationSha256").asText()))mismatch="DISCUSSION";
             else if(!factsHash.equals(m.path("collectiveFactsSha256").asText()))mismatch="EVIDENCE";
-            else if(!pin.revision().equals(m.path("modelRevision").asText())||!pin.sha256().equals(m.path("modelSha256").asText()))mismatch="MODEL";
+            else if(routed!=null&&!pin.profile().equals(m.path("modelProfile").asText())||!pin.revision().equals(m.path("modelRevision").asText())||!pin.sha256().equals(m.path("modelSha256").asText()))mismatch="MODEL";
             else if(!agents.roleHash(reviewer).equals(m.path("roleSha256").asText()))mismatch="ROLE";
             else if(!ctx.contextId().toString().equals(m.path("contextId").asText()))mismatch="KNOWLEDGE";
             else if(approvedSource.isEmpty()&&shared!=null&&!meta.get("opinionContextKey").equals(m.path("opinionContextKey").asText(m.path("storyContextRevision").asText())))mismatch="MEMORY";
@@ -231,9 +252,10 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             reviewFacts.put("changedFieldsByIssue",fields);
             meta.put("changedFieldsByIssue",fields);
         }
+        if(routed!=null)reviewFacts.put("_selectedModel",routed);
         var candidate=agents.collectiveOpinion(reviewer,type,x.story(),config.service(),ctx.contextId(),material,ctx.story(),
             pin.revision(),pin.sha256(),records().dependencyContent(history,type),withCorrection(x,reviewFacts),messages,"",shared,assignment.checks());
-        meta.putAll(inferenceMeta(candidate,reviewer));meta.put("opinionSha256",candidate.sha256());
+        meta.putAll(inferenceMeta(candidate,reviewer));meta.put("modelProfile",pin.profile());meta.put("opinionSha256",candidate.sha256());
         meta.put("receivedOpinionTaskIds",messages.stream().map(m->m.get("taskId")).toList());
         ObjectReviewLedger.attach(mapper,meta,candidate.content(),material,type,reviewer);
         return result(Map.of("opinion",candidate.content()),meta);
@@ -402,7 +424,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
 
 
     private Map<String,Object> inferenceMeta(BpmnAgentExecutor.Candidate candidate,String role){
-        return Map.of("modelProfile",modelPins.get(role).profile(),"modelRevision",candidate.modelRevision(),"modelSha256",candidate.modelSha256(),
+        return Map.of("modelProfile",candidate.inference().getOrDefault("selectedProfile",modelPins.get(role).profile()),"modelRevision",candidate.modelRevision(),"modelSha256",candidate.modelSha256(),
             "roleSha256",candidate.roleSha256(),"contextId",candidate.contextId().toString(),"inference",candidate.inference());
     }
 

@@ -39,3 +39,52 @@ test("story overrides are bounded and unique per stage",()=>{
  assert.throws(()=>parse(item,item));
  assert.throws(()=>parse({...item,stage:"unknown"}));
 });
+import {profile,mine,controlsDelta} from "../src/bpmn/process-insights.ts";
+import type {Detail,Usage} from "../src/bpmn/runtime-api.ts";
+test("weighted estimates exclude missing readings and isolate phases",()=>{
+ const usage=[{input:900,output:0,calls:9},{input:500,output:0,calls:1},{input:null,output:null,calls:10}]
+ .map(v=>({...v,stage:"code",operation:"agent.execute",role:"developer",model:null,cached:null})) as Usage[];
+ assert.equal(profile(usage,route.steps[1],2000).median,100);
+ assert.equal(profile(usage,route.steps[1],2000).observed,10);
+ assert.equal(profile(usage,route.steps[2],2000).median,2000);
+ const m=mine({passport:{usage},work:[]} as unknown as Detail)[0];
+ assert.equal(m.missing,10);assert.equal(m.tokens,1400);
+});
+test("faults stop before subsequent steps and repeated corrections are bounded",()=>{
+ for(const fault of ["timeout","length","budget"] as const)assert.equal(walk(route,fault,"code").tasks.length,1);
+ assert.equal(walk(route,"repair","code",undefined,3).tasks.length,8);
+});
+test("pinned draft keeps effective rules in comparison",()=>{
+ const c:Choice={version:1,digest:"",facts:{phase:"CREATE",stage:"code",risk:"HIGH",change:"JAVA"},steps:[],controls:["GRAPH"],rule:empty("code","author")};
+ const after={...c,version:2,controls:["GRAPH","TRACE"]};
+ const forecast=estimates([route.steps[1],route.steps[1]],[after],[],true,100,2,{choices:[c],pages:3,total:6,filled:4});
+ assert.deepEqual(forecast.result.map(e=>e.selected?.version),[1,2]);
+ assert.match(forecast.result[0].reason,/порций 3/);
+ assert.deepEqual(controlsDelta([c],[after])[0].added,["TRACE"]);
+});
+test("DMN exports lists as unary tests and validates modes",()=>{
+ const r={...empty("code","many"),risk:"MEDIUM,HIGH"};
+ assert.equal(issue([r],stages,"UNIQUE"),"");
+ assert.match(exportDMN([r],"PRIORITY"),/outputValues/);
+ assert.match(exportDMN([r],"COLLECT"),/"MEDIUM", "HIGH"/);
+ assert.throws(()=>exportDMN([r],"SHELL"));
+});
+import {configurationOpen} from "../src/bpmn/story-context.ts";
+import type {Work} from "../src/bpmn/runtime-api.ts";
+test("CALC8 can keep its draft after deterministic rejection only",()=>{
+ const w={kind:"AGENT",operation:"collective.integrate",state:"UNKNOWN",attempts:4,failureCode:"bpmn-agent-patch-node-delta"} as Work;
+ assert.equal(configurationOpen("ENABLED",[w]),true);
+ for(const failureCode of ["bpmn-agent-patch-source","bpmn-agent-patch-unrecognized","model-gateway-timeout"])
+  assert.equal(configurationOpen("ENABLED",[{...w,failureCode}]),false);
+ assert.equal(configurationOpen("ENABLED",[{...w,state:"CLAIMED"}]),false);
+});
+test("cost estimates include follow-up pages of the same assignment only",()=>{
+ const history=[
+  {operation:"agent.execute",taskKey:"same",input:50,calls:1},
+  {operation:"artifact.part",taskKey:"same",input:800,calls:4},
+  {operation:"artifact.part",taskKey:"other",input:99999,calls:15}
+ ].map(x=>({...x,output:0,role:"developer",stage:"code",model:null,cached:null}));
+ const p=profile(history,route.steps[1],1);
+ assert.equal(p.calls90,5);assert.equal(p.p90,200);
+ assert.equal(estimates([route.steps[1]],[],history,true,1,3).max,1000);
+});

@@ -74,7 +74,9 @@ public final class RunPassport {
         if("snapshot-capacity".equals(code)&&"SERVICE".equals(w.kind())&&"UNKNOWN".equals(w.state())
                 &&Set.of("sandbox.test","artifact.validate").contains(w.operation()))return true;
         return "AGENT".equals(w.kind())&&"UNKNOWN".equals(w.state())&&w.attempts()>0&&
-            (code.startsWith("bpmn-collective-reply-")||code.startsWith("bpmn-assembly-")||BpmnAgentOutputBudget.oversized(code)||
+            (Set.of("agent.rework","agent.integrate","collective.integrate").contains(w.operation())&&
+                (code.equals("bpmn-collective-resolution-unproven")||!BpmnAgentPatch.correction(code).isEmpty())||
+             code.startsWith("bpmn-collective-reply-")||code.startsWith("bpmn-assembly-")||BpmnAgentOutputBudget.oversized(code)||
              Set.of("bpmn-agent-artifact-invalid","bpmn-agent-assembled-artifact-limit").contains(code));
     }
     static boolean configurable(Work w){

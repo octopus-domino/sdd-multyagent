@@ -7,7 +7,7 @@ import org.sdd.common.ApiError;
 import org.sdd.common.Input;
 import org.sdd.orchestrator.Workflow;
 
-/** DMN FIRST, SDD profile 1. Unary tests are string equality or a wildcard.
+/** Bounded string decision tables. Validate conflicts against the entire input domain.
  * No expression interpreter, URL resolution, user commands or permission changes.
  * Simulation and dispatch invoke the same decision function. */
 public final class EngineeringDecisions {
@@ -15,7 +15,7 @@ public final class EngineeringDecisions {
     public record Row(String id,String stage,String risk,String change,String phase,String generation,
                       String review,String reuse,String check,String method){}
     public record Facts(String stage,String risk,String change,String phase){}
-    public record Choice(int version,String digest,Facts facts,Row rule,List<String> controls,List<String> steps){
+    public record Choice(int version,String digest,Facts facts,Row rule,List<String> controls,List<String> steps,String hitPolicy,List<String> matches){
         boolean expert(){return "EXPERT".equals(rule.generation());}
         boolean fresh(){return "FRESH".equals(rule.reuse());}
         boolean enabled(){return !rule.id().equals("default")||!rule.method().equals("NONE");}
@@ -27,18 +27,14 @@ public final class EngineeringDecisions {
                 case "COMPATIBILITY"->"Проверь совместимость с принятой редакцией, потребителями и данными.";
                 default->"";
             };
-            String method=switch(rule.method()){
-                case "SLICE"->"Выдели самостоятельно проверяемый результат пользователя. Сопоставь цель, реализацию и приёмку. Общие зависимости зафиксируй один раз.";
-                case "CONTEXT"->"Зафиксируй только влияющие на решение ограничения проекта, границы ответственности и проверяемые исключения. Ссылайся на принятые правила.";
-                case "BUILD"->"Для изменённого поведения проверь положительный и отрицательный примеры. Используй UNIT/1 в пределах контракта этапа. До получения квитанции выполнение не подтверждено.";
-                case "TRIAGE"->"Проверь воспроизводимость на проверяемом коммите. Сгруппируй одинаковые исправления, сохрани исходные ID. Различай дефект, вопрос и улучшение.";
-                default->"";
-            };
+            String method=MethodLibrary.instruction(rule.method());
             return (method+" "+check).strip();
         }
-        Map<String,Object> attach(Map<String,Object> inference){
+        Map<String,Object> attach(Map<String,Object> inference,ObjectMapper mapper,String raw,JsonNode data){
             var info=new LinkedHashMap<>(inference);
             info.put("decision",this);
+            if(rule.check().equals("AUDIT"))info.put("control",DecisionChecks.run(this,BpmnReviewFeedback.parse(mapper,raw),
+                data.path("previousArtifact"),data.path("acceptedDependencies")));
             return Map.copyOf(info);
         }
     }
@@ -47,21 +43,51 @@ public final class EngineeringDecisions {
     private static final Set<String> RISKS=Set.of("STANDARD","MEDIUM","HIGH");
     private static final Set<String> CHANGES=Set.of("JAVA","TEST","UI","API","OPS","DOCUMENT","MIXED");
     private static final Set<String> PHASES=Set.of("CREATE","REWORK","REVIEW");
-    static final Map<String,String> METHODS=Map.of("SLICE","implementation-plan","CONTEXT","architecture","BUILD","code","TRIAGE","developer-review");
+    static final Map<String,String> METHODS=MethodLibrary.stages();
     private static void require(boolean valid){if(!valid)throw ApiError.invalid("bpmn-decision-invalid");}
-    private static boolean accepts(String test,String value){return test.equals("*")||test.equals(value);}
+    static String policy(String name){
+        require(Set.of("FIRST","UNIQUE","PRIORITY","COLLECT").contains(name));
+        return name;
+    }
+    private static boolean accepts(String test,String value){
+        return test.equals("*")||test.equals(value)||test.indexOf(',')>=0&&Arrays.asList(test.split(",")).contains(value);
+    }
+    private static String merge(String left,String right,String fallback){
+        if(left.equals(fallback))return right;
+        if(!right.equals(fallback)&&!left.equals(right))throw ApiError.invalid("bpmn-decision-conflict");
+        return left;
+    }
+    private static Row collect(Row a,Row b){
+        return new Row(a.id(),a.stage(),a.risk(),a.change(),a.phase(),
+            merge(a.generation(),b.generation(),"AUTO"),merge(a.review(),b.review(),"AUTO"),
+            merge(a.reuse(),b.reuse(),"SAFE"),merge(a.check(),b.check(),"BASE"),merge(a.method(),b.method(),"NONE"));
+    }
+    static final List<List<String>> ORDER=List.of(List.of("EXPERT","AUTO"),List.of("EXPERT","architect","qa","lead","developer","AUTO"),
+        List.of("FRESH","SAFE"),List.of("TRACE_GATE","FAILURE_GATE","AUDIT","TRACE","FAILURE","COMPATIBILITY","BASE"));
+    private static int priority(Row r){
+        int score=0,i=0;
+        for(String output:List.of(r.generation(),r.review(),r.reuse(),r.check())){
+            var values=ORDER.get(i++);score=score*values.size()+values.indexOf(output);
+        }
+        return score;
+    }
     private static boolean match(Row r,Facts f){
         return accepts(r.stage(),f.stage())&&accepts(r.risk(),f.risk())&&accepts(r.change(),f.change())&&accepts(r.phase(),f.phase());
     }
     private static String value(JsonNode n,String key,Set<String> domain,boolean wildcard){
         String v=Input.text(n,key,48);
-        require(wildcard&&"*".equals(v)||domain.contains(v));return v;
+        if(wildcard&&Set.of("risk","change").contains(key)&&v.contains(",")){
+            var values=v.split(",",-1);
+            require(new HashSet<>(List.of(values)).size()==values.length&&domain.containsAll(List.of(values)));
+        }else require(wildcard&&"*".equals(v)||domain.contains(v));return v;
     }
     private static Facts facts(JsonNode n,boolean wildcard){
         return new Facts(value(n,"stage",STAGES,wildcard),value(n,"risk",RISKS,wildcard),
             value(n,"change",CHANGES,wildcard),value(n,"phase",PHASES,wildcard));
     }
-    public static List<Row> parse(JsonNode table){
+    public static List<Row> parse(JsonNode table){return parse(table,"FIRST");}
+    static List<Row> parse(JsonNode table,String policy){
+        policy(policy);
         if(table.isMissingNode())return List.of();
         require(table.isArray()&&table.size()<=128);
         var ids=new HashSet<String>();
@@ -80,7 +106,9 @@ public final class EngineeringDecisions {
             }
             String generation=value(item,"generation",Set.of("AUTO","EXPERT"),false);
             String reuse=value(item,"reuse",Set.of("SAFE","FRESH"),false);
-            String check=value(item,"check",Set.of("BASE","TRACE","FAILURE","COMPATIBILITY"),false);
+            String check=value(item,"check",Set.of("BASE","TRACE","FAILURE","COMPATIBILITY","AUDIT","TRACE_GATE","FAILURE_GATE"),false);
+            if(check.endsWith("_GATE"))require("REVIEW".equals(f.phase())&&review.equals("AUTO")&&
+                (!check.equals("FAILURE_GATE")||f.stage().equals("automated-tests")));
             require(!"REVIEW".equals(f.phase())||generation.equals("AUTO"));
             require(!Set.of("CREATE","REWORK").contains(f.phase())||review.equals("AUTO")&&reuse.equals("SAFE"));
             // A completely shadowed rule is a configuration error, including coverage by a union of earlier rows.
@@ -90,8 +118,14 @@ public final class EngineeringDecisions {
                 Facts sample=new Facts(stage,risk,change,phase);
                 if(rows.stream().noneMatch(r->match(r,sample))){reachable=true;break outer;}
             }
-            if(!reachable)throw ApiError.invalid("bpmn-decision-shadowed");
+            if(!reachable&&policy.equals("FIRST"))throw ApiError.invalid("bpmn-decision-shadowed");
             rows.add(new Row(id,f.stage(),f.risk(),f.change(),f.phase(),generation,review,reuse,check,method));
+        }
+        if(!policy.equals("FIRST")){
+            for(String stage:STAGES)for(String risk:RISKS)for(String change:CHANGES)for(String phase:PHASES){
+                var facts=new Facts(stage,risk,change,phase);
+                resolve(rows,facts,policy,new ArrayList<>());
+            }
         }
         return List.copyOf(rows);
     }
@@ -126,14 +160,59 @@ public final class EngineeringDecisions {
         kinds.remove("DOCUMENT");
         return kinds.isEmpty()?"DOCUMENT":kinds.size()==1?kinds.first():"MIXED";
     }
+    static Map<String,String> floors(JsonNode node){
+        if(node.isMissingNode())return Map.of();
+        require(node.isObject());
+        var result=new TreeMap<String,String>();
+        node.fields().forEachRemaining(e->{
+            var parts=e.getKey().split("/",-1);
+            require(parts.length==2&&STAGES.contains(parts[0])&&CHANGES.contains(parts[1])
+                &&Set.of("HIGH","MEDIUM").contains(e.getValue().asText()));
+            result.put(e.getKey(),e.getValue().asText());
+        });
+        return Map.copyOf(result);
+    }
+    static Facts classify(Facts facts,Map<String,String> floors){
+        String floor=floors.get(facts.stage()+"/"+facts.change());
+        if(floor==null||facts.risk().equals("HIGH")||floor.equals(facts.risk()))return facts;
+        return new Facts(facts.stage(),floor,facts.change(),facts.phase());
+    }
+    static DeliveryPlan.Plan enforce(DeliveryPlan.Plan p,Facts facts){
+        if(p.risk().equals(facts.risk())||"HIGH".equals(p.risk())||"STANDARD".equals(facts.risk()))return p;
+        var reasons=new TreeSet<>(p.reasons());reasons.add("RISK_FLOOR");
+        return new DeliveryPlan.Plan(p.mode(),facts.risk(),Collections.unmodifiableSet(reasons),p.lens(),p.matrixSha256(),p.obligations(),p.practiceVersion());
+    }
     static Choice decide(TeamPractice.Revision revision,Facts facts){
-        return decide(revision.version(),revision.document().decisions(),facts);
+        return decide(revision.version(),revision.document().decisions(),classify(facts,revision.document().riskFloors()),"NONE",revision.document().hitPolicy());
     }
     static Choice decide(int version,List<Row> rows,Facts facts){
         return decide(version,rows,facts,"NONE");
     }
     static Choice decide(int version,List<Row> rows,Facts facts,String method){
-        Row rule=rows.stream().filter(r->match(r,facts)).findFirst().orElse(DEFAULT);
+        return decide(version,rows,facts,method,"FIRST");
+    }
+    private static Row resolve(List<Row> rows,Facts facts,String policy,List<String> hits){
+        Row result=null;
+        for(var r:rows)if(match(r,facts)){
+            hits.add(r.id());
+            if(result==null)result=r;
+            else switch(policy){
+                case "UNIQUE"->throw ApiError.invalid("bpmn-decision-conflict");
+                case "PRIORITY"->{
+                    if(priority(r)<priority(result))result=r;
+                    else if(priority(r)==priority(result)&&!r.method().equals(result.method()))throw ApiError.invalid("bpmn-decision-conflict");
+                }
+                case "COLLECT"->result=collect(result,r);
+                default->throw ApiError.invalid("bpmn-decision-invalid");
+            }
+            if("FIRST".equals(policy))break;
+        }
+        if(result!=null&&result.check().endsWith("_GATE"))require(result.review().equals("AUTO"));
+        return result==null?DEFAULT:result;
+    }
+    static Choice decide(int version,List<Row> rows,Facts facts,String method,String policy){
+        var hits=new ArrayList<String>();
+        Row rule=resolve(rows,facts,policy(policy),hits);
         if(!"NONE".equals(method)){
             require("CREATE".equals(facts.phase())&&facts.stage().equals(METHODS.get(method)));
             rule=new Row(rule.id(),rule.stage(),rule.risk(),rule.change(),rule.phase(),rule.generation(),rule.review(),rule.reuse(),rule.check(),method);
@@ -146,7 +225,8 @@ public final class EngineeringDecisions {
             case "deployment"->controls.add("SHELL_IF_PRESENT");
             case "quality-review","release-review","developer-review","pr-review","architecture-review"->controls.add("EVIDENCE");
         }
-        if(!rule.check().equals("BASE"))controls.add(rule.check());
+        if(rule.check().equals("AUDIT"))controls.addAll(List.of("TRACE","FAILURE","COMPATIBILITY"));
+        else if(!rule.check().equals("BASE"))controls.add(rule.check());
         var steps=new ArrayList<String>();
         steps.add("INPUT");
         if(!rule.method().equals("NONE"))steps.add("BMAD_"+rule.method());
@@ -154,23 +234,32 @@ public final class EngineeringDecisions {
             if("SAFE".equals(rule.reuse()))steps.add("REUSE_IF_BOUND");
             steps.add("REVIEW");
         }else{
-            if(rule.generation().equals("AUTO"))steps.add(facts.phase().equals("CREATE")?"DERIVE_IF_PROVEN":"NORMALIZE_IF_SAFE");
+            if(rule.generation().equals("AUTO")){
+                if(facts.phase().equals("REWORK"))steps.add("NORMALIZE_IF_SAFE");
+                else switch(facts.stage()){
+                    case "automated-tests"->steps.add("COMPILE_TESTS");
+                    case "contract-tests"->steps.add("CONTRACT_MATRIX");
+                    case "quality-review"->steps.add("EVIDENCE");
+                }
+            }
             steps.add(facts.phase().equals("CREATE")?"AUTHOR_IF_NEEDED":"PATCH_IF_NEEDED");
         }
         steps.add("VERIFY");
-        return new Choice(version,Workflow.hash("SDD-FIRST-1|"+rows),facts,rule,List.copyOf(controls),List.copyOf(steps));
+        return new Choice(version,Workflow.hash("SDD-"+policy+"-1|"+rows),facts,rule,List.copyOf(controls),List.copyOf(steps),policy,List.copyOf(hits));
     }
     public static List<Choice> simulate(JsonNode body){
         require(body.isObject());
-        Input.only((ObjectNode)body,"decisions","version","cases");
+        Input.only((ObjectNode)body,"decisions","version","cases","hitPolicy","riskFloors");
+        var floors=floors(body.path("riskFloors"));
         int version=Input.integer(body,"version",-1,0,Integer.MAX_VALUE);
-        var rows=parse(body.path("decisions"));
+        String policy=policy(body.has("hitPolicy")?Input.text(body,"hitPolicy",16):"FIRST");
+        var rows=parse(body.path("decisions"),policy);
         var cases=body.path("cases");
         require(cases.isArray()&&!cases.isEmpty()&&cases.size()<=128);
         var result=new ArrayList<Choice>();
         for(var n:cases){
             require(n.isObject());Input.only((ObjectNode)n,"stage","risk","change","phase","method");
-            result.add(decide(version,rows,facts(n,false),n.has("method")?Input.text(n,"method",24):"NONE"));
+            result.add(decide(version,rows,classify(facts(n,false),floors),n.has("method")?Input.text(n,"method",24):"NONE",policy));
         }
         return List.copyOf(result);
     }

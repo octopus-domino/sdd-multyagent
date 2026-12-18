@@ -174,6 +174,13 @@ def main():
         pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n\\set app_role orchestration_app\n"+sql+"\nRESET ROLE;\n")
         print("PASS: 016-bpmn-team-practice.sql")
     validate(practice)
+    column="SELECT count(*) FROM information_schema.columns WHERE table_schema='orchestration' AND table_name='bpmn_practice_binding' AND column_name='draft_versions' AND data_type='jsonb' AND is_nullable='NO';"
+    if pg.sql(pg.DATABASE,column)!="1":
+        if not (args.apply or args.projects):raise RuntimeError("Missing draft practice migration")
+        sql=(ROOT/"database"/"orchestrator"/"024-draft-practice.sql").read_text(encoding="utf-8")
+        pg.sql(pg.DATABASE,"SET ROLE orchestration_owner;\n"+sql+"\nRESET ROLE;")
+        if pg.sql(pg.DATABASE,column)!="1":raise RuntimeError("Draft practice column not verified")
+        print("PASS: 024-draft-practice.sql")
     if pg.sql(pg.DATABASE,"SELECT count(*) FROM pg_attribute WHERE attrelid='orchestration.bpmn_work_order'::regclass AND attname='attempt_log' AND NOT attisdropped;")=="0":
         if not (args.apply or args.projects):raise RuntimeError("Missing recovery migration")
         sql=(ROOT/"database"/"orchestrator"/"017-bpmn-recovery.sql").read_text(encoding="utf-8")

@@ -12,11 +12,21 @@ import org.springframework.http.HttpStatus;
 public final class TeamPractice {
     public record Skill(String name,String role,String stage,String instruction,boolean enabled){}
     public record Document(String rules,Map<String,String> roles,Map<String,String> instructions,
-                           List<String> disabled,List<Skill> skills,List<EngineeringDecisions.Row> decisions){
+                           List<String> disabled,List<Skill> skills,List<EngineeringDecisions.Row> decisions,String hitPolicy,Map<String,String> riskModels,Map<String,String> riskFloors){
+        public Document(String rules,Map<String,String> roles,Map<String,String> instructions,List<String> disabled,List<Skill> skills,List<EngineeringDecisions.Row> decisions){
+            this(rules,roles,instructions,disabled,skills,decisions,"FIRST",Map.of(),Map.of());
+        }
         public Document(String rules,Map<String,String> roles,Map<String,String> instructions,List<String> disabled,List<Skill> skills){
             this(rules,roles,instructions,disabled,skills,List.of());
         }
+        BpmnProductService.ModelPin model(EngineeringDecisions.Facts input,Map<String,BpmnProductService.ModelPin> pins){
+            String source=riskModels.get(input.stage()+"/"+input.risk());
+            return source==null||pins==null?null:pins.get(source);
+        }
         public Document {
+            riskFloors=riskFloors==null?Map.of():Map.copyOf(riskFloors);
+            riskModels=riskModels==null?Map.of():Map.copyOf(riskModels);
+            hitPolicy=EngineeringDecisions.policy(hitPolicy==null?"FIRST":hitPolicy);
             roles=Map.copyOf(roles);instructions=Map.copyOf(instructions);
             decisions=decisions==null?List.of():List.copyOf(decisions);disabled=List.copyOf(disabled);skills=List.copyOf(skills);
         }
@@ -98,7 +108,19 @@ public final class TeamPractice {
     }
     static Document parse(JsonNode node){
         if(!(node instanceof ObjectNode o)||Input.utf8Bytes(o.toString())>150000)throw invalid();
-        Input.only(o,"rules","roles","instructions","disabled","skills","decisions");
+        Input.only(o,"rules","roles","instructions","disabled","skills","decisions","hitPolicy","riskModels","riskFloors");
+        Map<String,String> models=new TreeMap<>();
+        if(o.has("riskModels")){
+            if(!o.path("riskModels").isObject())throw invalid();
+            o.path("riskModels").fields().forEachRemaining(e->{
+                String[] parts=e.getKey().split("/",-1);
+                if(parts.length!=2||!BpmnProductOperations.artifactTypes().contains(parts[0])||
+                    !Set.of("STANDARD","MEDIUM","HIGH").contains(parts[1])||
+                    !e.getValue().isTextual()||!BpmnCollectiveReview.AGENTS.contains(e.getValue().asText()))throw invalid();
+                models.put(e.getKey(),e.getValue().asText());
+            });
+        }
+        String policy=EngineeringDecisions.policy(o.has("hitPolicy")?Input.text(o,"hitPolicy",16):"FIRST");
         Input.rejectKeyMaterial(o.toString());
         var roles=texts(o.path("roles"),PracticeCatalog.ROLES.keySet(),6000);
         var instructions=texts(o.path("instructions"),PracticeCatalog.SKILLS.keySet(),2000);
@@ -119,7 +141,7 @@ public final class TeamPractice {
                 ||!seen.add(role+"|"+stage+"|"+name.toLowerCase(Locale.ROOT)))throw invalid();
             skills.add(new Skill(name,role,stage,text(item.path("instruction"),2000,false),item.path("enabled").asBoolean()));
         }
-        return new Document(text(o.path("rules"),2000,true),roles,instructions,List.copyOf(disabled),skills,EngineeringDecisions.parse(o.path("decisions")));
+        return new Document(text(o.path("rules"),2000,true),roles,instructions,List.copyOf(disabled),skills,EngineeringDecisions.parse(o.path("decisions"),policy),policy,models,EngineeringDecisions.floors(o.path("riskFloors")));
     }
     int latest(){
         return db.queryForObject("SELECT COALESCE(max(version),0) FROM orchestration.bpmn_team_practice WHERE scope=? AND team_id=?",Integer.class,scope,team);
@@ -128,6 +150,64 @@ public final class TeamPractice {
         var rows=db.query("SELECT version FROM orchestration.bpmn_practice_binding WHERE scope=? AND team_id=? AND instance_id=? ORDER BY sequence DESC LIMIT 1",
             (rs,n)->rs.getInt(1),scope,team,run);
         return rows.isEmpty()?0:rows.getFirst();
+    }
+    record Binding(int version,Map<String,Integer> drafts){
+        Binding{
+            drafts=Map.copyOf(drafts);
+            if(version<0||drafts.values().stream().anyMatch(v->v<0||v>=version))throw invalid();
+        }
+        int effective(String task){return task==null?version:drafts.getOrDefault(task,version);}
+        Binding advance(int target,Collection<String> active){
+            if(target<=version)throw invalid();
+            Map<String,Integer> keep=new TreeMap<>();
+            for(String task:active)keep.put(task,effective(task));
+            return new Binding(target,keep);
+        }
+    }
+    Binding binding(UUID run){
+        var rows=db.query("""
+            SELECT version,coalesce(to_jsonb(b)->'draft_versions','{}'::jsonb)::text
+            FROM orchestration.bpmn_practice_binding b WHERE scope=? AND team_id=? AND instance_id=?
+            ORDER BY sequence DESC LIMIT 1
+            """,(rs,n)->{
+                var pins=BpmnReviewFeedback.parse(json,rs.getString(2));
+                if(!pins.isObject())throw invalid();
+                Map<String,Integer> data=new TreeMap<>();
+                pins.fields().forEachRemaining(e->{
+                    if(!e.getValue().isInt())throw invalid();
+                    data.put(e.getKey(),e.getValue().intValue());
+                });
+                return new Binding(rs.getInt(1),data);
+            },scope,team,run);
+        return rows.isEmpty()?new Binding(0,Map.of()):rows.getFirst();
+    }
+    private record DraftState(String task,String hash){}
+    // Only digests leave PostgreSQL. Retain the source text (including whitespace) of both slots.
+    private List<DraftState> snapshot(UUID run){
+        return db.query("""
+            SELECT task_id,encode(sha256(convert_to(jsonb_build_array(input_sha256,state,attempt_count,
+                   assembly,assembly_body,parked_assembly,recovery_checkpoint,attempt_log)::text,'UTF8')),'hex')
+            FROM orchestration.bpmn_work_order
+            WHERE scope=? AND team_id=? AND instance_id=? AND state NOT IN ('COMPLETE','CANCELLED')
+              AND (assembly IS NOT NULL OR assembly_body IS NOT NULL OR parked_assembly IS NOT NULL
+                   OR recovery_checkpoint IS NOT NULL)
+            ORDER BY task_id FOR UPDATE
+            """,(rs,n)->new DraftState(rs.getString(1),rs.getString(2)),scope,team,run);
+    }
+    void advance(UUID run,int expected,int target,String actor,boolean preserve){
+        var current=binding(run);
+        if(current.version()!=expected||target<=expected)throw new ApiError(HttpStatus.CONFLICT,"bpmn-practice-stale");
+        var active=snapshot(run);
+        if(active.isEmpty()){bind(run,target,actor);return;}
+        if(!preserve)throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
+        var next=current.advance(target,active.stream().map(DraftState::task).toList());
+        for(int v:new HashSet<>(next.drafts().values()))get(v);
+        int inserted=db.update("""
+            INSERT INTO orchestration.bpmn_practice_binding(scope,team_id,instance_id,version,actor,draft_versions)
+            VALUES(?,?,?,?,?,?::jsonb)
+            """,scope,team,run,target,actor,json.valueToTree(next.drafts()).toString());
+        if(inserted!=1||!next.equals(binding(run))||!active.equals(snapshot(run)))
+            throw new ApiError(HttpStatus.CONFLICT,"bpmn-draft-binding-changed");
     }
     Revision get(int version){
         if(version==0)return BASE;

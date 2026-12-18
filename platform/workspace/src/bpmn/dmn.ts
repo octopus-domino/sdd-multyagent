@@ -1,18 +1,20 @@
-import {empty,fields,issue,type Rule} from "./decisions.ts";
+import {empty,fields,issue,policies,type Rule} from "./decisions.ts";
 import type {Route,RouteStep} from "./runtime-api.ts";
 const ns="https://www.omg.org/spec/DMN/20191111/MODEL/";
 const safe=(v:string)=>{if(!/^(?:[A-Za-z][A-Za-z0-9_-]{0,80}|\*)$/.test(v))throw Error("Некорректное значение DMN");return v;};
 const inputs=fields.slice(0,4),outputs=fields.slice(4);
-export function exportDMN(rules:Rule[]){
- const rows=[...rules,empty("*","default")];
+export function exportDMN(rules:Rule[],policy="FIRST"){
+ if(!policies.includes(policy))throw Error("Неизвестная политика");
+ const rows=policy==="FIRST"?[...rules,empty("*","default")]:rules;
+ const priority:Record<string,string[]>={generation:["EXPERT","AUTO"],review:["EXPERT","architect","qa","lead","developer","AUTO"],reuse:["FRESH","SAFE"],check:["TRACE_GATE","FAILURE_GATE","AUDIT","TRACE","FAILURE","COMPATIBILITY","BASE"]};
  return '<?xml version="1.0" encoding="UTF-8"?>\n<definitions xmlns="'+ns+'" id="SDD_Profile_1" name="Engineering" namespace="urn:sdd:decisions:1">\n'+
  inputs.map(k=>'<inputData id="source_'+k+'" name="'+k+'"><variable name="'+k+'" typeRef="string"/></inputData>').join("\n")+
  '\n<decision id="engineering" name="engineering">\n'+inputs.map(k=>'<informationRequirement><requiredInput href="#source_'+k+'"/></informationRequirement>').join("\n")+
- '\n<decisionTable hitPolicy="FIRST">\n'+inputs.map(k=>'<input label="'+k+'"><inputExpression typeRef="string"><text>'+k+'</text></inputExpression></input>').join("\n")+
- '\n'+outputs.map(k=>'<output name="'+k+'" typeRef="string"/>').join("\n")+
+ '\n<decisionTable hitPolicy="'+policy+'">\n'+inputs.map(k=>'<input label="'+k+'"><inputExpression typeRef="string"><text>'+k+'</text></inputExpression></input>').join("\n")+
+ '\n'+outputs.map(k=>'<output name="'+k+'" typeRef="string"'+(policy==="PRIORITY"&&priority[k]?'><outputValues><text>'+priority[k].map(v=>'"'+v+'"').join(", ")+'</text></outputValues></output>':'/>')).join("\n")+
  '\n'+rows.map(r=>'<rule id="rule_'+safe(r.id)+'">'+fields.map((k,i)=>{
   const t=i<4?"inputEntry":"outputEntry";
-  return "<"+t+"><text>"+(r[k]==="*"?"-":'"'+safe(r[k])+'"')+"</text></"+t+">";
+  return "<"+t+"><text>"+(r[k]==="*"?"-":r[k].split(",").map(v=>'"'+safe(v)+'"').join(", "))+"</text></"+t+">";
  }).join("")+"</rule>").join("\n")+"\n</decisionTable></decision></definitions>";
 }
 function xml(raw:string){
@@ -22,17 +24,19 @@ function xml(raw:string){
  return doc;
 }
 // Strict structural roundtrip prevents importing ignored scripts, extra rules or unsupported FEEL.
-export function importDMN(raw:string,stages:string[]){
+export function importDMN(raw:string,stages:string[]){return importTable(raw,stages).rows;}
+export function importTable(raw:string,stages:string[]){
  const doc=xml(raw);
+ const policy=doc.getElementsByTagNameNS(ns,"decisionTable")[0]?.getAttribute("hitPolicy")??"";
  const rows=Array.from(doc.getElementsByTagNameNS(ns,"rule")).map(row=>{
   const r=empty("*",row.id.slice(5));
   fields.forEach((k,i)=>{
    const v=row.children[i]?.textContent?.trim()??"";
-   r[k]=v==="-"?"*":v.slice(1,-1);
+   r[k]=v==="-"?"*":v.split(", ").map(t=>t.slice(1,-1)).join(",");
   });return r;
  });
- rows.pop();
- const error=issue(rows,stages);
+ if(policy==="FIRST")rows.pop();
+ const error=issue(rows,stages,policy);
  if(error)throw Error(error);
  function canonical(node:Element,depth=0):string{
   if(depth>10||node.namespaceURI!==ns)throw Error("Неизвестный профиль DMN");
@@ -40,8 +44,8 @@ export function importDMN(raw:string,stages:string[]){
   const text=Array.from(node.childNodes).filter(n=>n.nodeType!==1).map(n=>n.textContent?.trim()).join("");
   return JSON.stringify([node.localName,attrs,text,Array.from(node.children,e=>canonical(e,depth+1))]);
  }
- if(canonical(doc.documentElement)!==canonical(xml(exportDMN(rows)).documentElement))throw Error("Поддерживается таблица SDD FIRST 1 со строковыми условиями и неизменной последней строкой.");
- return rows;
+ if(canonical(doc.documentElement)!==canonical(xml(exportDMN(rows,policy)).documentElement))throw Error("Проверьте структуру таблицы и строковые условия профиля SDD.");
+ return {rows,policy};
 }
 const ext="urn:sdd:bpmn:authoring:1";
 export type Source={key:string;xml:string};

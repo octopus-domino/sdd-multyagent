@@ -141,7 +141,7 @@ final class DerivedArtifacts {
                 locks.nodes().containsKey(issue.target()))return null;
             boolean found=false;
             for(var n:doc.path("nodes"))if(issue.target().equals(n.path("id").asText())){
-                String old=n.path("title").asText(),title=old.strip().replaceAll(" +"," ");
+                String old=n.path("title").asText(),title=CheckedRevision.cleanTitle(old);
                 if(title.isBlank()||old.equals(title)||!issue.recommendation().equals(title))return null;
                 edits.addObject().put("id",issue.target()).putObject("set").put("title",title);
                 found=true;

@@ -70,6 +70,14 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
         var deps=data.putArray("acceptedDependencies");
         for(String dependency:dependencies){Input.rejectKeyMaterial(dependency);deps.add(BpmnReviewFeedback.parse(mapper,dependency));}
         var facts=new LinkedHashMap<>(evidence);
+        var selected=facts.remove("_selectedModel");
+        String profile=role.profile();
+        if(selected instanceof BpmnProductService.ModelPin pin){
+            if(!pin.revision().equals(pinnedRevision)||!pin.sha256().equals(pinnedHash)||
+                inferenceGateway.project()==null||!inferenceGateway.project().models().containsValue(pin))
+                throw ApiError.invalid("project-model-changed");
+            profile=pin.profile();
+        }
         if(facts.containsKey("retainedObjects"))data.set("retainedObjects",mapper.valueToTree(facts.remove("retainedObjects")));
         var hint=facts.remove("patchCorrection");
         int reviewBudget=BpmnAgentRetry.budget(facts,settings.maxOutputTokens());
@@ -111,7 +119,7 @@ record AgentReviews(OrchestratorSettings settings, RoleRegistry roles, ObjectMap
             for(var issue:checks)focus.addObject().put("id",issue.id()).put("target",issue.target());
         }
         if(!checks.isEmpty()) data.set("verifyIds",mapper.valueToTree(checks.stream().map(BpmnCollectiveReview.Issue::id).toList()));
-        var body=mapper.createObjectNode().put("model",role.profile()).put("max_tokens",reviewBudget).put("stream",false);
+        var body=mapper.createObjectNode().put("model",profile).put("max_tokens",reviewBudget).put("stream",false);
         var messages=body.putArray("messages");
         messages.addObject().put("role","system").put("content",prompts.transportContract()+"\n"+prompts.standard(roleKey,role.contract())+prompts.skill(data,roleKey,type,consult?"consultation":"review")+"\n"+instruction);
         messages.addObject().put("role","user").put("content",data.toString());

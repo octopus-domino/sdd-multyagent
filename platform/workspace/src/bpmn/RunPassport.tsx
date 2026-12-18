@@ -69,7 +69,7 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
  function updatePolicy(next:Record<string,unknown>){fail("");set(next);}
 
  async function applyVersion(){
-  if(!p||pending||busy||!canManage||!configurable||partial||version>=latest)return;
+  if(!p||pending||busy||!canManage||!configurable||version>=latest)return;
   wait(true);fail("");
   try{onUpdated(await R.pinPractice(connection,detail.instance.id,p.checkpoint,version,latest));}
   catch{fail("Версия не применена. Обновите запуск и проверьте состояние задания.");}
@@ -174,11 +174,16 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
    {error&&<p role="alert">{error}</p>}
    <h3>Версия настроек цифровых двойников</h3>
    <p>В запуске · {version||"стандарт"} · В команде · {latest||"стандарт"}. Редактирование доступно в разделе «Цифровые двойники».</p>
+   {pendingSteps.map(w=>{const pin=detail.draftVersions?.[w.taskId];if(pin==null)return null;
+     const a=detail.agentStatus?.[w.taskId];
+     return <p className="notice" key={w.taskId}>Черновик закреплён за версией {pin||"стандарт"} · сохранено порций {a?.pages??0}{a?.parked?" · есть отложенная сборка":""}. Следующие задания используют версию {version}.</p>;
+   })}
    {version>0&&<details><summary>Настройки этого запуска</summary><RunPractice key={version} version={version} connection={connection}/></details>}
    {latest>version&&<details><summary>Посмотреть версию {latest} и применить к запуску</summary>
      <RunPractice key={latest} version={latest} connection={connection}/>
      <p>Новые настройки применятся со следующего задания. Выполненные этапы и решения сохранятся.</p>
-     {partial?<p>Завершите сборку начатого документа перед сменой версии команды.</p>:canManage&&configurable?
+     {partial&&<p>Порции и отложенные черновики сохранятся. Начатые сборки продолжатся на своих версиях. Новые правила вступят в силу для следующих заданий.</p>}
+     {canManage&&configurable?
       <button type="button" disabled={pending||busy||show} onClick={()=>void applyVersion()}>Применить версию {latest} к этому запуску</button>:<p>Нужны права оператора и остановка в точке изменения настроек.</p>}
    </details>}
    <details><summary>Паспорта ролей и модели · {Object.keys(p.contracts).length}</summary>

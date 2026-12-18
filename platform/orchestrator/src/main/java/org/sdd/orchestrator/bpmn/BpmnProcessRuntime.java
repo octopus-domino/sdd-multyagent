@@ -51,7 +51,7 @@ public class BpmnProcessRuntime {
     public record MigrationPreview(UUID sourcePublicationId,UUID targetPublicationId,String oldActivityId,String targetActivityId,
                                    String oldTaskId,String reviewTaskId,String validationTaskId,String artifactSha256,String kaneoTaskId,
                                    int completedCount,String nextRole,String initiator,String token){}
-    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport,Map<String,List<BpmnArtifactVerifier.Evidence>> validationRetries,int practiceVersion,int latestPracticeVersion,Map<String,RecoveryPolicy.View> recovery,Set<String> technicalRepairs){}
+    public record Detail(Instance instance,Publication publication,List<Work> work,boolean automaticDispatch,List<BpmnArtifactJournal.View> artifacts,BpmnRuntimeRoute.View route,List<Migration> migrations,ProjectRegistry.Receipt project,Map<String,BpmnAgentRetry.View> agentStatus,RunPassport.View passport,Map<String,List<BpmnArtifactVerifier.Evidence>> validationRetries,int practiceVersion,int latestPracticeVersion,Map<String,RecoveryPolicy.View> recovery,Set<String> technicalRepairs,Map<String,Integer> draftVersions){}
 
     public record Consultation(UUID id,String role,String question,String state,String answer,String artifactSha256,Map<String,Object> evidence,String createdAt){}
     record Bound(Publication publication,Map<String,Node> nodes){}
@@ -194,6 +194,38 @@ public class BpmnProcessRuntime {
             }catch(org.springframework.dao.EmptyResultDataAccessException missing){throw missing();}
         });
     }
+    RouteRehearsal.Trace rehearseDraft(Access.Identity actor,String team,UUID root,Map<UUID,Integer> versions,String scenario,String stage,int rounds){
+        actor.require("process:edit");actor.require("roles:read");
+        var source=runStore.scoped(actor,team,()->{
+            if(!productTeam(actor,team))throw conflict();
+            var candidate=candidate(actor,team,root);
+            if(!candidate.check().versions().equals(versions))throw conflict();
+            if(!candidate.check().ready()||candidate.expanded()==null)
+                throw new ApiError(HttpStatus.CONFLICT,"bpmn-admission-blocked");
+            var compiled=new DraftProcessCompiler(BpmnProductOperations.definitions())
+                .compileProduct(candidate.expanded().xml(),"Rehearsal",productAssignments(actor,team));
+            return new RouteRehearsal.Source(compiled.xml(),compiled.nodes(),List.of());
+        });
+        return RouteRehearsal.run(source,scenario,stage,rounds);
+    }
+    RouteRehearsal.Trace rehearse(Access.Identity actor,String team,UUID id,String scenario,String stage,int rounds,boolean resume){
+        actor.require("roles:read");
+        var source=runStore.scoped(actor,team,()->{
+            var row=runStore.instance(actor.scope(),team,id);
+            var bound=runStore.bound(actor.scope(),team,row.publicationId());
+            var publication=bound.publication();
+            if(!productProfile(actor,team,publication))throw conflict();
+            try(var in=repository.getProcessModel(publication.definitionId())){
+                if(in==null)throw conflict();
+                byte[] bytes=in.readNBytes(2_000_001);
+                String xml=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
+                if(bytes.length>2_000_000||!Workflow.hash(xml).equals(publication.compiledSha256())||
+                    xml.contains("delegateExpression")||xml.contains("<bpmn:serviceTask"))throw conflict();
+                return new RouteRehearsal.Source(xml,bound.nodes(),resume?runStore.history(actor,team,id):List.of());
+            }catch(java.io.IOException e){throw conflict();}
+        });
+        return RouteRehearsal.run(source,scenario,stage,rounds);
+    }
     public Detail detail(Access.Identity actor,String team,UUID id){
         return runStore.scoped(actor,team,()->detailIn(actor,team,id));
     }
@@ -244,7 +276,8 @@ public class BpmnProcessRuntime {
                 actor.id().equals(w.assignee())&&repairs().repairPlan(b,w,items)!=null)repairs.add(w.taskId());
         return new Detail(row,publication,items,product!=null&&product.matches(team,publication.profile())&&product.automaticDispatch(),
             artifactJournal.views(actor.scope(),team,id),BpmnRuntimeRoute.read(repository.getBpmnModel(publication.definitionId()),b.nodes()).withTargets(items,b.nodes()),runStore.migrationHistory(actor,team,id),project,Map.copyOf(statuses),passport,passport==null?Map.of():memory.checks(actor.scope(),team,id),
-            passport==null?0:runStore.practice(actor,team).pinned(id),passport==null?0:runStore.practice(actor,team).latest(),Map.copyOf(recovery),Set.copyOf(repairs));
+            passport==null?0:runStore.practice(actor,team).pinned(id),passport==null?0:runStore.practice(actor,team).latest(),Map.copyOf(recovery),Set.copyOf(repairs),
+            passport==null?Map.of():runStore.practice(actor,team).binding(id).drafts());
     }
     /** Only the existing pin may be read. Never resolve a new package or accept an arbitrary context UUID. */
     public List<RunPassport.Knowledge> knowledge(Access.Identity actor,String team,UUID id){
@@ -358,7 +391,16 @@ public class BpmnProcessRuntime {
         return runStore.scoped(actor,team,()->{
             var store=runStore.practice(actor,team);
             int latest=store.latest();
-            return Map.of("revision",store.get(version<0?latest:version),"latest",latest,"skills",PracticeCatalog.SKILLS);
+            var policy=BpmnArtifactPolicy.current();
+            var controls=new TreeMap<String,Object>();
+            for(String type:BpmnProductOperations.artifactTypes()){
+                var rule=policy.rule(type);
+                controls.put(type,Map.of("inputs",rule.dependsOn(),"roles",new TreeSet<>(rule.requiredRoles()),
+                    "sources",policy.dependencies(type),"checks",EngineeringDecisions.decide(0,List.of(),
+                        new EngineeringDecisions.Facts(type,"STANDARD","DOCUMENT","CREATE")).controls()));
+            }
+            return Map.of("revision",store.get(version<0?latest:version),"latest",latest,"skills",PracticeCatalog.SKILLS,
+                "catalog",Map.of("stages",controls,"sha",policy.digest(),"operations",BpmnProductOperations.definitions()));
         });
     }
     TeamPractice.Revision savePractice(Access.Identity actor,String team,int expected,com.fasterxml.jackson.databind.JsonNode body){
@@ -369,6 +411,9 @@ public class BpmnProcessRuntime {
         });
     }
     Detail updatePractice(Access.Identity actor,String team,UUID id,int previous,int version,String checkpoint){
+        return updatePractice(actor,team,id,previous,version,checkpoint,false);
+    }
+    Detail updatePractice(Access.Identity actor,String team,UUID id,int previous,int version,String checkpoint,boolean preserve){
         requireProjects(actor,team);actor.require("roles:read");actor.require("process:edit");
         return runStore.scoped(actor,team,()->{
             runStore.lockTeam(actor,team);
@@ -379,8 +424,7 @@ public class BpmnProcessRuntime {
                 current.practiceVersion()!=previous||version!=current.latestPracticeVersion()||version<=previous||
                 pending.isEmpty()||pending.stream().anyMatch(w->!RunPassport.configurable(w)))throw conflict();
             configurationIdle(actor,team,id,pending);
-            if(current.agentStatus().values().stream().anyMatch(a->a.total()>0||a.parked()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
-            runStore.practice(actor,team).bind(id,version,actor.id());
+            runStore.practice(actor,team).advance(id,previous,version,actor.id(),preserve);
             return detailIn(actor,team,id);
         });
     }

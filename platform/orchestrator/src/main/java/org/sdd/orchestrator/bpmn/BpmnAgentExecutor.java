@@ -72,7 +72,7 @@ public final class BpmnAgentExecutor {
         return execute(node,storyId,service,contextId,inputs,dependencyArtifacts,locks,pinnedModelRevision,pinnedModelHash,factualEvidence,originalStory,null,null);
     }
     public Candidate execute(Node node,String storyId,String service,UUID contextId,Map<String,Object> inputs,
-                             List<String> dependencyArtifacts,BpmnArtifactProtection.Locks locks,String pinnedModelRevision,String pinnedModelHash,
+                             List<String> dependencyArtifacts,BpmnArtifactProtection.Locks locks,String defaultRevision,String defaultHash,
                              Map<String,Object> factualEvidence,String originalStory,List<BpmnCollectiveReview.Issue> collectiveIssues,SharedStoryContext shared){
         if(!Set.of("agent.execute","agent.rework").contains(node.operationKey()))throw ApiError.invalid("bpmn-agent-operation");
         BpmnProductOperations.validateSettings(node);
@@ -178,11 +178,20 @@ public final class BpmnAgentExecutor {
             prompts.standard(node.role(),role.contract())+"\n"+TechnicalRepair.FORMAT+sandboxContract(type));
         if("api".equals(type))systemMessage.put("content",systemMessage.path("content").asText()+"\n"+DocumentAssembly.API_RULES);
         var compiled=TestCompiler.EMPTY;
-        var initialPlan=DeliveryPlan.build(type,data,rework?"DELTA":FocusedPolicy.REPORTS.contains(type)?"VERIFY":"GENERATE",
+        var rawPlan=DeliveryPlan.build(type,data,rework?"DELTA":FocusedPolicy.REPORTS.contains(type)?"VERIFY":"GENERATE",
             inferenceGateway.practice().version());
-        var decision=EngineeringDecisions.decide(practice().version(),practice().document().decisions(),new EngineeringDecisions.Facts(type,initialPlan.risk(),
-            repair==null?EngineeringDecisions.inputs(data):EngineeringDecisions.change(BpmnReviewFeedback.parse(mapper,previous),mapper.createObjectNode()),rework?"REWORK":"CREATE"),node.settings().getOrDefault("bmadMethod","NONE"));
-        boolean allowDerive=!decision.expert()&&decision.instruction().isEmpty();
+        var selection=EngineeringDecisions.classify(new EngineeringDecisions.Facts(type,rawPlan.risk(),
+            repair==null?EngineeringDecisions.inputs(data):EngineeringDecisions.change(BpmnReviewFeedback.parse(mapper,previous),mapper.createObjectNode()),rework?"REWORK":"CREATE"),practice().document().riskFloors());
+        var initialPlan=EngineeringDecisions.enforce(rawPlan,selection);
+        var decision=EngineeringDecisions.decide(practice().version(),practice().document().decisions(),selection,
+            node.settings().getOrDefault("bmadMethod","NONE"),practice().document().hitPolicy());
+        var chosen=practice().document().model(decision.facts(),inferenceGateway.project()==null?null:inferenceGateway.project().models());
+        if(chosen!=null&&shared!=null&&shared.policy().mcpReads()>0&&!chosen.revision().startsWith("codex-cli-"))
+            throw ApiError.invalid("memory-mcp-profile");
+        String pinnedModelRevision=chosen==null?defaultRevision:chosen.revision();
+        String pinnedModelHash=chosen==null?defaultHash:chosen.sha256();
+        if(chosen!=null)body.put("model",chosen.profile());
+        boolean allowDerive=!decision.expert()&&Set.of("BASE","AUDIT").contains(decision.rule().check());
         if(!decision.instruction().isEmpty())
             systemMessage.put("content",systemMessage.path("content").asText()+"\n"+decision.instruction());
         boolean unstarted=focused()&&nativeObjects&&!rework&&store!=null&&correction==null&&previousShape==null&&!splitRetry
@@ -194,7 +203,7 @@ public final class BpmnAgentExecutor {
             if(quality!=null){
                 if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
                 return new Candidate(quality.content(),Workflow.hash(quality.content()),pinnedModelRevision,pinnedModelHash,
-                    roleHash(node.role()),contextId,decision.attach(DeliveryPlan.derived(quality.receipt(),initialPlan,List.of())));
+                    roleHash(node.role()),contextId,decision.attach(DeliveryPlan.derived(quality.receipt(),initialPlan,List.of()),mapper,quality.content(),data));
             }
         }
         if(focused()&&nativeObjects&&!rework&&"automated-tests".equals(type)&&store!=null&&
@@ -206,7 +215,7 @@ public final class BpmnAgentExecutor {
                 if(result!=null){
                     if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
                     return new Candidate(result.content(),Workflow.hash(result.content()),pinnedModelRevision,pinnedModelHash,
-                        roleHash(node.role()),contextId,decision.attach(DeliveryPlan.derived(result.receipt(),initialPlan,compiled.ids())));
+                        roleHash(node.role()),contextId,decision.attach(DeliveryPlan.derived(result.receipt(),initialPlan,compiled.ids()),mapper,result.content(),data));
                 }
             }
         }
@@ -218,7 +227,7 @@ public final class BpmnAgentExecutor {
             if(derived!=null){
                 if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
                 return new Candidate(derived.content(),Workflow.hash(derived.content()),pinnedModelRevision,pinnedModelHash,
-                    roleHash(node.role()),contextId,decision.attach(DeliveryPlan.derived(derived.receipt(),initialPlan,List.of())));
+                    roleHash(node.role()),contextId,decision.attach(DeliveryPlan.derived(derived.receipt(),initialPlan,List.of()),mapper,derived.content(),data));
             }
         }
         if(!matrix.isEmpty())systemMessage.put("content",systemMessage.path("content").asText()+
@@ -248,9 +257,9 @@ public final class BpmnAgentExecutor {
         if(data.has("sharedStory"))original.set("sharedStory",data.get("sharedStory"));
         // Stable across retry hints and budget increases. Rebind on any change to source objects or pins.
         java.util.function.Function<String,String> bind=transport->Workflow.hash("parts-1|"+DocumentAssembly.CHECKPOINT_PROTOCOL+"|"+type+"|"+node.role()+"|"+contextId+"|"+roleHash(node.role())+"|"+
-            pinnedModelRevision+"|"+transport+"|"+node.instruction()+"|"+(formal?"MODEL/1|"+shared.board().get("modelPin")+"|":"")+TeamObjectMemory.canonical(original));
+            pinnedModelRevision+"|"+(chosen==null?"":"profile="+chosen.profile()+"|")+transport+"|"+node.instruction()+"|"+(formal?"MODEL/1|"+shared.board().get("modelPin")+"|":"")+TeamObjectMemory.canonical(original));
         String binding=bind.apply(pinnedModelHash);
-        var deliveryPlan=compiled.ids().isEmpty()?initialPlan:DeliveryPlan.build(type,original,initialPlan.mode(),initialPlan.practiceVersion(),compiled.ids());
+        var deliveryPlan=compiled.ids().isEmpty()?initialPlan:EngineeringDecisions.enforce(DeliveryPlan.build(type,original,initialPlan.mode(),initialPlan.practiceVersion(),compiled.ids()),selection);
         metrics.put("delivery",deliveryPlan);
         // Delivery-only projection. Canonical inputs above are identical for old and resumed drafts.
         var evidenceTable=EvidenceReport.build(mapper,type,deps,original.path("executionEvidence"));
@@ -308,6 +317,7 @@ public final class BpmnAgentExecutor {
             if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
             Map<String,Object> info=new LinkedHashMap<>();
             info.put("decision",decision);
+            if(chosen!=null)info.put("selectedProfile",chosen.profile());
             if(!"BASE".equals(decision.rule().check()))info.put("control",DecisionChecks.run(decision,
                 BpmnReviewFeedback.parse(mapper,content),BpmnReviewFeedback.parse(mapper,previous),original.path("acceptedDependencies")));
             prompts.recordSkills(info,data);
@@ -362,6 +372,7 @@ public final class BpmnAgentExecutor {
         String content;
         Map<String,Object> inference=new LinkedHashMap<>();
         inference.put("decision",decision);
+        if(chosen!=null)inference.put("selectedProfile",chosen.profile());
         prompts.recordSkills(inference,data);
         if(shared!=null) inference.put("context",metrics);
         else inference.put("context",Map.of("delivery",deliveryPlan));

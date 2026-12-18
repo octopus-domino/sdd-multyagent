@@ -17,7 +17,7 @@ export type Reply={decisions?:{target:string;topic:string;answer:string}[];type:
 export type Passport={pausedTaskKeys?:Record<string,string>;replies?:Reply[];currentCommit:string;contracts:Record<string,import("./project-api").Contract>;contextId:string|null;policy:Record<string,string>;
  activation:{actor:string;createdAt:string;contextId:string;checkpoint:string}|null;checkpoint:string;availability:string;collective:boolean;usage:Usage[]};
 export type ValidationReport={receiptId:string;artifactSha256:string;status:string;checks:{ruleId:string;status:string;location:string;message:string}[]};
-export type Detail={technicalRepairs?:string[];recovery?:Record<string,Recovery>;practiceVersion?:number;latestPracticeVersion?:number;validationRetries?:Record<string,ValidationReport[]>;passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean;counts?:import("./retry-guidance").RetryCounts;canRebuild?:boolean;filled?:number;total?:number;pages?:number;savedChars?:number;parked?:boolean;progress?:{rework?:import("./rework-control").TransferAudit;elapsed:number;hard:number;idle:number}}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
+export type Detail={draftVersions?:Record<string,number>;technicalRepairs?:string[];recovery?:Record<string,Recovery>;practiceVersion?:number;latestPracticeVersion?:number;validationRetries?:Record<string,ValidationReport[]>;passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean;counts?:import("./retry-guidance").RetryCounts;canRebuild?:boolean;filled?:number;total?:number;pages?:number;savedChars?:number;parked?:boolean;progress?:{rework?:import("./rework-control").TransferAudit;elapsed:number;hard:number;idle:number}}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
 export type Project={id:string;name:string};
 export type StoryPage={rows:{id:string;title:string;status:string}[];page:number;totalPages:number};
 const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id)+"/runtime";
@@ -95,7 +95,7 @@ export const publicationSources=(c:AuthoringConnection,id:string)=>api<import(".
 export const forkPublication=(c:AuthoringConnection,id:string,requestId:string)=>api<import("./authoring-api").ServerDraft>(c.token,base(c)+"/publications/"+encodeURIComponent(id)+"/fork",{id:requestId});
 
 export const pinPractice=(c:AuthoringConnection,id:string,checkpoint:string,previous:number,version:number)=>
- api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/practice",{checkpoint,previous,version});
+ api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/practice",{checkpoint,previous,version,preserveDrafts:true});
 
 export type RecoveryAction="READ"|"VALIDATE"|"CARDS"|"TEST"|"RESTORE"|"RESUME";
 export type Recovery={component:string;category:string;actions:RecoveryAction[];checkpoint:boolean;leaseUntil:string};
@@ -121,3 +121,10 @@ export const evaluateProduct=(c:AuthoringConnection,id:string,version:number,hea
 export type GeneratedBundle={head:string;files:Record<string,string>;hashes:Record<string,string>;warnings:string[];sources:string[]};
 export const generateModel=(c:AuthoringConnection,id:string,version:number,head:string)=>
  api<GeneratedBundle>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/product-graph/generate",{version,head});
+
+export type Rehearsal={status:string;tasks:string[];replayed:number;repairs:number;sha256:string};
+export const rehearse=(c:AuthoringConnection,id:string,stage:string,scenario:string,rounds:number,resume:boolean)=>
+ api<Rehearsal>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/rehearse",{stage,scenario,rounds,resume});
+
+export const rehearseDraft=(c:AuthoringConnection,saved:{root:string;versions:Record<string,number>},stage:string,scenario:string,rounds:number)=>
+ api<Rehearsal>(c.token,base(c)+"/drafts/"+encodeURIComponent(saved.root)+"/rehearse",{stage,scenario,rounds,versions:saved.versions});

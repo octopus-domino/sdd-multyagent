@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import type {AuthoringConnection} from "./authoring-api";
 import {readPractice,type Directory} from "./practice-api";
 import {artifactNames,roles} from "./RuntimeRoute";
+import {labels} from "./decisions";
 import {errorText} from "../api";
 
 export function RunPractice({connection,version}:{connection:AuthoringConnection;version:number}){
@@ -22,7 +23,9 @@ export function RunPractice({connection,version}:{connection:AuthoringConnection
    {Object.entries(d.instructions).map(([id,text])=><p key={id}><b>{artifactNames[id]??id}</b><br/>{text}</p>)}
    {d.disabled.length>0&&<p>Отключено в команде · {d.disabled.join(", ")}</p>}
    {d.skills.map((s,i)=><p key={i}><b>{roles[s.role]??s.role} · {artifactNames[s.stage]??"Все этапы"} · {s.name}{!s.enabled&&" · отключён"}</b><br/>{s.instruction}</p>)}
-   {!!d.decisions?.length&&<details><summary>Правила DMN · {d.decisions.length}</summary>{d.decisions.map(r=><p key={r.id}>{r.id} · {artifactNames[r.stage]??r.stage} · {r.phase} · {r.risk} · {r.change} → {r.generation} · {r.review} · {r.reuse} · {r.check} · {r.method}</p>)}</details>}
-   {!d.decisions?.length&&!d.rules&&!Object.keys(d.roles).length&&!Object.keys(d.instructions).length&&!d.disabled.length&&!d.skills.length&&<p>Стандартные настройки команды.</p>}
+   {Object.entries(d.riskFloors??{}).map(([k,v])=>{const [stage,change]=k.split("/");return <p key={k}>Минимальный риск · {artifactNames[stage]} · {labels[change]} → {labels[v]}</p>;})}
+   {Object.entries(d.riskModels??{}).map(([k,v])=>{const [stage,risk]=k.split("/");return <p key={k}>Профиль · {artifactNames[stage]} · {labels[risk]} → {roles[v]}</p>;})}
+   {!!d.decisions?.length&&<details><summary>Правила DMN · {d.hitPolicy??"FIRST"} · {d.decisions.length}</summary>{d.decisions.map(r=><p key={r.id}>{r.id} · {artifactNames[r.stage]??r.stage} · {r.phase} · {r.risk} · {r.change} → {r.generation} · {r.review} · {r.reuse} · {r.check} · {r.method}</p>)}</details>}
+   {!Object.keys(d.riskModels??{}).length&&!Object.keys(d.riskFloors??{}).length&&!d.decisions?.length&&!d.rules&&!Object.keys(d.roles).length&&!Object.keys(d.instructions).length&&!d.disabled.length&&!d.skills.length&&<p>Стандартные настройки команды.</p>}
  </div>;
 }

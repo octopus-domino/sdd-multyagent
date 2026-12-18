@@ -82,6 +82,29 @@ public class BpmnRuntimeController {
         actor(request,teamId,false).require("roles:read");
         return EngineeringDecisions.simulate(Input.read(request,mapper));
     }
+    @PostMapping("/drafts/{id}/rehearse")
+    public RouteRehearsal.Trace rehearseDraft(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var identity=actor(request,teamId,true);
+        var body=Input.read(request,mapper);
+        Input.only(body,"scenario","stage","rounds","versions");
+        var versions=body.path("versions");
+        if(!versions.isObject()||versions.isEmpty()||versions.size()>40)throw ApiError.invalid("bpmn-package-versions");
+        Map<UUID,Integer> pins=new HashMap<>();
+        versions.fields().forEachRemaining(e->{
+            if(!e.getValue().isInt()||e.getValue().intValue()<0||pins.put(uuid(e.getKey()),e.getValue().intValue())!=null)
+                throw ApiError.invalid("bpmn-package-versions");
+        });
+        return runtime.rehearseDraft(identity,teamId,id,pins,Input.text(body,"scenario",16),Input.text(body,"stage",48),
+            Input.integer(body,"rounds",1,1,6));
+    }
+    @PostMapping("/instances/{id}/rehearse")
+    public RouteRehearsal.Trace rehearse(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var identity=actor(request,teamId,false);
+        var body=Input.read(request,mapper);
+        Input.only(body,"scenario","stage","rounds","resume");
+        return runtime.rehearse(identity,teamId,id,Input.text(body,"scenario",16),Input.text(body,"stage",48),
+            Input.integer(body,"rounds",1,1,6),body.path("resume").asBoolean(false));
+    }
     @PostMapping("/practice")
     public TeamPractice.Revision savePractice(@PathVariable String teamId,HttpServletRequest request){
         var identity=actor(request,teamId,true);
@@ -93,9 +116,10 @@ public class BpmnRuntimeController {
     public BpmnProcessRuntime.Detail updatePractice(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var identity=actor(request,teamId,true);
         var body=Input.read(request,mapper);
-        Input.only(body,"previous","version","checkpoint");
+        Input.only(body,"previous","version","checkpoint","preserveDrafts");
         return runtime.updatePractice(identity,teamId,id,Input.integer(body,"previous",-1,0,Integer.MAX_VALUE),
-            Input.integer(body,"version",-1,1,Integer.MAX_VALUE),Input.text(body,"checkpoint",64));
+            Input.integer(body,"version",-1,1,Integer.MAX_VALUE),Input.text(body,"checkpoint",64),
+            body.path("preserveDrafts").isBoolean()&&body.path("preserveDrafts").booleanValue());
     }
     @GetMapping("/passports")
     public Map<String,Object> catalog(@PathVariable String teamId,HttpServletRequest request){

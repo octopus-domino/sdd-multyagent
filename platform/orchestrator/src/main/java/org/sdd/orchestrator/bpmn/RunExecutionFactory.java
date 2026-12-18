@@ -40,7 +40,7 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
         var limits=FocusedPolicy.limits(activation==null?settings.memory():activation.policy(),focused&&activation==null);
         var guidance=runStore.scoped(actor,team,()->{
             var store=runStore.practice(actor,team);
-            return store.get(store.pinned(id));
+            return store.get(store.binding(id).effective(task));
         });
         // Resolve once per claimed operation. An edit elsewhere cannot mutate the in-flight model.
         var modelPin=activation==null?null:activation.policy().get("modelPin");

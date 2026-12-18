@@ -443,7 +443,8 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
      const current={...draft,xml:await xmlOf(m)};
      const all=[current,...rows],root=all.find(r=>r.id===group)??current;
      const key=root.templateId??root.id;
-     return {route:expand(all.map(r=>({key:r.templateId??r.id,xml:r.xml})),key).route,focused:key==="SDD_Pilot_Focused_Overview",name:root.name};
+     return {route:expand(all.map(r=>({key:r.templateId??r.id,xml:r.xml})),key).route,focused:key==="SDD_Pilot_Focused_Overview",name:root.name,
+      saved:!dirtyRef.current&&all.every(r=>r.version!=null)?{root:root.id,versions:Object.fromEntries(all.map(r=>[r.id,r.version!]))}:undefined};
     }}/>}
   {library&&server?.team.editable&&<p><button type="button" disabled={busy||libraryBusy} onClick={()=>void cloneTemplate(templateById("SDD_Pilot_Focused_Overview"),true)}>Создать процесс SDLC с BMAD</button> Отдельный черновик с четырьмя методиками · версия {methodRevision.slice(0,7)}. Публикация и запуски не меняются.</p>}
   {library&&<TemplateLibrary connection={server} onCopied={()=>{if(server)void listDrafts(server).then(rows=>{savedRef.current=rows;setSaved(rows);}).catch(e=>setError(errorText(e)));}} templates={templates} saved={saved} busy={!ready||busy||libraryBusy||directoryLoading} onClone={t=>void cloneTemplate(t)} onOpen={row=>{setTrail([]);void openSaved(row);}} onDelete={id=>void removeLocal(id)}/>}

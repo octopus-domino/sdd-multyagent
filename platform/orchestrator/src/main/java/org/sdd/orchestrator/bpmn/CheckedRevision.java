@@ -57,6 +57,11 @@ final class CheckedRevision {
         return null;
     }
 
+    static String cleanTitle(String old){
+        // Titles only. No changes inside source code, examples or structured facts.
+        return java.text.Normalizer.normalize(old,java.text.Normalizer.Form.NFC)
+            .replaceAll("[\\p{Zs}\\t]+"," ").strip();
+    }
     // No inference of intent. Only explicit cosmetic title edits, no other changes anywhere.
     static boolean matches(String base,String material,List<Issue> checks){
         if(checks.isEmpty())return false;
@@ -72,7 +77,7 @@ final class CheckedRevision {
                 String replacement=pending.remove(id);
                 if(replacement==null)continue;
                 String old=n.path("title").asText("");
-                if(old.equals(replacement)||!old.strip().replaceAll(" +"," ").equals(replacement))return false;
+                if(old.equals(replacement)||!cleanTitle(old).equals(replacement))return false;
                 ((ObjectNode)n).put("title",replacement);
             }
             return pending.isEmpty()&&expected.equals(STRICT.readTree(material));
