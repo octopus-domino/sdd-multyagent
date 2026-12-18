@@ -13,6 +13,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
                       java.util.function.Consumer<RunPassport.Meter> meter, ProjectRegistry.Settings project) {
     private java.net.http.HttpResponse<JsonNode> post(ObjectNode wire,SharedStoryContext context,Map<String,Object> metrics,
             MemoryMcp session,ObjectWorkspace workspace,String role,String stage,String operation,String revision,String pin){
+        if(workspace!=null)wire=workspace.directRequest(wire,context==null?240000:Math.min(240000,context.policy().inputBytes()));
         boolean codex=revision!=null&&revision.startsWith("codex-cli-")&&pin!=null;
         var timing=AgentTiming.read(meter instanceof RunPassport.Account a?a.timingPolicy():Map.of(),stage);
         if(codex){

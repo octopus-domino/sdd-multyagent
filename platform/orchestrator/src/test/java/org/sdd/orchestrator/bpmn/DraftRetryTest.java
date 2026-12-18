@@ -69,15 +69,29 @@ class DraftRetryTest {
     }
     private DocumentAssembly.Reply answer(String s){return new DocumentAssembly.Reply(s,"r","s");}
     private DocumentAssembly.Result run(String type,boolean focused,ObjectWorkspace.Send send){
+        return run(type,focused,true,send);
+    }
+    private DocumentAssembly.Result run(String type,boolean focused,boolean mcp,ObjectWorkspace.Send send){
         base.put("stepId",type);
         scope=new BpmnReviewFeedback.Scope(Workflow.hash(base.toString()),"sdet","team-review",
             List.of(new BpmnReviewFeedback.Remark("DOCUMENT","fix")),false);
-        var review=new ReworkReview(json,scope,issues,null,json.createObjectNode(),8,"task");
+        var review=new ReworkReview(json,scope,issues,null,json.createObjectNode(),mcp?8:0,"task");
         review.incremental=focused;
         review.retry=new DraftRetry(base,scope,locks,type);
         return ObjectWorkspace.run(json,store,(request,op,w)->{
-            w.plan(request,json.createObjectNode(),"task",new ArrayList<>(),65536);
-            ReplyDelivery.configure(request);
+            if(mcp){
+                w.plan(request,json.createObjectNode(),"task",new ArrayList<>(),65536);
+                ReplyDelivery.configure(request);
+            }
+            var before=request.deepCopy();
+            var delivery=w.directRequest(request,65536);
+            assertEquals(before,request);
+            if(mcp)assertSame(request,delivery);
+            else{
+                assertNotSame(request,delivery);
+                assertEquals(before,w.directRequest(request,1024));
+            }
+            request=delivery;
             assertTrue(request.at("/messages/0/content").asText().contains(hint));
             var user=BpmnReviewFeedback.parse(json,request.at("/messages/1/content").asText());
             assertEquals(2,user.at("/requiredReview/issues").size());
@@ -89,9 +103,10 @@ class DraftRetryTest {
     }
     @Test void repairInvalidSavedDeltaAndKeepEveryOtherChangeAcrossStages()throws Exception{
         String saved=store.raw;
-        for(String stage:BpmnProductOperations.artifactTypes())for(boolean focused:List.of(true,false)){
-            var out=run(stage,focused,(request,op,w)->{
+        for(String stage:BpmnProductOperations.artifactTypes())for(boolean focused:List.of(true,false))for(boolean mcp:List.of(true,false)){
+            var out=run(stage,focused,mcp,(request,op,w)->{
                 var user=BpmnReviewFeedback.parse(json,request.at("/messages/1/content").asText());
+                assertEquals(4,user.path("batch").asInt());
                 assertEquals("bpmn-agent-patch-node-delta",user.at("/retryRejected/TEST_SUM").asText());
                 assertEquals("6",user.at("/retryBase/TEST_SUM/facts/then").asText());
                 assertEquals("SCN_ONE",user.at("/retryBase/TEST_SUM/links/0").asText());

@@ -69,6 +69,14 @@ final class ObjectWorkspace {
         session.prepare(wire,state,rows,max);
         if(retry()!=null)retry().reference(mapper,wire,state,review,max);
     }
+    // MCP planning already added retryBase. For inline delivery enrich only the
+    // outgoing copy, leaving the saved request and checkpoint binding untouched.
+    ObjectNode directRequest(ObjectNode wire,int max){
+        if(retry()==null||session!=null)return wire;
+        var copy=wire.deepCopy();
+        retry().reference(mapper,copy,state,review,max);
+        return copy;
+    }
     synchronized String nextWork(){
         return session==null?"":session.progress(stagedState==null?state:stagedState);
     }
