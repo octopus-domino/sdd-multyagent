@@ -136,6 +136,14 @@ def main():
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb") as file:
             file.write(content.encode("utf-8"))
+    # The validation-only image returns above and has its own pinned policy.
+    import tool_registry
+    tools = tool_registry.load()
+    def checks(phase):
+        return tool_registry.execute(tools, phase, WORK, job["snapshotSha256"])
+    status = checks("source")
+    if status:
+        return status
     if job["profile"] == "java-verify":
         classes = WORK / "classes"
         classes.mkdir()
@@ -143,7 +151,7 @@ def main():
         code = invoke([JAVAC, "-proc:none", "-encoding", "UTF-8", "-d", str(classes), *sources])
         if code:
             return code
-        return invoke([JAVA, "-ea", "-cp", str(classes), "PilotTest"])
+        return checks("compiled") or invoke([JAVA, "-ea", "-cp", str(classes), "PilotTest"])
     # Кеш зависимостей подготовлен в утверждённом образе. Сеть и загрузка запрещены.
     # Each job owns a container and a single Maven invocation. The dependency
     # cache is immutable, so cross-process file locking is unnecessary. Retain
@@ -157,12 +165,14 @@ def main():
                    "-Daether.syncContext.named.nameMapper=gav",
                    "-DfailIfNoTests=true", "-DskipTests=false", "-Dmaven.test.skip=false", "verify"])
 
+    code = code or checks("compiled")
     if code or WEB_SUITE not in job["files"]:
         return emit_tests(code)
     env = {"PATH": "/usr/bin:/bin", "HOME": "/work", "LANG": "C.UTF-8", "TMPDIR": "/tmp",
            "PLAYWRIGHT_BROWSERS_PATH": "/opt/browsers"}
-    return emit_tests(subprocess.run(["/opt/ui/bin/python", "-B", "/opt/sdd/browser.py"], cwd=WORK,
-                          input=canonical(job["files"]), env=env, check=False).returncode)
+    code = subprocess.run(["/opt/ui/bin/python", "-B", "/opt/sdd/browser.py"], cwd=WORK,
+                          input=canonical(job["files"]), env=env, check=False).returncode
+    return emit_tests(code or checks("web"))
 
 
 if __name__ == "__main__":

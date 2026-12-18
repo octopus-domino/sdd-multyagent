@@ -114,3 +114,19 @@ test("skills are credited only against a matching task, type and digest",()=>{
   artifacts:["hash","wrong"].map(sha256=>({revision:{sourceTaskId:"a",type:"code",sha256},status:"ACCEPTED",controls:[]}))} as unknown as Detail;
  assert.deepEqual(skillOutcomes(detail),[{stage:"code",role:"developer",profile:"",version:7,skill:"unit",count:1,accepted:1,rejected:0,stale:0}]);
 });
+
+import {importCompiled} from "../src/bpmn/dmn.ts";
+import {risks,changes,phases} from "../src/bpmn/decisions.ts";
+test("KIE import checks every input including duplicate, missing and forbidden outputs",()=>{
+ const stages=Array.from({length:16},(_,i)=>"stage"+i);
+ const cases=stages.flatMap(stage=>phases.flatMap(phase=>risks.flatMap(risk=>changes.map(change=>({
+   stage,risk,change,phase,generation:"AUTO",review:phase==="REVIEW"&&risk==="HIGH"?"EXPERT":"AUTO",
+   reuse:"SAFE",check:risk==="HIGH"?"AUDIT":"BASE",method:"NONE"
+ })))));
+ function read(input:unknown[]){return importCompiled(JSON.stringify({schema:"SDD-DMN/1",sha256:"8".repeat(64),cases:input}),stages);}
+ const result=read(cases);
+ assert.equal(result.policy,"UNIQUE");assert.ok(result.rows.length<8);
+ assert.throws(()=>read(cases.slice(1)));
+ assert.throws(()=>read([cases[1],...cases.slice(1)]));
+ assert.throws(()=>read([{...cases[0],generation:"EXEC"},...cases.slice(1)]));
+});

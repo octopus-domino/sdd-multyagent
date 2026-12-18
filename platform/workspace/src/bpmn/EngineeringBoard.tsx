@@ -1,12 +1,12 @@
 import {useEffect,useState} from "react";
 import {ApiFailure,errorText} from "../api";
 import type {AuthoringConnection} from "./authoring-api";
-import {comparePractice,type Comparison,readPractice,savePractice,simulate,type Catalog,type Revision} from "./practice-api";
+import {comparePractice,type Comparison,type Benchmarks,readPractice,savePractice,simulate,type Catalog,type Revision} from "./practice-api";
 import {artifactNames,roles,opLabel} from "./RuntimeRoute";
 import {mine,controlsDelta,forecast,modelCosts,skillOutcomes} from "./process-insights";
 import {rehearse,rehearseDraft,type Rehearsal,instances,publicationSources,detail as loadDetail,type Detail,type Route,type Instance} from "./runtime-api";
 import {policies,scenarioFile,choice,labels,empty,fields,options,normalize,issue,walk,methods,changes,risks,phases,estimates,type Choice,type Rule,type Field,type Scenario} from "./decisions";
-import {importTable,exportDMN,expand} from "./dmn";
+import {importCompiled,importTable,exportDMN,expand} from "./dmn";
 import {recipes,revision as bmadVersion} from "./delivery";
 import {templates} from "./template-library";
 import {methodLibrary} from "./method-library";
@@ -24,6 +24,7 @@ function problem(e:unknown){
   if(e.code==="bpmn-decision-shadowed")return "Предыдущие строки полностью перекрывают одно из правил. Измените порядок.";
   if(e.code==="bpmn-admission-blocked")return "Пакет не прошёл проверку допуска. Откройте замечания к схеме.";
   if(e.status===409)return "Версия уже изменилась. Выгрузите свою таблицу и обновите страницу.";
+  if(e.code==="bpmn-benchmark-invalid")return "Проверьте контрольные суммы, роли, показатели и допустимые ресурсы сравнительных прогонов.";
   if(e.code==="bpmn-decision-invalid")return "Проверьте значения и допустимые роли в таблице решений.";
   return errorText(e);
  }
@@ -51,6 +52,7 @@ function Board({c,detail,stage,draft}:Props){
  const [section,sectionOf]=useState(detail?"Симулятор":"Правила");
  const [catalog,setCatalog]=useState<Catalog>();
  const [floors,setFloors]=useState<Record<string,string>>({});
+ const [benchmarks,setBenchmarks]=useState<Benchmarks>({});
  const [routes,setRoutes]=useState<Record<string,string>>({});
  const [policy,setPolicy]=useState("FIRST");
  const [matrix,setMatrix]=useState<{key:string;value:Comparison}>();
@@ -71,19 +73,19 @@ function Board({c,detail,stage,draft}:Props){
   void readPractice(c.token,c.team.id,-1,ctrl.signal).then(async index=>{
    const live=detail?.practiceVersion??index.latest;
    const pinned=live===index.latest?index.revision:(await readPractice(c.token,c.team.id,live,ctrl.signal)).revision;
-   if(!ctrl.signal.aborted){show(undefined);setCatalog(index.catalog);setFloors(index.revision.document.riskFloors??{});setRoutes(index.revision.document.riskModels??{});setPolicy(index.revision.document.hitPolicy??"FIRST");setBase(pinned);setRev(index.revision);setRows(index.revision.document.decisions??[]);versionOf(live);}
+   if(!ctrl.signal.aborted){show(undefined);setCatalog(index.catalog);setFloors(index.revision.document.riskFloors??{});setRoutes(index.revision.document.riskModels??{});setBenchmarks(index.revision.document.benchmarks??{});setPolicy(index.revision.document.hitPolicy??"FIRST");setBase(pinned);setRev(index.revision);setRows(index.revision.document.decisions??[]);versionOf(live);}
   }).catch(e=>{if(!ctrl.signal.aborted)fail(problem(e));});
   return ()=>ctrl.abort();
  },[c.token,c.team.id,detail?.practiceVersion]);
  if(!revision||!base)return <p role="status">{error||"Загрузка версий…"}</p>;
- const invalid=issue(rows,stages,policy),dirty=JSON.stringify(floors)!==JSON.stringify(revision.document.riskFloors??{})||JSON.stringify(routes)!==JSON.stringify(revision.document.riskModels??{})||policy!==(revision.document.hitPolicy??"FIRST")||JSON.stringify(rows)!==JSON.stringify(revision.document.decisions??[]);
- const matrixKey=JSON.stringify([c.team.id,base.version,revision.version,policy,rows,floors,routes]);
+ const invalid=issue(rows,stages,policy),dirty=JSON.stringify(benchmarks)!==JSON.stringify(revision.document.benchmarks??{})||JSON.stringify(floors)!==JSON.stringify(revision.document.riskFloors??{})||JSON.stringify(routes)!==JSON.stringify(revision.document.riskModels??{})||policy!==(revision.document.hitPolicy??"FIRST")||JSON.stringify(rows)!==JSON.stringify(revision.document.decisions??[]);
+ const matrixKey=JSON.stringify([c.team.id,base.version,revision.version,policy,rows,floors,routes,benchmarks]);
  const report=matrix?.key===matrixKey?matrix.value:undefined;
  async function checkMatrix(){
   if(!base||!revision||busy||invalid)return;
   wait(true);fail("");setMatrix(undefined);
   try{
-   const value=await comparePractice(c.token,c.team.id,base.document,{...revision.document,decisions:rows,hitPolicy:policy,riskModels:routes,riskFloors:floors});
+   const value=await comparePractice(c.token,c.team.id,base.document,{...revision.document,decisions:rows,hitPolicy:policy,riskModels:routes,riskFloors:floors,benchmarks});
    setMatrix({key:matrixKey,value});filterMatrix("");
   }catch(e){fail(problem(e));}finally{wait(false);}
  }
@@ -100,7 +102,7 @@ function Board({c,detail,stage,draft}:Props){
   if(!edit||busy||invalid||!dirty)return;
   wait(true);fail("");
   try{
-   const next=await savePractice(c.token,c.team.id,revision.version,{...revision.document,decisions:rows,hitPolicy:policy,riskModels:routes,riskFloors:floors});
+   const next=await savePractice(c.token,c.team.id,revision.version,{...revision.document,decisions:rows,hitPolicy:policy,riskModels:routes,riskFloors:floors,benchmarks});
    setRev(next);setRows(next.document.decisions??[]);show(undefined);
    tell("Сохранена версия команды "+next.version+". Действующие запуски сохраняют прежнюю версию до переключения в паспорте.");
   }catch(e){fail(problem(e));}finally{wait(false);}
@@ -171,9 +173,12 @@ function Board({c,detail,stage,draft}:Props){
   {edit&&<button type="button" onClick={()=>insert()}>Добавить правило</button>}
   {edit&&methods[selected]&&<button type="button" onClick={()=>insert(true)}>Добавить методику {recipe?"BMAD":"команды"}</button>}
   <button type="button" disabled={!!invalid} onClick={()=>download(rows,policy)}>Экспорт DMN</button>
-  {edit&&<label>Импорт в черновик<input type="file" accept=".dmn,.xml" onChange={async e=>{
+  {edit&&<label>Импорт DMN или матрицы KIE в черновик<input type="file" accept=".dmn,.xml,.json" onChange={async e=>{
    const file=e.target.files?.[0];e.target.value="";if(!file)return;
-   try{if(file.size>1500000)throw Error("Файл слишком большой");const table=importTable(await file.text(),stages);setPolicy(table.policy);update(table.rows);}catch(e){fail(problem(e));}
+   try{if(file.size>1500000)throw Error("Файл слишком большой");const raw=await file.text();
+    const table=file.name.toLowerCase().endsWith(".json")?importCompiled(raw,stages):importTable(raw,stages);
+    setPolicy(table.policy);update(table.rows);
+    if("sha256" in table)tell("Проверены все 1 008 сочетаний. SHA-256 исходной модели по данным компилятора · "+table.sha256);}catch(e){fail(problem(e));}
   }}/></label>}</div>
   </div>
   <div hidden={section!=="Зависимости"}>
@@ -191,11 +196,32 @@ function Board({c,detail,stage,draft}:Props){
     </div>
     <button type="button" disabled={!!invalid} onClick={()=>void run()}>Рассчитать решения</button>
   </details>
+  <details><summary>Выбор модели по результатам испытаний</summary>
+   <p>Для каждого уровня риска загрузите результаты одного набора испытаний. Учитываются только закреплённые версии профилей, доступная память, предел времени и минимум пройденных проверок. Среди подходящих выбирается лучший результат, затем меньший расход токенов. При отсутствии совпадения вызов остановится.</p>
+   <p>Загрузка заменяет ручное назначение для этой пары. В сравнении таблиц показан лидер испытаний до проверки доступности профилей проекта и MCP.</p>
+   {risks.map(key=>{
+    const id=selected+"/"+key, trial=benchmarks[id];
+    return <section key={id}><b>{title(selected)} · {title(key)}</b>
+    {trial&&<><p>Нужно пройти {trial.minimumPassed} из {trial.cases} · до {trial.memoryMiB} МиБ · до {trial.maxMillis} мс</p>
+    {trial.samples.map(s=><p key={s.source}>{title(s.source)} · {s.profile} · {s.revision} · {s.passed}/{trial.cases} · {s.tokens} токенов · {s.millis} мс · {s.memoryMiB} МиБ</p>)}
+    {edit&&<button type="button" disabled={busy} onClick={()=>{const next={...benchmarks};delete next[id];setBenchmarks(next);show(undefined);}}>Снять автоматический выбор</button>}</>}
+    {edit&&<label>Результаты · JSON<input type="file" accept=".json" disabled={busy} onChange={async e=>{
+     const file=e.target.files?.[0];e.target.value="";if(!file)return;
+     wait(true);fail("");
+     try{
+      if(file.size>10000||!base||!revision)throw Error("Проверьте размер файла.");
+      const next={...benchmarks,[id]:JSON.parse(await file.text())},manual={...routes};delete manual[id];
+      await comparePractice(c.token,c.team.id,base.document,{...revision.document,decisions:rows,hitPolicy:policy,riskModels:manual,riskFloors:floors,benchmarks:next});
+      setRoutes(manual);setBenchmarks(next);show(undefined);tell("Испытания проверены по формату. Сохраните версию после сравнения правил.");
+     }catch(err){fail(problem(err));}finally{wait(false);}
+    }}/></label>}</section>;
+   })}
+  </details>
   <details><summary>Выбор модели по риску · {title(selected)}</summary>
     <p>Выберите источник профиля из паспорта проекта. Роль исполнителя и её права сохраняются. Если роли используют одну модель, изменение источника не снижает расход. Для MCP нужен совместимый профиль Codex.</p>
     <div className="dm-controls">{risks.map(key=>{
       const id=selected+"/"+key;
-      return <label key={id}>{title(key)}<select disabled={!edit} value={routes[id]??""} onChange={e=>{
+      return <label key={id}>{title(key)}<select disabled={!edit||!!benchmarks[id]} value={routes[id]??""} onChange={e=>{
         const next={...routes};if(e.target.value)next[id]=e.target.value;else delete next[id];setRoutes(next);show(undefined);
       }}><option value="">Профиль исполнителя</option>{["analyst","lead","architect","developer","sdet","qa","devops","operations"].map(r=><option key={r} value={r}>{title(r)}</option>)}</select></label>;
     })}</div>
@@ -231,10 +257,10 @@ function Board({c,detail,stage,draft}:Props){
   </tbody></table></div>
   </div>
   {edit&&section!=="Мониторинг"&&<div className="dm-controls"><button type="button" className="primary" disabled={!dirty||!!invalid} onClick={()=>void save()}>Сохранить версию команды</button>
-  <button type="button" disabled={!dirty} onClick={()=>{setPolicy(revision.document.hitPolicy??"FIRST");setFloors(revision.document.riskFloors??{});setRoutes(revision.document.riskModels??{});update(revision.document.decisions??[]);}}>Отменить правки</button>
+  <button type="button" disabled={!dirty} onClick={()=>{setPolicy(revision.document.hitPolicy??"FIRST");setFloors(revision.document.riskFloors??{});setRoutes(revision.document.riskModels??{});setBenchmarks(revision.document.benchmarks??{});update(revision.document.decisions??[]);}}>Отменить правки</button>
   <label>Сравнить с версией<input type="number" min={0} max={revision.version} value={version} onChange={e=>versionOf(Number(e.target.value))}/></label>
   <button type="button" onClick={async()=>{try{setBase((await readPractice(c.token,c.team.id,version)).revision);show(undefined);tell("Для сравнения выбрана версия "+version);}catch(e){fail(problem(e));}}}>Выбрать</button>
-  {base.version<revision.version&&<button type="button" onClick={()=>{setPolicy(base.document.hitPolicy??"FIRST");setFloors(base.document.riskFloors??{});setRoutes(base.document.riskModels??{});update(base.document.decisions??[]);}}>Восстановить таблицу версии {base.version} в черновике</button>}</div>}
+  {base.version<revision.version&&<button type="button" onClick={()=>{setPolicy(base.document.hitPolicy??"FIRST");setFloors(base.document.riskFloors??{});setRoutes(base.document.riskModels??{});setBenchmarks(base.document.benchmarks??{});update(base.document.decisions??[]);}}>Восстановить таблицу версии {base.version} в черновике</button>}</div>}
   {invalid&&<p role="alert">{invalid}</p>}{notice&&<p role="status">{notice}</p>}
   <div hidden={section!=="Симулятор"}>
   <h3>Проверка всех сочетаний правил</h3>
@@ -333,6 +359,8 @@ function Actual({d}:{d:Detail}){
  <tbody>{mine(d).map(m=><tr key={m.stage}><td>{title(m.stage)}</td><td>{m.calls}</td><td>{m.missing?"≥ ":""}{num(m.tokens)}<small>Из кеша · {num(m.cached)}</small></td><td>{m.attempts}</td><td>{m.repairs}</td><td>{m.replay}</td><td>{m.passes} / {m.rejects}</td><td>{m.advice}<small>{m.top}</small></td></tr>)}</tbody>
  </table></div></details></>;
 }
+type MethodResult={method:string;revision:string;inputDigest:string;next:string;steps:{action:string;missing:number;examples:string[]}[]};
+const actions:Record<string,string>={INPUTS:"Входные редакции",REFERENCES:"Связи",TYPED:"Формат",OUTPUT:"Результат этапа",FAILURE:"Ошибки HTTP",REVIEW:"Передать на ревью"};
 type Observation={measure:string;count:number;examples:string[];artifactSha256:string};
 const measures:Record<string,string>={UNTYPED_OBJECTS:"Не распознаны типизированные поля",UNRESOLVED_REFERENCES:"Объекты с неоднозначными или отсутствующими ссылками в доступных данных",UNBOUND_FILES:"Файлы без привязки к объекту",STRUCTURAL_AUDIT:"Структурные наблюдения",NO_REQUIREMENT_PATH:"Нет пути к требованию",NO_EXPLICIT_HTTP_ERROR:"Нет явного примера ошибки HTTP",HTTP_ERROR_WITHOUT_AUTOTEST:"Ошибки HTTP без связи с автотестом",NO_BASELINE:"Нет исходной редакции",CHANGED_OR_REMOVED:"Изменено или удалено"};
 export function Explain({work}:{work:Detail["work"]}){
@@ -340,7 +368,8 @@ export function Explain({work}:{work:Detail["work"]}){
  <div className="dm-scroll"><table><thead><tr><th>Операция</th><th>Результат</th><th>Основание</th></tr></thead><tbody>
  {work.map(w=>{
   const d=choice(w),m=w.result._sdd as {role?:string;artifactType?:string;reviewRoute?:string;reviewReason?:string;modelCalled?:boolean;inference?:{modelCalled?:boolean;mode?:string};receipt?:{checks?:{ruleId:string;status:string}[]}}|undefined;
-  const meta=w.result._sdd as {modelProfile?:string;affectedCount?:number;affectedObjects?:string[];cachedChecks?:string[];control?:Observation;observations?:Observation[];inference?:{control?:Observation;observations?:Observation[]}}|undefined;
+  const meta=w.result._sdd as {modelProfile?:string;affectedCount?:number;affectedObjects?:string[];cachedChecks?:string[];control?:Observation;observations?:Observation[];inference?:{control?:Observation;observations?:Observation[];methodResult?:MethodResult}}|undefined;
+  const method=meta?.inference?.methodResult;
   const observations=meta?.observations??meta?.inference?.observations;
   const control=meta?.control??meta?.inference?.control;
   return <tr key={w.taskId}><td>{title(d?.facts.stage??m?.artifactType??"")} · {opLabel(w.operation)}<small>{title(m?.role??"")}</small></td>
@@ -348,6 +377,10 @@ export function Explain({work}:{work:Detail["work"]}){
   <td>{d?<details><summary>Почему · {d.rule.id==="default"?"базовое правило":d.rule.id} · v{d.version}</summary>
    <p>{[d.facts.phase,d.facts.change,d.facts.risk].map(title).join(" · ")}</p>
    <p>{d.hitPolicy??"FIRST"} · {d.matches?.join(", ")||"базовое правило"}</p><p>{d.steps.map(title).join(" → ")}</p><small>План проверок · {d.controls.map(title).join(" · ")}</small>
+   {method&&<details><summary>BMAD · {title(method.method)} · {method.revision}</summary>
+    {method.steps.map(s=><p key={s.action}>{actions[s.action]??s.action} · {s.missing?"проверить "+s.missing:"без замечаний"}<small>{s.examples.join(", ")}</small></p>)}
+    <strong>{method.next==="REVIEW"?"Передать на ревью":"Сначала проверить · "+actions[method.next]}</strong>
+    <small>Входные данные · {method.inputDigest.slice(0,12)}</small></details>}
    {meta?.modelProfile&&<p>Профиль модели · {meta.modelProfile}</p>}
    {meta?.affectedCount!=null&&<p>Затронуто объектов · {meta.affectedCount} · {meta.affectedObjects?.join(", ")}</p>}
    {!!meta?.cachedChecks?.length&&<p>Повторно использованы проверки · {meta.cachedChecks.map(title).join(", ")}</p>}

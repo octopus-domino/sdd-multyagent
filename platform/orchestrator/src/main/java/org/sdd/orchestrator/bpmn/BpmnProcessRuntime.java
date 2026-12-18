@@ -342,6 +342,11 @@ public class BpmnProcessRuntime {
                 switchDraft(jdbc,actor.scope(),team,id,switchTask,toObjects);
             }else if(switchTask!=null)throw conflict();
             var practice=runStore.practice(actor,team);
+            if(policy.containsKey("mcpReads")&&!view.policy().containsKey("mcpReads")){
+                var versions=new HashSet<>(current.draftVersions().values());
+                versions.add(current.practiceVersion());
+                for(int v:versions)practice.get(v).document().verifyProfiles(current.project()==null?null:current.project().snapshot().settings(),policy);
+            }
             var retained=practice.memoryCheckpoint(id);
             for(var w:pending)if(RunPassport.paused(w)){
                 String stage=runStore.bound(actor.scope(),team,current.publication().id()).nodes().get(w.activityId()).settings().get("artifactType");
@@ -429,7 +434,9 @@ public class BpmnProcessRuntime {
                 current.practiceVersion()!=previous||version!=current.latestPracticeVersion()||version<=previous||
                 pending.isEmpty()||pending.stream().anyMatch(w->!RunPassport.configurable(w)))throw conflict();
             configurationIdle(actor,team,id,pending);
-            runStore.practice(actor,team).advance(id,previous,version,actor.id(),preserve);
+            var practice=runStore.practice(actor,team);
+            practice.get(version).document().verifyProfiles(current.project()==null?null:current.project().snapshot().settings(),view.policy());
+            practice.advance(id,previous,version,actor.id(),preserve);
             return detailIn(actor,team,id);
         });
     }

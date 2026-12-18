@@ -63,7 +63,10 @@ record RunLifecycle(RunStore runStore, RunTransitions transitions, JdbcTemplate 
             if(productMode){
                 projects.capture(id,revision,selected,platformCommit);
                 var store=runStore.practice(actor,team);
-                store.bind(id,store.latest(),actor.id());
+                int versionForRun=store.latest();
+                var settings=revision.settings().effective();
+                store.get(versionForRun).document().verifyProfiles(settings,settings.memory());
+                store.bind(id,versionForRun,actor.id());
             }
             transitions.synchronize(actor,team,runStore.instance(actor.scope(),team,id),publication);
             return transitions.detailIn(actor,team,id);

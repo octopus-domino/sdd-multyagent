@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="calculator" name="Pilot" namespace="urn:sdd:offline:example">
+  <inputData id="source_risk" name="risk"><variable name="risk" typeRef="string"/></inputData>
+  <inputData id="source_phase" name="phase"><variable name="phase" typeRef="string"/></inputData>
+  <decision id="strict" name="strict">
+    <variable name="strict" typeRef="boolean"/>
+    <informationRequirement><requiredInput href="#source_risk"/></informationRequirement>
+    <literalExpression><text>risk in ("MEDIUM", "HIGH")</text></literalExpression>
+  </decision>
+  <decision id="engineering" name="engineering">
+    <variable name="engineering"/>
+    <informationRequirement><requiredDecision href="#strict"/></informationRequirement>
+    <informationRequirement><requiredInput href="#source_phase"/></informationRequirement>
+    <literalExpression><text>{ generation: "AUTO", review: if strict and phase = "REVIEW" then "EXPERT" else "AUTO", reuse: "SAFE", check: if strict then "AUDIT" else "BASE", method: "NONE" }</text></literalExpression>
+  </decision>
+</definitions>

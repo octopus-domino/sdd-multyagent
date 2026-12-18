@@ -33,6 +33,7 @@ public final class EngineeringDecisions {
         Map<String,Object> attach(Map<String,Object> inference,ObjectMapper mapper,String raw,JsonNode data){
             var info=new LinkedHashMap<>(inference);
             info.put("decision",this);
+            MethodExecution.attach(info,this,mapper,raw,data);
             if(rule.check().equals("AUDIT"))info.put("control",DecisionChecks.run(this,BpmnReviewFeedback.parse(mapper,raw),
                 data.path("previousArtifact"),data.path("acceptedDependencies"),info));
             return Map.copyOf(info);
@@ -258,7 +259,7 @@ public final class EngineeringDecisions {
     private static TeamPractice.Document table(JsonNode input){
         require(input.isObject());
         var copy=(ObjectNode)input.deepCopy();
-        Input.only(copy,"decisions","hitPolicy","riskFloors","riskModels");
+        Input.only(copy,"decisions","hitPolicy","riskFloors","riskModels","benchmarks");
         copy.putObject("roles");copy.putObject("instructions");copy.putArray("skills");copy.putArray("disabled");
         copy.put("rules","");
         return TeamPractice.parse(copy);
@@ -267,7 +268,10 @@ public final class EngineeringDecisions {
         return decide(0,table.decisions(),classify(facts,table.riskFloors()),"NONE",table.hitPolicy(),"");
     }
     private static String source(TeamPractice.Document table,Facts facts){
-        return table.riskModels().getOrDefault(facts.stage()+"/"+facts.risk(),"AUTO");
+        String key=facts.stage()+"/"+facts.risk();
+        var trial=table.benchmarks().get(key);
+        if(trial!=null)return "По замерам · "+trial.choose(null,false).source()+" · "+trial.suite().substring(0,12);
+        return table.riskModels().getOrDefault(key,"AUTO");
     }
     static Comparison compare(ObjectNode input){
         Input.only(input,"before","after");
@@ -289,7 +293,8 @@ public final class EngineeringDecisions {
                 var x=a.rule();var y=z.rule();
                 if(x.id().equals(y.id())&&a.facts().equals(z.facts())&&a.controls().equals(z.controls())&&
                     x.method().equals(y.method())&&x.generation().equals(y.generation())&&x.review().equals(y.review())&&
-                    x.reuse().equals(y.reuse())&&from.equals(to))continue;
+                    x.reuse().equals(y.reuse())&&from.equals(to)&&Objects.equals(
+                        before.benchmarks().get(stage+"/"+a.facts().risk()),after.benchmarks().get(stage+"/"+z.facts().risk())))continue;
                 changes.add(new Difference(f,x.id(),y.id(),a.controls().stream().filter(c->!z.controls().contains(c)).toList(),
                     z.controls().stream().filter(c->!a.controls().contains(c)).toList(),a.facts().risk(),z.facts().risk(),
                     from,to,x.method(),y.method(),x.review(),y.review(),x.generation(),y.generation(),x.reuse(),y.reuse()));

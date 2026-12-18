@@ -116,13 +116,17 @@ final class Engineering {
     }
 
     record Audit(int objects,int edges,int files,int javaFiles,int tests,int unresolved,int duplicateIds,int unboundFiles,
-                 int cycles,Map<String,Integer> findings,List<String> examples){}
+                 int cycles,Map<String,Integer> findings,List<String> examples,ModelExecution.Report model){}
     static Audit audit(ObjectMapper json,String content,List<String> dependencies){
+        return audit(json,content,dependencies,null);
+    }
+    static Audit audit(ObjectMapper json,String content,List<String> dependencies,UUID run){
         var deps=json.createArrayNode();
         for(String raw:dependencies)deps.add(BpmnReviewFeedback.parse(json,raw));
-        return audit(BpmnReviewFeedback.parse(json,content),deps);
+        return audit(BpmnReviewFeedback.parse(json,content),deps,run);
     }
-    static Audit audit(JsonNode doc,JsonNode deps){
+    static Audit audit(JsonNode doc,JsonNode deps){return audit(doc,deps,null);}
+    private static Audit audit(JsonNode doc,JsonNode deps,UUID run){
         var known=new HashSet<String>();var counts=new TreeMap<String,Integer>();
         var examples=new ArrayList<String>();var owners=new HashSet<String>();
         for(var d:deps)for(var n:d.path("nodes"))known.add(n.path("id").asText());
@@ -199,6 +203,6 @@ final class Engineering {
                 if(path.startsWith("src/test/java/"))tests+=JavaChecks.tests(body,DeveloperTests.target(path),null).size();
             }catch(ApiError|StackOverflowError bad){counts.merge("UNVERIFIED_JAVA",1,Integer::sum);}
         }
-        return new Audit(doc.path("nodes").size(),edges,doc.path("files").size(),java,tests,broken,duplicates,orphan,degree.size(),counts,examples);
+        return new Audit(doc.path("nodes").size(),edges,doc.path("files").size(),java,tests,broken,duplicates,orphan,degree.size(),counts,examples,ModelExecution.run(run,doc,deps));
     }
 }

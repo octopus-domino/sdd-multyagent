@@ -178,6 +178,7 @@ class CoverageTests(unittest.TestCase):
             def fake(command, check):
                 self.assertIn("--network=none",command)
                 self.assertIn("--pull=never",command)
+                self.assertTrue((Path(command[-1])/"tool_registry.py").is_file())
                 self.assertIn("COPY agent.jar cli.jar", (Path(command[-1])/"Containerfile").read_text())
                 (Path(command[-1])/"image.id").write_text("candidate")
             with patch.object(builder.subprocess,"run",side_effect=fake):
@@ -186,6 +187,33 @@ class CoverageTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     builder.build(args)
 
+
+class ToolTest(unittest.TestCase):
+    def row(self,name,phase="source",needs=None):
+        return dict(name=name,phase=phase,needs=needs or [],stages=["code"],timeout=5,sha256="0"*64)
+
+    def test_schedule(self):
+        import tool_registry as registry
+        self.assertEqual(16,len(registry.STAGES))
+        rows=[self.row("z"),self.row("a",needs=["z"]),self.row("b","web",["a"])]
+        self.assertEqual([x.name for x in registry.plan(rows)],["z","a","b"])
+        for bad in ([self.row("../x")],rows*2,[self.row("a",needs=["a"])],
+                    [self.row("a",needs=["b"]),self.row("b","web")],[dict(rows[0],args=["foo"])]):
+            with self.assertRaises(ValueError):
+                registry.plan(bad)
+
+    def test_failure_fences_dependents(self):
+        from unittest.mock import patch
+        import tool_registry as registry
+        tools=registry.plan([self.row("a"), self.row("b",needs=["a"])])
+        with patch.object(registry.subprocess,"run") as call, patch("builtins.print") as log:
+            call.return_value.returncode=22
+            self.assertEqual(22,registry.execute(tools,"source","/work","0"*64))
+            call.assert_called_once()
+            self.assertEqual(["/opt/sdd/tools/a"],call.call_args.args[0])
+            self.assertIn('"code":22',log.call_args.args[0])
+            call.side_effect=registry.subprocess.TimeoutExpired("a",5)
+            self.assertEqual(124,registry.execute(tools,"source","/work","0"*64))
 
 if __name__ == "__main__":
     unittest.main()

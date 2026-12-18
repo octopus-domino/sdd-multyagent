@@ -1,6 +1,6 @@
 # Integrated BPMN sidecar. Only explicit synthetic refresh replaces the adapter, gateway and BPMN runtime.
 [CmdletBinding()]
-param([switch]$Keycloak,[switch]$PilotTokens,[switch]$PrepareDependencies,[switch]$RefreshStack,[switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly,[string]$ProductManifest='',[switch]$AdmitSyntheticProduct,[switch]$AdmitDiagnosticCandidate)
+param([switch]$VerifyRecovery,[switch]$Keycloak,[switch]$PilotTokens,[switch]$PrepareDependencies,[switch]$RefreshStack,[switch]$ApplySchema,[string]$TeamId='',[switch]$BuildOnly,[string]$ProductManifest='',[switch]$AdmitSyntheticProduct,[switch]$AdmitDiagnosticCandidate)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Push-Location $root
@@ -155,7 +155,7 @@ try {
         [xml]$productResult=Get-Content -LiteralPath $productReport -Raw
         if([int]$productResult.testsuite.tests -lt 1 -or [int]$productResult.testsuite.failures -ne 0 -or [int]$productResult.testsuite.errors -ne 0 -or [int]$productResult.testsuite.skipped -ne 0){throw "Product tests incomplete: $test"}
     }
-    foreach($test in @('ExternalApprovalTest','CoreArchitectureTest','CoreBoundariesTest','BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest','BpmnCollectiveReviewTest','BpmnDecisionTest','ObjectWorkspaceTest','DraftMigrationTest','DraftRetryTest','DocumentAssemblyTest','EngineeringDecisionsTest','DispatchReserveTest','RouteRehearsalTest','ReworkTraceTest','MemoryMcpTest','BpmnAgentPatchTest')){
+    foreach($test in @('ExternalApprovalTest','CoreArchitectureTest','CoreBoundariesTest','BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest','BpmnCollectiveReviewTest','BpmnDecisionTest','ObjectWorkspaceTest','DraftMigrationTest','DraftRetryTest','DocumentAssemblyTest','EngineeringDecisionsTest','MethodExecutionTest','ModelExecutionTest','BenchmarkRoutingTest','DispatchReserveTest','RouteRehearsalTest','ReworkTraceTest','MemoryMcpTest','BpmnAgentPatchTest')){
         $migrationReport=Join-Path $root ("platform\orchestrator\$buildOutput\surefire-reports\TEST-org.sdd.orchestrator.bpmn."+$test+".xml")
         if(-not (Test-Path -LiteralPath $migrationReport)){throw "Migration test report missing: $test"}
         if((Get-Item -LiteralPath $migrationReport).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw "Stale migration test report: $test"}
@@ -186,6 +186,12 @@ try {
     if($TeamId -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' -or @($areas|Where-Object {$_.id -ceq $TeamId}).Count -ne 1){throw 'Selected team not confirmed by Kaneo.'}
     $env:SDD_LOCAL_INFRA='podman'
     if($Keycloak){Start-LocalRealm}
+    if($VerifyRecovery){
+        if(!$RefreshStack){throw 'Recovery rehearsal requires a refresh of an existing BPMN pilot.'}
+        Assert-RefreshIdle
+        cmd.exe /d /c 'python.exe -B local-pilot\bpmn\recovery_snapshot.py --create 2>&1'
+        if($LASTEXITCODE -ne 0){throw 'Database recovery rehearsal failed before migration. No services stopped.'}
+    }
     if($ApplySchema){& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py --apply}
     elseif($RefreshStack){& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py --projects}
     else{& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py}

@@ -185,7 +185,7 @@ public final class BpmnAgentExecutor {
         var initialPlan=EngineeringDecisions.enforce(rawPlan,selection);
         var decision=EngineeringDecisions.decide(practice().version(),practice().document().decisions(),selection,
             node.settings().getOrDefault("bmadMethod","NONE"),practice().document().hitPolicy());
-        var chosen=practice().document().model(decision.facts(),inferenceGateway.project()==null?null:inferenceGateway.project().models());
+        var chosen=practice().document().model(decision.facts(),inferenceGateway.project()==null?null:inferenceGateway.project().models(),shared!=null&&shared.policy().mcpReads()>0);
         if(chosen!=null&&shared!=null&&shared.policy().mcpReads()>0&&!chosen.revision().startsWith("codex-cli-"))
             throw ApiError.invalid("memory-mcp-profile");
         String pinnedModelRevision=chosen==null?defaultRevision:chosen.revision();
@@ -317,6 +317,7 @@ public final class BpmnAgentExecutor {
             if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
             Map<String,Object> info=new LinkedHashMap<>();
             info.put("decision",decision);
+            MethodExecution.attach(info,decision,mapper,content,original);
             if(chosen!=null)info.put("selectedProfile",chosen.profile());
             if(!"BASE".equals(decision.rule().check()))info.put("control",DecisionChecks.run(decision,
                 BpmnReviewFeedback.parse(mapper,content),BpmnReviewFeedback.parse(mapper,previous),original.path("acceptedDependencies"),info));
@@ -422,6 +423,7 @@ public final class BpmnAgentExecutor {
         }
         var confirmed=knowledge.read(contextId,storyId);
         if(!context.items().equals(confirmed.items()))throw ApiError.unavailable("context-package-changed");
+        MethodExecution.attach(inference,decision,mapper,content,original);
         if(!"BASE".equals(decision.rule().check()))inference.put("control",DecisionChecks.run(decision,
             BpmnReviewFeedback.parse(mapper,content),original.path("previousArtifact"),original.path("acceptedDependencies"),inference));
         return new Candidate(content,Workflow.hash(content),revision,sha,inferenceGateway.practice().fingerprint(role.contractSha256()),contextId,Map.copyOf(inference));

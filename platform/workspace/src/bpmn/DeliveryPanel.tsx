@@ -20,7 +20,13 @@ export function CoveragePanel({detail}:{detail:Detail}){
  <p>Показаны последние редакции. Число найденных тестов не подтверждает их выполнение.</p>
  <div className="delivery-scroll"><table><thead><tr><th>Этап и редакция</th><th>Объекты и связи</th><th>Файлы и тесты</th><th>Замечания</th></tr></thead>
  <tbody>{audits.map(({stage,version,audit:a,mode})=><tr key={stage}><td>{artifactNames[stage]??stage} · {version}<small>{mode&&modes[mode]}</small></td>
- <td>{a.objects} объектов · {a.edges} связей</td><td>{a.files} файлов{a.javaFiles>0&&<small>Java · {a.javaFiles} · тестов {a.tests}</small>}</td>
+ <td>{a.objects} объектов · {a.edges} связей
+ {a.model&&<details><summary>Проверено повторно · {a.model.executed} · использовано из кеша · {a.model.reused}</summary>
+ <p>Типизировано · {a.model.typed}. В исходном формате · {a.model.legacy}. Блокировка по связям · {a.model.blocked}.</p>
+ <p>Уровней графа · {a.model.waves}. Максимум независимых объектов на уровне · {a.model.width}.</p>
+ {!!a.model.blockedIds.length&&<small>Требуют проверки ссылок · {a.model.blockedIds.join(", ")}</small>}
+ {!!a.model.recomputed.length&&<small>Вычислены · {a.model.recomputed.join(", ")}</small>}
+ <small>Показаны первые 24 ID каждой группы. Отпечаток проверки · {a.model.digest.slice(0,12)}</small></details>}</td><td>{a.files} файлов{a.javaFiles>0&&<small>Java · {a.javaFiles} · тестов {a.tests}</small>}</td>
  <td>{names(Object.entries({"Не найдена цель":a.unresolved,"Повтор ID":a.duplicateIds,"Без привязки":a.unboundFiles,"Зависит от цикла":a.cycles,...a.findings}).filter(([,n])=>n>0).map(([k,n])=>(findings[k]??k)+" · "+n))}<small>{a.examples.join(", ")}</small></td></tr>)}</tbody></table></div></details>}
  {plan&&<details><summary>Источник ожиданий</summary>SHA-256 плана проверок <code>{plan}</code>{receipt&&<p>Квитанция {receipt}</p>}</details>}
  {!!missing.length&&<p role="status">Нет связи со сценарием · {names(missing)}</p>}

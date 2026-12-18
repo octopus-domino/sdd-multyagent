@@ -44,7 +44,7 @@ export async function adapt(role:string,text:string){
  if(!item)throw Error();
  return {role,stage:item.stage,name:item.name,instruction:item.instruction,enabled:false};
 }
-type Audit={objects:number;edges:number;files:number;javaFiles:number;tests:number;unresolved:number;duplicateIds:number;unboundFiles:number;cycles:number;findings:Record<string,number>;examples:string[]};
+type Audit={model?:{digest:string;typed:number;legacy:number;blocked:number;executed:number;reused:number;waves:number;width:number;blockedIds:string[];recomputed:string[]};objects:number;edges:number;files:number;javaFiles:number;tests:number;unresolved:number;duplicateIds:number;unboundFiles:number;cycles:number;findings:Record<string,number>;examples:string[]};
 type Meta={engineering?:Audit;codeSha256?:string;testsSha256?:string;planSha256?:string;commitSha?:string;caseExecution?:Record<string,string>;
  receipt?:{coverage?:Record<string,number>;status:string;receiptId:string;runId:string;commitSha:string};rootCauses?:{severity:string;ids:string[]}[];
  inference?:{mode?:string;modelCalled?:boolean;context?:{engineeringMode?:string;delivery?:{mode:string;risk:string;reasons:string[];lens:string;matrixSha256:string;obligations?:Record<string,string>;practiceVersion:number}}}};
@@ -57,7 +57,10 @@ export function coverage(d:Detail){
  const pr=d.work.filter(w=>w.operation==="git.pr.upsert"&&w.state==="COMPLETE").at(-1);
  const last=d.work.filter(w=>w.operation==="sandbox.test"&&w.state==="COMPLETE").at(-1);
  const m=meta(last),r=m.receipt;
- const bound=!!(sha&&/^[a-f0-9]{40}$/.test(sha)&&m.commitSha===sha&&r?.commitSha===sha&&r.runId===d.instance.id&&
+ const code=g.latest.get("code");
+ const bound=!!(code&&["ACCEPTED","PUBLISHED"].includes(code.view.status)&&
+   meta(commit).codeSha256===code.view.revision.sha256&&m.codeSha256===code.view.revision.sha256&&
+   sha&&/^[a-f0-9]{40}$/.test(sha)&&m.commitSha===sha&&r?.commitSha===sha&&r.runId===d.instance.id&&
    r.receiptId&&r.receiptId===last?.result.receipt&&r.status===last?.result.verdict&&
    commit&&last&&d.work.indexOf(commit)<d.work.indexOf(last)&&meta(commit).testsSha256===m.testsSha256&&
    (!pr||d.work.indexOf(pr)<d.work.indexOf(commit)||pr.result.headSha===sha)&&
@@ -78,7 +81,6 @@ export function coverage(d:Detail){
  });
  const missing=g.current.filter(v=>["REQUIREMENT","CRITERION"].includes(v.node.kind)&&
   !g.walk([v.key],true).some(t=>t.item.node.kind==="SCENARIO"&&plan?.items.includes(t.item))).map(v=>v.node.title);
- const code=g.latest.get("code");
  const current=bound&&code&&tests&&plan&&[code,tests,plan].every(x=>["ACCEPTED","PUBLISHED"].includes(x.view.status))
    &&meta(commit).codeSha256===code.view.revision.sha256&&r?.status==="PASS";
  const counters=current?r?.coverage:undefined;

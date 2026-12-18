@@ -54,7 +54,7 @@ record ProductGeneration(Config config, ObjectMapper mapper, BpmnProductEvidence
             m.put("humanEditApplied",true);m.put("humanEditAuthor",proposal.actor());m.put("humanEditSourceTaskId",applied.sourceTaskId());
             m.put("humanEditBaseSha256",proposal.baseSha256());m.put("changedTargets",proposal.changedTargets());
             m.put("executionMode","EXACT_HUMAN_EDIT_NO_MODEL");
-            m.put("engineering",Engineering.audit(mapper,proposal.artifact(),records().dependencyContent(history,type)));
+            m.put("engineering",Engineering.audit(mapper,proposal.artifact(),records().dependencyContent(history,type),x.run()));
             return result(Map.of("artifact",proposal.artifact(),"outcome","COMPLETED"),m);
         }
         UUID ctx=UUID.fromString(value(in,"context"));
@@ -103,7 +103,7 @@ record ProductGeneration(Config config, ObjectMapper mapper, BpmnProductEvidence
         Map<String,Object> m=new LinkedHashMap<>(artifactMeta(type,candidate.content(),n.role()));m.put("modelProfile",candidate.inference().getOrDefault("selectedProfile",pin.profile()));m.put("modelRevision",candidate.modelRevision());m.put("modelSha256",candidate.modelSha256());m.put("roleSha256",candidate.roleSha256());m.put("contextId",ctx.toString());m.put("inference",candidate.inference());
         if(facts.get("technicalRepair") instanceof TechnicalRepair.Plan repair)
             m.put("technicalRepair",Map.of("source",repair.hash(),"rules",repair.edits().stream().map(TechnicalRepair.Edit::rule).distinct().toList()));
-        m.put("engineering",Engineering.audit(mapper,candidate.content(),dependencies));
+        m.put("engineering",Engineering.audit(mapper,candidate.content(),dependencies,x.run()));
         return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),m);
     }
 }

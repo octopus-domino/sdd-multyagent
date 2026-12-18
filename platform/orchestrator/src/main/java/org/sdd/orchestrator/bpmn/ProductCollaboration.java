@@ -46,7 +46,9 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             !policy.owner().equals(decision.rule().review())&&!StageHandoff.approved(producer);
         final String reviewer=delegated?decision.rule().review():proposed;
         if(policy.owner().equals(reviewer)||!BpmnCollectiveReview.AGENTS.contains(reviewer))throw blocked();
-        var ctx=records().collectiveContext(history,type,material);var routed=agents.practice().document().model(decision.facts(),modelPins);
+        var ctx=records().collectiveContext(history,type,material);
+        var shared=SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation);
+        var routed=agents.practice().document().model(decision.facts(),modelPins,shared!=null&&shared.policy().mcpReads()>0);
         var pin=routed==null?modelPins.get(reviewer):routed;
         if(pin==null)throw blocked();
         Map<String,Object> meta=records().collectiveMeta(type,material,reviewer,policy,history);
@@ -87,8 +89,6 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         }
         String factsHash=Workflow.hash(records().encode(new TreeMap<>(actualFacts)));
         meta.put("collectiveFactsSha256",factsHash);
-        var shared=SharedStoryContext.snapshot(mapper,evidence,history,ctx.contextId(),type,activation);
-
         var reviewMessages=new ArrayList<>(records().collectiveMessages(history,type,material,reviews));
         if(shared!=null&&shared.policy().targeted()&&Set.of("GRAPH","OBJECT").contains(shared.policy().strategy())&&
             Set.of("collective.integrate","agent.rework").contains(producer.operation())){
@@ -127,6 +127,14 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         boolean partial=shared!=null&&"OBJECT".equals(shared.policy().strategy())&&shared.policy().targeted()
             &&shared.policy().verify()&&shared.policy().reuse()&&Set.of("collective.integrate","agent.rework").contains(producer.operation());
         var reviewFacts=new LinkedHashMap<String,Object>(actualFacts);
+        var method=evidence.meta(producer).at("/inference/methodResult");
+        if(method.path("artifactSha256").asText().equals(Workflow.hash(material))&&
+            !method.path("next").asText().equals("REVIEW")){
+            // Keep the full diagnostics in the receipt. Forward only unresolved checks.
+            var gaps=mapper.createArrayNode();
+            for(var step:method.path("steps"))if(step.path("missing").asInt()>0)gaps.add(step);
+            if(!gaps.isEmpty()&&gaps.toString().length()<=2048)reviewFacts.put("methodObservations",gaps);
+        }
         if(!decision.instruction().isEmpty()){
             reviewFacts.put("requiredReviewFocus",decision.instruction());
             reviewFacts.put("structuralObservations",meta.get("control"));
@@ -351,7 +359,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         meta.put("collectiveBaseSha256",Workflow.hash(material));meta.put("producerTaskId",round.producer().taskId());
         meta.put("peerReviewTaskIds",round.reviews().stream().map(Work::taskId).toList());meta.put("issues",round.issues());meta.put("rootCauses",DeliveryPlan.groups(round.issues()));
         meta.put("integrationRound",round.integrations()+1);
-        meta.put("engineering",Engineering.audit(mapper,candidate.content(),records().dependencyContent(history,type)));
+        meta.put("engineering",Engineering.audit(mapper,candidate.content(),records().dependencyContent(history,type),x.run()));
         return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),meta);
     }
 
@@ -418,7 +426,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         Map<String,Object> meta=new LinkedHashMap<>(artifactMeta(type,candidate.content(),"analyst"));
         meta.putAll(inferenceMeta(candidate,"analyst"));meta.put("peerReviewTaskIds",reviews.values().stream().map(Work::taskId).toList());
         meta.put("peerReviewBaseSha256",Workflow.hash(material));meta.put("actionable",findings.size());
-        meta.put("engineering",Engineering.audit(mapper,candidate.content(),records().dependencyContent(history,"requirements")));
+        meta.put("engineering",Engineering.audit(mapper,candidate.content(),records().dependencyContent(history,"requirements"),x.run()));
         return result(Map.of("artifact",candidate.content(),"outcome","COMPLETED"),meta);
     }
 

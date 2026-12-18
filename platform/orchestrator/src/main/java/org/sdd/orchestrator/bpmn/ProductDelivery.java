@@ -144,10 +144,12 @@ record ProductDelivery(Config config, ObjectMapper mapper, BpmnProductEvidence e
             }
         }
         var accepted=evidence.accepted(history);
+        var code=accepted.get("code");
         var tests=accepted.get("automated-tests");
         var plan=accepted.get("test-plan");
         var commit=history.stream().filter(w->"git.commit".equals(w.operation())&&"COMPLETE".equals(w.state())).reduce((a,b)->b);
-        if(tests!=null&&plan!=null&&commit.isPresent()&&sha.equals(commit.get().result().get("headSha"))&&
+        if(code!=null&&tests!=null&&plan!=null&&commit.isPresent()&&sha.equals(commit.get().result().get("headSha"))&&
+            code.sha256().equals(evidence.meta(commit.get()).path("codeSha256").asText())&&
             tests.sha256().equals(evidence.meta(commit.get()).path("testsSha256").asText())&&
             plan.equals(evidence.accepted(history.subList(0,history.indexOf(commit.get()))).get("test-plan"))){
             var browser=mapper.valueToTree(resultMeta).path("verifiedCases");

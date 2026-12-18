@@ -28,7 +28,7 @@ def build(args):
         for name, entry in (("agent", "org/jacoco/agent/rt/RT.class"), ("cli", "org/jacoco/cli/internal/Main.class")):
             checked(getattr(args, name), getattr(args, name+"_sha256"), folder/(name+".jar"), entry)
         src = Path(__file__).resolve().parent
-        for name in ("runner.py", "protocol.py", "browser.py"):
+        for name in ("runner.py", "protocol.py", "browser.py", "tool_registry.py"):
             (folder/name).write_bytes((src/name).read_bytes())
         template = (src/"Containerfile").read_text(encoding="utf-8")
         if template.count("WORKDIR /work") != 1:

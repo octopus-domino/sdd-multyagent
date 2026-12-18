@@ -11,16 +11,17 @@ function fixture(){
   ["requirements","REQUIREMENT","REQ",[]],
   ["implementation-plan","TASK","PLAN",["REQ"]],
   ["test-plan","SCENARIO","SCN",["REQ"]],
-  ["automated-tests","AUTOTEST","AT",["SCN"]]
+  ["automated-tests","AUTOTEST","AT",["SCN"]],
+  ["code","IMPLEMENTATION","SOURCE",["REQ"]]
  ] as const;
  return {instance:{id:"run"},passport:{currentCommit:"platform",usage:[]},
  artifacts:steps.map(([type])=>({revision:{id:type,sourceTaskId:type,type,version:1,sha256:type},controls:[],status:"ACCEPTED"})),
  work:[...steps.map(([stepId,kind,id,links])=>({taskId:stepId,state:"COMPLETE",result:{artifact:JSON.stringify({
   schemaVersion:"1.0",stepId,title:id,summary:"",apiChange:"NONE",files,nodes:[{kind,id,links,file:Object.keys(files)[0],title:id,
    statement:'MODEL/1 {"given":"1","when":"add 2","then":"3"}'}]})}})),
-  {operation:"git.commit",state:"COMPLETE",result:{headSha:sha,_sdd:{testsSha256:"automated-tests"}}},
+  {operation:"git.commit",state:"COMPLETE",result:{headSha:sha,_sdd:{codeSha256:"code",testsSha256:"automated-tests"}}},
   {operation:"sandbox.test",state:"COMPLETE",result:{receipt:"ticket",verdict:"PASS",_sdd:{receipt:{runId:"run",receiptId:"ticket",commitSha:sha,status:"PASS"},
-   commitSha:sha,testsSha256:"automated-tests",planSha256:"test-plan",caseExecution:{SCN:"PASS"}}}}
+   commitSha:sha,codeSha256:"code",testsSha256:"automated-tests",planSha256:"test-plan",caseExecution:{SCN:"PASS"}}}}
  ]} as unknown as Detail;
 }
 test("trace uses the product SHA and a matching test and plan revision",()=>{
@@ -70,12 +71,18 @@ test("offline adapters pin four sources and reject arbitrary markdown",async()=>
 
 test("coverage counters require the measured code revision and distinguish zero from missing",()=>{
  const d=fixture();
- d.artifacts.push({...d.artifacts[0],revision:{...d.artifacts[0].revision,id:"code",type:"code",sourceTaskId:"code",sha256:"source"}});
- d.work.unshift({...d.work[0],taskId:"code",result:{artifact:JSON.stringify({...JSON.parse(String(d.work[0].result.artifact)),stepId:"code",nodes:[]})}});
- Object.assign(d.work.at(-2)!.result._sdd as object,{codeSha256:"source"});
  const receipt=(d.work.at(-1)!.result._sdd as {receipt:object}).receipt;
  Object.assign(receipt,{coverage:{LINE_COVERED:0,LINE_MISSED:3,METHOD_COVERED:-1,METHOD_MISSED:2}});
  assert.deepEqual(coverage(d).measures,[{label:"Строки",hit:0,total:3}]);
  d.artifacts.at(-1)!.revision.sha256="other";
  assert.deepEqual(coverage(d).measures,[]);
+});
+
+test("case evidence cannot follow a changed implementation or a stale receipt",()=>{
+ const d=fixture();
+ d.artifacts.at(-1)!.revision.sha256="other";
+ assert.equal(coverage(d).rows[0].status,"Нет подтверждения");
+ d.artifacts.at(-1)!.revision.sha256="code";
+ Object.assign(d.work.at(-1)!.result._sdd as object,{codeSha256:"old"});
+ assert.equal(coverage(d).sha,undefined);
 });

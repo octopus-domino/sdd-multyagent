@@ -1,4 +1,4 @@
-import {empty,fields,issue,policies,type Rule} from "./decisions.ts";
+import {empty,fields,issue,policies,phases,risks,changes,type Rule} from "./decisions.ts";
 import type {Route,RouteStep} from "./runtime-api.ts";
 const ns="https://www.omg.org/spec/DMN/20191111/MODEL/";
 const safe=(v:string)=>{if(!/^(?:[A-Za-z][A-Za-z0-9_-]{0,80}|\*)$/.test(v))throw Error("Некорректное значение DMN");return v;};
@@ -86,4 +86,45 @@ export function expand(sources:Source[],root:string){
  }
  visit(root,"");
  return {route,members};
+}
+
+// Compile a complete finite truth table into disjoint rectangles, then prove equivalence.
+export function importCompiled(raw:string,stages:string[]){
+ const bad=()=>new Error("Проверьте полноту и формат матрицы SDD-DMN/1.");
+ if(raw.length>1500000||stages.length!==16||new Set(stages).size!==16)throw bad();
+ const data=JSON.parse(raw);
+ if(data?.schema!=="SDD-DMN/1"||typeof data.sha256!=="string"||!/^[a-f0-9]{64}$/.test(data.sha256)||
+  !Array.isArray(data.cases)||data.cases.length!==1008)throw bad();
+ const domain={stage:stages,risk:risks,change:changes,phase:phases};
+ const dimensions=["stage","phase","risk","change"] as const;
+ const output=(row:Rule)=>JSON.stringify([row.generation,row.review,row.reuse,row.check,row.method]);
+ const original=new Map<string,Rule>();
+ for(const row of data.cases as Rule[]){
+  if(!row||Object.keys(row).length!==fields.length||fields.some(k=>!Object.hasOwn(row,k)||typeof row[k]!=="string"||row[k].length>48)||
+   dimensions.some(d=>!domain[d].includes(row[d])))throw bad();
+  const key=dimensions.map(d=>row[d]).join("/");
+  if(original.has(key))throw bad();
+  original.set(key,row);
+ }
+ let rows=[...original.entries()].sort(([a],[b])=>a.localeCompare(b,"en")).map(([,row])=>row);
+ for(const d of ["change","risk","stage","phase"] as const){
+  const groups=new Map<string,Rule[]>();
+  for(const row of rows){
+   const key=JSON.stringify(fields.filter(f=>f!==d).map(f=>row[f]));
+   const group=groups.get(key)??[];group.push(row);groups.set(key,group);
+  }
+  rows=[...groups.values()].flatMap(group=>{
+   const values=domain[d].filter(x=>group.some(r=>r[d]===x));
+   if(values.length===domain[d].length)return [{...group[0],[d]:"*"}];
+   return d==="risk"||d==="change"?[{...group[0],[d]:values.join(",")}]:group;
+  });
+ }
+ rows=rows.map((r,i)=>({...r,id:"K"+data.sha256.slice(0,12)+"_"+(i+1)}));
+ const problem=issue(rows,stages,"UNIQUE");
+ if(problem)throw Error(problem);
+ for(const r of original.values()){
+  const hits=rows.filter(v=>dimensions.every(k=>v[k]==="*"||v[k].split(",").includes(r[k])));
+  if(hits.length!==1||output(hits[0])!==output(r))throw bad();
+ }
+ return {rows,policy:"UNIQUE",sha256:data.sha256 as string};
 }

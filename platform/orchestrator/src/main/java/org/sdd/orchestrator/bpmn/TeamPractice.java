@@ -12,7 +12,12 @@ import org.springframework.http.HttpStatus;
 public final class TeamPractice {
     public record Skill(String name,String role,String stage,String instruction,boolean enabled){}
     public record Document(String rules,Map<String,String> roles,Map<String,String> instructions,
-                           List<String> disabled,List<Skill> skills,List<EngineeringDecisions.Row> decisions,String hitPolicy,Map<String,String> riskModels,Map<String,String> riskFloors){
+                           List<String> disabled,List<Skill> skills,List<EngineeringDecisions.Row> decisions,String hitPolicy,Map<String,String> riskModels,Map<String,String> riskFloors,
+                           Map<String,BenchmarkRouting.Trial> benchmarks){
+        public Document(String rules,Map<String,String> roles,Map<String,String> instructions,List<String> disabled,
+                        List<Skill> skills,List<EngineeringDecisions.Row> decisions,String hitPolicy,Map<String,String> riskModels,Map<String,String> riskFloors){
+            this(rules,roles,instructions,disabled,skills,decisions,hitPolicy,riskModels,riskFloors,Map.of());
+        }
         public Document(String rules,Map<String,String> roles,Map<String,String> instructions,List<String> disabled,List<Skill> skills,List<EngineeringDecisions.Row> decisions){
             this(rules,roles,instructions,disabled,skills,decisions,"FIRST",Map.of(),Map.of());
         }
@@ -20,13 +25,31 @@ public final class TeamPractice {
             this(rules,roles,instructions,disabled,skills,List.of());
         }
         BpmnProductService.ModelPin model(EngineeringDecisions.Facts input,Map<String,BpmnProductService.ModelPin> pins){
-            String source=riskModels.get(input.stage()+"/"+input.risk());
+            return model(input,pins,false);
+        }
+        BpmnProductService.ModelPin model(EngineeringDecisions.Facts input,Map<String,BpmnProductService.ModelPin> pins,boolean mcp){
+            String key=input.stage()+"/"+input.risk();
+            var trial=benchmarks.get(key);
+            if(trial!=null){
+                var winner=pins==null?null:trial.choose(pins,mcp);
+                if(winner==null)throw ApiError.invalid("bpmn-benchmark-no-match");
+                return pins.get(winner.source());
+            }
+            String source=riskModels.get(key);
             return source==null||pins==null?null:pins.get(source);
         }
+        void verifyProfiles(ProjectRegistry.Settings settings,Map<String,String> memory){
+            if(benchmarks.isEmpty())return;
+            boolean mcp=memory.containsKey("mcpReads");
+            if(settings==null||benchmarks.values().stream().anyMatch(t->t.choose(settings.models(),mcp)==null))
+                throw ApiError.invalid("bpmn-benchmark-no-match");
+        }
         public Document {
+            benchmarks=benchmarks==null?Map.of():Map.copyOf(benchmarks);
             riskFloors=riskFloors==null?Map.of():Map.copyOf(riskFloors);
             riskModels=riskModels==null?Map.of():Map.copyOf(riskModels);
             hitPolicy=EngineeringDecisions.policy(hitPolicy==null?"FIRST":hitPolicy);
+            if(!Collections.disjoint(benchmarks.keySet(),riskModels.keySet()))throw invalid();
             roles=Map.copyOf(roles);instructions=Map.copyOf(instructions);
             decisions=decisions==null?List.of():List.copyOf(decisions);disabled=List.copyOf(disabled);skills=List.copyOf(skills);
         }
@@ -108,7 +131,7 @@ public final class TeamPractice {
     }
     static Document parse(JsonNode node){
         if(!(node instanceof ObjectNode o)||Input.utf8Bytes(o.toString())>150000)throw invalid();
-        Input.only(o,"rules","roles","instructions","disabled","skills","decisions","hitPolicy","riskModels","riskFloors");
+        Input.only(o,"rules","roles","instructions","disabled","skills","decisions","hitPolicy","riskModels","riskFloors","benchmarks");
         Map<String,String> models=new TreeMap<>();
         if(o.has("riskModels")){
             if(!o.path("riskModels").isObject())throw invalid();
@@ -141,7 +164,7 @@ public final class TeamPractice {
                 ||!seen.add(role+"|"+stage+"|"+name.toLowerCase(Locale.ROOT)))throw invalid();
             skills.add(new Skill(name,role,stage,text(item.path("instruction"),2000,false),item.path("enabled").asBoolean()));
         }
-        return new Document(text(o.path("rules"),2000,true),roles,instructions,List.copyOf(disabled),skills,EngineeringDecisions.parse(o.path("decisions"),policy),policy,models,EngineeringDecisions.floors(o.path("riskFloors")));
+        return new Document(text(o.path("rules"),2000,true),roles,instructions,List.copyOf(disabled),skills,EngineeringDecisions.parse(o.path("decisions"),policy),policy,models,EngineeringDecisions.floors(o.path("riskFloors")),BenchmarkRouting.parse(o.path("benchmarks")));
     }
     int latest(){
         return db.queryForObject("SELECT COALESCE(max(version),0) FROM orchestration.bpmn_team_practice WHERE scope=? AND team_id=?",Integer.class,scope,team);

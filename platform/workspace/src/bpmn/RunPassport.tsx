@@ -72,7 +72,8 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
   if(!p||pending||busy||!canManage||!configurable||version>=latest)return;
   wait(true);fail("");
   try{onUpdated(await R.pinPractice(connection,detail.instance.id,p.checkpoint,version,latest));}
-  catch{fail("Версия не применена. Обновите запуск и проверьте состояние задания.");}
+  catch(e){fail(e instanceof ApiFailure&&e.code==="bpmn-benchmark-no-match"?memorySaveError(e.code)??"Проверьте доступность профиля модели.":
+   "Версия не применена. Обновите запуск и проверьте состояние задания.");}
   finally{wait(false);}
  }
  const completed=detail.work.filter(w=>w.state==="COMPLETE").length;
