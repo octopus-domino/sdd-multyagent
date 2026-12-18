@@ -56,6 +56,7 @@ final class BmadPackage {
                     changed=true;
                 }
                 if(entry.getKey().equals(ROOT)){
+                    StartupFork.apply(doc);
                     ((Element)doc.getElementsByTagNameNS(DraftProcessCompiler.BPMN,"process").item(0)).setAttribute("name",LABEL);
                     changed=true;
                 }

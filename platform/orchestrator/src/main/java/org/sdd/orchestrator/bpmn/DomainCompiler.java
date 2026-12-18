@@ -10,22 +10,22 @@ import org.sdd.orchestrator.Workflow;
 final class DomainCompiler {
     record Bundle(String head,Map<String,String> files,Map<String,String> hashes,List<String> warnings,List<String> sources){}
     private static final ObjectMapper JSON=new ObjectMapper();
-    private static final Map<String,String> SQL=Map.of("string","text","number","numeric","integer","bigint","boolean","boolean");
+    static final Map<String,String> SQL=Map.of("string","text","number","numeric","integer","bigint","boolean","boolean");
     private static final Map<String,String> JAVA=Map.of("string","String","number","java.math.BigDecimal","integer","Long","boolean","Boolean");
-    private final Map<String,Map<String,JsonNode>> tables=new TreeMap<>();
+    final Map<String,Map<String,JsonNode>> tables=new TreeMap<>();
     private final Map<String,String> files=new TreeMap<>();
-    private final List<String> warnings=new ArrayList<>(),sources=new ArrayList<>();
+    final List<String> warnings=new ArrayList<>(),sources=new ArrayList<>();
     private final List<JsonNode> operations=new ArrayList<>();
     private final Set<String> seen=new HashSet<>();
-    private boolean invalid;
-    private DomainCompiler(){}
-    private static String quote(String value){return "\""+value+"\"";}
+    boolean invalid;
+    DomainCompiler(){}
+    static String quote(String value){return "\""+value+"\"";}
     private void error(String reason){invalid=true;warnings.add(reason);}
     private static boolean reserved(String s){
         return javax.lang.model.SourceVersion.isKeyword(s)||Set.of("getClass","wait","notify","notifyAll","hashCode","toString","clone",
             "java","finalize","record","yield","var","sealed","permits","constructor","prototype").contains(s);
     }
-    private void add(ObjectLedger.Entry e){
+    void add(ObjectLedger.Entry e){
         if(!"product".equals(e.stage())||!Set.of("API","DATA","CONSTRAINT").contains(e.kind()))return;
         int split=e.body().indexOf('\n');
         if(split<0||!e.body().startsWith("MODEL/1 ",split+1)){
@@ -163,6 +163,11 @@ final class DomainCompiler {
         if(!compiler.invalid){
             compiler.tables.forEach((name,fields)->compiler.entity(name,fields,schemas.putObject(name)));
             compiler.operations.forEach(op->compiler.operation(op,paths));
+            if(!compiler.invalid&&!compiler.operations.isEmpty()){
+                var client=DomainClient.module(compiler.operations,schemas);
+                if(client==null)compiler.error("Путь API содержит неоднозначные сегменты");
+                else compiler.files.put("client.mjs",client);
+            }
         }
         if(!compiler.tables.isEmpty()||!compiler.operations.isEmpty())compiler.files.put("openapi.json",spec.toPrettyString());
         if(compiler.files.values().stream().mapToLong(Input::utf8Bytes).sum()>2_000_000)compiler.error("Разделите набор на меньшие модели");

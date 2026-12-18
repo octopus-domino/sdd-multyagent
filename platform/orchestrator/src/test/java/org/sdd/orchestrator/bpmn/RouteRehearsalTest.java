@@ -26,5 +26,22 @@ class RouteRehearsalTest {
         assertEquals(Workflow.hash(process.xml()),trace.sha256());
         assertEquals("automated-tests",process.nodes().get(trace.tasks().getLast()).settings().get("artifactType"));
         assertEquals(0,trace.replayed());
+        assertEquals(Set.of("kaneo.story.read","knowledge.pin"),Set.of(
+            process.nodes().get(trace.tasks().get(0)).operationKey(),process.nodes().get(trace.tasks().get(1)).operationKey()));
+        var inputs=trace.tasks().subList(0,2);
+        // Replay both completion orders against the actual deployed engine, with one live sibling.
+        for(int i=0;i<2;i++){
+            var done=process.nodes().get(inputs.get(i));
+            var waiting=process.nodes().get(inputs.get(1-i));
+            var history=List.of(new BpmnProcessRuntime.Work("one",done.activityId(),done.operationKey(),"SERVICE","worker",
+                    "COMPLETE",Map.of(),"hash",Map.of(),"worker"),
+                new BpmnProcessRuntime.Work("two",waiting.activityId(),waiting.operationKey(),"SERVICE","worker",
+                    "PENDING",Map.of(),"hash",Map.of(),null));
+            var remaining=RouteRehearsal.run(new RouteRehearsal.Source(process.xml(),process.nodes(),history),"budget","requirements",1);
+            assertEquals("BUDGET",remaining.status());
+            assertEquals(1,remaining.replayed());
+            assertEquals(waiting.activityId(),remaining.tasks().getFirst());
+            assertFalse(remaining.tasks().contains(done.activityId()));
+        }
     }
 }

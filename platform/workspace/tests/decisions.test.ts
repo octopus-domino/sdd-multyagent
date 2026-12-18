@@ -130,3 +130,14 @@ test("KIE import checks every input including duplicate, missing and forbidden o
  assert.throws(()=>read([cases[1],...cases.slice(1)]));
  assert.throws(()=>read([{...cases[0],generation:"EXEC"},...cases.slice(1)]));
 });
+
+test("the simulator visits each parallel input exactly once and rejects bypasses",()=>{
+ const r:Route={steps:["START","TRANSIT","SERVICE","SERVICE","TRANSIT","END"].map((kind,i)=>({
+  id:""+i,name:"step"+i,kind,role:"",artifactType:"",assignee:"",operation:kind==="SERVICE"?"read":""})),
+  edges:["01","12","13","24","34","45"].map(pair=>({from:pair[0],to:pair[1],condition:""}))};
+ const path=walk(r,"pass","code");
+ assert.equal(path.finished,true);
+ assert.deepEqual(path.tasks.map(t=>t.id),["2","3"]);
+ r.edges[4].to="5";
+ assert.equal(walk(r,"pass","code").finished,false);
+});

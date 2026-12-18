@@ -26,11 +26,29 @@ final class TokenLedger {
             throw new RunPassport.BudgetPause("operation-token-limit");
     }
 
+    static Map<String,Long> earmarks(Map<String,String> limits){
+        if(!limits.containsKey("stageReserves"))return Map.of();
+        String spec=limits.get("stageReserves");
+        var result=new TreeMap<String,Long>();
+        if(spec.length()>640||!limits.containsKey("storyBudget"))throw new IllegalArgumentException("stageReserves");
+        for(String row:spec.split(",",-1)){
+            String[] kv=row.split("=",-1);
+            if(kv.length!=2||!BpmnProductOperations.artifactTypes().contains(kv[0])||
+                !kv[1].matches("[1-9][0-9]{2,8}")||result.putIfAbsent(kv[0],Long.parseLong(kv[1]))!=null)
+                throw new IllegalArgumentException("stageReserves");
+        }
+        if(result.values().stream().mapToLong(Long::longValue).sum()>Long.parseLong(limits.get("storyBudget")))
+            throw new IllegalArgumentException("stageReserves");
+        return result;
+    }
+
     // Optional admission floor plus measured P90 per call on this work order.
     // Re-evaluate on resume and before each physical request, including repairs.
     static void admit(Map<String,String> limits,String task,String stage,List<RunPassport.Usage> usage){
-        if(!limits.containsKey("dispatchReserve"))return;
-        long floor=Long.parseLong(limits.get("dispatchReserve"));
+        if(!limits.containsKey("dispatchReserve")&&!limits.containsKey("stageReserves"))return;
+        var protectedFunds=new TreeMap<>(earmarks(limits));
+        if(stage!=null)protectedFunds.remove(stage);
+        long floor=Long.parseLong(limits.getOrDefault("dispatchReserve","1"));
         var costs=new ArrayList<Long>();
         long order=0,local=0,run=0;
         for(var u:usage){
@@ -46,13 +64,14 @@ final class TokenLedger {
                 if(u.calls()>0)costs.add((cost+u.calls()-1)/u.calls());
             }
             if(here)local+=cost;
+            if(u.stage()!=null)protectedFunds.computeIfPresent(u.stage(),(key,remaining)->Math.max(0L,remaining-cost));
             run+=cost;
         }
         costs.sort(Long::compare);
         long need=costs.isEmpty()?floor:Math.max(floor,costs.get((int)Math.ceil(costs.size()*.9)-1));
         reserve(limits,"operation",order,need);
         reserve(limits,"stage",local,need);
-        reserve(limits,"story",run,need);
+        reserve(limits,"story",run,need+protectedFunds.values().stream().mapToLong(Long::longValue).sum());
     }
     private static void reserve(Map<String,String> limits,String scope,long spent,long need){
         String cap=limits.get(scope+"Budget");

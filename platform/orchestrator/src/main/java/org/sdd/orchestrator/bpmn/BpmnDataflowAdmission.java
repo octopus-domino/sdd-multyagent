@@ -8,7 +8,7 @@ import org.w3c.dom.Element;
 import org.xml.sax.InputSource;
 import org.sdd.orchestrator.bpmn.BpmnOperationContract.Node;
 
-/** Definite assignment on all reachable paths of the admitted sequential/exclusive BPMN subset. */
+/** Definite assignment on all reachable paths of the admitted sequential, exclusive and structured parallel BPMN subset. */
 public final class BpmnDataflowAdmission {
     private static final String B=DraftProcessCompiler.BPMN;
     private BpmnDataflowAdmission(){}
@@ -31,10 +31,12 @@ public final class BpmnDataflowAdmission {
                 else{
                     activities.put(id,e);
                     if("startEvent".equals(type))start=id;
-                    if("parallelGateway".equals(type))return List.of(new Problem(id,"Parallel split/join is not admitted until token and data-race analysis is implemented"));
                 }
             }
             if(start==null)return List.of(new Problem("","Missing start event"));
+            var joins=new HashSet<String>();
+            var problemsInForks=ParallelWork.check(activities,incoming,flows,compiled.nodes(),joins);
+            if(!problemsInForks.isEmpty())return problemsInForks;
             Set<String> universe=new HashSet<>(initial);compiled.nodes().values().forEach(n->universe.addAll(n.outputs().values()));
             Map<String,Set<String>> in=new HashMap<>(),out=new HashMap<>();
             for(String id:activities.keySet()){in.put(id,new HashSet<>(universe));out.put(id,new HashSet<>(universe));}
@@ -49,7 +51,11 @@ public final class BpmnDataflowAdmission {
                     else{
                         List<String> predecessors=incoming.getOrDefault(id,List.of());
                         if(predecessors.isEmpty())return List.of(new Problem(id,"Missing predecessor"));
-                        for(String predecessor:predecessors)before.retainAll(out.get(predecessor));
+                        if(joins.contains(id)){
+                            // AND waits for every arrival, so all distinct outputs are available.
+                            before.clear();
+                            for(String predecessor:predecessors)before.addAll(out.get(predecessor));
+                        }else for(String predecessor:predecessors)before.retainAll(out.get(predecessor));
                     }
                     Set<String> after=new HashSet<>(before);
                     Node work=compiled.nodes().get(id);if(work!=null)after.addAll(work.outputs().values());

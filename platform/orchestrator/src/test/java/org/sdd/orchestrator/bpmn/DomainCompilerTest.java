@@ -31,7 +31,7 @@ class DomainCompilerTest {
         var bundle=DomainCompiler.compile("head",rows);
         assertEquals(List.of(),bundle.warnings());
         var files=bundle.files();
-        assertEquals(5,files.size());
+        assertEquals(6,files.size());
         assertEquals(files,DomainCompiler.compile("head",rows.reversed()).files());
         var spec=JSON.readTree(files.get("openapi.json"));
         assertTrue(spec.at("/paths/~1accounts/post/security/0/bearerAuth").isArray());
@@ -39,7 +39,7 @@ class DomainCompilerTest {
         var java=temp.resolve("AccountDto.java");
         Files.writeString(java,files.get("AccountDto.java"));
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,"-proc:none",java.toString()));
-        assertEquals(5,ModelContext.generated(rows,JSON.createObjectNode(),"code").size());
+        assertEquals(6,ModelContext.generated(rows,JSON.createObjectNode(),"code").size());
         assertEquals(1,ModelContext.generated(rows,JSON.createObjectNode(),"api").size());
         assertTrue(DomainCompiler.compile("x",List.of(rows.getLast())).files().isEmpty());
         assertTrue(DomainCompiler.compile("x",List.of(rows.getFirst(),rows.getFirst())).files().isEmpty());
@@ -93,5 +93,62 @@ class DomainCompilerTest {
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,src.toArray(String[]::new)));
         var p=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),"-cp",temp.toString(),main).start();
         assertTrue(p.waitFor(10,TimeUnit.SECONDS));assertEquals(0,p.exitValue());
+    }
+
+    @Test @EnabledIfEnvironmentVariable(named="SDD_MODEL_NODE",matches=".+")
+    void executeGeneratedClient()throws Exception{
+        var module=DomainCompiler.compile("head",model()).files().get("client.mjs");
+        Files.writeString(temp.resolve("client.mjs"),module);
+        var file=temp.resolve("client.test.mjs");
+        Files.writeString(file,"""
+            import {client} from './client.mjs';
+            import assert from 'node:assert/strict';
+            let calls=0;
+            const call=client('https://example.invalid',async (url,options)=>{
+              calls++;
+              assert.equal(url.pathname,'/accounts');
+              assert.equal(options.headers.Authorization,'Bearer demo');
+              assert.equal(options.redirect,'error');
+              assert.equal(options.method,'POST');
+              return Response.json(JSON.parse(options.body),{status:201});
+            });
+            const auth={token:'demo'};
+            await assert.rejects(call('create',{id:1}));
+            await assert.rejects(call('unknown',{id:1},auth));
+            await assert.rejects(call('create',{id:1.5},auth));
+            await assert.rejects(call('create',{id:1,extra:true},auth));
+            assert.deepEqual(await call('create',{id:1},auth),{id:1});
+            assert.equal(calls,1);
+            const bad=client('https://example.invalid',async()=>Response.json({id:'invalid'},{status:201}));
+            await assert.rejects(bad('create',{id:1},auth));
+            const fail=client('https://example.invalid',async()=>new Response(null,{status:500}));
+            await assert.rejects(fail('create',{id:1},auth),{status:500});
+            """);
+        var p=new ProcessBuilder(System.getenv("SDD_MODEL_NODE"),file.toString()).redirectErrorStream(true)
+            .redirectOutput(temp.resolve("client.log").toFile()).start();
+        assertTrue(p.waitFor(15,TimeUnit.SECONDS));
+        assertEquals(0,p.exitValue(),()->"Generated client failed");
+    }
+
+    private ProductGraphStore.Frame frame(int version,List<ObjectLedger.Entry> data){
+        var nodes=data.stream().map(e->new ProductGraph.Node(e.id(),e.id(),"title",e.kind(),"Model",
+            e.body().split("\n",2)[1],List.of(),"",true,e.sha(),1)).toList();
+        return new ProductGraphStore.Frame("h"+version,version,List.of(new ProductGraph.Change("s","t","a","r",1),
+            new ProductGraph.Change("s","t","a","x",2)),nodes,Map.of(),List.of(),new UUID(0,1));
+    }
+    @Test void migrationIsAtomicAndBoundToTheApprovedModel(){
+        var v1=frame(1,model().subList(0,1));
+        var v2=frame(2,model());
+        var bundle=SchemaEvolution.generate(v1,v2,"h2");
+        var sql=bundle.files().get("V2__from_1.sql");
+        assertTrue(sql.contains("ADD COLUMN")&&sql.contains("numeric"));
+        assertEquals(org.sdd.orchestrator.Workflow.hash(sql),bundle.hashes().get("V2__from_1.sql"));
+        assertThrows(RuntimeException.class,()->SchemaEvolution.generate(v1,v2,"other"));
+        var changed=new ArrayList<>(model());
+        changed.add(item("Z","DATA","""
+          {"entity":"Account","field":"owner","type":"string","required":"true","key":"false"}
+          """));
+        assertFalse(SchemaEvolution.generate(v1,frame(2,changed),"h2").files().containsKey("V2__from_1.sql"));
+        assertFalse(SchemaEvolution.generate(frame(1,model()),frame(2,List.of()),"h2").files().containsKey("V2__from_1.sql"));
     }
 }

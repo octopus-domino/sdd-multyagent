@@ -54,7 +54,10 @@ final class RouteRehearsal {
                         break;
                     }
                     var previous=replay<done.size()?done.get(replay):null;
-                    var task=previous==null?live.getFirst():live.stream().filter(t->t.getTaskDefinitionKey().equals(previous.activityId())).findFirst().orElse(null);
+                    if(previous==null&&!started&&!pending.isEmpty()&&
+                        !live.stream().map(t->t.getTaskDefinitionKey()).sorted().toList().equals(
+                            pending.stream().map(Work::activityId).sorted().toList())){status="DIVERGED";break;}
+                    var task=previous==null?live.stream().min(Comparator.comparing(t->t.getTaskDefinitionKey())).orElseThrow():live.stream().filter(t->t.getTaskDefinitionKey().equals(previous.activityId())).findFirst().orElse(null);
                     if(task==null){status="DIVERGED";break;}
                     var node=source.nodes().get(task.getTaskDefinitionKey());
                     if(node==null||previous!=null&&!node.operationKey().equals(previous.operation())){status="DIVERGED";break;}

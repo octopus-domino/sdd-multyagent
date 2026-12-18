@@ -3,8 +3,8 @@ import {projectGraph} from "./project-graph.ts";
 import type {Detail,Usage} from "./runtime-api.ts";
 
 export const targets={
- resume:{calls:50,tokens:3000000,formats:3},
- clean:{calls:20,tokens:1000000,formats:0}
+ resume:{minutes:120,calls:50,tokens:3000000,formats:3},
+ clean:{minutes:60,calls:20,tokens:1000000,formats:0}
 };
 function spend(entries:Usage[]){
  let calls=0,tokens=0,formats=0,pages=0,missing=0,repeatedBytes=0,unknownSizes=0;
@@ -54,10 +54,13 @@ export function benchmark(detail:Detail,stages:string[],graph=projectGraph(detai
   passed>0&&passed===proof.rows.length&&!proof.missing.length&&
   proof.rows.every(row=>row.requirements.length>0);
  const measured=total.calls>0&&!total.missing;
+ const clock=detail.clock;
+ const timed=!!clock&&Number.isSafeInteger(clock.automaticMs)&&clock.automaticMs>=0&&clock.humanOnlyMs>=0&&
+  clock.automaticMs+clock.humanOnlyMs===clock.elapsedMs;
  function compare(t:typeof targets.clean):"OVER"|"UNKNOWN"|"WITHIN"{
-  if(total.tokens>t.tokens||total.calls>t.calls||total.formats>t.formats)return "OVER";
-  return measured&&evidence?"WITHIN":"UNKNOWN";
+  if(timed&&clock.automaticMs>t.minutes*60000||total.tokens>t.tokens||total.calls>t.calls||total.formats>t.formats)return "OVER";
+  return measured&&evidence&&timed?"WITHIN":"UNKNOWN";
  }
- return {version:1,rows,total,accepted,passed,scenarios:proof.rows.length,uncovered:proof.missing.length,
+ return {version:2,clock:timed?clock:null,rows,total,accepted,passed,scenarios:proof.rows.length,uncovered:proof.missing.length,
   evidence,measured,resume:compare(targets.resume),clean:compare(targets.clean)};
 }

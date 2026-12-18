@@ -34,7 +34,7 @@ def read_archive(folder, name):
     return path, meta
 
 
-def local(name, create, source, image, database, sql, expected_progress=None):
+def local(name, create, source, image, database, sql, expected_progress=None, legacy_sql=None):
     validate(name)
     os.umask(0o077)
     folder = Path.home() / ".sdd-bpmn-recovery"
@@ -66,7 +66,7 @@ def local(name, create, source, image, database, sql, expected_progress=None):
             os.fsync(out.fileno())
         if before != query(source, sql):
             raise ValueError("Concurrent activity during snapshot")
-        info = dict(sha256=digest(tmp), progress=before, roles=roles, image=image, database=database)
+        info = dict(progressVersion=2, sha256=digest(tmp), progress=before, roles=roles, image=image, database=database)
         tmp.rename(folder / (name + ".dump"))
         with (folder / (name + ".json")).open("x") as out:
             json.dump(info, out)
@@ -74,6 +74,11 @@ def local(name, create, source, image, database, sql, expected_progress=None):
             os.fsync(out.fileno())
 
     path, meta = read_archive(folder, name)
+    version = meta.get("progressVersion", 1)
+    if version == 1 and legacy_sql is not None:
+        sql = legacy_sql
+    elif version != 2:
+        raise ValueError("Unsupported snapshot progress version")
     if meta["image"] != image or meta["database"] != database:
         raise ValueError("Snapshot requires its original PostgreSQL image and database")
     if any(not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9-]{0,62}", role) for role in meta["roles"]):
@@ -112,7 +117,7 @@ def main():
         raise SystemExit("Expected the existing Podman pilot.")
     here = Path(__file__).parent
     pg = runpy.run_path(str(here / "migrate-bpmn.py"))["pg"]
-    sql = runpy.run_path(str(here / "check-idle.py"))["PROGRESS"]
+    guard = runpy.run_path(str(here / "check-idle.py"))
     pg.check_podman_target()
     pg.credentials(False)
     create = sys.argv[1:2] == ["--create"] and len(sys.argv) in (2, 3)
@@ -127,7 +132,7 @@ def main():
     expected = json.loads(pg.FRESH.read_text())["images"][pg.PILOT_CONTAINER] if pg.FRESH.exists() else pg.PILOT_IMAGE
     if image != expected or not re.fullmatch("[a-f0-9]{64}", image):
         raise SystemExit("Unexpected PostgreSQL image.")
-    args = (name, create, pg.PILOT_CONTAINER, image, pg.DATABASE, sql, expected_progress)
+    args = (name, create, pg.PILOT_CONTAINER, image, pg.DATABASE, guard["PROGRESS"], expected_progress, guard["PROGRESS_V1"])
     script = Path(__file__).read_text(encoding="utf-8").split("\nif __name__ ==")[0] + "\nlocal(*" + repr(args) + ")\n"
     command = [*pg.PODMAN[:pg.PODMAN.index("--exec")], "--exec", "/usr/bin/python3", "-"]
     print("BPMN snapshot ID " + name, flush=True)

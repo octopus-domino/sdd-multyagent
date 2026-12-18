@@ -97,6 +97,29 @@ final class ModelFacts {
         }
         try{return render(kind,result).equals(text)?result:null;}catch(ApiError invalid){return null;}
     }
+    // Only at the agent boundary. Keep persisted statements and the schema validator strict.
+    // Unknown or colliding labels remain invalid. Never coerce code, rules or free-form values.
+    static ObjectNode canonicalKeys(String kind,ObjectNode supplied){
+        var schema=SCHEMA.path(type(kind));
+        if(!schema.isObject()||supplied.has("unitTest")||supplied.has("rule")||supplied.has("spec")||supplied.has("source"))
+            return supplied;
+        var normalized=JSON.createObjectNode();
+        for(var field:supplied.properties()){
+            String key=field.getKey();
+            if(!schema.has(key)){
+                var labels=schema.properties().stream().filter(e->e.getValue().asText().equals(field.getKey())).toList();
+                if(labels.size()!=1)return supplied;
+                key=labels.getFirst().getKey();
+            }
+            if(normalized.has(key))return supplied;
+            var value=field.getValue();
+            if("DATA".equals(kind)&&Set.of("required","key").contains(key)&&value.isBoolean()||
+                "API".equals(kind)&&"status".equals(key)&&value.isIntegralNumber())normalized.put(key,value.asText());
+            else normalized.set(key,value);
+        }
+        return normalized;
+    }
+
     static void materialize(ObjectNode node){
         if(!node.has("facts"))return;
         require(!node.has("statement")&&!node.has("set"));

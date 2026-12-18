@@ -147,3 +147,11 @@ test("task components use separate ceilings and never double-count the cached in
  assert.deepEqual(result.slice(3).map(r=>[r.total,r.blocked]),[[1000,false],[7000,true],[90,false]]);
  assert.deepEqual(resumeBudgets([{...row,cached:null}],"t","code",settings).slice(3).map(r=>r.unknown),[1,1,0]);
 });
+
+test("stage reserves protect only unspent allocations outside the current stage",()=>{
+ const calls=[{stage:"api",taskKey:"x",input:1900,output:100,calls:1},{stage:"code",taskKey:"y",input:900,output:100,calls:1}] as MeterRow[];
+ const result=(storyBudget:string)=>resumeBudgets(calls,"y","code",{storyBudget,stageReserves:"api=3000,code=1000"})[2];
+ assert.equal(result("5000").reserve,2000);
+ assert.equal(result("5000").blocked,false);
+ assert.equal(result("4999").blocked,true);
+});

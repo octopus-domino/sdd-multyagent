@@ -54,7 +54,7 @@ def report(output):
 
 # One MVCC snapshot. Hash inside PostgreSQL so private drafts never reach Python or stdout.
 # Include parked slots, exact large text payloads, attempt history and approvals.
-PROGRESS = """
+PROGRESS_V1 = """
 WITH active AS (
     SELECT scope,team_id,id AS instance_id,publication_id
       FROM orchestration.bpmn_instance WHERE state='ACTIVE'
@@ -80,6 +80,36 @@ SELECT count(*) FILTER(WHERE kind='run'),count(*) FILTER(WHERE kind='work'),
        encode(sha256(convert_to(coalesce(string_agg(digest,'' ORDER BY digest COLLATE "C"),''),'UTF8')),'hex')
   FROM fingerprints;
 """
+
+
+# Stable projections across additive migrations 021–024. The original query remains
+# available to validate historical archives with their original checksum semantics.
+_RELATED = ("project_snapshot", "run_memory", "context_policy", "validation_retry",
+            "memory_object", "consultation", "instance_migration")
+_EXTRA = """
+    UNION ALL
+    SELECT 'identity',to_jsonb(i),0 FROM orchestration.bpmn_instance i
+      JOIN active a ON (i.scope,i.team_id,i.id)=(a.scope,a.team_id,a.instance_id)
+    UNION ALL
+    SELECT 'definition',to_jsonb(p),0 FROM orchestration.bpmn_publication p
+      JOIN active a ON (p.scope,p.team_id,p.id)=(a.scope,a.team_id,a.publication_id)
+    UNION ALL
+    SELECT 'input',jsonb_build_array(w.scope,w.team_id,w.instance_id,w.task_id,w.input_data,
+           w.operation,w.assignee,w.executor_kind,w.next_attempt_at,w.claim_token,w.lease_until),0
+      FROM orchestration.bpmn_work_order w JOIN active USING(scope,team_id,instance_id)
+    UNION ALL
+    SELECT 'practice',to_jsonb(b) || jsonb_build_object('draft_versions',
+      coalesce(to_jsonb(b)->'draft_versions','{}'::jsonb)),0
+      FROM orchestration.bpmn_practice_binding b JOIN active USING(scope,team_id,instance_id)
+    UNION ALL
+    SELECT 'usage',jsonb_strip_nulls(to_jsonb(u)),0
+      FROM orchestration.bpmn_model_usage u JOIN active USING(scope,team_id,instance_id)
+""" + "".join(f"""
+    UNION ALL
+    SELECT '{table}',to_jsonb(t),0 FROM orchestration.bpmn_{table} t
+      JOIN active USING(scope,team_id,instance_id)
+""" for table in _RELATED)
+PROGRESS = "SET TIME ZONE 'UTC';\n" + PROGRESS_V1.replace("), fingerprints AS (", _EXTRA + "), fingerprints AS (")
 
 
 def progress(output):

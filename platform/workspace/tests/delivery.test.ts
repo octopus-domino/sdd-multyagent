@@ -100,6 +100,10 @@ test("benchmark counts cached input once, pages and retries, withholds incomplet
  assert.equal(result.resume,"UNKNOWN");
  assert.equal(result.clean,"OVER");
  d.instance.state="ENDED";
+ assert.equal(benchmark(d,stages).resume,"UNKNOWN");
+ d.clock={automaticMs:7200001,humanOnlyMs:1000,elapsedMs:7201001,decisions:1};
+ assert.equal(benchmark(d,stages).resume,"OVER");
+ d.clock={automaticMs:7200000,humanOnlyMs:1000,elapsedMs:7201000,decisions:1};
  assert.equal(benchmark(d,stages).resume,"WITHIN");
  d.passport!.usage.push({...entry,input:null});
  assert.equal(benchmark(d,stages).resume,"UNKNOWN");

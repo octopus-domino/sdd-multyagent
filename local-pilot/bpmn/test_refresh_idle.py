@@ -76,6 +76,15 @@ class RefreshIdleTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 guard["progress"](bad)
 
+    def test_progress_covers_inputs_and_retains_legacy_projection(self):
+        new, old = guard["PROGRESS"], guard["PROGRESS_V1"]
+        for key in ("w.input_data","draft_versions","bpmn_memory_object","bpmn_model_usage",
+                    "bpmn_project_snapshot","bpmn_context_policy","bpmn_publication"):
+            self.assertIn(key,new)
+            self.assertNotIn(key,old)
+        self.assertEqual(1,new.count("WITH active AS"))
+        self.assertIn("parked_assembly",new)
+
     def test_fail_closed(self):
         for output in ("", "t", "paused|bad|1\nchecked||0", "checked||0\nchecked||0"):
             with self.assertRaises(SystemExit):

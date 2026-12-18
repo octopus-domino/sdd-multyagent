@@ -56,10 +56,15 @@ public class BpmnRuntimeController {
     public Object generateModel(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var identity=actor(request,teamId,false);
         var body=Input.read(request,mapper,1024);
-        Input.only(body,"version","head");
+        Input.only(body,"version","head","baseline");
         int version=Input.integer(body,"version",-1,0,Integer.MAX_VALUE);
         if(version<0)throw ApiError.invalid("model-version");
-        return DomainCompiler.from(runtime.graph(identity,teamId,id,version,null),Input.text(body,"head",64));
+        String head=Input.text(body,"head",64);
+        var current=runtime.graph(identity,teamId,id,version,null);
+        if(!body.has("baseline"))return DomainCompiler.from(current,head);
+        int prior=Input.integer(body,"baseline",-1,0,Integer.MAX_VALUE);
+        if(prior<0||prior>=version)throw ApiError.invalid("model-version");
+        return SchemaEvolution.generate(runtime.graph(identity,teamId,id,prior,null),current,head);
     }
     @PostMapping("/instances/{id}/product-graph/evaluate")
     public Object evaluateModel(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){

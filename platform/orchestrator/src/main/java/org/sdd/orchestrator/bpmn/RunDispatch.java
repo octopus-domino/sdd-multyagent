@@ -18,24 +18,54 @@ record RunDispatch(RunStore runStore, RunTransitions transitions, RunExecutionFa
         return dispatchInternal(actor,team,id,taskId,expectedHash,false);
     }
     private Detail dispatchInternal(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,boolean automatic){
-        var claim=runStore.scoped(actor,team,()->{
-            runStore.lockTeam(actor,team);var row=runStore.instance(actor.scope(),team,id);var bound=runStore.bound(actor.scope(),team,row.publicationId());var w=runStore.work(actor.scope(),team,id,taskId);
+        var ready=new Ready(id,taskId,expectedHash,null,null,"manual");
+        var claim=reserve(actor,team,List.of(ready),automatic).getFirst();
+        return executeClaim(actor,team,id,taskId,expectedHash,claim);
+    }
+
+    // One transaction takes all leases or none. Capture history only after all branch claims have been fenced.
+    private List<Claim> reserve(Access.Identity actor,String team,List<Ready> batch,boolean automatic){
+        UUID id=batch.getFirst().run();
+        return runStore.scoped(actor,team,()->{
+            runStore.lockTeam(actor,team);
+            var row=runStore.instance(actor.scope(),team,id);
+            var bound=runStore.bound(actor.scope(),team,row.publicationId());
             boolean productMode=transitions.productProfile(actor,team,bound.publication());
             if(automatic&&(!productMode||!product.automaticDispatch())||!automatic&&productMode&&product.automaticDispatch())throw conflict();
-            if(!Set.of("SERVICE","AGENT").contains(w.kind())||!RuntimeAdmission.WORKER.equals(w.assignee())
-                    ||(!productMode&&!"kaneo.story.read".equals(w.operation()))
-                    ||!"PENDING".equals(w.state())||!w.inputSha256().equals(expectedHash))throw conflict();
             if(productMode)runStore.noClaim(actor,team,id);
-            transitions.activeTask(row,w,bound);
-            UUID token=UUID.randomUUID();
-            int changed=jdbc.update("""
-                UPDATE orchestration.bpmn_work_order SET state='CLAIMED',actor=?,updated_at=now(),
-                claim_token=?,lease_until=now()+interval '30 minutes',attempt_count=attempt_count+1,failure_code=NULL
-                WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='PENDING' AND next_attempt_at<=now()
-                """,actor.id(),token,actor.scope(),team,id,taskId);
-            if(changed!=1)throw conflict();
-            return new Claim(transitions.context(actor,team,row,bound,w),token,w.attempts()+1,w.operation(),productMode);
+            var work=new ArrayList<Work>();
+            for(var ready:batch){
+                if(!id.equals(ready.run()))throw conflict();
+                var w=runStore.work(actor.scope(),team,id,ready.task());
+                if(!Set.of("SERVICE","AGENT").contains(w.kind())||!RuntimeAdmission.WORKER.equals(w.assignee())
+                    ||(!productMode&&!"kaneo.story.read".equals(w.operation()))
+                    ||!"PENDING".equals(w.state())||!w.inputSha256().equals(ready.inputHash()))throw conflict();
+                transitions.activeTask(row,w,bound);
+                work.add(w);
+            }
+            if(work.size()>1&&(!automatic||!ParallelWork.independent(work.stream().map(w->bound.nodes().get(w.activityId())).toList())))
+                return List.<Claim>of();
+            var tokens=new ArrayList<UUID>();
+            for(int i=0;i<work.size();i++){
+                var w=work.get(i);
+                tokens.add(UUID.randomUUID());
+                int changed=jdbc.update("""
+                    UPDATE orchestration.bpmn_work_order SET state='CLAIMED',actor=?,updated_at=now(),
+                    claim_token=?,lease_until=now()+interval '30 minutes',attempt_count=attempt_count+1,failure_code=NULL
+                    WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='PENDING' AND next_attempt_at<=now()
+                    """,actor.id(),tokens.get(i),actor.scope(),team,id,w.taskId());
+                if(changed!=1)throw conflict();
+            }
+            var claims=new ArrayList<Claim>();
+            for(int i=0;i<work.size();i++){
+                var w=work.get(i);
+                claims.add(new Claim(transitions.context(actor,team,row,bound,w),
+                    tokens.get(i),w.attempts()+1,w.operation(),productMode));
+            }
+            return List.copyOf(claims);
         });
+    }
+    private Detail executeClaim(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,Claim claim){
         try{
             var input=claim.context();
             var result=claim.productMode()?executions.execution(actor,team,id,taskId,claim.token()).dispatch(input):new BpmnProductService.Result(kaneo.execute(team,input.story(),input.input()),Map.of(),false);
@@ -148,6 +178,27 @@ record RunDispatch(RunStore runStore, RunTransitions transitions, RunExecutionFa
                 AND b.instance_id=w.instance_id AND b.state IN ('CLAIMED','UNKNOWN'))
             ORDER BY w.next_attempt_at,w.created_at,w.task_id LIMIT 64
             """,(rs,n)->new Ready(rs.getObject(1,UUID.class),rs.getString(2),rs.getString(3),rs.getString(4),rs.getString(5),rs.getString(6)),actor.scope(),team,product.dispatchProfiles()));
+        if(ready.size()>1){
+            var peers=ready.stream().filter(r->r.run().equals(ready.getFirst().run())).toList();
+            if(peers.size()>1&&peers.size()<=ParallelWork.WIDTH){
+                var claims=reserve(actor,team,peers,true);
+                if(!claims.isEmpty()){
+                    try(var pool=java.util.concurrent.Executors.newFixedThreadPool(peers.size())){
+                        var tasks=new ArrayList<java.util.concurrent.CompletableFuture<Void>>();
+                        for(int i=0;i<peers.size();i++){
+                            var r=peers.get(i);
+                            var claim=claims.get(i);
+                            tasks.add(java.util.concurrent.CompletableFuture.runAsync(()->{
+                                try{executeClaim(actor,team,r.run(),r.task(),r.inputHash(),claim);}
+                                catch(ApiError persisted){/* Each branch has its own outcome and recovery. */}
+                            },pool));
+                        }
+                        java.util.concurrent.CompletableFuture.allOf(tasks.toArray(java.util.concurrent.CompletableFuture[]::new)).join();
+                    }
+                    return;
+                }
+            }
+        }
         var batch=BpmnProcessRuntime.independent(ready);
         if(batch.isEmpty())return;
         try(var pool=java.util.concurrent.Executors.newFixedThreadPool(batch.size())){

@@ -178,6 +178,24 @@ public final class BpmnAgentPatch {
         return clean;
     }
 
+    // A strict subset of the original scalar facts can be applied as a delta.
+    // Source code, rule tables, unknown keys and mixed representations keep their original validation path.
+    private static ObjectNode normalizeSet(ObjectNode original,ObjectNode set){
+        if(set.has("statement")||set.has("facts")&&set.has("delta"))return set;
+        String column=set.has("facts")?"facts":"delta";
+        if(!(set.get(column) instanceof ObjectNode values)||values.isEmpty())return set;
+        String kind=original.path("kind").asText();
+        var prior=ModelFacts.parse(kind,original.path("statement").asText());
+        if(prior==null||prior.has("spec")||prior.has("source"))return set;
+        var canonical=ModelFacts.canonicalKeys(kind,values);
+        if(canonical.properties().stream().anyMatch(e->!prior.has(e.getKey())||!e.getValue().isTextual()))return set;
+        var normalized=set.deepCopy();
+        normalized.remove(column);
+        boolean partial=canonical.size()<prior.size()||set.has("add")||set.has("drop");
+        normalized.set(partial?"delta":column,canonical);
+        return normalized;
+    }
+
     // Both checkpoint inspection and the final transaction use exactly the same node rules.
     private static Set<String> applyNodes(Iterable<JsonNode> operations,Map<String,JsonNode> oldNodes,
             Map<String,JsonNode> nextNodes,Set<String> allowed,BpmnReviewFeedback.Scope scope,
@@ -217,6 +235,7 @@ public final class BpmnAgentPatch {
                     !oldNodes.containsKey(id))throw reject(oldNodes.containsKey(id)?"node-set":"node-missing");
                 var original=(ObjectNode)oldNodes.get(id);
                 var updated=original.deepCopy();
+                fieldsToSet=normalizeSet(original,(ObjectNode)fieldsToSet);
                 if(fieldsToSet.has("delta")||fieldsToSet.has("add")||fieldsToSet.has("drop")){
                     try{
                         var clean=effectiveDelta(original,(ObjectNode)fieldsToSet);

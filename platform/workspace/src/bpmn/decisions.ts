@@ -87,6 +87,21 @@ export function walk(route:Route,scenario:Scenario,at:string,start?:string,round
    if(scenario!=="pass"&&!fired)return stop("Выбранная ветка недоступна на этом маршруте");
    return stop(node.name||"Конец",!fired||scenario!=="fail");
   }
+  // Deployed AND gateways are transit nodes with unconditional edges. Only
+  // collapse the exact single-task regions accepted by the execution compiler.
+  if(node.kind==="TRANSIT"&&next.length>1&&next.every(e=>!e.condition)){
+   const peers=next.map(e=>byId.get(e.to));
+   const arrivals=next.map(e=>outgoing.get(e.to)??[]);
+   const join=byId.get(arrivals[0][0]?.to);
+   if(peers.length>4||new Set(peers).size!==peers.length||peers.some(s=>s?.kind!=="SERVICE")||
+      !join||join.kind!=="TRANSIT"||arrivals.some(a=>a.length!==1||a[0].to!==join.id||a[0].condition)||
+      route.edges.filter(e=>e.to===join.id).length!==peers.length)
+     return stop("Требуется проверка параллельного маршрута");
+   const tasksInBlock=peers.filter((s):s is RouteStep=>!!s);
+   tasks.push(...tasksInBlock);
+   branches.push("Параллельно · "+tasksInBlock.map(s=>s.name).join(" и "));
+   node=join;continue;
+  }
   let edge=next[0];
   if(next.length>1){
    const code=(e:typeof edge)=>({"Согласовано":"APPROVE","На доработку":"REWORK","Проверка успешна":"PASS","Проверка не пройдена":"FAIL","Готовность подтверждена":"READY"}[e.condition]??e.condition);

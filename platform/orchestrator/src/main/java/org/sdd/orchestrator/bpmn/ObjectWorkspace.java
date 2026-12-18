@@ -215,6 +215,8 @@ final class ObjectWorkspace {
                 if(!patch&&"CREATE".equals(item.path("op").asText()))item.remove("op");
                 if(!patch&&item.has("op"))throw ApiError.invalid("bpmn-assembly-object-node");
                 if(!patch&&"code".equals(type))UnitCases.expand(item);
+                if(item.get("facts") instanceof ObjectNode supplied)
+                    item.set("facts",ModelFacts.canonicalKeys(item.path("kind").asText(),supplied));
                 ModelFacts.materialize(item);
                 if(requireUnits&&item.path("statement").asText().startsWith(DeveloperTests.PREFIX))
                     DeveloperTests.checkedMethods(ModelFacts.parse(item.path("kind").asText(),item.path("statement").asText()),item.path("file").asText());

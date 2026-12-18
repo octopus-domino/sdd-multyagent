@@ -7,6 +7,7 @@ import {generateModel,type GeneratedBundle} from "./runtime-api";
 
 export function ModelReport({f,id,connection,choose}:{f:Frame;id:string;connection:AuthoringConnection;choose:(k:string)=>void}){
  const [bundle,show]=useState<GeneratedBundle>(),[error,fail]=useState(""),[busy,wait]=useState(false);
+ const [baseline,setBaseline]=useState<number>();
  const {nodes,reverse}=indexGraph(f);
  const facts=f.nodes.filter(n=>!f.stale[n.key]).flatMap(n=>{const data=vertexFacts(n);return data?[{n,data}]:[];});
  const tables=facts.filter(x=>x.n.kind==="DATA"),screens=facts.filter(x=>x.n.kind==="SCREEN");
@@ -19,7 +20,7 @@ export function ModelReport({f,id,connection,choose}:{f:Frame;id:string;connecti
  async function generate(){
   wait(true);fail("");show(undefined);
   try{
-   const next=await generateModel(connection,id,f.version,f.head);
+   const next=await generateModel(connection,id,f.version,f.head,baseline);
    if(next.head!==f.head)throw Error();
    for(const [name,text] of Object.entries(next.files)){
     const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
@@ -53,9 +54,15 @@ export function ModelReport({f,id,connection,choose}:{f:Frame;id:string;connecti
   {screens.length>0&&<details><summary>Навигация по экранам</summary>{screens.map(({n,data})=><div className="formal-flow" key={n.key}><div>{data.screen}</div><div><button onClick={()=>choose(n.key)}>{data.event}</button></div><div>{data.next}<small>{data.result}</small></div></div>)}</details>}
   <details><summary>Генерация из модели · OpenAPI, Java DTO, PostgreSQL, тесты</summary>
    <p>Используются согласованные поля «Данные» и операции «Контракт» и числовые границы «Ограничение» текущей версии. Для CRUD нужен первичный ключ. Устаревшие объекты исключены. Для агентов доступны только открытые им данные.</p>
+   {f.version>0&&<label>Миграция PostgreSQL к версии {f.version}
+    <select value={baseline??""} disabled={busy} onChange={e=>{show(undefined);setBaseline(e.target.value===""?undefined:Number(e.target.value))}}>
+     <option value="">Без миграции</option><option value="0">С пустой схемы</option>
+     {f.history.filter(h=>h.version>0&&h.version<f.version).map(h=><option key={h.version} value={h.version}>С версии {h.version} · {new Date(h.at).toLocaleString("ru")}</option>)}
+    </select></label>}
+   {baseline!=null&&<p>Скрипт V…sql добавляет таблицы и необязательные поля. Изменения с риском потери данных блокируют весь скрипт. Перед применением сверьте исходную версию с базой. Файлы отдельных таблиц предназначены для начального создания.</p>}
    <button type="button" disabled={busy} onClick={()=>void generate()}>Сформировать файлы без вызова ИИ</button>
    {error&&<p role="alert">{error}</p>}
-   {bundle&&<><p>Источников · {bundle.sources.length} · файлов {Object.keys(bundle.files).length}. Публикация и выполнение не запускались.</p>
+   {bundle&&bundle.head===f.head&&<><p>Источников · {bundle.sources.length} · файлов {Object.keys(bundle.files).length}. Публикация и выполнение не запускались.</p>
     {bundle.warnings.map((w,i)=><p key={i}>{w}</p>)}
     {Object.keys(bundle.files).length>0&&<button onClick={()=>save(JSON.stringify(bundle,null,2),"generated-v"+f.version+".json")}>Скачать комплект с SHA-256</button>}
     {Object.entries(bundle.files).map(([file,text])=><details key={file}><summary>{file}</summary><button onClick={()=>save(text,file)}>Скачать {file}</button><pre>{text}</pre></details>)}</>}

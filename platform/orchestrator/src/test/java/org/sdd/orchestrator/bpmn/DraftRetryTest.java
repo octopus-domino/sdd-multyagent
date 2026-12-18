@@ -288,4 +288,30 @@ class DraftRetryTest {
         retry.reference(json,request,state,review,2100);
         assertEquals("{}",user.path("content").asText());
     }
+
+    @Test void localizedScalarSubsetRetainsUnchangedFieldsAndThreePages()throws Exception{
+        var result=run("automated-tests",true,(r,o,w)->answer("""
+            {"nodes":[{"id":"TEST_SUM","set":{"facts":{"Тогда":"5"}}}],
+             "resolutions":[{"id":"qa-1","status":"APPLIED","rationale":"corrected"}],"done":true}
+            """));
+        assertEquals(3,result.resumed());
+        var applied=ModelResponseProcessor.patch(json,result.content(),base.toString(),scope,locks,"automated-tests",issues);
+        var facts=ModelFacts.project(json.readTree(applied.patch().content()).at("/nodes/0")).path("facts");
+        assertEquals("2 and 3",facts.path("given").asText());
+        assertEquals("5",facts.path("then").asText());
+        assertEquals(2,applied.resolutions().size());
+    }
+
+    @Test void ambiguityCannotSilentlyOverwriteAValue()throws Exception{
+        var conflict=json.createObjectNode().put("then","5").put("Тогда","6");
+        assertSame(conflict,ModelFacts.canonicalKeys("AUTOTEST",conflict));
+        var schema=ModelFacts.canonicalKeys("DATA",json.createObjectNode().put("Ключ",false));
+        assertEquals("false",schema.path("key").textValue());
+        for(var entry:ModelFacts.SCHEMA.properties()){
+            var given=json.createObjectNode();
+            entry.getValue().properties().forEach(e->given.put(e.getValue().asText(),e.getKey()));
+            var normalized=ModelFacts.canonicalKeys(entry.getKey(),given);
+            entry.getValue().fieldNames().forEachRemaining(k->assertEquals(k,normalized.path(k).textValue()));
+        }
+    }
 }

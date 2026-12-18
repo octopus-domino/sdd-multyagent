@@ -40,6 +40,30 @@ class RecoveryTest(unittest.TestCase):
             self.assertIn("psql",run.call_args.args[0])
             self.assertFalse(list(self.root.rglob("*.dump")))
 
+    def test_v1_archive_uses_original_digest_and_no_live_query(self):
+        folder=self.root/".sdd-bpmn-recovery"
+        folder.mkdir(mode=0o700)
+        archive=folder/(self.name+".dump")
+        archive.write_bytes(b"v1")
+        archive.chmod(0o600)
+        manifest=archive.with_suffix(".json")
+        manifest.write_text(json.dumps(dict(sha256=snap.digest(archive),progress="legacy",
+            database="db",image="img",roles=[])))
+        manifest.chmod(0o600)
+        def run(args,**kw):
+            self.assertNotIn("live",args)
+            out=b""
+            if "run" in args:out=b"e"*64
+            if "cat" in args:out=b"postgres"
+            if "psql" in args:out={b"SELECT 1;":b"1",b"old":b"legacy"}[kw["input"]]
+            return snap.subprocess.CompletedProcess(args,0,out)
+        with patch.object(Path,"home",return_value=self.root),patch.object(snap.subprocess,"run",run),patch("builtins.print"):
+            previous=snap.os.umask(0o077)
+            try:
+                snap.local(self.name,False,"live","img","db","new",legacy_sql="old")
+            finally:
+                snap.os.umask(previous)
+
     def test_restore_never_targets_source(self):
         target = "e"*64
         calls = []

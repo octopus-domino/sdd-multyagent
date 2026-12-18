@@ -246,9 +246,15 @@ export function resumeBudgets(rows:Usage[],taskKey:string|undefined,stage:string
    if(value==null)unknown+=row.calls;else total+=value;
   }
   const limit=Number(settings[key]??0);
-  const costs=settings.dispatchReserve&&taskKey?rows.filter(r=>r.taskKey===taskKey&&r.input!=null&&r.output!=null&&r.calls>0)
+  const costs=(settings.dispatchReserve||settings.stageReserves)&&taskKey?rows.filter(r=>r.taskKey===taskKey&&r.input!=null&&r.output!=null&&r.calls>0)
    .map(r=>Math.ceil((r.input!+r.output!)/r.calls)).sort((a,b)=>a-b):[];
-  const reserve=Object.hasOwn(componentLabels,key)?0:Math.max(Number(settings.dispatchReserve??0),costs[Math.ceil(costs.length*.9)-1]??0);
+  const protectedTokens=key==="storyBudget"&&settings.stageReserves?String(settings.stageReserves).split(",").reduce((sum,pair)=>{
+   const [owner,amount]=pair.split("=");
+   if(owner===stage)return sum;
+   const spent=rows.filter(r=>r.stage===owner).reduce((n,r)=>n+(r.input??0)+(r.output??0),0);
+   return sum+Math.max(0,Number(amount)-spent);
+  },0):0;
+  const reserve=Object.hasOwn(componentLabels,key)?0:Math.max(Number(settings.dispatchReserve??(settings.stageReserves?1:0)),costs[Math.ceil(costs.length*.9)-1]??0)+protectedTokens;
   const blocked=available&&limit>0&&(unknown>0||total+Math.max(1,reserve)>limit);
   const suggested=blocked&&!unknown?[50000,100000,250000,500000,1000000,2000000,5000000,10000000,25000000,50000000,100000000,250000000,500000000,999999999].find(n=>n>=total+Math.max(1,reserve)):undefined;
   return {key,label:budgetLabels[key],available,total,unknown,limit,blocked,suggested,reserve};

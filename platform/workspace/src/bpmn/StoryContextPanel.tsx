@@ -16,6 +16,8 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
    return Number.isInteger(current)&&current>0&&!values.includes(current)?[current,...values]:values;
  };
  const mode=String(settings.contextMode??"LEGACY");
+ const reserves=Object.fromEntries(String(settings.stageReserves??"").split(",").filter(Boolean).map(row=>row.split("=")));
+ const earmarked=Object.values(reserves).reduce<number>((sum,n)=>sum+Number(n),0);
  const timeouts=Object.fromEntries(String(settings.stageTimeouts??"").split(",").filter(Boolean).map(row=>row.split("=")));
  const stages=new Set(String(settings.fullStages??"").split(",").filter(Boolean));
  const change=(key:string,value:string)=>onChange(changePolicy(settings,key,value));
@@ -61,9 +63,21 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
      <small>Выбор контекста по объёму и связям, проверка изменений, до одного короткого запроса для исправления синтаксиса на ответ. Формат черновика сохраняется.</small></label>}
    {["operationBudget","stageBudget","storyBudget"].map(key=><label key={key}>{key==="operationBudget"?"Лимит на задание со всеми попытками":key==="stageBudget"?"Лимит на каждый этап":"Лимит на весь запуск"}, токенов
      <select data-field={key} value={String(settings[key]??"")} onChange={e=>{
-       const next={...settings};if(e.target.value)next[key]=e.target.value;else delete next[key];onChange(next);
+       const next={...settings};if(e.target.value)next[key]=e.target.value;else delete next[key];if(key==="storyBudget"&&!next[key])delete next.stageReserves;onChange(next);
      }}><option value="">Без ограничения</option>
      {choices(key,[50000,100000,250000,500000,1000000,2000000,5000000,10000000]).map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}</select></label>)}
+   {live&&!!settings.storyBudget&&<details><summary>Защитить бюджет отдельных этапов · {earmarked.toLocaleString("ru-RU")}</summary>
+    <p>Остальные этапы не смогут израсходовать неиспользованный резерв. Учитываются вызовы с начала запуска. Остаток сохраняется и после приёмки до снятия резерва. Перед каждой порцией учитываем также P90 стоимости вызовов задания.</p>
+    {earmarked>Number(settings.storyBudget)&&<p role="alert">Сумма резервов превышает лимит запуска.</p>}
+    {Object.entries(artifactNames).map(([id,title])=><label key={id}>{title}
+     <select value={reserves[id]??""} onChange={e=>{
+      const next={...settings},values={...reserves,[id]:e.target.value};
+      const value=Object.entries(values).filter(([,n])=>n).map(([key,n])=>key+"="+n).join(",");
+      if(value)next.stageReserves=value;else delete next.stageReserves;
+      onChange(next);
+     }}><option value="">Общий бюджет</option>
+     {[...new Set([Number(reserves[id]??0),10000,25000,50000,100000,250000,500000,1000000])].filter(Boolean).map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}</select></label>)}
+   </details>}
    {live&&<label>Резерв перед вызовом, токенов
     <select value={String(settings.dispatchReserve??"")} onChange={e=>{
      const next={...settings};if(e.target.value)next.dispatchReserve=e.target.value;else delete next.dispatchReserve;onChange(next);
