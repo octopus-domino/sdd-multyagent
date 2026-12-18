@@ -326,6 +326,11 @@ public class BpmnRuntimeController {
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256");
         return runtime.dispatch(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)));
     }
+    @PostMapping("/instances/{id}/work/{taskId}/replan")
+    public BpmnProcessRuntime.Detail replan(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256");
+        return runtime.replan(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)));
+    }
     @PostMapping("/instances/{id}/work/{taskId}/handoff")
     public BpmnProcessRuntime.Detail handoff(@PathVariable String teamId,@PathVariable UUID id,
                                               @PathVariable String taskId,HttpServletRequest request){

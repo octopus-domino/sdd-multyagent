@@ -224,6 +224,9 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  {[...workGroups.current,...historical].map(w=>{const form=notes[w.taskId]??{artifact:typeof w.inputs.artifact==="string"?w.inputs.artifact:"",decision:"",feedback:""};const update=(field:"artifact"|"decision"|"feedback",value:string)=>setNotes(old=>({...old,[w.taskId]:{...form,[field]:value}}));const review=w.operation==="human.review",decide=w.operation==="human.decide",diagnostic=w.operation==="human.work";const step=active.route?.steps.find(s=>s.id===w.activityId);
     const currentRaw=typeof w.inputs.artifact==="string"?form.artifact:typeof w.result.artifact==="string"?w.result.artifact:"";
     const originalRaw=typeof w.inputs.artifact==="string"?w.inputs.artifact:"";
+    const oldPeer=edit&&identity?.permissions.includes("projects:manage")&&decide&&w.state==="PENDING"&&
+      step?.role==="peer"&&!step.externalApproval&&!w.result.handoff&&
+      ["code","developer-review","pr-review"].includes(step.artifactType);
     const inlineReview=w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id===w.assignee&&(review||decide)&&
         !!parseArtifact(originalRaw)&&parseArtifact(originalRaw)?.stepId===step?.artifactType;
     const gateKey=active.instance.id+"|"+w.taskId+"|"+w.inputSha256;
@@ -344,7 +347,10 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     {(review||decide)&&<><label>Решение<select value={form.decision} onChange={e=>update("decision",e.target.value)}><option value="">Выберите решение</option><option value="APPROVE">Согласовать</option><option value="REWORK">На доработку</option><option value="REJECT">Отклонить</option></select></label>{form.decision==="REWORK"||form.decision==="REJECT"?<FeedbackEditor raw={form.artifact} feedback={form.feedback} onChange={value=>update("feedback",value)} disabled={busy}/>:<p className="muted tiny">При согласовании комментарий не обязателен. Для возврата выберите пункт и опишите замечание.</p>}</>}
     <button className="primary" disabled={busy||(!decide&&(!form.artifact.trim()||(!diagnostic&&(!parseArtifact(form.artifact)||!!artifactIssue(parseArtifact(form.artifact)!)))))||((review||decide)&&(!form.decision||(form.decision!=="APPROVE"&&!validFeedback(form.feedback,parseArtifact(form.artifact)))))} onClick={()=>void action(()=>R.complete(connection,active.instance.id,w.taskId,w.inputSha256,decide?"":form.artifact,form.decision,form.decision==="APPROVE"?"":form.feedback))}>{review||decide?"Зафиксировать решение":"Завершить задание"}</button>
   </>}
-  {w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id!==w.assignee&&<p className="muted">Войдите под назначенным исполнителем. Оператор не может подменить его решение.</p>}
+  {oldPeer&&<div className="notice"><strong>В старом маршруте осталось согласование независимого разработчика</strong>
+    <p>Платформа отменит это задание и заново определит согласующих для текущей редакции. Решения по другим ролям останутся в истории.</p>
+    <button disabled={busy} onClick={()=>void action(()=>R.replan(connection,active.instance.id,w.taskId,w.inputSha256))}>Пересчитать согласования без независимого разработчика</button></div>}
+  {!oldPeer&&w.state==="PENDING"&&w.kind==="HUMAN"&&identity?.id!==w.assignee&&<p className="muted">Войдите под назначенным исполнителем. Оператор не может подменить его решение.</p>}
   {edit&&w.kind!=="HUMAN"&&<AttemptHistory key={w.taskId+w.state+w.attempts} connection={connection} id={active.instance.id} w={w} info={recovery} canCheck={!!identity?.permissions.includes("projects:manage")}/>}
   {w.state==="CLAIMED"&&edit&&recovery?.leaseUntil&&<p>Срок выполнения до {new Date(recovery.leaseUntil).toLocaleString("ru-RU")}</p>}
   {w.state==="CLAIMED"&&edit&&(!recovery?.leaseUntil||Date.parse(recovery.leaseUntil)<=Date.now())&&<details><summary>Задание выполняется слишком долго?</summary><button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button></details>}

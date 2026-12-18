@@ -81,8 +81,7 @@
       ],
       "requiredRoles": [
         "developer",
-        "lead",
-        "peer"
+        "lead"
       ]
     },
     "automated-tests": {
@@ -115,7 +114,7 @@
         "quality-review"
       ],
       "requiredRoles": [
-        "peer",
+        "developer",
         "lead"
       ]
     },
@@ -140,7 +139,6 @@
       ],
       "requiredRoles": [
         "lead",
-        "peer",
         "qa"
       ]
     },

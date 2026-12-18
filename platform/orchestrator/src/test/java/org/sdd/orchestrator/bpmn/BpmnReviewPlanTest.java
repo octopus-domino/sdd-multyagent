@@ -108,4 +108,31 @@ class BpmnReviewPlanTest {
         assertFalse(analyst.retainedParts().contains("AC_SUM"));
         assertEquals(List.of("REQ_SUM"),plan.roles().stream().filter(r->r.role().equals("product")).findFirst().orElseThrow().pendingParts());
     }
+    @Test void oldFocusedPlansKeepOnlyRealReviewersAndPreserveSignedHistory(){
+        for(String type:List.of("code","developer-review","pr-review")){
+            String roles=switch(type){
+                case "code"->"developer=ALL;lead=ALL;peer=ALL";
+                case "developer-review"->"developer=ALL;peer=ALL;lead=ALL";
+                default->"lead=ALL;peer=ALL;qa=ALL";
+            };
+            String policy=type.equals("pr-review")?"lead;architect;1":"developer;lead;1";
+            var input=Map.of("artifact","material");
+            var plan=new BpmnOperationContract.Node("plan",BpmnOperationContract.Kind.SERVICE,"","approval.plan",1,
+                input,Map.of("nextRole","next"),"",Map.of("artifactType",type,"collectivePolicy",policy,"roleScopes",roles),"NONE_TECHNICAL");
+            var settings=new HashMap<>(Map.of("artifactType",type,"collectivePolicy",policy,"approvalScope","ALL"));
+            var peer=new BpmnOperationContract.Node("old",BpmnOperationContract.Kind.HUMAN,"peer","human.decide",1,input,Map.of(),"",settings,"EXISTING");
+            var nodes=List.of(plan,peer);
+            assertEquals(plan,ApprovalTransition.target(peer,nodes).orElseThrow());
+            var current=ApprovalTransition.current(plan,nodes);
+            assertEquals(roles.replace(";peer=ALL",""),current.settings().get("roleScopes"));
+            assertEquals(roles,plan.settings().get("roleScopes"));
+            assertTrue(BpmnReviewPlan.scopes(roles,type).containsKey("peer"));
+            assertEquals(type.equals("pr-review")?Set.of("lead","qa"):Set.of("developer","lead"),BpmnProductEvidence.requiredRoles(type));
+            settings.put("externalApproval","REQUIRED");
+            var external=new BpmnOperationContract.Node("protected",peer.kind(),"peer","human.decide",1,input,Map.of(),"",settings,"EXISTING");
+            assertTrue(ApprovalTransition.target(external,List.of(plan,external)).isEmpty());
+            assertSame(plan,ApprovalTransition.current(plan,List.of(plan,external)));
+            assertTrue(ApprovalTransition.target(peer,List.of(plan,plan,peer)).isEmpty());
+        }
+    }
 }

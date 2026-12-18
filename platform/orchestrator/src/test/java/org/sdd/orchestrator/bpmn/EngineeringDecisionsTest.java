@@ -72,11 +72,12 @@ class EngineeringDecisionsTest {
             Workflow.hash(generated.get(t.id())),generated.get(t.id()))).toList();
         var expanded=new BpmnPackageCompiler().expand(sources.getFirst(),sources);
         var humans=new HashMap<String,String>();
-        for(String r:List.of("analyst","architect","product","lead","developer","peer","qa","sdet","devops","operations","security"))humans.put(r,r+"-reviewer");
+        for(String r:List.of("analyst","architect","product","lead","developer","qa","sdet","devops","operations","security"))humans.put(r,r+"-reviewer");
         var check=BpmnProductRuntimeSupport.check(expanded.xml(),humans);
         assertTrue(check.ready(),()->check.issues().toString());
         var process=new DraftProcessCompiler(BpmnProductOperations.definitions()).compileProduct(expanded.xml(),"BmadPilot",humans);
         assertEquals(16,process.nodes().values().stream().filter(n->n.operationKey().equals("artifact.validate")).count());
+        assertTrue(process.nodes().values().stream().noneMatch(n->"peer".equals(n.role())||n.settings().getOrDefault("roleScopes","").contains("peer=")));
         var admitted=new TreeSet<String>();
         for(var n:process.nodes().values())if(n.settings().containsKey("bmadMethod")){
             String method=n.settings().get("bmadMethod");

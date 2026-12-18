@@ -11,12 +11,10 @@
 <bpmn:exclusiveGateway id="code_reviewGate" name="Решение ревью" default="f13"/>
 <bpmn:serviceTask id="code_validate" name="Валидировать редакцию" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.validate" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;code_material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;receipt&quot;,&quot;target&quot;:&quot;code_receipt&quot;},{&quot;port&quot;:&quot;verdict&quot;,&quot;target&quot;:&quot;code_verdict&quot;}]" sdd:outputName="Валидировать редакцию" sdd:settings="{&quot;developerTests&quot;:&quot;REQUIRED&quot;,&quot;artifactType&quot;:&quot;code&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Проверить UNIT/1 и валидировать редакцию"/>
 <bpmn:exclusiveGateway id="code_validGate" name="Проверка" default="f15"/>
-<bpmn:serviceTask id="code_approvalPlan" name="Определить необходимые согласования" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="approval.plan" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;code_material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;nextRole&quot;,&quot;target&quot;:&quot;code_nextApprovalRole&quot;}]" sdd:outputName="Следующий согласующий" sdd:settings="{&quot;artifactType&quot;:&quot;code&quot;,&quot;roleScopes&quot;:&quot;developer=ALL;lead=ALL;peer=ALL&quot;,&quot;collectivePolicy&quot;:&quot;developer;lead;1&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Выбрать инициатора возврата либо следующую роль с неподтверждённой областью. Переносить решения только при точном совпадении области и зависимостей."/>
+<bpmn:serviceTask id="code_approvalPlan" name="Определить необходимые согласования" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="approval.plan" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;code_material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;nextRole&quot;,&quot;target&quot;:&quot;code_nextApprovalRole&quot;}]" sdd:outputName="Следующий согласующий" sdd:settings="{&quot;artifactType&quot;:&quot;code&quot;,&quot;roleScopes&quot;:&quot;developer=ALL;lead=ALL&quot;,&quot;collectivePolicy&quot;:&quot;developer;lead;1&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Выбрать инициатора возврата либо следующую роль с неподтверждённой областью. Переносить решения только при точном совпадении области и зависимостей."/>
 <bpmn:exclusiveGateway id="code_approvalGate" name="Кто согласовывает?" default="code_plan_default"/>
 <bpmn:userTask id="code_approve_lead" name="Согласовать · lead" sdd:executorKind="HUMAN" sdd:roleKey="lead" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;code_material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;code_decision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;code_feedback&quot;}]" sdd:outputName="Согласовать · lead" sdd:settings="{&quot;artifactType&quot;:&quot;code&quot;,&quot;approvalScope&quot;:&quot;ALL&quot;,&quot;collectivePolicy&quot;:&quot;developer;lead;1&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Согласовать · lead"/>
 <bpmn:exclusiveGateway id="code_gate_lead" name="Решение · lead" default="f19"/>
-<bpmn:userTask id="code_approve_peer" name="Согласовать · peer" sdd:executorKind="HUMAN" sdd:roleKey="peer" sdd:operationKey="human.decide" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;code_material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;decision&quot;,&quot;target&quot;:&quot;code_decision&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;target&quot;:&quot;code_feedback&quot;}]" sdd:outputName="Согласовать · peer" sdd:settings="{&quot;artifactType&quot;:&quot;code&quot;,&quot;approvalScope&quot;:&quot;ALL&quot;,&quot;collectivePolicy&quot;:&quot;developer;lead;1&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Согласовать · peer"/>
-<bpmn:exclusiveGateway id="code_gate_peer" name="Решение · peer" default="f21"/>
 <bpmn:serviceTask id="code_accept" name="Принять точную редакцию" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="artifact.accept" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;source&quot;:&quot;code_material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifactRevision&quot;,&quot;target&quot;:&quot;code_accepted&quot;}]" sdd:outputName="Принять точную редакцию" sdd:settings="{&quot;artifactType&quot;:&quot;code&quot;,&quot;collectivePolicy&quot;:&quot;developer;lead;1&quot;}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Принять точную редакцию"/>
 <bpmn:serviceTask id="code_returnTask" name="Вернуть ту же задачу" sdd:executorKind="SERVICE" sdd:roleKey="" sdd:operationKey="kaneo.task.rework" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;taskId&quot;,&quot;source&quot;:&quot;code_task&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;code_feedback&quot;},{&quot;port&quot;:&quot;revision&quot;,&quot;source&quot;:&quot;code_material&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;taskRevision&quot;,&quot;target&quot;:&quot;code_reworkRevision&quot;}]" sdd:outputName="Вернуть ту же задачу" sdd:settings="{}" sdd:taskBinding="NONE_TECHNICAL" sdd:instruction="Вернуть ту же задачу"/>
 <bpmn:serviceTask id="code_rework" name="Доработать · Код" sdd:executorKind="AGENT" sdd:roleKey="developer" sdd:operationKey="agent.rework" sdd:operationRevision="1" sdd:inputMappings="[{&quot;port&quot;:&quot;task&quot;,&quot;source&quot;:&quot;code_task&quot;},{&quot;port&quot;:&quot;previousRevision&quot;,&quot;source&quot;:&quot;code_material&quot;},{&quot;port&quot;:&quot;feedback&quot;,&quot;source&quot;:&quot;code_feedback&quot;},{&quot;port&quot;:&quot;context&quot;,&quot;source&quot;:&quot;context&quot;}]" sdd:outputMappings="[{&quot;port&quot;:&quot;artifact&quot;,&quot;target&quot;:&quot;code_material&quot;},{&quot;port&quot;:&quot;outcome&quot;,&quot;target&quot;:&quot;code_reworkOutcome&quot;}]" sdd:outputName="Доработать · Код" sdd:settings="{&quot;developerTests&quot;:&quot;REQUIRED&quot;,&quot;artifactType&quot;:&quot;code&quot;}" sdd:taskBinding="EXISTING" sdd:instruction="Доработать · Код"/>
@@ -61,8 +59,6 @@
 <bpmn:sequenceFlow id="f1" sourceRef="code_validGate" targetRef="stage0Register" sdd:condition="{&quot;field&quot;:&quot;code_verdict&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;PASS&quot;}"/>
 <bpmn:sequenceFlow id="f4" sourceRef="code_approve_lead" targetRef="code_gate_lead"/>
 <bpmn:sequenceFlow id="f5" sourceRef="code_gate_lead" targetRef="code_approvalPlan" sdd:condition="{&quot;field&quot;:&quot;code_decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
-<bpmn:sequenceFlow id="f6" sourceRef="code_approve_peer" targetRef="code_gate_peer"/>
-<bpmn:sequenceFlow id="f7" sourceRef="code_gate_peer" targetRef="code_approvalPlan" sdd:condition="{&quot;field&quot;:&quot;code_decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;APPROVE&quot;}"/>
 <bpmn:sequenceFlow id="f8" sourceRef="code_taskPick" targetRef="stage0Receive"/>
 <bpmn:sequenceFlow id="f9" sourceRef="code_produce" targetRef="code_validate"/>
 <bpmn:sequenceFlow id="f10" sourceRef="code_review" targetRef="code_reviewGate"/>
@@ -73,8 +69,6 @@
 <bpmn:sequenceFlow id="f15" sourceRef="code_validGate" targetRef="code_review"/>
 <bpmn:sequenceFlow id="f18" sourceRef="code_gate_lead" targetRef="code_returnTask" sdd:condition="{&quot;field&quot;:&quot;code_decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
 <bpmn:sequenceFlow id="f19" sourceRef="code_gate_lead" targetRef="stopped"/>
-<bpmn:sequenceFlow id="f20" sourceRef="code_gate_peer" targetRef="code_returnTask" sdd:condition="{&quot;field&quot;:&quot;code_decision&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;REWORK&quot;}"/>
-<bpmn:sequenceFlow id="f21" sourceRef="code_gate_peer" targetRef="stopped"/>
 <bpmn:sequenceFlow id="f22" sourceRef="code_returnTask" targetRef="code_rework"/>
 <bpmn:sequenceFlow id="f23" sourceRef="code_rework" targetRef="code_validate"/>
 <bpmn:sequenceFlow id="f24" sourceRef="tests_validGate" targetRef="stage1Register" sdd:condition="{&quot;field&quot;:&quot;tests_verdict&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;PASS&quot;}"/>
@@ -122,7 +116,6 @@
 <bpmn:sequenceFlow id="code_plan_to_gate" sourceRef="code_approvalPlan" targetRef="code_approvalGate"/>
 <bpmn:sequenceFlow id="code_plan_to_developer" sourceRef="code_approvalGate" targetRef="code_review" sdd:condition="{&quot;field&quot;:&quot;code_nextApprovalRole&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;DEVELOPER&quot;}"/>
 <bpmn:sequenceFlow id="code_plan_to_lead" sourceRef="code_approvalGate" targetRef="code_approve_lead" sdd:condition="{&quot;field&quot;:&quot;code_nextApprovalRole&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;LEAD&quot;}"/>
-<bpmn:sequenceFlow id="code_plan_to_peer" sourceRef="code_approvalGate" targetRef="code_approve_peer" sdd:condition="{&quot;field&quot;:&quot;code_nextApprovalRole&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;PEER&quot;}"/>
 <bpmn:sequenceFlow id="code_plan_complete" sourceRef="code_approvalGate" targetRef="code_accept" sdd:condition="{&quot;field&quot;:&quot;code_nextApprovalRole&quot;,&quot;operator&quot;:&quot;eq&quot;,&quot;value&quot;:&quot;COMPLETE&quot;}"/>
 <bpmn:sequenceFlow id="code_plan_default" sourceRef="code_approvalGate" targetRef="stopped"/>
 <bpmn:sequenceFlow id="tests_plan_to_gate" sourceRef="tests_approvalPlan" targetRef="tests_approvalGate"/>
@@ -203,12 +196,6 @@
 </bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="di_code_gate_lead" bpmnElement="code_gate_lead">
 <dc:Bounds x="5125" y="734" width="50" height="50"/>
-</bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="di_code_approve_peer" bpmnElement="code_approve_peer">
-<dc:Bounds x="4244" y="583" width="185" height="95"/>
-</bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="di_code_gate_peer" bpmnElement="code_gate_peer">
-<dc:Bounds x="5395" y="475" width="50" height="50"/>
 </bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="di_code_accept" bpmnElement="code_accept">
 <dc:Bounds x="4244" y="1143" width="185" height="95"/>
@@ -419,11 +406,6 @@
 <di:waypoint x="4158" y="899"/>
 <di:waypoint x="4244" y="899"/>
 </bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="di_code_plan_to_peer" bpmnElement="code_plan_to_peer">
-<di:waypoint x="4142" y="874"/>
-<di:waypoint x="4142" y="630"/>
-<di:waypoint x="4244" y="630"/>
-</bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="di_code_plan_complete" bpmnElement="code_plan_complete">
 <di:waypoint x="4125" y="924"/>
 <di:waypoint x="4125" y="1157"/>
@@ -454,27 +436,6 @@
 <di:waypoint x="5175" y="759"/>
 <di:waypoint x="10573" y="759"/>
 <di:waypoint x="10573" y="1228"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="di_f6" bpmnElement="f6">
-<di:waypoint x="4429" y="614"/>
-<di:waypoint x="5413" y="614"/>
-<di:waypoint x="5413" y="525"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="di_f7" bpmnElement="f7">
-<di:waypoint x="5429" y="525"/>
-<di:waypoint x="5429" y="828"/>
-<di:waypoint x="4022" y="828"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="di_f20" bpmnElement="f20">
-<di:waypoint x="5421" y="475"/>
-<di:waypoint x="5421" y="323"/>
-<di:waypoint x="10480" y="323"/>
-</bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="di_f21" bpmnElement="f21">
-<di:waypoint x="5446" y="505"/>
-<di:waypoint x="7726" y="505"/>
-<di:waypoint x="7726" y="1255"/>
-<di:waypoint x="10554" y="1255"/>
 </bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="di_f51" bpmnElement="f51">
 <di:waypoint x="4429" y="1190"/>

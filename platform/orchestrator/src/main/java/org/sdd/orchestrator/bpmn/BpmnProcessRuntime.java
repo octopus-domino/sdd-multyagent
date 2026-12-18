@@ -646,6 +646,50 @@ public class BpmnProcessRuntime {
     @org.springframework.beans.factory.annotation.Value("${SDD_HANDOFF_REQUIRED_RUNS:${sdd.handoff.required-runs:}}")
     private String requiredRuns = "";
 
+    private boolean requiresSignedRun(UUID id){
+        return Arrays.stream(requiredRuns.split(",")).map(String::trim)
+            .anyMatch(value->value.equals("*")||id.toString().equalsIgnoreCase(value));
+    }
+
+    public Detail replan(Access.Identity actor,String team,UUID id,String taskId,String hash){
+        actor.require("projects:manage");
+        return runStore.scoped(actor,team,()->{
+            runStore.lockTeam(actor,team);
+            var row=runStore.instance(actor.scope(),team,id);
+            var bound=runStore.bound(actor.scope(),team,row.publicationId());
+            var w=runStore.work(actor.scope(),team,id,taskId);
+            runStore.noClaim(actor,team,id);
+            if(!productProfile(actor,team,bound.publication())||!"PENDING".equals(w.state())||
+               !"HUMAN".equals(w.kind())||!"human.decide".equals(w.operation())||w.attempts()!=0||
+               !hash.equals(w.inputSha256())||!w.result().isEmpty()||humanActions().protectedDecision(id,w,bound)||
+               !w.assignee().equals(product.assignments().get("peer")))throw conflict();
+            var target=ApprovalTransition.target(bound.nodes().get(w.activityId()),bound.nodes().values())
+                .orElseThrow(()->conflict());
+            var task=activeTask(row,w,bound);
+            var history=runStore.history(actor,team,id);
+            if(history.stream().filter(x->"PENDING".equals(x.state())).count()!=1)throw conflict();
+            var last=history.stream().filter(x->"COMPLETE".equals(x.state())&&target.activityId().equals(x.activityId()))
+                .reduce((a,c)->c).orElseThrow(()->conflict());
+            if(!"PEER".equals(last.result().get("nextRole"))||!last.inputs().equals(w.inputs())||
+                !(w.inputs().get("artifact") instanceof String material)||
+                !material.equals(new RevisionObjects(jdbc,mapper,actor.scope(),team,id).resolve(
+                    (String)tasks.getVariable(taskId,target.inputs().get("artifact")),new HashMap<>())))throw conflict();
+            String audit=runStore.encode(Map.of("approvalTransition","retire-peer-v1","previousPlan",last.taskId(),
+                "target",target.activityId(),"artifactSha256",Workflow.hash(material)));
+            if(jdbc.update("""
+                UPDATE orchestration.bpmn_work_order SET state='CANCELLED',actor=?,updated_at=now(),result_data=CAST(? AS jsonb)
+                WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='PENDING' AND input_sha256=?
+                """,actor.id(),audit,actor.scope(),team,id,taskId,hash)!=1)throw conflict();
+            runtime.createChangeActivityStateBuilder().processInstanceId(row.engineId())
+                .moveExecutionToActivityId(task.getExecutionId(),target.activityId()).changeState();
+            synchronize(actor,team,row,bound);
+            var pending=runStore.history(actor,team,id).stream().filter(x->"PENDING".equals(x.state())).toList();
+            if(pending.size()!=1||!target.activityId().equals(pending.getFirst().activityId())||
+               !w.inputs().equals(pending.getFirst().inputs()))throw conflict();
+            return detailIn(actor,team,id);
+        });
+    }
+
     public Detail takeOver(Access.Identity actor, String team, UUID id, String task, String input) {
         return humanActions().takeOver(actor,team,id,task,input);
     }
@@ -674,6 +718,8 @@ public class BpmnProcessRuntime {
     }
     private BpmnProductService.Context context(Access.Identity actor,String team,Instance row,Bound bound,Work w){
         Node node=bound.nodes().get(w.activityId());if(node==null)throw conflict();
+        if("approval.plan".equals(node.operationKey())&&!requiresSignedRun(row.id()))
+            node=ApprovalTransition.current(node,bound.nodes().values());
         String legacy=runStore.migrationHistory(actor,team,row.id()).stream().filter(m->m.targetPublicationId().equals(row.publicationId()))
             .map(Migration::legacyReviewTaskId).findFirst().orElse("");
         return new BpmnProductService.Context(row.id(),BpmnProductRuntimeSupport.operationId(row.id(),w.taskId()),team,row.storyId(),row.creator(),node,w.inputs(),runStore.history(actor,team,row.id()),legacy);

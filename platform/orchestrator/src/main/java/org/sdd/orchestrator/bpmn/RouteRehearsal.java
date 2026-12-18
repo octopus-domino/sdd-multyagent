@@ -54,6 +54,19 @@ final class RouteRehearsal {
                         break;
                     }
                     var previous=replay<done.size()?done.get(replay):null;
+                    if(live.size()==1&&replay>0){
+                        var waiting=live.getFirst();
+                        var old=source.nodes().get(waiting.getTaskDefinitionKey());
+                        var target=ApprovalTransition.target(old,source.nodes().values());
+                        String priorTask=done.get(replay-1).taskId();
+                        if(target.isPresent()&&source.history().stream().anyMatch(w->"CANCELLED".equals(w.state())&&
+                            old.activityId().equals(w.activityId())&&"retire-peer-v1".equals(w.result().get("approvalTransition"))&&
+                            priorTask.equals(w.result().get("previousPlan")))){
+                            rt.createChangeActivityStateBuilder().processInstanceId(run.getId())
+                                .moveExecutionToActivityId(waiting.getExecutionId(),target.get().activityId()).changeState();
+                            continue;
+                        }
+                    }
                     if(previous==null&&!started&&!pending.isEmpty()&&
                         !live.stream().map(t->t.getTaskDefinitionKey()).sorted().toList().equals(
                             pending.stream().map(Work::activityId).sorted().toList())){status="DIVERGED";break;}
@@ -92,7 +105,7 @@ final class RouteRehearsal {
                                     if(scenario.equals("repair")&&type.equals(stage)&&repairs<rounds){value="INTEGRATE";repairs++;approved.clear();}
                                     else value="HUMAN";
                                 }
-                                case "nextRole"->value=Arrays.stream(node.settings().getOrDefault("roleScopes","").split(";"))
+                                case "nextRole"->value=Arrays.stream(ApprovalTransition.current(node,source.nodes().values()).settings().getOrDefault("roleScopes","").split(";"))
                                     .map(s->s.split("=",2)[0]).filter(r->!r.isBlank()&&!approved.contains(r))
                                     .map(r->r.toUpperCase(Locale.ROOT)).findFirst().orElse("COMPLETE");
                                 default->value="COMPLETED";

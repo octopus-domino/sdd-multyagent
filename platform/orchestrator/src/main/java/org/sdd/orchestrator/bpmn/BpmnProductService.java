@@ -79,7 +79,7 @@ public final class BpmnProductService {
                 if(identity==null||!identity.scope().equals(config.scope())||!identity.permissions().contains("approve:"+e.getKey())||!distinct.add(identity.id()))
                     throw new IllegalArgumentException();
             }
-            if(!config.humans().keySet().containsAll(Set.of("product","analyst","architect","lead","developer","peer","qa","sdet","devops","operations","security")))throw new IllegalArgumentException();
+            if(!config.humans().keySet().containsAll(Set.of("product","analyst","architect","lead","developer","qa","sdet","devops","operations","security")))throw new IllegalArgumentException();
             var roles=new RoleRegistry(settings);
             roleRegistry=roles;activation=null;projectMemory=Map.of();
             Map<String,ModelPin> pins=new TreeMap<>();
