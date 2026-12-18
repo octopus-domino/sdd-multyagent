@@ -6,7 +6,7 @@ export type Rule=Record<Field|"id",string>;
 export type Facts=Pick<Rule,"stage"|"risk"|"change"|"phase">;
 export type Choice={matches?:string[];hitPolicy?:string;version:number;digest:string;facts:Facts;rule:Rule;controls:string[];steps:string[]};
 export const labels:Record<string,string>={
- AUDIT:"Три проверки параллельно",TRACE_GATE:"Блокировать разрыв связей",FAILURE_GATE:"Требовать негативные автотесты",
+ TYPED:"Формат объектов",REFERENCES:"Однозначность ссылок",FILE_BINDINGS:"Привязка файлов",AUDIT:"Шесть структурных проверок",TRACE_GATE:"Блокировать разрыв связей",FAILURE_GATE:"Требовать негативные автотесты",
  COMPILE_TESTS:"Сборка проверок по сценариям",CONTRACT_MATRIX:"Матрица контрактов",
  "*":"Любое",STANDARD:"Обычный",MEDIUM:"Средний",HIGH:"Высокий",JAVA:"Java",TEST:"Тесты",UI:"Интерфейс",API:"API",OPS:"Поставка",DOCUMENT:"Документ",MIXED:"Смешанные",
  CREATE:"Подготовка",REWORK:"Доработка",REVIEW:"Ревью",AUTO:"Автовыбор",EXPERT:"Нужен эксперт",SAFE:"По совпадению",FRESH:"Заново",BASE:"Базовый",TRACE:"Связи",FAILURE:"Отказы",COMPATIBILITY:"Совместимость",NONE:"По навыкам",

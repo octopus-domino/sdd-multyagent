@@ -1,9 +1,9 @@
 import {useEffect,useState} from "react";
 import {ApiFailure,errorText} from "../api";
 import type {AuthoringConnection} from "./authoring-api";
-import {readPractice,savePractice,simulate,type Catalog,type Revision} from "./practice-api";
+import {comparePractice,type Comparison,readPractice,savePractice,simulate,type Catalog,type Revision} from "./practice-api";
 import {artifactNames,roles,opLabel} from "./RuntimeRoute";
-import {mine,controlsDelta} from "./process-insights";
+import {mine,controlsDelta,forecast,modelCosts,skillOutcomes} from "./process-insights";
 import {rehearse,rehearseDraft,type Rehearsal,instances,publicationSources,detail as loadDetail,type Detail,type Route,type Instance} from "./runtime-api";
 import {policies,scenarioFile,choice,labels,empty,fields,options,normalize,issue,walk,methods,changes,risks,phases,estimates,type Choice,type Rule,type Field,type Scenario} from "./decisions";
 import {importTable,exportDMN,expand} from "./dmn";
@@ -53,6 +53,8 @@ function Board({c,detail,stage,draft}:Props){
  const [floors,setFloors]=useState<Record<string,string>>({});
  const [routes,setRoutes]=useState<Record<string,string>>({});
  const [policy,setPolicy]=useState("FIRST");
+ const [matrix,setMatrix]=useState<{key:string;value:Comparison}>();
+ const [filter,filterMatrix]=useState("");
  const [notice,tell]=useState(""),[error,fail]=useState(""),[busy,wait]=useState(false);
  const [selected,choose]=useState(stage&&stages.includes(stage)?stage:"code");
  useEffect(()=>{if(stage&&stages.includes(stage))choose(stage);show(undefined);},[stage,detail?.instance.id,detail?.instance.updatedAt]);
@@ -75,6 +77,16 @@ function Board({c,detail,stage,draft}:Props){
  },[c.token,c.team.id,detail?.practiceVersion]);
  if(!revision||!base)return <p role="status">{error||"Загрузка версий…"}</p>;
  const invalid=issue(rows,stages,policy),dirty=JSON.stringify(floors)!==JSON.stringify(revision.document.riskFloors??{})||JSON.stringify(routes)!==JSON.stringify(revision.document.riskModels??{})||policy!==(revision.document.hitPolicy??"FIRST")||JSON.stringify(rows)!==JSON.stringify(revision.document.decisions??[]);
+ const matrixKey=JSON.stringify([c.team.id,base.version,revision.version,policy,rows,floors,routes]);
+ const report=matrix?.key===matrixKey?matrix.value:undefined;
+ async function checkMatrix(){
+  if(!base||!revision||busy||invalid)return;
+  wait(true);fail("");setMatrix(undefined);
+  try{
+   const value=await comparePractice(c.token,c.team.id,base.document,{...revision.document,decisions:rows,hitPolicy:policy,riskModels:routes,riskFloors:floors});
+   setMatrix({key:matrixKey,value});filterMatrix("");
+  }catch(e){fail(problem(e));}finally{wait(false);}
+ }
  const edit=c.team.editable&&!detail;
  const update=(next:Rule[])=>{setRows(next);show(undefined);tell("");fail("");};
  const move=(i:number,j:number)=>{const copy=[...rows];copy.splice(j,0,...copy.splice(i,1));update(copy);};
@@ -141,6 +153,11 @@ function Board({c,detail,stage,draft}:Props){
    :walk(result.route,scenario,selected,active?.activityId,rounds));
  const usage=[...(detail?.passport?.usage??[]),...(detail?.instance.id!==other?.instance.id?other?.passport?.usage??[]:[])];
  const plans=result&&path?[result.before,result.after].map(x=>estimates(path.tasks,x,usage,result.focused,cost,batches,result.pinned?{choices:result.pinned,pages:assembly?.pages??0,filled:assembly?.filled??0,total:assembly?.total??0}:undefined)):[];
+ const cap=Number(detail?.passport?.policy.storyBudget??0);
+ const recorded=detail?.passport?.usage??[];
+ const budget=cap>0&&(!active||recorded.every(u=>u.input!=null&&u.output!=null))?
+  Math.max(0,cap-(active?recorded.reduce((n,u)=>n+u.input!+u.output!,0):0)):-1;
+ const projection=plans[1]&&forecast(plans[1].result,usage,budget);
  const delta=result?controlsDelta(result.before,result.after):[];
  const control=catalog?.stages[selected];
  const recipe=recipes.find(r=>r.stage===selected);
@@ -220,6 +237,24 @@ function Board({c,detail,stage,draft}:Props){
   {base.version<revision.version&&<button type="button" onClick={()=>{setPolicy(base.document.hitPolicy??"FIRST");setFloors(base.document.riskFloors??{});setRoutes(base.document.riskModels??{});update(base.document.decisions??[]);}}>Восстановить таблицу версии {base.version} в черновике</button>}</div>}
   {invalid&&<p role="alert">{invalid}</p>}{notice&&<p role="status">{notice}</p>}
   <div hidden={section!=="Симулятор"}>
+  <h3>Проверка всех сочетаний правил</h3>
+  <p>Сравнение с версией {base.version} для каждого этапа, риска, типа изменений и операции. Учитываются минимальный риск и профиль модели. Закреплённые версии черновиков и назначения методик из BPMN проверяются отдельно в сценарии.</p>
+  <button type="button" disabled={busy||!!invalid} onClick={()=>void checkMatrix()}>Сравнить таблицы решений</button>
+  {report&&<>
+   <p role="status">Проверено · {report.combinations}. Изменений · {report.changes.length}. Базовое правило · {report.defaults}. Сняты проверки в сочетаниях · {report.changes.filter(x=>x.removed.length).length}.</p>
+   {!!report.unreachable.length&&<p className="notice">Правила без совпадений · {report.unreachable.join(", ")}</p>}
+   {!!report.changes.length&&<><label>Этап <select value={filter} onChange={e=>filterMatrix(e.target.value)}>
+    <option value="">Все этапы</option>{stages.map(s=><option key={s} value={s}>{title(s)}</option>)}</select></label>
+   <div className="dm-scroll"><table><thead><tr><th>Этап и вход</th><th>Правило</th><th>Изменения</th></tr></thead><tbody>
+    {report.changes.filter(x=>!filter||x.input.stage===filter).map(x=><tr key={JSON.stringify(x.input)}>
+     <td>{title(x.input.stage)}<small>{[x.input.phase,x.input.change,x.input.risk].map(title).join(" · ")}</small></td>
+     <td>{x.previous} → {x.candidate}</td><td>{x.removed.map(k=><strong key={k}>− {title(k)} </strong>)}{x.added.map(k=><span key={k}>+ {title(k)} </span>)}
+     {[["Риск",x.riskBefore,x.riskAfter],["Профиль роли",x.modelBefore,x.modelAfter],["BMAD",x.methodBefore,x.methodAfter],
+      ["Ревью",x.reviewerBefore,x.reviewerAfter],["Автор",x.authorBefore,x.authorAfter],["Повторное использование",x.reuseBefore,x.reuseAfter]]
+      .filter(([,a,b])=>a!==b).map(([field,a,b])=><div key={field}>{field} · {title(a)} → {title(b)}</div>)}</td>
+    </tr>)}
+   </tbody></table></div></>}
+  </>}
   <h3>Симулятор BPMN</h3>
   <p>Без запуска агентов и записи в проект. Значения риска и входа действуют на этапах без условий из файла. Для согласований моделируется прохождение доступных ролей. Доработка моделируется на выбранном этапе.</p>
   <div className="dm-controls">
@@ -247,6 +282,12 @@ function Board({c,detail,stage,draft}:Props){
    <p>Оценка по сценарию. Для операции этапа используются взвешенная медиана и 90-й процентиль среднего расхода на вызов по строкам замеров. При отсутствии данных применяется значение формы. Выбранный второй запуск также попадает в выборку. Для верхней оценки берётся большее из заданного числа вызовов и 90-го процентиля по заданиям. Порции и повторы учитываются по ключу задания. Это не гарантированный предел.</p>
    <div className="dm-scroll"><table><thead><tr><th>Правила</th><th>Вызовы</th><th>Токены</th><th>Задачи человека</th></tr></thead>
    <tbody>{plans.map((p,i)=><tr key={i}><td>{i?dirty?"Черновик":"Версия "+revision.version:"База "+base.version}</td><td>{p.low} – {p.high}</td><td>{num(p.min)} – {num(p.max)}</td><td>{p.human}</td></tr>)}</tbody></table></div>
+   {projection&&<details><summary>Прогноз по истории · медиана {num(projection.median)} · P90 {num(projection.p90)} токенов</summary>
+    <p>512 повторных выборок по этапу и операции из загруженных запусков. В расчёт входят все порции и исправления задания. Сценарий предполагает вызов для каждого потенциального задания модели и независимость заданий.</p>
+    <p>Из {projection.orders} заданий без истории · {projection.fallback} (взята верхняя оценка), с 1–2 примерами · {projection.sparse}, с исключёнными неполными замерами · {projection.incomplete}.</p>
+    {projection.over!=null&&<p>Превышение {active?"остатка бюджета":"бюджета"} {num(budget)} токенов в {projection.over}% выборок.</p>}
+    <small>Это оценка чувствительности к размеру заданий. Для начатого задания взята полная стоимость. Успех проверок, время ожидания и качество модели не прогнозируются.</small>
+   </details>}
    {plans[1].result.some(r=>r.missing>0)&&<p className="notice">Есть неполные измерения. Прогноз использует только известные объёмы.</p>}
    {Number(detail?.passport?.policy.operationBudget)>0&&<p>Заданий с риском превышения лимита операции · {plans[1].result.filter(r=>r.high*r.unit>=Number(detail?.passport?.policy.operationBudget)).length}. Уже потраченный объём текущего задания в расчёт не входит.</p>}
    {plans[0].max!==plans[1].max&&<p>Изменение верхней оценки · {num(plans[1].max-plans[0].max)} токенов. {delta.some(d=>d.removed.length)?"Есть исключённые проверки. Сравните условия вручную.":"Сравните также роли и методики."}</p>}
@@ -277,19 +318,30 @@ function Actual({d}:{d:Detail}){
  return <><p><b>{d.instance.storyTitle??d.instance.id} · BPMN {d.publication.draftVersion} · правила {d.practiceVersion??0}</b><br/>
  {num(usage.reduce((a,u)=>a+u.calls,0))} вызовов · {num(usage.reduce((a,u)=>a+(u.input??0)+(u.output??0),0))} токенов по замерам ·
  {minutes>=0?" от первого вызова до обновления "+minutes+" мин · ":" "}успешных проверок {checks.filter(w=>w.result.verdict==="PASS").length} из {checks.length}</p>
+ <details><summary>Результаты редакций по навыкам</summary>
+ <p>Учитываются редакции с подтверждённым автором задания и совпавшей контрольной суммой. Одна редакция может включать несколько навыков. Отказ сам по себе не устанавливает причину.</p>
+ <div className="dm-scroll"><table><thead><tr>{["Этап","Роль и профиль","Навык и версия правил","Редакции","Принято","Отклонено","Устарело","Без итога"].map(k=><th key={k}>{k}</th>)}</tr></thead>
+ <tbody>{skillOutcomes(d).map((r,i)=><tr key={i}><td>{title(r.stage)}</td><td>{title(r.role)}<small>{r.profile}</small></td>
+ <td>{r.skill} · v{r.version}</td><td>{r.count}</td><td>{r.accepted}</td><td>{r.rejected}</td><td>{r.stale}</td><td>{r.count-r.accepted-r.rejected-r.stale}</td></tr>)}</tbody></table></div></details>
+ <details><summary>Расход по исполнителям и моделям</summary>
+ <p>Повторы чтений и исправления формата помогают найти дорогие операции. Качество результата оценивается по проверкам артефакта.</p>
+ <div className="dm-scroll"><table><thead><tr>{["Этап","Роль и модель","Вызовы","Токены","Исправления","После сбоя","Повторные чтения","Без подтверждения"].map(k=><th key={k}>{k}</th>)}</tr></thead>
+ <tbody>{modelCosts(usage).map((r,i)=><tr key={i}><td>{title(r.stage)}</td><td>{title(r.role)}<small>{r.model}</small></td>
+ <td>{r.calls}</td><td>{r.missing?"≥ ":""}{num(r.tokens)}</td><td>{r.repairs}</td><td>{r.priorFailure}</td><td>{r.repeats}</td><td>{r.unknown}</td></tr>)}</tbody></table></div></details>
  <details><summary>Затраты, возвраты и причины повторов по этапам</summary><div className="dm-scroll"><table>
  <thead><tr>{["Этап","Вызовы","Токены","Повторные попытки","Доработки","Использовано заключений","Успех / отказ","Что проверить"].map(t=><th key={t}>{t}</th>)}</tr></thead>
  <tbody>{mine(d).map(m=><tr key={m.stage}><td>{title(m.stage)}</td><td>{m.calls}</td><td>{m.missing?"≥ ":""}{num(m.tokens)}<small>Из кеша · {num(m.cached)}</small></td><td>{m.attempts}</td><td>{m.repairs}</td><td>{m.replay}</td><td>{m.passes} / {m.rejects}</td><td>{m.advice}<small>{m.top}</small></td></tr>)}</tbody>
  </table></div></details></>;
 }
 type Observation={measure:string;count:number;examples:string[];artifactSha256:string};
-const measures:Record<string,string>={STRUCTURAL_AUDIT:"Структурные наблюдения",NO_REQUIREMENT_PATH:"Нет пути к требованию",NO_EXPLICIT_HTTP_ERROR:"Нет явного примера ошибки HTTP",HTTP_ERROR_WITHOUT_AUTOTEST:"Ошибки HTTP без связи с автотестом",NO_BASELINE:"Нет исходной редакции",CHANGED_OR_REMOVED:"Изменено или удалено"};
+const measures:Record<string,string>={UNTYPED_OBJECTS:"Не распознаны типизированные поля",UNRESOLVED_REFERENCES:"Объекты с неоднозначными или отсутствующими ссылками в доступных данных",UNBOUND_FILES:"Файлы без привязки к объекту",STRUCTURAL_AUDIT:"Структурные наблюдения",NO_REQUIREMENT_PATH:"Нет пути к требованию",NO_EXPLICIT_HTTP_ERROR:"Нет явного примера ошибки HTTP",HTTP_ERROR_WITHOUT_AUTOTEST:"Ошибки HTTP без связи с автотестом",NO_BASELINE:"Нет исходной редакции",CHANGED_OR_REMOVED:"Изменено или удалено"};
 export function Explain({work}:{work:Detail["work"]}){
  return <details className="decisions"><summary>Фактические решения и проверки · {work.length}</summary>
  <div className="dm-scroll"><table><thead><tr><th>Операция</th><th>Результат</th><th>Основание</th></tr></thead><tbody>
  {work.map(w=>{
   const d=choice(w),m=w.result._sdd as {role?:string;artifactType?:string;reviewRoute?:string;reviewReason?:string;modelCalled?:boolean;inference?:{modelCalled?:boolean;mode?:string};receipt?:{checks?:{ruleId:string;status:string}[]}}|undefined;
-  const meta=w.result._sdd as {modelProfile?:string;affectedCount?:number;affectedObjects?:string[];cachedChecks?:string[];control?:Observation;inference?:{control?:Observation}}|undefined;
+  const meta=w.result._sdd as {modelProfile?:string;affectedCount?:number;affectedObjects?:string[];cachedChecks?:string[];control?:Observation;observations?:Observation[];inference?:{control?:Observation;observations?:Observation[]}}|undefined;
+  const observations=meta?.observations??meta?.inference?.observations;
   const control=meta?.control??meta?.inference?.control;
   return <tr key={w.taskId}><td>{title(d?.facts.stage??m?.artifactType??"")} · {opLabel(w.operation)}<small>{title(m?.role??"")}</small></td>
   <td>{String(w.result.verdict??m?.reviewRoute??m?.inference?.mode??w.state)}{(m?.modelCalled===false||m?.inference?.modelCalled===false)&&<small>Без модели</small>}</td>
@@ -299,7 +351,9 @@ export function Explain({work}:{work:Detail["work"]}){
    {meta?.modelProfile&&<p>Профиль модели · {meta.modelProfile}</p>}
    {meta?.affectedCount!=null&&<p>Затронуто объектов · {meta.affectedCount} · {meta.affectedObjects?.join(", ")}</p>}
    {!!meta?.cachedChecks?.length&&<p>Повторно использованы проверки · {meta.cachedChecks.map(title).join(", ")}</p>}
-   {control&&<p title={control.artifactSha256}>{measures[control.measure]??control.measure} · {control.count} {control.examples.join(", ")} · SHA-256 {control.artifactSha256.slice(0,12)}</p>}
+   {observations&&observations.length>1?<details><summary>Результаты проверок · {observations.length}</summary>
+    {observations.map(o=><p key={o.measure} title={o.artifactSha256}>{measures[o.measure]??o.measure} · {o.count}<small>{o.examples.join(", ")}</small></p>)}
+    <small>Наблюдения по доступной редакции. Для приёмки нужны обязательные проверки процесса.</small></details>:control&&<p title={control.artifactSha256}>{measures[control.measure]??control.measure} · {control.count} {control.examples.join(", ")} · SHA-256 {control.artifactSha256.slice(0,12)}</p>}
    <small>{m?.reviewReason} · {d.digest.slice(0,12)}</small></details>:m?.receipt?.checks?.map(x=>x.ruleId+" "+x.status).join(", ")||m?.reviewReason||"По маршруту BPMN · без записи DMN"}</td></tr>;
  })}</tbody></table></div></details>;
 }

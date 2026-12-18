@@ -60,11 +60,11 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             meta.put("control",observation);
             if(decision.rule().check().endsWith("_GATE")&&!StageHandoff.approved(producer))
                 gate=DecisionChecks.blocker(mapper,observation,material,type,reviewer);
-            if(baseline.has("nodes")){
-                var affected=DecisionChecks.impact(baseline,materialDoc,deps);
-                meta.put("affectedCount",affected.size());
-                meta.put("affectedObjects",affected.stream().limit(32).toList());
-            }
+        }
+        if(baseline.has("nodes")){
+            var affected=DecisionChecks.impact(baseline,materialDoc,input.path("acceptedDependencies"));
+            meta.put("affectedCount",affected.size());
+            meta.put("affectedObjects",affected.stream().limit(32).toList());
         }
         if(focused&&FocusedPolicy.REPORTS.contains(type)){
             String checked=FocusedPolicy.report(mapper,type,reviewer,material,actualFacts,x.run());

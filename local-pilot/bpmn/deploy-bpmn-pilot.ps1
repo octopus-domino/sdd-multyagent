@@ -7,6 +7,13 @@ Push-Location $root
 $secretNames=@('SDD_BPMN_DB_PASSWORD','SDD_BPMN_KANEO_TOKEN','SDD_BPMN_TEAM_GRANTS','SDD_BPMN_OPERATOR_TOKEN','SDD_BPMN_ANALYST_TOKEN','SPRING_APPLICATION_JSON','SDD_OPENSPEC_NODE_EXE','SDD_OPENSPEC_CLI','SDD_OPENSPEC_LOCK_SHA256')
 $secretNames+=@('SDD_KEYCLOAK_ISSUER','SDD_KEYCLOAK_BINDINGS','SDD_KEYCLOAK_LOCAL','SDD_KEYCLOAK_LOCAL_KEY')
 $secretNames+=@('SDD_HANDOFF_PUBLIC_KEY','SDD_HANDOFF_EXTERNAL_KEY')
+function Get-PilotProgressDigest {
+    $out=@(cmd.exe /d /c 'python.exe -B local-pilot\bpmn\check-idle.py --progress 2>&1')
+    if($LASTEXITCODE -ne 0 -or $out.Count -ne 1 -or $out[0] -cnotmatch '^runs=\d+ tasks=\d+ revisions=\d+ events=\d+ filled=\d+ sha256=[0-9a-f]{64}$'){
+        throw 'Cannot verify BPMN progress. Do not reset the pilot.'
+    }
+    return [string]$out[0]
+}
 $refreshLock=$null
 $pendingManifest=$null
 $buildOutput='target-bpmn'
@@ -148,7 +155,7 @@ try {
         [xml]$productResult=Get-Content -LiteralPath $productReport -Raw
         if([int]$productResult.testsuite.tests -lt 1 -or [int]$productResult.testsuite.failures -ne 0 -or [int]$productResult.testsuite.errors -ne 0 -or [int]$productResult.testsuite.skipped -ne 0){throw "Product tests incomplete: $test"}
     }
-    foreach($test in @('ExternalApprovalTest','CoreArchitectureTest','CoreBoundariesTest','BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest','BpmnCollectiveReviewTest','BpmnDecisionTest','ObjectWorkspaceTest','DraftMigrationTest','ReworkTraceTest','MemoryMcpTest','BpmnAgentPatchTest')){
+    foreach($test in @('ExternalApprovalTest','CoreArchitectureTest','CoreBoundariesTest','BpmnNativeMigrationTest','BpmnMigrationCheckpointTest','BpmnReviewPlanTest','BpmnHumanEditTest','BpmnPeerReviewTest','BpmnTeamReviewFlowableTest','BpmnTeamDiscussionTest','BpmnCollectiveReviewTest','BpmnDecisionTest','ObjectWorkspaceTest','DraftMigrationTest','DraftRetryTest','DocumentAssemblyTest','EngineeringDecisionsTest','DispatchReserveTest','RouteRehearsalTest','ReworkTraceTest','MemoryMcpTest','BpmnAgentPatchTest')){
         $migrationReport=Join-Path $root ("platform\orchestrator\$buildOutput\surefire-reports\TEST-org.sdd.orchestrator.bpmn."+$test+".xml")
         if(-not (Test-Path -LiteralPath $migrationReport)){throw "Migration test report missing: $test"}
         if((Get-Item -LiteralPath $migrationReport).LastWriteTimeUtc -lt $started.AddSeconds(-2)){throw "Stale migration test report: $test"}
@@ -208,7 +215,11 @@ try {
             $gitToken=Get-BpmnProductSecret 'SDD_BPMN_GITHUB_TOKEN' -Prompt -Minimum 20
             if(@($env:SDD_GATEWAY_CHAT_TOKEN,$env:SDD_KNOWLEDGE_READ_TOKEN,$env:SDD_TOOL_EVIDENCE_TOKEN,$env:SDD_ARTIFACT_VALIDATE_TOKEN,$env:SDD_TOOL_EXEC_TOKEN,$writeToken,$gitToken | Sort-Object -CaseSensitive -Unique).Count -ne 7){throw 'Distinct service credentials are required.'}
             if(@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot database/orchestrator).Count -or $LASTEXITCODE -ne 0){throw 'Tracked sources changed during build.'}
+            Assert-RefreshIdle
+            $progressBefore=Get-PilotProgressDigest
+            Write-Host ("BPMN before cutover: "+$progressBefore)
             $pendingManifest=Restart-PilotComponents $root $buildOutput $ProductManifest $commit $originalHash
+            if((Get-PilotProgressDigest) -cne $progressBefore){throw 'BPMN progress changed during cutover. Inspect the active tasks. Manifest unchanged.'}
             $configPath=$pendingManifest
             $env:SDD_BPMN_KANEO_WRITE_TOKEN=$writeToken
             $env:SDD_BPMN_GITHUB_TOKEN=$gitToken
@@ -246,6 +257,8 @@ try {
     Test-LocalRuntime
     if($RefreshStack){
         if((git rev-parse HEAD).Trim() -cne $commit){throw 'Git HEAD changed during restart. Manifest unchanged.'}
+        if((Get-PilotProgressDigest) -cne $progressBefore){throw 'BPMN progress changed during startup. Check for concurrent activity. Manifest unchanged.'}
+        Write-Host ("PASS: BPMN progress unchanged: "+$progressBefore)
         $backup=Save-VerifiedManifest $ProductManifest $pendingManifest $originalHash
         Write-Host ("PASS: product manifest updated. Backup: "+$backup)
         $pendingManifest=$null

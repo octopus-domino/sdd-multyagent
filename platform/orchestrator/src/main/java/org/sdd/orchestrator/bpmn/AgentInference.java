@@ -25,7 +25,11 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             try{
                 var limits=a.timingPolicy();
                 if(limits.containsKey("operationBudget"))a.operationBudget(Integer.parseInt(limits.get("operationBudget")));
-                if(TokenLedger.KEYS.stream().anyMatch(limits::containsKey))TokenLedger.check(limits,a.taskKey(),a.totals());
+                if(limits.containsKey("dispatchReserve")||TokenLedger.KEYS.stream().anyMatch(limits::containsKey)){
+                    var usage=a.totals();
+                    TokenLedger.check(limits,a.taskKey(),usage);
+                    TokenLedger.admit(limits,a.taskKey(),stage,usage);
+                }
             }
             catch(RunPassport.BudgetPause pause){
                 if("consultation".equals(operation))throw ApiError.invalid(pause.code);

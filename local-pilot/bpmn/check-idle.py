@@ -1,5 +1,6 @@
 """Read-only pre-shutdown guard for the dedicated local pilot database."""
 import os
+import sys
 import re
 import runpy
 from pathlib import Path
@@ -51,13 +52,55 @@ def report(output):
     print(f"PASS: BPMN idle. Budget-paused tasks retained: {paused}.")
 
 
+# One MVCC snapshot. Hash inside PostgreSQL so private drafts never reach Python or stdout.
+# Include parked slots, exact large text payloads, attempt history and approvals.
+PROGRESS = """
+WITH active AS (
+    SELECT scope,team_id,id AS instance_id,publication_id
+      FROM orchestration.bpmn_instance WHERE state='ACTIVE'
+), records AS (
+    SELECT 'run' AS kind,to_jsonb(a) AS body,0 AS filled FROM active a
+    UNION ALL
+    SELECT 'work',jsonb_build_array(w.scope,w.team_id,w.instance_id,w.task_id,w.activity_id,w.state,
+        w.input_sha256,w.result_data,w.actor,w.completion_no,w.failure_code,w.attempt_count,w.attempt_log,
+        w.assembly,w.assembly_body,w.parked_assembly,w.recovery_checkpoint),
+        coalesce((w.assembly->>'filled')::int,0)
+      FROM orchestration.bpmn_work_order w JOIN active USING(scope,team_id,instance_id)
+    UNION ALL
+    SELECT 'revision',to_jsonb(r),0 FROM orchestration.bpmn_artifact_revision r
+      JOIN active USING(scope,team_id,instance_id)
+    UNION ALL
+    SELECT 'event',to_jsonb(e),0 FROM orchestration.bpmn_artifact_event e
+      JOIN active USING(scope,team_id,instance_id)
+), fingerprints AS (
+    SELECT kind,filled,encode(sha256(convert_to(kind||body::text,'UTF8')),'hex') AS digest FROM records
+)
+SELECT count(*) FILTER(WHERE kind='run'),count(*) FILTER(WHERE kind='work'),
+       count(*) FILTER(WHERE kind='revision'),count(*) FILTER(WHERE kind='event'),coalesce(sum(filled),0),
+       encode(sha256(convert_to(coalesce(string_agg(digest,'' ORDER BY digest COLLATE "C"),''),'UTF8')),'hex')
+  FROM fingerprints;
+"""
+
+
+def progress(output):
+    if not re.fullmatch(r"(?:[0-9]+[|]){5}[0-9a-f]{64}", output):
+        raise SystemExit("Cannot verify BPMN progress. Refresh blocked.")
+    runs, tasks, revisions, events, filled, digest = output.split("|")
+    return f"runs={runs} tasks={tasks} revisions={revisions} events={events} filled={filled} sha256={digest}"
+
+
 def main():
     if os.environ.get("SDD_LOCAL_INFRA") != "podman":
         raise SystemExit("Expected the existing Podman pilot.")
     pg = runpy.run_path(str(Path(__file__).with_name("migrate-bpmn.py")))["pg"]
     pg.check_podman_target()
     pg.credentials(False)
-    report(pg.sql(pg.DATABASE, CHECK))
+    if sys.argv[1:] == ["--progress"]:
+        print(progress(pg.sql(pg.DATABASE, PROGRESS)))
+    elif not sys.argv[1:]:
+        report(pg.sql(pg.DATABASE, CHECK))
+    else:
+        raise SystemExit("Unexpected refresh arguments.")
 
 
 if __name__ == "__main__":

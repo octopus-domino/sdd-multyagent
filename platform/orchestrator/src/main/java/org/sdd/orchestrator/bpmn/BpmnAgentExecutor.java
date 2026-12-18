@@ -319,7 +319,7 @@ public final class BpmnAgentExecutor {
             info.put("decision",decision);
             if(chosen!=null)info.put("selectedProfile",chosen.profile());
             if(!"BASE".equals(decision.rule().check()))info.put("control",DecisionChecks.run(decision,
-                BpmnReviewFeedback.parse(mapper,content),BpmnReviewFeedback.parse(mapper,previous),original.path("acceptedDependencies")));
+                BpmnReviewFeedback.parse(mapper,content),BpmnReviewFeedback.parse(mapper,previous),original.path("acceptedDependencies"),info));
             prompts.recordSkills(info,data);
             var report=ReworkReview.summary(mapper,taskKey,content,scope.targets(),Input.utf8Bytes(reply.text()));
             report.set("transfers",ReworkTrace.technical(mapper,repair,content,Input.utf8Bytes(reply.text())));
@@ -423,7 +423,7 @@ public final class BpmnAgentExecutor {
         var confirmed=knowledge.read(contextId,storyId);
         if(!context.items().equals(confirmed.items()))throw ApiError.unavailable("context-package-changed");
         if(!"BASE".equals(decision.rule().check()))inference.put("control",DecisionChecks.run(decision,
-            BpmnReviewFeedback.parse(mapper,content),original.path("previousArtifact"),original.path("acceptedDependencies")));
+            BpmnReviewFeedback.parse(mapper,content),original.path("previousArtifact"),original.path("acceptedDependencies"),inference));
         return new Candidate(content,Workflow.hash(content),revision,sha,inferenceGateway.practice().fingerprint(role.contractSha256()),contextId,Map.copyOf(inference));
     }
 }

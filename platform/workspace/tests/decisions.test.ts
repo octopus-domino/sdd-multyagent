@@ -88,3 +88,29 @@ test("cost estimates include follow-up pages of the same assignment only",()=>{
  assert.equal(p.calls90,5);assert.equal(p.p90,200);
  assert.equal(estimates([route.steps[1]],[],history,true,1,3).max,1000);
 });
+
+import {forecast,modelCosts} from "../src/bpmn/process-insights.ts";
+import {resumeBudgets} from "../src/bpmn/story-context.ts";
+test("order forecast binds pages, excludes incomplete orders and preserves missing measurements",()=>{
+ const history=[
+  {operation:"agent.execute",taskKey:"1",input:50},{operation:"artifact.part",taskKey:"1",input:200},
+  {operation:"agent.execute",taskKey:"2",input:100},{operation:"format.repair",taskKey:"2",input:null}
+ ].map(x=>({...x,output:0,role:"developer",stage:"code",model:"m",cached:null,calls:1}));
+ const plan=[{task:route.steps[1],high:3,unit:100}];
+ const sample=forecast(plan,history,249)!;
+ assert.equal(sample.median,250);assert.equal(sample.over,100);assert.equal(sample.incomplete,1);
+ assert.deepEqual(sample,forecast(plan,history,249));
+ assert.equal(forecast(plan,[],100),undefined);
+ const model=modelCosts(history)[0];
+ assert.equal(model.tokens,350);assert.equal(model.missing,1);assert.equal(model.repairs,1);
+ const check=(limit:string)=>resumeBudgets(history,"1","code",{operationBudget:limit,dispatchReserve:"100"})[0];
+ assert.equal(check("449").blocked,true);assert.equal(check("450").blocked,false);
+});
+
+import {skillOutcomes} from "../src/bpmn/process-insights.ts";
+test("skills are credited only against a matching task, type and digest",()=>{
+ const detail={work:[{taskId:"a",state:"COMPLETE",result:{_sdd:{artifactType:"code",artifactSha256:"hash",role:"developer",
+  inference:{skillIds:["unit","unit"],practiceVersion:7}}}}],
+  artifacts:["hash","wrong"].map(sha256=>({revision:{sourceTaskId:"a",type:"code",sha256},status:"ACCEPTED",controls:[]}))} as unknown as Detail;
+ assert.deepEqual(skillOutcomes(detail),[{stage:"code",role:"developer",profile:"",version:7,skill:"unit",count:1,accepted:1,rejected:0,stale:0}]);
+});

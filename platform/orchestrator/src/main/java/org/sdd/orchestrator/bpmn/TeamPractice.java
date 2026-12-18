@@ -183,16 +183,24 @@ public final class TeamPractice {
     }
     private record DraftState(String task,String hash){}
     // Only digests leave PostgreSQL. Retain the source text (including whitespace) of both slots.
-    private List<DraftState> snapshot(UUID run){
+    private List<DraftState> snapshot(UUID run){return snapshot(run,true);}
+    // Clearing a budget pause appends an attempt-log event in PostgreSQL.
+    // The pinned inputs, claim counter and both draft slots must remain byte-stable.
+    Map<String,String> memoryCheckpoint(UUID run){
+        var result=new TreeMap<String,String>();
+        for(var row:snapshot(run,false))result.put(row.task(),row.hash());
+        return Map.copyOf(result);
+    }
+    private List<DraftState> snapshot(UUID run,boolean includeEvents){
         return db.query("""
             SELECT task_id,encode(sha256(convert_to(jsonb_build_array(input_sha256,state,attempt_count,
-                   assembly,assembly_body,parked_assembly,recovery_checkpoint,attempt_log)::text,'UTF8')),'hex')
+                   assembly,assembly_body,parked_assembly,recovery_checkpoint,CASE WHEN ? THEN attempt_log END)::text,'UTF8')),'hex')
             FROM orchestration.bpmn_work_order
             WHERE scope=? AND team_id=? AND instance_id=? AND state NOT IN ('COMPLETE','CANCELLED')
               AND (assembly IS NOT NULL OR assembly_body IS NOT NULL OR parked_assembly IS NOT NULL
                    OR recovery_checkpoint IS NOT NULL)
             ORDER BY task_id FOR UPDATE
-            """,(rs,n)->new DraftState(rs.getString(1),rs.getString(2)),scope,team,run);
+            """,(rs,n)->new DraftState(rs.getString(1),rs.getString(2)),includeEvents,scope,team,run);
     }
     void advance(UUID run,int expected,int target,String actor,boolean preserve){
         var current=binding(run);

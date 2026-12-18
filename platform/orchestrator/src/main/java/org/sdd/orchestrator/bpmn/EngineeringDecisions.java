@@ -34,7 +34,7 @@ public final class EngineeringDecisions {
             var info=new LinkedHashMap<>(inference);
             info.put("decision",this);
             if(rule.check().equals("AUDIT"))info.put("control",DecisionChecks.run(this,BpmnReviewFeedback.parse(mapper,raw),
-                data.path("previousArtifact"),data.path("acceptedDependencies")));
+                data.path("previousArtifact"),data.path("acceptedDependencies"),info));
             return Map.copyOf(info);
         }
     }
@@ -211,6 +211,9 @@ public final class EngineeringDecisions {
         return result==null?DEFAULT:result;
     }
     static Choice decide(int version,List<Row> rows,Facts facts,String method,String policy){
+        return decide(version,rows,facts,method,policy,Workflow.hash("SDD-"+policy+"-1|"+rows));
+    }
+    private static Choice decide(int version,List<Row> rows,Facts facts,String method,String policy,String digest){
         var hits=new ArrayList<String>();
         Row rule=resolve(rows,facts,policy(policy),hits);
         if(!"NONE".equals(method)){
@@ -225,7 +228,7 @@ public final class EngineeringDecisions {
             case "deployment"->controls.add("SHELL_IF_PRESENT");
             case "quality-review","release-review","developer-review","pr-review","architecture-review"->controls.add("EVIDENCE");
         }
-        if(rule.check().equals("AUDIT"))controls.addAll(List.of("TRACE","FAILURE","COMPATIBILITY"));
+        if(rule.check().equals("AUDIT"))controls.addAll(DecisionChecks.AUDIT);
         else if(!rule.check().equals("BASE"))controls.add(rule.check());
         var steps=new ArrayList<String>();
         steps.add("INPUT");
@@ -245,8 +248,55 @@ public final class EngineeringDecisions {
             steps.add(facts.phase().equals("CREATE")?"AUTHOR_IF_NEEDED":"PATCH_IF_NEEDED");
         }
         steps.add("VERIFY");
-        return new Choice(version,Workflow.hash("SDD-"+policy+"-1|"+rows),facts,rule,List.copyOf(controls),List.copyOf(steps),policy,List.copyOf(hits));
+        return new Choice(version,digest,facts,rule,List.copyOf(controls),List.copyOf(steps),policy,List.copyOf(hits));
     }
+    public record Difference(Facts input,String previous,String candidate,List<String> removed,List<String> added,
+                             String riskBefore,String riskAfter,String modelBefore,String modelAfter,
+                             String methodBefore,String methodAfter,String reviewerBefore,String reviewerAfter,
+                             String authorBefore,String authorAfter,String reuseBefore,String reuseAfter){}
+    public record Comparison(int combinations,int defaults,List<String> unreachable,List<Difference> changes){}
+    private static TeamPractice.Document table(JsonNode input){
+        require(input.isObject());
+        var copy=(ObjectNode)input.deepCopy();
+        Input.only(copy,"decisions","hitPolicy","riskFloors","riskModels");
+        copy.putObject("roles");copy.putObject("instructions");copy.putArray("skills");copy.putArray("disabled");
+        copy.put("rules","");
+        return TeamPractice.parse(copy);
+    }
+    private static Choice preview(TeamPractice.Document table,Facts facts){
+        return decide(0,table.decisions(),classify(facts,table.riskFloors()),"NONE",table.hitPolicy(),"");
+    }
+    private static String source(TeamPractice.Document table,Facts facts){
+        return table.riskModels().getOrDefault(facts.stage()+"/"+facts.risk(),"AUTO");
+    }
+    static Comparison compare(ObjectNode input){
+        Input.only(input,"before","after");
+        var before=table(input.path("before"));
+        var after=table(input.path("after"));
+        var changes=new ArrayList<Difference>();
+        var missing=new TreeSet<String>();
+        after.decisions().forEach(r->missing.add(r.id()));
+        int total=0,defaults=0;
+        for(var stage:new TreeSet<>(STAGES))for(var phase:new TreeSet<>(PHASES))
+            for(var risk:new TreeSet<>(RISKS))for(var change:new TreeSet<>(CHANGES)){
+                var f=new Facts(stage,risk,change,phase);
+                var a=preview(before,f);
+                var z=preview(after,f);
+                total++;
+                if(z.matches().isEmpty())defaults++;
+                missing.removeAll(z.matches());
+                String from=source(before,a.facts()),to=source(after,z.facts());
+                var x=a.rule();var y=z.rule();
+                if(x.id().equals(y.id())&&a.facts().equals(z.facts())&&a.controls().equals(z.controls())&&
+                    x.method().equals(y.method())&&x.generation().equals(y.generation())&&x.review().equals(y.review())&&
+                    x.reuse().equals(y.reuse())&&from.equals(to))continue;
+                changes.add(new Difference(f,x.id(),y.id(),a.controls().stream().filter(c->!z.controls().contains(c)).toList(),
+                    z.controls().stream().filter(c->!a.controls().contains(c)).toList(),a.facts().risk(),z.facts().risk(),
+                    from,to,x.method(),y.method(),x.review(),y.review(),x.generation(),y.generation(),x.reuse(),y.reuse()));
+            }
+        return new Comparison(total,defaults,List.copyOf(missing),List.copyOf(changes));
+    }
+
     public static List<Choice> simulate(JsonNode body){
         require(body.isObject());
         Input.only((ObjectNode)body,"decisions","version","cases","hitPolicy","riskFloors");

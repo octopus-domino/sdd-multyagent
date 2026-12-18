@@ -7,11 +7,24 @@ import org.sdd.orchestrator.Workflow;
 /** Bounded, read-only supplementary evidence. A structural count is never an approval. */
 final class DecisionChecks {
     private DecisionChecks(){}
+    // The audit catalogue and the input masks are shared by planning, execution and cache keys.
+    enum Tool {
+        TRACE(true,false), FAILURE(true,false), COMPATIBILITY(false,true),
+        TYPED(false,false), REFERENCES(true,false), FILE_BINDINGS(false,false);
+        final boolean dependencies,baseline;
+        Tool(boolean dependencies,boolean baseline){this.dependencies=dependencies;this.baseline=baseline;}
+        String inputs(String base,String deps){return (baseline?base:"")+"|"+(dependencies?deps:"");}
+    }
+    static final List<String> AUDIT=Arrays.stream(Tool.values()).map(Enum::name).toList();
     record Observation(String check,String measure,int count,List<String> examples,String artifactSha256){}
     static Observation run(EngineeringDecisions.Choice decision,JsonNode doc,JsonNode before,JsonNode deps){
+        return run(decision,doc,before,deps,new HashMap<>());
+    }
+    static Observation run(EngineeringDecisions.Choice decision,JsonNode doc,JsonNode before,JsonNode deps,Map<String,Object> info){
         String check=decision.rule().check().replace("_GATE","");
         if(check.equals("AUDIT")){
             var all=audit(doc,before,deps);
+            info.put("observations",all);
             return new Observation(check,"STRUCTURAL_AUDIT",all.stream().mapToInt(Observation::count).sum(),
                 all.stream().flatMap(v->v.examples().stream().map(s->v.check()+" · "+s)).limit(12).toList(),all.getFirst().artifactSha256());
         }
@@ -22,7 +35,7 @@ final class DecisionChecks {
         0,3,15,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.SynchronousQueue<>(),
         Thread.ofPlatform().daemon().name("sdd-observe-",0).factory(),new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
     static List<Observation> audit(JsonNode doc,JsonNode before,JsonNode deps){
-        var futures=List.of("TRACE","FAILURE","COMPATIBILITY").stream()
+        var futures=AUDIT.stream()
             .map(key->java.util.concurrent.CompletableFuture.supplyAsync(()->observe(key,doc,before,deps),pool)).toList();
         return futures.stream().map(java.util.concurrent.CompletableFuture::join).toList();
     }
@@ -33,13 +46,13 @@ final class DecisionChecks {
     static Observation review(UUID run,EngineeringDecisions.Choice decision,JsonNode doc,JsonNode before,
                               JsonNode deps,Map<String,Object> meta){
         String check=decision.rule().check().replace("_GATE","");
-        var requested=check.equals("AUDIT")?List.of("TRACE","FAILURE","COMPATIBILITY"):List.of(check);
+        var requested=check.equals("AUDIT")?AUDIT:List.of(check);
         var found=new ArrayList<String>();
         var pending=new ArrayList<java.util.concurrent.CompletableFuture<Observation>>();
         String hash=Workflow.hash(doc.toString()),base=Workflow.hash(before.toString()),inputs=Workflow.hash(deps.toString());
         for(String action:requested){
-            String key=Workflow.hash("observations-v2|"+run+"|"+decision.version()+"|"+decision.digest()+"|"+action+"|"+hash+"|"+
-                (action.equals("COMPATIBILITY")?base:inputs));
+            String key=Workflow.hash("observations-v3|"+run+"|"+decision.version()+"|"+decision.digest()+"|"+action+"|"+hash+"|"+
+                Tool.valueOf(action).inputs(base,inputs));
             var hit=decision.fresh()?null:cache.get(key);
             if(hit!=null){
                 found.add(action);pending.add(java.util.concurrent.CompletableFuture.completedFuture(hit));continue;
@@ -58,6 +71,9 @@ final class DecisionChecks {
             results.stream().flatMap(v->v.examples().stream().map(s->v.check()+" · "+s)).limit(12).toList(),hash);
     }
     static Set<String> impact(JsonNode before,JsonNode doc,JsonNode deps){
+        var files=new TreeSet<String>();
+        for(var version:List.of(before,doc))version.path("files").fieldNames().forEachRemaining(files::add);
+        files.removeIf(f->before.path("files").path(f).equals(doc.path("files").path(f)));
         var incoming=new HashMap<String,Set<String>>();
         for(var group:List.of(deps,List.of(before,doc)))for(var d:group)for(var n:d.path("nodes"))
             for(var ref:n.path("links"))incoming.computeIfAbsent(ref.asText(),k->new TreeSet<>()).add(n.path("id").asText());
@@ -69,6 +85,17 @@ final class DecisionChecks {
             if(!n.equals(old.remove(id)))changed.add(id);
         }
         changed.addAll(old.keySet());
+        var unbound=new TreeSet<>(files);
+        for(var version:List.of(before,doc))for(var node:version.path("nodes")){
+            String file=node.path("file").asText("");
+            if(files.contains(file)){
+                changed.add(node.path("id").asText());
+                unbound.remove(file);
+            }
+        }
+        // Unmapped files can affect every local object, including deleted ones.
+        if(!unbound.isEmpty())for(var version:List.of(before,doc))for(var node:version.path("nodes"))
+            changed.add(node.path("id").asText());
         var queue=new ArrayDeque<>(changed);
         while(!queue.isEmpty())for(String id:incoming.getOrDefault(queue.remove(),Set.of()))if(changed.add(id))queue.add(id);
         return Collections.unmodifiableSet(changed);
@@ -92,8 +119,31 @@ final class DecisionChecks {
     static Observation observe(String check,JsonNode doc,JsonNode before,JsonNode deps){
         var gaps=new TreeSet<String>();
         String measure;
-        switch(check){
-            case "TRACE"->{
+        switch(Tool.valueOf(check)){
+            case TYPED->{
+                for(var n:doc.path("nodes"))
+                    if(ModelFacts.parse(n.path("kind").asText(),n.path("statement").asText())==null)
+                        gaps.add(n.path("id").asText());
+                measure="UNTYPED_OBJECTS";
+            }
+            case REFERENCES->{
+                var ids=new HashMap<String,Integer>();
+                for(var group:List.of(deps,List.of(doc)))for(var d:group)for(var n:d.path("nodes"))
+                    ids.merge(n.path("id").asText(),1,Integer::sum);
+                for(var n:doc.path("nodes")){
+                    String id=n.path("id").asText();
+                    if(ids.getOrDefault(id,0)!=1)gaps.add(id);
+                    for(var ref:n.path("links"))if(ids.getOrDefault(ref.asText(),0)!=1)gaps.add(id);
+                }
+                measure="UNRESOLVED_REFERENCES";
+            }
+            case FILE_BINDINGS->{
+                var paths=new HashSet<String>();
+                for(var n:doc.path("nodes"))if(n.hasNonNull("file"))paths.add(n.path("file").asText());
+                doc.path("files").fieldNames().forEachRemaining(f->{if(!paths.contains(f))gaps.add(f);});
+                measure="UNBOUND_FILES";
+            }
+            case TRACE->{
                 var next=new HashMap<String,Set<String>>();
                 var reachable=new HashSet<String>();
                 var stack=new ArrayDeque<String>();
@@ -106,7 +156,7 @@ final class DecisionChecks {
                 for(var n:doc.path("nodes"))if(!reachable.contains(n.path("id").asText()))gaps.add(n.path("id").asText());
                 measure="NO_REQUIREMENT_PATH";
             }
-            case "FAILURE"->{
+            case FAILURE->{
                 var errors=new TreeSet<String>();
                 var covered=new HashSet<String>();
                 var references=new HashMap<String,List<String>>();
@@ -125,7 +175,7 @@ final class DecisionChecks {
                 gaps.addAll(errors);gaps.removeAll(covered);
                 measure=errors.isEmpty()?"NO_EXPLICIT_HTTP_ERROR":"HTTP_ERROR_WITHOUT_AUTOTEST";
             }
-            case "COMPATIBILITY"->{
+            case COMPATIBILITY->{
                 if(!before.has("nodes"))measure="NO_BASELINE";
                 else{
                     var current=new HashMap<String,JsonNode>();

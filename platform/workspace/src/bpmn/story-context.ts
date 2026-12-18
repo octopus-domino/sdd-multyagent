@@ -246,9 +246,12 @@ export function resumeBudgets(rows:Usage[],taskKey:string|undefined,stage:string
    if(value==null)unknown+=row.calls;else total+=value;
   }
   const limit=Number(settings[key]??0);
-  const blocked=available&&limit>0&&(unknown>0||total>=limit);
-  const suggested=blocked&&!unknown?[50000,100000,250000,500000,1000000,2000000,5000000,10000000,25000000,50000000,100000000,250000000,500000000,999999999].find(n=>n>total):undefined;
-  return {key,label:budgetLabels[key],available,total,unknown,limit,blocked,suggested};
+  const costs=settings.dispatchReserve&&taskKey?rows.filter(r=>r.taskKey===taskKey&&r.input!=null&&r.output!=null&&r.calls>0)
+   .map(r=>Math.ceil((r.input!+r.output!)/r.calls)).sort((a,b)=>a-b):[];
+  const reserve=Object.hasOwn(componentLabels,key)?0:Math.max(Number(settings.dispatchReserve??0),costs[Math.ceil(costs.length*.9)-1]??0);
+  const blocked=available&&limit>0&&(unknown>0||total+Math.max(1,reserve)>limit);
+  const suggested=blocked&&!unknown?[50000,100000,250000,500000,1000000,2000000,5000000,10000000,25000000,50000000,100000000,250000000,500000000,999999999].find(n=>n>=total+Math.max(1,reserve)):undefined;
+  return {key,label:budgetLabels[key],available,total,unknown,limit,blocked,suggested,reserve};
  }).filter(r=>!Object.hasOwn(componentLabels,r.key)||r.limit>0);
 }
 
@@ -258,6 +261,7 @@ export function memorySaveError(code:string){
   "stage-token-limit":"Увеличьте лимит на каждый этап выше расхода текущего этапа.",
   "story-token-limit":"Увеличьте лимит на весь запуск выше его текущего расхода.",
   "missing-token-usage":"Есть вызовы без замера. Увеличение числа не поможет. Проверьте лимиты с неполными показаниями.",
+  "bpmn-draft-binding-changed":"При сохранении изменился черновик. Транзакция отменена. Обновите запуск и проверьте порции.",
   "bpmn-memory-checkpoint-changed":"Состояние запуска изменилось. Обновите запуск и повторите изменение.",
   "bpmn-assembly-active":"У задания есть черновик. Оставьте прежний формат сборки и версию модели.",
   "bpmn-unresolved-work":"Есть выполняющееся задание или неподтверждённый вызов. Сначала проверьте его состояние.",

@@ -259,7 +259,7 @@ final class DocumentAssembly {
                 metrics.putAll(mapper.convertValue(cache.path("metrics"),new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){}));
             }
         }else{
-            if(cache!=null){store.save(null);cache=null;}
+            if(cache!=null)throw ApiError.invalid("bpmn-assembly-active");
             Reply first=inference.call(body,operation);
             revision=first.revision();sha=first.sha();rootHash=Workflow.hash(body.toString());
             boolean apiSkeleton="api".equals(type)&&!patch;

@@ -64,6 +64,12 @@ export function StorySettings({settings,onChange,live=false,project=false}:{proj
        const next={...settings};if(e.target.value)next[key]=e.target.value;else delete next[key];onChange(next);
      }}><option value="">Без ограничения</option>
      {choices(key,[50000,100000,250000,500000,1000000,2000000,5000000,10000000]).map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}</select></label>)}
+   {live&&<label>Резерв перед вызовом, токенов
+    <select value={String(settings.dispatchReserve??"")} onChange={e=>{
+     const next={...settings};if(e.target.value)next.dispatchReserve=e.target.value;else delete next.dispatchReserve;onChange(next);
+    }}><option value="">Не резервировать</option>
+     {choices("dispatchReserve",[5000,10000,25000,50000,100000]).map(n=><option key={n} value={n}>{n.toLocaleString("ru-RU")}</option>)}</select>
+    <small>Перед каждой порцией проверяем остаток задания, этапа и запуска. Берём большее из резерва и 90-го процентиля стоимости вызовов задания. Фактический расход может быть выше.</small></label>}
    {live&&<details><summary>Отдельные лимиты на задание · новый вход, кеш и выход</summary>
     <p>Учитываются все порции и попытки задания. Любой достигнутый лимит останавливает следующий вызов. Суммарные лимиты сохраняются.</p>
     {Object.entries(componentLabels).map(([key,label])=><label key={key}>{label}, токенов

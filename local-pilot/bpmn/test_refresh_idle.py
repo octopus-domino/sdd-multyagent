@@ -68,6 +68,14 @@ class RefreshIdleTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "consultation=1"):
             self.check()
 
+    def test_progress_summary_is_exact_and_redacted(self):
+        raw = "2|121|8|15|3|" + "a" * 64
+        self.assertIn("filled=3", guard["progress"](raw))
+        self.assertNotEqual(guard["progress"](raw), guard["progress"](raw[:-1] + "b"))
+        for bad in (raw[:-1], raw + "|text", raw + "\n" + raw, ""):
+            with self.assertRaises(SystemExit):
+                guard["progress"](bad)
+
     def test_fail_closed(self):
         for output in ("", "t", "paused|bad|1\nchecked||0", "checked||0\nchecked||0"):
             with self.assertRaises(SystemExit):

@@ -341,11 +341,14 @@ public class BpmnProcessRuntime {
                     throw new ApiError(HttpStatus.CONFLICT,"bpmn-assembly-active");
                 switchDraft(jdbc,actor.scope(),team,id,switchTask,toObjects);
             }else if(switchTask!=null)throw conflict();
+            var practice=runStore.practice(actor,team);
+            var retained=practice.memoryCheckpoint(id);
             for(var w:pending)if(RunPassport.paused(w)){
                 String stage=runStore.bound(actor.scope(),team,current.publication().id()).nodes().get(w.activityId()).settings().get("artifactType");
                 try{
                     memory.checkOperation(actor.scope(),team,id,w.taskId(),Integer.parseInt(policy.getOrDefault("operationBudget","0")));
                     TokenLedger.check(policy,Workflow.hash(id+"|"+w.taskId()),view.usage());
+                    TokenLedger.admit(policy,Workflow.hash(id+"|"+w.taskId()),Objects.toString(stage,""),view.usage());
                     RunPassport.checkBudget(SharedStoryContext.Policy.read(policy),Objects.toString(stage,""),view.usage());}
                 catch(RunPassport.BudgetPause ex){throw ApiError.invalid(ex.code);}
                 jdbc.update("""
@@ -355,6 +358,8 @@ public class BpmnProcessRuntime {
             }
             if(policy.containsKey("mcpReads"))new ObjectLedger(jdbc,mapper,actor.scope(),team,id).backfill();
             memory.enable(actor.scope(),team,id,current.publication().id(),actor.id(),view,policy);
+            if(!retained.equals(practice.memoryCheckpoint(id)))
+                throw new ApiError(HttpStatus.CONFLICT,"bpmn-draft-binding-changed");
             return detailIn(actor,team,id);
         });
     }

@@ -185,7 +185,7 @@ class DocumentAssemblyTest {
             ModelResponseProcessor.artifact(json,done.content(),type,BpmnArtifactProtection.Locks.empty());
         }
     }
-    @Test void badSlotsAreRejectedAndInputChangesDiscardOldWork(){
+    @Test void badSlotsAndInputChangesPreserveBoundDraft(){
         var store=new Store();
         var engine=new DocumentAssembly(json,store,(body,op)->reply(op.equals("agent.execute")?
             skeleton("code",1).toString():"{\"OTHER\":\"wrong\"}"));
@@ -194,7 +194,10 @@ class DocumentAssemblyTest {
         var single=new DocumentAssembly(json,store,(body,op)->{
             check("agent.execute".equals(op));return reply(skeleton("code",0).toString());
         });
-        check(run(single,"code","new").parts()==0&&store.raw==null);
+        String prior=store.raw;
+        try{run(single,"code","new");throw new AssertionError();}
+        catch(ApiError rejected){check("bpmn-assembly-active".equals(rejected.code()));}
+        check(prior.equals(store.raw));
     }
     @Test void filesAreAtomicAndPatchKeepsBindings(){
         var doc=skeleton("code",0);

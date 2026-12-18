@@ -77,6 +77,11 @@ public class BpmnRuntimeController {
         return runtime.practiceView(actor(request,teamId,false),teamId,version);
     }
     /** Pure preview. No runtime, work reservation, gateway, repository or sandbox access. */
+    @PostMapping("/practice/compare")
+    public EngineeringDecisions.Comparison comparePractice(@PathVariable String teamId,HttpServletRequest request){
+        actor(request,teamId,false).require("roles:read");
+        return EngineeringDecisions.compare(Input.read(request,mapper));
+    }
     @PostMapping("/practice/simulate")
     public List<EngineeringDecisions.Choice> simulate(@PathVariable String teamId,HttpServletRequest request){
         actor(request,teamId,false).require("roles:read");

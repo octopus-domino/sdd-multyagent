@@ -26,6 +26,39 @@ final class TokenLedger {
             throw new RunPassport.BudgetPause("operation-token-limit");
     }
 
+    // Optional admission floor plus measured P90 per call on this work order.
+    // Re-evaluate on resume and before each physical request, including repairs.
+    static void admit(Map<String,String> limits,String task,String stage,List<RunPassport.Usage> usage){
+        if(!limits.containsKey("dispatchReserve"))return;
+        long floor=Long.parseLong(limits.get("dispatchReserve"));
+        var costs=new ArrayList<Long>();
+        long order=0,local=0,run=0;
+        for(var u:usage){
+            boolean same=Objects.equals(task,u.taskKey()),here=Objects.equals(stage,u.stage());
+            if(u.input()==null||u.output()==null){
+                if(same&&limits.containsKey("operationBudget")||here&&limits.containsKey("stageBudget")||limits.containsKey("storyBudget"))
+                    throw new RunPassport.BudgetPause("missing-token-usage");
+                continue;
+            }
+            long cost=u.input()+u.output();
+            if(same){
+                order+=cost;
+                if(u.calls()>0)costs.add((cost+u.calls()-1)/u.calls());
+            }
+            if(here)local+=cost;
+            run+=cost;
+        }
+        costs.sort(Long::compare);
+        long need=costs.isEmpty()?floor:Math.max(floor,costs.get((int)Math.ceil(costs.size()*.9)-1));
+        reserve(limits,"operation",order,need);
+        reserve(limits,"stage",local,need);
+        reserve(limits,"story",run,need);
+    }
+    private static void reserve(Map<String,String> limits,String scope,long spent,long need){
+        String cap=limits.get(scope+"Budget");
+        if(cap!=null&&Long.parseLong(cap)-spent<need)throw new RunPassport.BudgetPause(scope+"-token-limit");
+    }
+
     // Versioned dispatch strategy. Preserve existing rows and expose only numeric sizes and known field names.
     public record Packet(int batch,int systemBytes,int userBytes,int saved,int focus,int unlinked,
                          int toolLimit,Map<String,Integer> fields,int planned,int outstanding,int excluded,boolean replyDelivery){}

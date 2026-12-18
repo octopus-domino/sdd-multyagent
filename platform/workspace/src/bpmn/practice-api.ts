@@ -12,3 +12,12 @@ export const savePractice=(token:string,team:string,expected:number,document:Gui
 
 export const simulate=(token:string,team:string,version:number,decisions:import("./decisions").Rule[],cases:import("./decisions").Facts[],signal:AbortSignal,hitPolicy="FIRST",riskFloors:Record<string,string>={})=>
  api<import("./decisions").Choice[]>(token,path(team)+"/simulate",{version,decisions,cases,hitPolicy,riskFloors},signal);
+
+type Difference={input:import("./decisions").Facts;previous:string;candidate:string;removed:string[];added:string[];
+ riskBefore:string;riskAfter:string;modelBefore:string;modelAfter:string;methodBefore:string;methodAfter:string;
+ reviewerBefore:string;reviewerAfter:string;authorBefore:string;authorAfter:string;reuseBefore:string;reuseAfter:string};
+export type Comparison={combinations:number;defaults:number;unreachable:string[];changes:Difference[]};
+export function comparePractice(token:string,team:string,before:Guidance,after:Guidance){
+ const table=({decisions=[],hitPolicy="FIRST",riskModels={},riskFloors={}}:Guidance)=>({decisions,hitPolicy,riskModels,riskFloors});
+ return api<Comparison>(token,path(team)+"/compare",{before:table(before),after:table(after)});
+}

@@ -134,6 +134,39 @@ class EngineeringDecisionsTest {
         var other=new EngineeringDecisions.Row("two","*","*","*","*","AUTO","AUTO","SAFE","FAILURE","NONE");
         assertThrows(ApiError.class,()->EngineeringDecisions.parse(json.valueToTree(List.of(other,row("b","HIGH"))),"COLLECT"));
     }
+    @Test void matrixAppliesRiskFloorsAndModelSelection(){
+        var input=json.createObjectNode();
+        var before=input.putObject("before");
+        var after=input.putObject("after");
+        var rule=new EngineeringDecisions.Row("trace","code","STANDARD","JAVA","REVIEW","AUTO","AUTO","SAFE","TRACE_GATE","NONE");
+        before.set("decisions",json.valueToTree(List.of(rule)));
+        after.set("decisions",before.get("decisions"));
+        after.putObject("riskFloors").put("code/JAVA","MEDIUM");
+        after.putObject("riskModels").put("code/MEDIUM","qa");
+        var comparison=EngineeringDecisions.compare(input);
+        assertEquals(16*3*3*7,comparison.combinations());
+        assertEquals(List.of("trace"),comparison.unreachable());
+        assertEquals(1,comparison.changes().stream().filter(d->d.removed().contains("TRACE_GATE")).count());
+        assertEquals(24,comparison.changes().size());
+        assertTrue(comparison.changes().stream().allMatch(d->d.modelAfter().equals("qa")));
+        after.put("hitPolicy","invalid");
+        assertThrows(ApiError.class,()->EngineeringDecisions.compare(input));
+    }
+    @Test void fileImpactAndStructuralEvidence()throws Exception{
+        var doc=json.readTree("""
+            {"files":{"a.java":"new"},"nodes":[{"id":"a","file":"a.java"},{"id":"b","links":["a"]},{"id":"c","links":["x"]}]}
+            """);
+        var old=doc.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode)old.path("files")).put("a.java","old");
+        var deps=json.createArrayNode();
+        assertEquals(Set.of("a","b"),DecisionChecks.impact(old,doc,deps));
+        assertEquals(List.of("c"),DecisionChecks.observe("REFERENCES",doc,old,deps).examples());
+        deps.addObject().putArray("nodes").addObject().put("id","x");
+        assertEquals(0,DecisionChecks.observe("REFERENCES",doc,old,deps).count());
+        ((com.fasterxml.jackson.databind.node.ObjectNode)doc.path("files")).put("pom.xml","changed");
+        assertEquals(Set.of("a","b","c"),DecisionChecks.impact(old,doc,deps));
+        assertEquals(List.of("pom.xml"),DecisionChecks.observe("FILE_BINDINGS",doc,old,deps).examples());
+    }
     @Test void auditBoundToRunAndInputsWithTransitiveImpact()throws Exception{
         var doc=json.readTree("""
             {"stepId":"code","files":{},"nodes":[{"id":"a","links":[]},{"id":"b","links":["a"]},{"id":"c","links":["b"]}]}
@@ -148,7 +181,7 @@ class EngineeringDecisionsTest {
         assertEquals(List.of(),meta.get("cachedChecks"));
         assertEquals("STRUCTURAL_AUDIT",report.measure());
         DecisionChecks.review(run,plan,doc,doc,json.createArrayNode(),meta);
-        assertEquals(List.of("TRACE","FAILURE"),meta.get("cachedChecks"));
+        assertEquals(List.of("TRACE","FAILURE","TYPED","REFERENCES","FILE_BINDINGS"),meta.get("cachedChecks"));
         DecisionChecks.review(UUID.randomUUID(),plan,doc,doc,json.createArrayNode(),meta);
         assertEquals(List.of(),meta.get("cachedChecks"));
         var gate=DecisionChecks.observe("TRACE",doc,old,json.createArrayNode());

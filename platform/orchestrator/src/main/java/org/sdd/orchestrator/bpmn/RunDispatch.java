@@ -92,7 +92,9 @@ record RunDispatch(RunStore runStore, RunTransitions transitions, RunExecutionFa
                 runStore.lockTeam(actor,team);
                 jdbc.update("""
                     UPDATE orchestration.bpmn_work_order SET state=?,updated_at=now(),claim_token=NULL,lease_until=NULL,
-                    assembly=CASE WHEN ? AND COALESCE(assembly->>'protocol','')<>'objects-1' THEN NULL ELSE assembly END,failure_code=?,result_data=COALESCE(CAST(? AS jsonb),result_data),next_attempt_at=now()+make_interval(secs=>?)
+                    assembly=CASE WHEN ? AND COALESCE(assembly->>'protocol','parts-1')='parts-1'
+                        AND (assembly->>'filled')::int=(assembly->>'total')::int
+                        AND assembly->>'pages' IS NULL THEN NULL ELSE assembly END,failure_code=?,result_data=COALESCE(CAST(? AS jsonb),result_data),next_attempt_at=now()+make_interval(secs=>?)
                     WHERE scope=? AND team_id=? AND instance_id=? AND task_id=? AND state='CLAIMED' AND claim_token=?
                     """,retry?"PENDING":"UNKNOWN",failure instanceof ModelResponseProcessor.Rejected,code,audit,BpmnDispatchPolicy.delaySeconds(claim.attempt()),
                     actor.scope(),team,id,taskId,claim.token());return null;

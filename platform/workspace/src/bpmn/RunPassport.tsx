@@ -119,7 +119,7 @@ export function RunPassport({detail,connection,busy,editable,canManage=false,onU
     <p>В общий расход входят новый вход, кеш и выход всех вызовов. Отдельные лимиты проверяются независимо.</p>
     <div className="passport-scroll"><table><thead><tr><th>Бюджет</th><th>Потрачено</th><th>{updating?"Выбрано":"Лимит"}</th><th>Для продолжения</th></tr></thead>
     <tbody>{budgets.map(row=><tr key={row.key}>
-     <td>{row.label}</td><td>{row.available?(row.unknown?"≥ ":"")+num(row.total):"Нет разбивки"}</td>
+     <td>{row.label}{row.reserve>0&&<small> · резерв {num(row.reserve)}</small>}</td><td>{row.available?(row.unknown?"≥ ":"")+num(row.total):"Нет разбивки"}</td>
      <td>{row.limit?num(row.limit):"Без ограничения"}</td>
      <td>{!row.limit?"Не ограничивает":!row.available?"Проверит сервер":!row.blocked?"Достаточно":
       row.unknown?<strong>Без замера · {row.unknown}. Числовой лимит проверить нельзя.</strong>:
