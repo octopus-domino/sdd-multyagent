@@ -50,8 +50,8 @@ type Meta={engineering?:Audit;codeSha256?:string;testsSha256?:string;planSha256?
  inference?:{mode?:string;modelCalled?:boolean;context?:{engineeringMode?:string;delivery?:{mode:string;risk:string;reasons:string[];lens:string;matrixSha256:string;obligations?:Record<string,string>;practiceVersion:number}}}};
 export const meta=(w?:Work)=>(w?.result._sdd??{}) as Meta;
 const accepted=(v:Vertex)=>["ACCEPTED","PUBLISHED"].includes(v.view.status);
-export function coverage(d:Detail){
- const g=projectGraph(d),plan=g.latest.get("test-plan"),tests=g.latest.get("automated-tests");
+export function coverage(d:Detail,g=projectGraph(d)){
+ const plan=g.latest.get("test-plan"),tests=g.latest.get("automated-tests");
  const commit=d.work.filter(w=>w.operation==="git.commit"&&w.state==="COMPLETE").at(-1);
  const sha=typeof commit?.result.headSha==="string"?commit.result.headSha:undefined;
  const pr=d.work.filter(w=>w.operation==="git.pr.upsert"&&w.state==="COMPLETE").at(-1);
@@ -64,7 +64,8 @@ export function coverage(d:Detail){
    r.receiptId&&r.receiptId===last?.result.receipt&&r.status===last?.result.verdict&&
    commit&&last&&d.work.indexOf(commit)<d.work.indexOf(last)&&meta(commit).testsSha256===m.testsSha256&&
    (!pr||d.work.indexOf(pr)<d.work.indexOf(commit)||pr.result.headSha===sha)&&
-   tests&&plan&&m.testsSha256===tests.view.revision.sha256&&m.planSha256===plan.view.revision.sha256);
+   tests&&plan&&["ACCEPTED","PUBLISHED"].includes(tests.view.status)&&
+   ["ACCEPTED","PUBLISHED"].includes(plan.view.status)&&m.testsSha256===tests.view.revision.sha256&&m.planSha256===plan.view.revision.sha256);
  const rows=(plan?.items??[]).filter(v=>v.node.kind==="SCENARIO").map(v=>{
    const upstream=g.walk([v.key],false).map(t=>t.item);
    const roots=upstream.filter(i=>i.node.kind==="REQUIREMENT");

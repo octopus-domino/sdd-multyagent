@@ -1,3 +1,5 @@
+import {benchmark,targets} from "./run-benchmark";
+import {projectGraph} from "./project-graph";
 import {useState} from "react";
 import {coverage,meta,problems,routes} from "./delivery";
 import {artifactNames,roles,opLabel} from "./RuntimeRoute";
@@ -11,9 +13,13 @@ const risks:Record<string,string>={API_CHANGE:"изменение API",DATA_CHAN
 const names=(values:string[])=>values.length?values.join(" · "):"—";
 export function CoveragePanel({detail}:{detail:Detail}){
  const [gaps,filter]=useState(false);
- const {rows,missing,sha,plan,receipt,measures,audits}=coverage(detail);
+ const graph=projectGraph(detail);
+ const proof=coverage(detail,graph);
+ const {rows,missing,sha,plan,receipt,measures,audits}=proof;
+ const report=benchmark(detail,Object.keys(artifactNames),graph,proof);
  const done=rows.filter(r=>r.status==="Выполнен").length;
  return <details className="panel delivery"><summary>Покрытие требований · выполнено сценариев {done} из {rows.length}</summary>
+ <RunMetrics report={report}/>
  <p>{sha?"Проверен коммит "+sha.slice(0,12):"Нет привязанного отчёта Sandbox для текущего коммита и редакций."} Успешная сборка сама по себе не подтверждает отдельные сценарии.</p>
  <p><b>Покрытие Java · JaCoCo</b> {measures.length?names(measures.map(m=>m.label+" "+m.hit+" из "+m.total+" ("+(m.hit*100/m.total).toFixed(1)+"%)")):"Нет измерений для текущей сборки"}</p>
  {!!audits.length&&<details><summary>Автоматические проверки по этапам</summary>
@@ -60,4 +66,23 @@ export function Retrospective({detail}:{detail:Detail}){
  <td>{why[g.reason]??g.reason}<small>{opLabel(g.operation)}</small></td><td>{g.strategy}<small>{g.model}</small></td>
  <td>{g.calls}</td><td>{g.failures}</td><td>{g.unknown?"≥ ":""}{g.tokens.toLocaleString("ru-RU")}{!!g.unknown&&<small>Без замера · {g.unknown}</small>}</td></tr>)}</tbody></table></div></details>
  </details>;
+}
+
+function RunMetrics({report:r}:{report:ReturnType<typeof benchmark>}){
+ const fmt=(n:number)=>n.toLocaleString("ru-RU");
+ const label={OVER:"Выше цели",UNKNOWN:"Итог пока не подтверждён",WITHIN:"В пределах цели"};
+ const amount=(n:number,missing:number)=>!n&&!missing?"—":(missing?"≥ ":"")+fmt(n);
+ const data=encodeURIComponent(JSON.stringify({...r,targets},null,2));
+ return <details><summary>Расход по этапам · принято {r.accepted} из {Object.keys(artifactNames).length} · вызовов {fmt(r.total.calls)} · токенов {amount(r.total.tokens,r.total.missing)}</summary>
+ <p>Вход вместе с кешем и выход за все попытки. Порций после первой · {r.total.pages}. Исправлений формата · {r.total.formats}. Вызовов с неполными данными · {r.total.missing}.</p>
+ <div className="delivery-scroll"><table><thead><tr><th>Этап</th><th>Принято объектов</th><th>Вызовы</th><th>Токены</th><th>На объект</th><th>Что проверить</th></tr></thead>
+ <tbody>{r.rows.map(row=><tr key={row.stage}><td>{artifactNames[row.stage]??"Другие операции"}</td>
+ <td>{row.accepted?row.count:"—"}</td><td>{row.calls||"—"}</td><td>{amount(row.tokens,row.missing)}</td><td>{row.perObject==null?"—":fmt(row.perObject)}</td>
+ <td>{names([row.incomplete&&"Сверить редакции",row.broken&&"Связи с объектами",row.missing&&"Неполные замеры",row.recurring&&"Повтор одной причины в задании",row.formats&&"Формат ответа",row.repeatedBytes&&("Повторная передача · "+fmt(row.repeatedBytes)+" Б")].filter(Boolean) as string[])}</td>
+ </tr>)}</tbody></table></div>
+ <p>На объект делим весь расход этапа на число объектов последней принятой редакции, если она актуальна и замеры полны.</p>
+ <details><summary>Цели для калькулятора</summary>
+ {(["resume","clean"] as const).map(k=><p key={k}><b>{k==="resume"?"Продолжение":"Чистый запуск"} · {label[r[k]]}</b> · до {targets[k].calls} вызовов шлюза, {fmt(targets[k].tokens)} токенов и {targets[k].formats} исправлений формата.</p>)}
+ <p>Для итога нужны завершённый процесс, принятые этапы, полные замеры, связи требований и успешные сценарии текущей сборки. Сравнение включает все вызовы с начала запуска. Время и ручные вмешательства оцениваются отдельно.</p>
+ <a download="sdlc-benchmark.json" href={"data:application/json;charset=utf-8,"+data}>Скачать показатели без содержимого документов</a></details></details>;
 }

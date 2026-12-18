@@ -32,11 +32,13 @@ def plan(rows):
         if not isinstance(row, dict) or set(row) != {"name","sha256","phase","timeout","needs","stages"}:
             raise ValueError("Invalid tool contract")
         tool = Tool(**row)
-        if (not re.fullmatch("[a-z][a-z0-9-]{0,39}", tool.name) or tool.name in pending or
+        if (not isinstance(tool.name,str) or not isinstance(tool.sha256,str) or
+                not re.fullmatch("[a-z][a-z0-9-]{0,39}", tool.name) or tool.name in pending or
                 not re.fullmatch("[a-f0-9]{64}", tool.sha256) or tool.phase not in ("source","compiled","web") or
                 type(tool.timeout) is not int or not 1 <= tool.timeout <= 45 or
-                not isinstance(tool.needs,list) or len(set(tool.needs)) != len(tool.needs) or
-                not isinstance(tool.stages,list) or not tool.stages or not set(tool.stages) <= STAGES):
+                not isinstance(tool.needs,list) or not all(isinstance(n,str) for n in tool.needs) or len(set(tool.needs)) != len(tool.needs) or
+                not isinstance(tool.stages,list) or not tool.stages or not all(isinstance(n,str) for n in tool.stages) or
+                len(set(tool.stages)) != len(tool.stages) or not set(tool.stages) <= STAGES):
             raise ValueError("Invalid tool identity or constraints")
         pending[tool.name] = tool
     result = []
@@ -57,6 +59,8 @@ def load(root=ROOT):
     manifest = root / "registry.json"
     if not root.exists():
         return []
+    if root.is_symlink() or os.access(root,os.W_OK) or os.access(manifest,os.W_OK):
+        raise ValueError("Writable tool configuration")
     if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > 32768:
         raise ValueError("Missing or invalid image manifest")
     tools = plan(json.loads(manifest.read_bytes()))
@@ -73,10 +77,23 @@ def load(root=ROOT):
     return tools
 
 
-def execute(tools, phase, work, snapshot):
+def unchanged(work, files):
+    for name, value in files.items():
+        path = work / name
+        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(work.resolve()):
+            return False
+        expected = value.encode("utf-8")
+        if path.stat().st_size != len(expected) or path.read_bytes() != expected:
+            return False
+    return True
+
+
+def execute(tools, phase, work, snapshot, files=None):
     for tool in tools:
         if tool.phase != phase:
             continue
+        if files is not None and not unchanged(work, files):
+            return 125
         start = time.monotonic()
         try:
             result = subprocess.run([str(ROOT / tool.name)], cwd=work, timeout=tool.timeout,
@@ -87,6 +104,8 @@ def execute(tools, phase, work, snapshot):
         except subprocess.TimeoutExpired:
             code = 124
         except OSError:
+            code = 125
+        if not code and files is not None and not unchanged(work, files):
             code = 125
         receipt = {"name":tool.name,"sha256":tool.sha256,"phase":phase,"code":code,
                    "ms":int(1000*(time.monotonic()-start)),"snapshot":snapshot,"stages":tool.stages}

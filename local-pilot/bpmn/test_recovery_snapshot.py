@@ -27,6 +27,19 @@ class RecoveryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             snap.read_archive(self.root, self.name)
 
+    def test_changed_progress_blocks_even_dump(self):
+        with patch.object(Path,"home",return_value=self.root),patch.object(snap.subprocess,"run") as run:
+            run.return_value.stdout=b"1|121|8|9|3|"+b"a"*64
+            previous = snap.os.umask(0o077)
+            try:
+                with self.assertRaisesRegex(ValueError,"before snapshot"):
+                    snap.local(self.name,True,"live","img","db","progress","b"*64)
+            finally:
+                snap.os.umask(previous)
+            run.assert_called_once()
+            self.assertIn("psql",run.call_args.args[0])
+            self.assertFalse(list(self.root.rglob("*.dump")))
+
     def test_restore_never_targets_source(self):
         target = "e"*64
         calls = []

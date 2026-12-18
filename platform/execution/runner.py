@@ -140,7 +140,7 @@ def main():
     import tool_registry
     tools = tool_registry.load()
     def checks(phase):
-        return tool_registry.execute(tools, phase, WORK, job["snapshotSha256"])
+        return tool_registry.execute(tools, phase, WORK, job["snapshotSha256"], job["files"])
     status = checks("source")
     if status:
         return status

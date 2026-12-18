@@ -86,3 +86,32 @@ test("case evidence cannot follow a changed implementation or a stale receipt",(
  Object.assign(d.work.at(-1)!.result._sdd as object,{codeSha256:"old"});
  assert.equal(coverage(d).sha,undefined);
 });
+
+import {benchmark} from "../src/bpmn/run-benchmark.ts";
+test("benchmark counts cached input once, pages and retries, withholds incomplete results",()=>{
+ const d=fixture(),stages=d.artifacts.map(a=>a.revision.type);
+ const entry={calls:1,stage:"code",operation:"artifact.part",input:800,cached:500,output:200,taskKey:"t",previousFailure:"reason"} as Usage;
+ d.passport!.usage=[entry,{...entry,operation:"format.repair"}];
+ const result=benchmark(d,stages);
+ assert.equal(result.total.tokens,2000);
+ assert.equal(result.total.recurring,1);
+ assert.equal(result.total.pages,1);
+ assert.equal(result.rows.find(row=>row.stage==="code")?.perObject,2000);
+ assert.equal(result.resume,"UNKNOWN");
+ assert.equal(result.clean,"OVER");
+ d.instance.state="ENDED";
+ assert.equal(benchmark(d,stages).resume,"WITHIN");
+ d.passport!.usage.push({...entry,input:null});
+ assert.equal(benchmark(d,stages).resume,"UNKNOWN");
+ assert.equal(benchmark(d,stages).rows.find(row=>row.stage==="code")?.perObject,null);
+ d.passport!.usage=[{...entry,input:3000001}];
+ assert.equal(benchmark(d,stages).resume,"OVER");
+});
+test("unapproved plan or tests cannot confirm a matching receipt",()=>{
+ for(const index of [2,3]){
+  const d=fixture();
+  d.artifacts[index].status="DRAFT";
+  assert.equal(coverage(d).sha,undefined);
+  assert.notEqual(coverage(d).rows[0].status,"Выполнен");
+ }
+});

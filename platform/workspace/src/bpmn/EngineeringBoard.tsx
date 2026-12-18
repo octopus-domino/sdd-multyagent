@@ -1,3 +1,4 @@
+import {CapacityPanel} from "./CapacityPanel";
 import {useEffect,useState} from "react";
 import {ApiFailure,errorText} from "../api";
 import type {AuthoringConnection} from "./authoring-api";
@@ -308,6 +309,7 @@ function Board({c,detail,stage,draft}:Props){
    <p>Оценка по сценарию. Для операции этапа используются взвешенная медиана и 90-й процентиль среднего расхода на вызов по строкам замеров. При отсутствии данных применяется значение формы. Выбранный второй запуск также попадает в выборку. Для верхней оценки берётся большее из заданного числа вызовов и 90-го процентиля по заданиям. Порции и повторы учитываются по ключу задания. Это не гарантированный предел.</p>
    <div className="dm-scroll"><table><thead><tr><th>Правила</th><th>Вызовы</th><th>Токены</th><th>Задачи человека</th></tr></thead>
    <tbody>{plans.map((p,i)=><tr key={i}><td>{i?dirty?"Черновик":"Версия "+revision.version:"База "+base.version}</td><td>{p.low} – {p.high}</td><td>{num(p.min)} – {num(p.max)}</td><td>{p.human}</td></tr>)}</tbody></table></div>
+   <CapacityPanel plan={plans[1].result}/>
    {projection&&<details><summary>Прогноз по истории · медиана {num(projection.median)} · P90 {num(projection.p90)} токенов</summary>
     <p>512 повторных выборок по этапу и операции из загруженных запусков. В расчёт входят все порции и исправления задания. Сценарий предполагает вызов для каждого потенциального задания модели и независимость заданий.</p>
     <p>Из {projection.orders} заданий без истории · {projection.fallback} (взята верхняя оценка), с 1–2 примерами · {projection.sparse}, с исключёнными неполными замерами · {projection.incomplete}.</p>

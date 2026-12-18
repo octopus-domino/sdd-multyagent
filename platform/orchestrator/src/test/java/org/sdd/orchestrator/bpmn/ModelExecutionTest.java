@@ -40,4 +40,30 @@ class ModelExecutionTest {
         var plan=ModelExecution.run(UUID.randomUUID(),doc,deps);
         assertEquals(6,plan.blocked());assertEquals(0,plan.executed());
     }
+
+    @Test void externalChangesFollowOnlyRealEdgesRegardlessOfDocumentOrder(){
+        for(String stage:BpmnProductOperations.artifactTypes()){
+            var run=UUID.randomUUID();
+            var deps=json.createArrayNode();
+            deps.addObject().putArray("nodes").addObject().put("id","middle").putArray("links").add("left");
+            var root=deps.addObject();
+            var files=root.putObject("files").put("a","original");
+            var nodes=root.putArray("nodes");
+            nodes.addObject().put("id","left").put("file","a");
+            var other=nodes.addObject().put("id","right");
+            var doc=json.createObjectNode().put("stepId",stage);
+            var out=doc.putArray("nodes");
+            out.addObject().put("id","first").putArray("links").add("middle");
+            out.addObject().put("id","second").putArray("links").add("right");
+            assertEquals(2,ModelExecution.run(run,doc,deps).executed());
+            files.put("a","changed");
+            assertEquals(List.of("first"),ModelExecution.run(run,doc,deps).recomputed());
+            other.put("title","edited");
+            assertEquals(List.of("second"),ModelExecution.run(run,doc,deps).recomputed());
+            files.put("shared","all");
+            assertEquals(2,ModelExecution.run(run,doc,deps).executed());
+            other.putArray("links").add("missing");
+            assertEquals(List.of("second"),ModelExecution.run(run,doc,deps).blockedIds());
+        }
+    }
 }

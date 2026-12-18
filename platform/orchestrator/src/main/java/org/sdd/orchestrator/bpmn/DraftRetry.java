@@ -97,6 +97,11 @@ final class DraftRetry {
         var originals=new HashMap<String,JsonNode>();
         for(var node:base.path("nodes"))if(ids.contains(node.path("id").asText()))originals.put(node.path("id").asText(),node);
         var refs=mapper.createObjectNode();
+        // Preserve the topology and legal keys for as many targets as possible first.
+        // Optional values may otherwise displace the next correction or the entire hint.
+        var values=new LinkedHashMap<String,ObjectNode>();
+        packet.set("retryBase",refs);
+        int limit=max-2048;
         for(String id:ids){
             var node=originals.get(id);
             if(node==null||locks.nodes().containsKey(id))continue;
@@ -113,16 +118,25 @@ final class DraftRetry {
                     if(!facts.has(k)&&k.matches("[a-zA-Z_]{1,40}"))row.withArray("invalidKeys").add(k);
                 });
                 if(!facts.has("source")&&!facts.has("spec")&&Input.utf8Bytes(facts.toString())<=1400)
-                    row.set("facts",facts);
+                    values.put(id,facts);
             }
-            if(Input.utf8Bytes(refs.toString())>2800)row.remove("facts");
-            if(Input.utf8Bytes(refs.toString())>2800)refs.remove(id);
-            if(refs.size()>=4)break;
+            if(!fits(wire,user,packet,refs,limit)){
+                refs.remove(id);
+                values.remove(id);
+            }
         }
-        if(refs.isEmpty())return;
-        packet.set("retryBase",refs);
+        for(var entry:values.entrySet()){
+            var row=(ObjectNode)refs.get(entry.getKey());
+            row.set("facts",entry.getValue());
+            if(!fits(wire,user,packet,refs,limit))row.remove("facts");
+        }
+        user.put("content",refs.isEmpty()?raw:packet.toString());
+    }
+
+    private static boolean fits(ObjectNode wire,ObjectNode user,ObjectNode packet,ObjectNode refs,int limit){
+        if(Input.utf8Bytes(refs.toString())>2800)return false;
         user.put("content",packet.toString());
-        if(Input.utf8Bytes(wire.toString())+2048>max)user.put("content",raw);
+        return Input.utf8Bytes(wire.toString())<=limit;
     }
 
     void describe(ObjectNode data,ObjectNode state){

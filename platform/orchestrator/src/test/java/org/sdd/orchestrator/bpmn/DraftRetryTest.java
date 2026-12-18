@@ -259,4 +259,33 @@ class DraftRetryTest {
             assertEquals(saved,store.raw);
         }
     }
+
+    @Test void boundedHintsPreferAllTargetsToVerboseValues()throws Exception{
+        var state=json.createObjectNode();
+        var bad=state.putObject("retryRejected");
+        var nodes=base.withArray("nodes");
+        for(int i=0;i<8;i++){
+            var n=nodes.get(0).deepCopy();
+            String id="TEST_X"+i;
+            ((ObjectNode)n).put("id",id).put("statement",ModelFacts.render("AUTOTEST",
+                json.createObjectNode().put("given","я".repeat(215)).put("when","add").put("then","6")));
+            nodes.add(n);
+            bad.putObject(id).put("reason","bpmn-agent-patch-node-delta");
+        }
+        var sc=new BpmnReviewFeedback.Scope(Workflow.hash(base.toString()),"sdet","team-review",
+            List.of(new BpmnReviewFeedback.Remark("DOCUMENT","fix")),false);
+        var review=new ReworkReview(json,sc,issues,null,json.createObjectNode(),8,"task");
+        var request=json.createObjectNode();
+        var messages=request.putArray("messages");
+        messages.addObject();
+        var user=messages.addObject().put("content","{}");
+        var retry=new DraftRetry(base,sc,locks,"automated-tests");
+        retry.reference(json,request,state,review,3600);
+        var refs=json.readTree(user.path("content").asText()).path("retryBase");
+        for(int i=0;i<8;i++)assertEquals(3,refs.path("TEST_X"+i).path("keys").size());
+        assertTrue(org.sdd.common.Input.utf8Bytes(request.toString())<=3600-2048);
+        user.put("content","{}");
+        retry.reference(json,request,state,review,2100);
+        assertEquals("{}",user.path("content").asText());
+    }
 }

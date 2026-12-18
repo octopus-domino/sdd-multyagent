@@ -192,6 +192,43 @@ class ToolTest(unittest.TestCase):
     def row(self,name,phase="source",needs=None):
         return dict(name=name,phase=phase,needs=needs or [],stages=["code"],timeout=5,sha256="0"*64)
 
+    def test_bundle_requires_manifest_and_executable_pins(self):
+        import build_coverage as builder
+        from pathlib import Path
+        import hashlib, tempfile, json
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            script=root/"check"
+            script.write_bytes(b"approved")
+            row=dict(self.row("check"),sha256=hashlib.sha256(script.read_bytes()).hexdigest())
+            manifest=root/"registry.json"
+            manifest.write_bytes(json.dumps([row]).encode())
+            digest=hashlib.sha256(manifest.read_bytes()).hexdigest()
+            target=root/"stage"
+            self.assertIn("COPY",builder.bundle(root,digest,target))
+            self.assertEqual({"registry.json","check"},{p.name for p in target.iterdir()})
+            script.write_bytes(b"modified")
+            with self.assertRaises(ValueError):
+                builder.bundle(root,digest,root/"bad")
+            with self.assertRaises(ValueError):
+                builder.bundle(root,"0"*64,root/"other")
+
+    def test_changed_input_cannot_receive_success(self):
+        from unittest.mock import patch
+        import tool_registry as registry
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"A.java"
+            path.write_bytes(b"before")
+            def change(*args,**kw):
+                path.write_bytes(b"after")
+                return registry.subprocess.CompletedProcess([],0)
+            with patch.object(registry.subprocess,"run",side_effect=change),patch("builtins.print") as log:
+                code=registry.execute(registry.plan([self.row("test")]),"source",Path(d),"a"*64,{"A.java":"before"})
+                self.assertEqual(125,code)
+                self.assertIn('"code":125',log.call_args.args[0])
+
     def test_schedule(self):
         import tool_registry as registry
         self.assertEqual(16,len(registry.STAGES))

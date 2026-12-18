@@ -34,7 +34,7 @@ def read_archive(folder, name):
     return path, meta
 
 
-def local(name, create, source, image, database, sql):
+def local(name, create, source, image, database, sql, expected_progress=None):
     validate(name)
     os.umask(0o077)
     folder = Path.home() / ".sdd-bpmn-recovery"
@@ -56,6 +56,8 @@ def local(name, create, source, image, database, sql):
         before = query(source, sql)
         if not re.fullmatch(r"(?:[0-9]+[|]){5}[0-9a-f]{64}", before):
             raise ValueError("Unknown progress format")
+        if expected_progress is not None and before.split("|")[-1] != expected_progress:
+            raise ValueError("Progress changed before snapshot")
         roles = query(source, "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' AND rolname <> 'postgres' ORDER BY 1;").splitlines()
         tmp = folder / (name + ".partial")
         with tmp.open("xb") as out:
@@ -113,16 +115,19 @@ def main():
     sql = runpy.run_path(str(here / "check-idle.py"))["PROGRESS"]
     pg.check_podman_target()
     pg.credentials(False)
-    create = sys.argv[1:] == ["--create"]
+    create = sys.argv[1:2] == ["--create"] and len(sys.argv) in (2, 3)
+    expected_progress = sys.argv[2] if create and len(sys.argv) == 3 else None
+    if expected_progress is not None and not re.fullmatch("[a-f0-9]{64}", expected_progress):
+        raise SystemExit("Invalid progress digest.")
     if not create and (len(sys.argv) != 3 or sys.argv[1] != "--verify"):
-        raise SystemExit("Use --create or --verify ID.")
+        raise SystemExit("Use --create [progress-sha256] or --verify ID.")
     name = uuid.uuid4().hex if create else sys.argv[2]
     validate(name)
     image = json.loads(subprocess.check_output([*pg.PODMAN, "inspect", pg.PILOT_CONTAINER], timeout=30))[0]["Image"].removeprefix("sha256:")
     expected = json.loads(pg.FRESH.read_text())["images"][pg.PILOT_CONTAINER] if pg.FRESH.exists() else pg.PILOT_IMAGE
     if image != expected or not re.fullmatch("[a-f0-9]{64}", image):
         raise SystemExit("Unexpected PostgreSQL image.")
-    args = (name, create, pg.PILOT_CONTAINER, image, pg.DATABASE, sql)
+    args = (name, create, pg.PILOT_CONTAINER, image, pg.DATABASE, sql, expected_progress)
     script = Path(__file__).read_text(encoding="utf-8").split("\nif __name__ ==")[0] + "\nlocal(*" + repr(args) + ")\n"
     command = [*pg.PODMAN[:pg.PODMAN.index("--exec")], "--exec", "/usr/bin/python3", "-"]
     print("BPMN snapshot ID " + name, flush=True)

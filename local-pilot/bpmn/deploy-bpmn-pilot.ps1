@@ -189,13 +189,22 @@ try {
     if($VerifyRecovery){
         if(!$RefreshStack){throw 'Recovery rehearsal requires a refresh of an existing BPMN pilot.'}
         Assert-RefreshIdle
-        cmd.exe /d /c 'python.exe -B local-pilot\bpmn\recovery_snapshot.py --create 2>&1'
+        $verifiedProgress=Get-PilotProgressDigest
+        $expectedHash=($verifiedProgress -split 'sha256=')[-1]
+        cmd.exe /d /c "python.exe -B local-pilot\bpmn\recovery_snapshot.py --create $expectedHash 2>&1"
         if($LASTEXITCODE -ne 0){throw 'Database recovery rehearsal failed before migration. No services stopped.'}
+    }
+    if($VerifyRecovery){
+        Assert-RefreshIdle
+        if((Get-PilotProgressDigest) -cne $verifiedProgress){throw 'Progress changed during recovery verification. Migration cancelled.'}
     }
     if($ApplySchema){& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py --apply}
     elseif($RefreshStack){& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py --projects}
     else{& python.exe -B .\local-pilot\bpmn\migrate-bpmn.py}
     if($LASTEXITCODE -ne 0){throw 'BPMN schema verification failed. Do not reset the existing database.'}
+    if($VerifyRecovery -and (Get-PilotProgressDigest) -cne $verifiedProgress){
+        throw 'Progress changed across migration. Keep the verified snapshot. No services stopped.'
+    }
     $db=@{}
     $dbFile=Join-Path $root 'local-pilot\database\.env.orchestrator'
     if(Test-Path (Join-Path $root 'local-pilot\database\.env.fresh')){
@@ -223,6 +232,7 @@ try {
             if(@(git status --porcelain --untracked-files=no -- platform architecture/bpmn local-pilot database/orchestrator).Count -or $LASTEXITCODE -ne 0){throw 'Tracked sources changed during build.'}
             Assert-RefreshIdle
             $progressBefore=Get-PilotProgressDigest
+            if($VerifyRecovery -and $progressBefore -cne $verifiedProgress){throw 'Verified snapshot is stale. Refresh cancelled.'}
             Write-Host ("BPMN before cutover: "+$progressBefore)
             $pendingManifest=Restart-PilotComponents $root $buildOutput $ProductManifest $commit $originalHash
             if((Get-PilotProgressDigest) -cne $progressBefore){throw 'BPMN progress changed during cutover. Inspect the active tasks. Manifest unchanged.'}
