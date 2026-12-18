@@ -114,12 +114,17 @@ record RunDispatch(RunStore runStore, RunTransitions transitions, RunExecutionFa
                 code=BpmnDispatchPolicy.failureCode(rejected.error);
                 audit=runStore.encode(BpmnAgentRetry.rejection(current.result(),claim.attempt(),code,expectedHash,diagnostic,retry));
             }else{
-                retry=BpmnDispatchPolicy.readOnly(claim.operation())&&BpmnDispatchPolicy.retry(claim.operation(),claim.attempt(),failure);
                 code=validationFailure(claim,failure);
-                audit=null;
+                var current=claim.context().history().stream().filter(w->taskId.equals(w.taskId())).findFirst().orElse(null);
+                boolean network=claim.productMode()&&current!=null&&BpmnAgentRetry.retryNetwork(current,code);
+                retry=network||BpmnDispatchPolicy.readOnly(claim.operation())&&BpmnDispatchPolicy.retry(claim.operation(),claim.attempt(),failure);
+                audit=network?runStore.encode(BpmnAgentRetry.rejection(current.result(),claim.attempt(),code,expectedHash,Map.of(),true)):null;
             }
             runStore.scoped(actor,team,()->{
                 runStore.lockTeam(actor,team);
+                if(retry&&BpmnAgentRetry.confirmedNetwork(code)&&
+                    (!ownsClaim(actor,team,id,taskId,claim.token())||runStore.checkpoint(actor,team,id,taskId)!=null))
+                    throw conflict();
                 jdbc.update("""
                     UPDATE orchestration.bpmn_work_order SET state=?,updated_at=now(),claim_token=NULL,lease_until=NULL,
                     assembly=CASE WHEN ? AND COALESCE(assembly->>'protocol','parts-1')='parts-1'

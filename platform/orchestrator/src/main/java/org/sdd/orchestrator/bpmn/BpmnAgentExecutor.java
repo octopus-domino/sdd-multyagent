@@ -282,7 +282,10 @@ public final class BpmnAgentExecutor {
             original.path("executionEvidence"),inlineReview?Math.min(reads,1):reads,taskKey):null;
         if(review!=null){
             review.incremental=focused();
-            if(retry)review.retry=new DraftRetry(original.path("previousArtifact"),scope,locks,type);
+            review.inputLimit=shared==null?240000:Math.min(240000,shared.policy().inputBytes());
+            review.availableReads=nativeObjects?shared.policy().mcpReads():0;
+            review.sourceContext=new DraftRetry(original.path("previousArtifact"),scope,locks,type);
+            if(retry)review.retry=review.sourceContext;
         }
         ObjectWorkspace.Send dispatch=(request,operation,workspace)->{
             inferenceGateway.budget(shared,type,false);

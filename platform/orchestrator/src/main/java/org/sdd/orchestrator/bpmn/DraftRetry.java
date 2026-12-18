@@ -90,12 +90,49 @@ final class DraftRetry {
         String raw=user.path("content").asText();
         if(!raw.startsWith("{")||Input.utf8Bytes(wire.toString())+2304>max)return;
         var packet=(ObjectNode)BpmnReviewFeedback.parse(mapper,raw);
+        if(packet.has("retryBase")||packet.has("retryBaseDelivery"))return;
+        populate(mapper,wire,state,review,max,user,raw,packet);
+    }
+    void checkSaved(JsonNode node){checkNode.apply(node);}
+    JsonNode source(){return base;}
+    ObjectNode complete(ObjectMapper mapper,ObjectNode packet,ObjectNode state,ReworkReview review){
+        var refs=mapper.createObjectNode();
+        var ids=targets(packet,state,review);
+        for(var node:base.path("nodes")){
+            String id=node.path("id").asText();
+            if(!ids.contains(id)||locks.nodes().containsKey(id))continue;
+            String kind=node.path("kind").asText();
+            var row=refs.putObject(id).put("kind",kind);
+            row.set("links",node.path("links"));
+            if(node.has("file"))row.set("file",node.get("file"));
+            var facts=ModelFacts.parse(kind,node.path("statement").asText());
+            if(facts!=null){
+                row.set("facts",facts);
+                var keys=row.putArray("keys");facts.fieldNames().forEachRemaining(keys::add);
+                state.path("retryRejected").path(id).at("/edit/set/delta").fieldNames().forEachRemaining(k->{
+                    if(!facts.has(k)&&k.matches("[a-zA-Z_]{1,40}"))row.withArray("invalidKeys").add(k);
+                });
+            }else{
+                row.put("typed",false).set("originalStatement",node.path("statement"));
+                var keys=row.putArray("requiredKeys");
+                ModelFacts.SCHEMA.path(ModelFacts.type(kind)).fieldNames().forEachRemaining(keys::add);
+            }
+        }
+        return refs;
+    }
+    private Set<String> targets(ObjectNode packet,ObjectNode state,ReworkReview review){
         var ids=new LinkedHashSet<String>();
         var target=packet.at("/previousResponseShape/repairTarget");
         if(target.isTextual())ids.add(target.asText());
         state.path("retryRejected").fieldNames().forEachRemaining(ids::add);
+        state.path("pendingRepair").fieldNames().forEachRemaining(k->{if(k.startsWith("NODE:"))ids.add(k.substring(5));});
         for(var issue:review.issues)if(!state.path("resolutions").has(issue.id())||
             "OPEN".equals(state.path("resolutions").path(issue.id()).path("status").asText()))ids.add(issue.target());
+        return ids;
+    }
+    private void populate(ObjectMapper mapper,ObjectNode wire,ObjectNode state,ReworkReview review,int max,
+                          ObjectNode user,String raw,ObjectNode packet){
+        var ids=targets(packet,state,review);
         var originals=new HashMap<String,JsonNode>();
         for(var node:base.path("nodes"))if(ids.contains(node.path("id").asText()))originals.put(node.path("id").asText(),node);
         var refs=mapper.createObjectNode();

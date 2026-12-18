@@ -83,4 +83,45 @@ class StageResumeTest {
             assertEquals(stage,doc.path("stepId").asText());
         }
     }
+
+    @Test void mixedAnswerKeepsOnlyIndependentGroupsAndRequiresMissingFile()throws Exception{
+        for(var type:BpmnProductOperations.artifactTypes()){
+            stage=type;
+            var store=new Store();
+            var pin=new ObjectWorkspace.Pin(rev,"sha",Map.of());
+            int[] calls={0};
+            var failure=assertThrows(ApiError.class,()->run(store,pin,(r,o,w)->new DocumentAssembly.Reply(++calls[0]==1?"""
+                {"meta":{"title":"Task","summary":"Summary","apiChange":"NONE"},"nodes":[{"id":"TEST_A","kind":"TEST","title":"A","statement":"first","links":[]}],"done":false}
+                """:"""
+                {"batches":[{"files":{"A.java":"class A {}"}},{"chunks":[{"file":"B.java","text":"class B {","last":false},{"file":"B.java","text":"}","last":4}]},{"files":{"C.java":"class C {}"}}],"done":true}
+                """,rev,"sha")));
+            assertEquals("bpmn-assembly-object-format-last-at-2-chunks-1",failure.code());
+            assertTrue(AssemblyFormat.hint(failure.code()).contains("chunks[1]"));
+            var cache=json.readTree(store.raw);
+            var draft=json.readTree(cache.get("draft").asText());
+            assertEquals("class A {}",draft.at("/files/A.java").asText());
+            assertEquals("class C {}",draft.at("/files/C.java").asText());
+            assertFalse(draft.path("open").has("B.java"));
+            assertTrue(draft.path("pendingRepair").has("FILE:B.java"));
+            var result=run(store,pin,(r,o,w)->{
+                assertTrue(r.at("/messages/1/content").asText().contains("REPAIR:FILE:B.java"));
+                return new DocumentAssembly.Reply("""
+                    {"chunks":{"file":"B.java","text":"class B {}","last":"true"},"done":"true"}
+                    """,rev,"sha");
+            });
+            assertEquals(2,result.resumed());
+            assertEquals(3,json.readTree(result.content()).path("files").size());
+            assertFalse(result.content().contains("pendingRepair"));
+        }
+    }
+    @Test void fileListConversionDoesNotCollapseConflictingEntries()throws Exception{
+        var item=json.createObjectNode().put("file","a.js").put("text","x");
+        var frame=json.createObjectNode();
+        frame.putArray("files").add(item);
+        AssemblyFormat.normalize(frame);
+        assertEquals("x",frame.at("/files/a.js").asText());
+        frame.putArray("files").add(item).add(item.deepCopy().put("text","y"));
+        AssemblyFormat.normalize(frame);
+        assertTrue(frame.get("files").isArray());
+    }
 }

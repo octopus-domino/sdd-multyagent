@@ -84,6 +84,8 @@ final class BoundedBatches {
         return append(state,(ObjectNode)batch.get("piece"),parse);
     }
     private static ObjectNode append(ObjectNode state,ObjectNode frame,Function<String,ObjectNode> parse){
+        if(frame.path("index").isTextual()&&frame.path("index").asText().matches("0|[1-9][0-9]{0,5}"))
+            frame.put("index",Integer.parseInt(frame.path("index").asText()));
         check(frame.toString().length()+10<=LIMIT&&frame.path("index").isInt()&&frame.path("last").isBoolean()
             &&frame.path("text").isTextual()&&!frame.path("text").asText().isEmpty());
         int index=frame.get("index").intValue();

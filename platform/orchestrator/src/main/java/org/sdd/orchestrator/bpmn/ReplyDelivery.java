@@ -33,16 +33,15 @@ final class ReplyDelivery {
         var list=response.remove("batches");
         if(list==null)return List.of();
         if(!list.isArray()||list.isEmpty()||list.size()>4||size>12000||
-           response.size()!=(response.has("next")?2:1)||!response.path("done").isBoolean())throw invalid();
+           response.size()!=(response.has("next")?2:1)||!response.path("done").isBoolean())throw AssemblyFormat.error("batch");
         List<ObjectNode> batches=new ArrayList<>();
         for(var item:list){
             if(!(item instanceof ObjectNode part)||part.isEmpty()||part.toString().length()>BoundedBatches.LIMIT||
-                part.has("done")||part.has("next")||part.has("batches"))throw invalid();
+                part.has("done")||part.has("next")||part.has("batches"))throw AssemblyFormat.error("frame");
             batches.add(part);
         }
         return batches;
     }
-    private static ApiError invalid(){return ApiError.invalid("bpmn-assembly-object-format");}
     // Separate operational diagnostics from product text. Never cut out an arbitrary middle clause.
     static void checkHeader(JsonNode header){
         for(String key:List.of("title","summary")){

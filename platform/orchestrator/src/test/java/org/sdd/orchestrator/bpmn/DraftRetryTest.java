@@ -398,4 +398,69 @@ class DraftRetryTest {
         assertEquals(base.at("/nodes/0/links"),json.readTree(applied.patch().content()).at("/nodes/0/links"));
         assertThrows(ModelResponseProcessor.Rejected.class,()->run("contract-tests",true,(r,o,w)->answer(raw.replace("SCN_ONE","SCN_NEW"))));
     }
+
+    @Test void retryOverflowNeedsEveryPageOrStopsBeforeDispatch()throws Exception{
+        var sc=new BpmnReviewFeedback.Scope("base","sdet","team-review",List.of(),false);
+        var state=json.createObjectNode();
+        var body=wire.deepCopy();
+        var review=new ReworkReview(json,sc,issues,null,json.createObjectNode(),8,"task");
+        review.retry=new DraftRetry(base,sc,locks,"contract-tests");
+        for(var n:base.path("nodes"))((ObjectNode)n).put("statement",ModelFacts.render("CONTRACT_TEST",
+            json.createObjectNode().put("given","я".repeat(420)).put("when","x".repeat(320)).put("then","y".repeat(300))));
+        var current=review.attach(json,body,state);
+        review.inputLimit=org.sdd.common.Input.utf8Bytes(body.toString())+1800;
+        var direct=body.deepCopy();
+        var pages=review.ensureContext(json,body,state,current);
+        assertNotNull(pages);
+        var packet=json.readTree(pages.entry.body());
+        assertEquals(2,packet.path("issues").size());
+        assertEquals("SCN_ONE",packet.at("/retryBase/TEST_SUM/links/0").asText());
+        assertEquals(420,packet.at("/retryBase/TEST_SUM/facts/given").asText().length());
+        for(int offset:List.copyOf(pages.pending)){
+            assertThrows(ApiError.class,pages::requireComplete);
+            pages.accept("assignment","requiredReview",pages.entry.sha(),offset);
+        }
+        pages.requireComplete();
+        review.availableReads=0;
+        assertEquals("bpmn-retry-context-capacity",assertThrows(ApiError.class,
+            ()->review.ensureContext(json,direct,state,current)).code());
+    }
+    @Test void automaticNetworkRecoveryIsBoundedAndNeverReplaysUnknownOutcomes(){
+        String code="model-gateway-http-502-codex-adapter-http-502-codex-exit-network-1";
+        Map<String,Object> history=Map.of();
+        for(int i=1;i<=3;i++){
+            var w=new BpmnProcessRuntime.Work("task","a","agent.execute","AGENT","developer","CLAIMED",Map.of(),
+                Workflow.hash("demo"),history,"worker",i,null);
+            assertEquals(i<=2,BpmnAgentRetry.retryNetwork(w,code));
+            for(String other:List.of("codex-timeout",code.replace("network","quota"),"bpmn-claim-expired","codex-result-unconfirmed"))
+                assertFalse(BpmnAgentRetry.retryNetwork(w,other));
+            assertFalse(BpmnAgentRetry.retryNetwork(stopped(i,code,history),code));
+            if(i<3)history=BpmnAgentRetry.rejection(history,i,code,w.inputSha256(),Map.of(),true);
+        }
+        var counts=BpmnAgentRetry.view(stopped(3,code,history),BpmnAgentRetry.Policy.read(Map.of())).counts();
+        assertEquals(3,counts.technical());
+        assertEquals(0,counts.content());
+    }
+
+    @Test void noDispatchAndNoCheckpointChangeIfMandatoryContextCannotFit(){
+        var original=store.raw;
+        var sc=new BpmnReviewFeedback.Scope(Workflow.hash(base.toString()),"sdet","team-review",
+            List.of(new BpmnReviewFeedback.Remark("DOCUMENT","fix")),false);
+        var review=new ReworkReview(json,sc,issues,null,json.createObjectNode(),0,"task");
+        review.inputLimit=1024;
+        review.retry=new DraftRetry(base,sc,locks,"contract-tests");
+        var failure=assertThrows(ApiError.class,()->ObjectWorkspace.run(json,store,(r,o,w)->fail("unexpected gateway call"),
+            wire,"bind","contract-tests",true,"collective.integrate",new HashMap<>(Map.of("modelPin","pin")),
+            base.path("files"),new ObjectWorkspace.Pin("r","s",Map.of()),review));
+        assertEquals("bpmn-retry-context-capacity",failure.code());
+        assertEquals(original,store.raw);
+    }
+    @Test void operatorReceivesSameSafeFieldHintAsAgent(){
+        var policy=BpmnAgentRetry.Policy.read(Map.of());
+        var work=new BpmnProcessRuntime.Work("task","a","agent.execute","AGENT","developer","UNKNOWN",
+            Map.of(),Workflow.hash("demo"),Map.of(),"worker",2,"bpmn-assembly-object-format-last-at-2-chunks-1");
+        var hint=BpmnAgentRetry.view(work,policy).formatHint();
+        assertTrue(hint.contains("chunks[1]")&&hint.contains("last"));
+        assertTrue(BpmnAgentRetry.correction(BpmnAgentRetry.restore(work,policy,"operator",2)).contains(hint));
+    }
 }

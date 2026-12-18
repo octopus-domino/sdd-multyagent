@@ -72,7 +72,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
     }
     java.net.http.HttpResponse<JsonNode> infer(ObjectNode request,SharedStoryContext context,JsonNode source,
             String revision,String pin,Map<String,Object> metrics,ObjectWorkspace workspace,String role,String stage,String operation){
-        if(context==null||context.policy().mcpReads()==0||Boolean.TRUE.equals(metrics.get("inline")))
+        if(context==null||context.policy().mcpReads()==0||Boolean.TRUE.equals(metrics.get("inline"))&&(workspace==null||workspace.delivery==null))
             return post(request,context,metrics,null,workspace,role,stage,operation,revision,pin);
         if(!(meter instanceof RunPassport.Account account)||revision==null||!revision.startsWith("codex-cli-"))
             throw ApiError.unavailable("memory-mcp-profile");

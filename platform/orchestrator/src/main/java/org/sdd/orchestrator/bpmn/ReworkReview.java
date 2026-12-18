@@ -18,9 +18,11 @@ final class ReworkReview {
     private final String taskKey;
     int deltaBytes;
     private int requiredPages;
+    int inputLimit=240000;
+    int availableReads;
     boolean partial;
     boolean incremental;
-    DraftRetry retry;
+    DraftRetry retry,sourceContext;
     private String importedFrom;
     private JsonNode kept;
     ObjectNode transfers;
@@ -31,7 +33,7 @@ final class ReworkReview {
 
     ReworkReview(ObjectMapper mapper,BpmnReviewFeedback.Scope scope,List<Issue> collective,Object team,
                  JsonNode evidence,int reads,String taskKey){
-        this.reads=reads;
+        this.reads=reads;availableReads=reads;
         this.taskKey=taskKey;
         var rows=new ArrayList<Issue>();
         if(collective!=null)rows.addAll(collective);
@@ -127,6 +129,43 @@ final class ReworkReview {
             (retry!=null?DraftRetry.GUIDE:"")+
             (reads==0?" Инструменты памяти не используй. Возвращай порции JSON с done.":""));
         return pages?delivery:null;
+    }
+
+    // Bind all editable target facts to the same mandatory review receipt. No truncation.
+    Delivery ensureContext(ObjectMapper mapper,ObjectNode wire,ObjectNode state,Delivery current){
+        var source=retry!=null?retry:sourceContext;
+        if(source==null)return current;
+        ObjectNode user=(ObjectNode)wire.at("/messages/1");
+        ObjectNode data=(ObjectNode)BpmnReviewFeedback.parse(mapper,user.path("content").asText());
+        var refs=source.complete(mapper,data,state,this);
+        if(refs.isEmpty()||retry==null&&data.path("previousArtifact").equals(source.source()))return current;
+        data.set("retryBase",refs);
+        user.put("content",data.toString());
+        if(Input.utf8Bytes(wire.toString())<=inputLimit-2048)return current;
+        data.remove("retryBase");
+        // When the whole source is already inline it is the authoritative fallback.
+        if(data.path("previousArtifact").equals(source.source())){
+            data.put("retryBaseDelivery","previousArtifact.nodes");
+            user.put("content",data.toString());
+            if(Input.utf8Bytes(wire.toString())<=inputLimit-512)return current;
+        }
+        ObjectNode bundle=current==null?(ObjectNode)data.get("requiredReview"):
+            (ObjectNode)BpmnReviewFeedback.parse(mapper,current.entry.body());
+        bundle.set("retryBase",refs);
+        var pages=new Delivery(bundle.toString());
+        if(pages.remaining()+1>availableReads||Input.utf8Bytes(pages.entry.body())>24000)
+            throw ApiError.unavailable("bpmn-retry-context-capacity");
+        if(data.path("previousArtifact").equals(source.source()))data.remove("previousArtifact");
+        data.put("retryBaseDelivery","assignment/requiredReview");
+        data.putObject("requiredReview").put("stage","assignment").put("id","requiredReview")
+            .set("offsets",mapper.valueToTree(pages.pending));
+        user.put("content",data.toString());
+        var system=(ObjectNode)wire.at("/messages/0");
+        system.put("content",system.path("content").asText().replace("Все строки переданы прямо в задании.","")+
+            "\nДо ответа и записи прочитай ВСЕ offsets read_object(stage=assignment,id=requiredReview). Внутри issues и retryBase с исходными facts и links.");
+        if(Input.utf8Bytes(wire.toString())>inputLimit-512)throw ApiError.unavailable("bpmn-retry-context-capacity");
+        requiredPages=pages.remaining();
+        return pages;
     }
 
     ObjectNode progress(ObjectNode snapshot,Delivery delivery,boolean confirmed){

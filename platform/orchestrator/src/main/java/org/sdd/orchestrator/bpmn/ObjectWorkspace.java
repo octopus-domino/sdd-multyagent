@@ -87,6 +87,7 @@ final class ObjectWorkspace {
     private List<String> missing(){
         var result=new ArrayList<String>();
         if(BoundedBatches.pending(state))result.add(BoundedBatches.cursor(state));
+        state.path("pendingRepair").fieldNames().forEachRemaining(key->result.add("REPAIR:"+key));
         if(!patch)for(var row:CoverageBoard.pending(state)){
             if(result.size()>=8)break;
             result.add("PLANNED:"+row.get(0).asText());
@@ -125,15 +126,15 @@ final class ObjectWorkspace {
     private static ApiError invalid(){return ApiError.invalid("bpmn-assembly-object-format");}
     private static void check(boolean ok){if(!ok)throw invalid();}
     private static void keys(JsonNode node,String... names){
-        check(node.isObject());
+        AssemblyFormat.require(node.isObject(),"object");
         Set<String> allowed=Set.of(names);
         node.fieldNames().forEachRemaining(k->{
             if(!allowed.contains(k))throw ApiError.invalid("bpmn-assembly-object-fields");
         });
     }
-    private static String text(JsonNode n){check(n.isTextual()&&!n.asText().isBlank());return n.asText();}
+    private static String text(JsonNode n){AssemblyFormat.require(n.isTextual()&&!n.asText().isBlank(),"value");return n.asText();}
     private static void insert(ObjectNode map,String key,JsonNode value){
-        check(!key.isBlank());
+        AssemblyFormat.require(!key.isBlank(),"name");
         if(map.has(key)){
             if(map.get(key).toString().equals(value.toString()))return;
             throw ApiError.invalid("bpmn-assembly-object-conflict");
@@ -141,8 +142,8 @@ final class ObjectWorkspace {
         map.set(key,value.deepCopy());
     }
     static String file(String path){
-        check(path.length()<=160&&path.matches("[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*")&&
-            Collections.disjoint(Arrays.asList(path.split("/")),Set.of(".","..")));
+        AssemblyFormat.require(path.length()<=160&&path.matches("[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*")&&
+            Collections.disjoint(Arrays.asList(path.split("/")),Set.of(".","..")),"name");
         return path;
     }
     ReworkReview review;
@@ -176,7 +177,19 @@ final class ObjectWorkspace {
             map.set(key,value.deepCopy());
         }else insert(map,key,value);
     }
+    // The error code contains only a local ordinal and a protocol field, never model text.
+    private String position="batch";
+    private int rowIndex;
+    private void at(String field){
+        if(position.equals(field))rowIndex++;
+        else{position=field;rowIndex=0;}
+    }
+    private static String fileField(JsonNode item){
+        AssemblyFormat.require(item.path("file").isTextual()&&!item.path("file").asText().isBlank(),"filename");
+        return file(item.path("file").asText());
+    }
     private void apply(ObjectNode batch){
+        AssemblyFormat.normalize(batch);
         // Accept an unambiguous single object where the protocol expects a list.
         for(String key:List.of("nodes","sections","replacements","textEdits","chunks","resolutions")){
             if(batch.get(key) instanceof ObjectNode item&&!item.isEmpty())batch.putArray(key).add(item);
@@ -201,24 +214,27 @@ final class ObjectWorkspace {
         }
         keys(batch,"meta","fields","nodes","files","sections","chunks","resolutions","replacements","textEdits","keepOriginal","done");
         if(batch.has("keepOriginal")){
-            check(review!=null&&state.has("importedFrom"));
+            AssemblyFormat.require(review!=null&&state.has("importedFrom"),"keep");
             DraftMigration.keep(state,base,batch.get("keepOriginal"));
         }
-        check(!batch.has(patch?"meta":"fields")&&(patch||!batch.has("resolutions"))&&batch.findValues("$part").isEmpty());
+        AssemblyFormat.require(!batch.has(patch?"meta":"fields")&&(patch||!batch.has("resolutions"))&&batch.findValues("$part").isEmpty(),"mode");
         String header=patch?"fields":"meta";
         if(batch.has(header)){
+            at(header);
             keys(batch.get(header),"title","summary","apiChange");
             ReplyDelivery.checkHeader(batch.get(header));
             batch.get(header).fields().forEachRemaining(e->{
-                text(e.getValue());
+                AssemblyFormat.require(e.getValue().isTextual()&&!e.getValue().asText().isBlank(),e.getKey().toLowerCase(Locale.ROOT));
                 write(state.withObject("/meta"),e.getKey(),e.getValue(),"meta",null);
             });
         }
         for(String key:List.of("nodes","resolutions","sections","chunks","replacements","textEdits"))
-            if(batch.has(key))check(batch.get(key).isArray());
+            if(batch.has(key))AssemblyFormat.require(batch.get(key).isArray(),key.toLowerCase(Locale.ROOT));
         for(String key:List.of("nodes","resolutions"))for(var node:batch.path(key)){
+            at(key);
+            AssemblyFormat.require(node.path("id").isTextual()&&!node.path("id").asText().isBlank(),"id");
             String id=text(node.path("id"));
-            check(id.length()<=256);
+            AssemblyFormat.require(id.length()<=256,"id");
             if(key.equals("nodes")&&node instanceof ObjectNode item){
                 if(!patch&&"CREATE".equals(item.path("op").asText()))item.remove("op");
                 if(!patch&&item.has("op"))throw ApiError.invalid("bpmn-assembly-object-node");
@@ -248,63 +264,76 @@ final class ObjectWorkspace {
         if(batch.has("resolutions"))state.withObject("/resolutions");
         var files=state.withObject("/files");
         var open=state.withObject("/open");
-        if(batch.has("files"))check(batch.path("files").isObject());
+        if(batch.has("files"))AssemblyFormat.require(batch.path("files").isObject(),"files");
         batch.path("files").fields().forEachRemaining(e->{
-            String path=file(e.getKey());requireRewrite(path);check(!path.endsWith(".json")&&!open.has(path));
-            text(e.getValue());write(files,path,e.getValue(),"files",null);
+            at("files");
+            String path=file(e.getKey());requireRewrite(path);AssemblyFormat.require(!path.endsWith(".json"),"json");AssemblyFormat.require(!open.has(path),"open");
+            AssemblyFormat.require(e.getValue().isTextual()&&!e.getValue().asText().isBlank(),"filetext");
+            write(files,path,e.getValue(),"files",null);
         });
         for(var chunk:batch.path("chunks")){
+            at("chunks");
             keys(chunk,"file","text","last");
-            String path=file(text(chunk.path("file")));
+            String path=fileField(chunk);
             requireRewrite(path);
-            check(!path.endsWith(".json")&&!files.has(path)&&chunk.path("last").isBoolean()&&chunk.path("text").isTextual());
+            AssemblyFormat.require(!path.endsWith(".json"),"json");
+            AssemblyFormat.require(!files.has(path),"closed");
+            AssemblyFormat.require(chunk.path("last").isBoolean(),"last");
+            AssemblyFormat.require(chunk.path("text").isTextual()&&!chunk.path("text").asText().isEmpty(),"chunk");
             String value=open.path(path).asText()+chunk.path("text").asText();
-            check(!chunk.path("text").asText().isEmpty()&&value.length()<=BpmnProductRuntimeSupport.ARTIFACT_LIMIT);
+            AssemblyFormat.require(!chunk.path("text").asText().isEmpty()&&value.length()<=BpmnProductRuntimeSupport.ARTIFACT_LIMIT,"length");
             if(chunk.path("last").asBoolean()){files.put(path,value);open.remove(path);}
             else open.put(path,value);
         }
         for(var section:batch.path("sections")){
+            at("sections");
             keys(section,"file","path","value","append");
-            String path=file(text(section.path("file")));
+            String path=fileField(section);
             requireRewrite(path);
             var route=section.path("path");
-            check(path.endsWith(".json")&&section.has("value")&&route.isArray()&&!route.isEmpty()&&route.size()<=16);
+            AssemblyFormat.require(path.endsWith(".json")&&section.has("value")&&route.isArray()&&!route.isEmpty()&&route.size()<=16,"route");
             if(!files.has(path))files.putObject(path);
+            AssemblyFormat.require(files.get(path).isObject(),"parent");
+            for(var key:route)AssemblyFormat.require(key.isTextual()&&!key.asText().isBlank(),"route");
             ObjectNode parent=(ObjectNode)files.get(path);
             for(int i=0;i<route.size()-1;i++){
                 String key=text(route.get(i));
                 if(!parent.has(key))parent.putObject(key);
-                check(parent.get(key).isObject());parent=(ObjectNode)parent.get(key);
+                AssemblyFormat.require(parent.get(key).isObject(),"parent");parent=(ObjectNode)parent.get(key);
             }
             String leaf=text(route.get(route.size()-1));
-            if(section.has("append"))check(section.get("append").isBoolean());
+            if(section.has("append"))AssemblyFormat.require(section.get("append").isBoolean(),"append");
             if(section.path("append").asBoolean()){
                 if(!parent.has(leaf))parent.putArray(leaf);
-                check(parent.path(leaf).isArray());((ArrayNode)parent.get(leaf)).add(section.get("value").deepCopy());
+                AssemblyFormat.require(parent.path(leaf).isArray(),"append");((ArrayNode)parent.get(leaf)).add(section.get("value").deepCopy());
             }else insert(parent,leaf,section.get("value"));
         }
         for(var item:batch.path("replacements")){
+            at("replacements");
             keys(item,"file","pointer","value","fromDraft");
-            String name=file(text(item.path("file"))),pointer=text(item.path("pointer"));
-            check(patch&&name.endsWith(".json")&&!files.has(name)&&base.path(name).isTextual()
-                &&pointer.startsWith("/")&&pointer.length()<=512&&item.has("value")!=item.has("fromDraft"));
+            AssemblyFormat.require(item.path("pointer").isTextual()&&!item.path("pointer").asText().isBlank(),"pointer");
+            String name=fileField(item),pointer=text(item.path("pointer"));
+            AssemblyFormat.require(patch&&name.endsWith(".json")&&!files.has(name)&&base.path(name).isTextual()
+                &&pointer.startsWith("/")&&pointer.length()<=512&&item.has("value")!=item.has("fromDraft"),"pointer");
             JsonNode value=item.get("value");
             if(item.has("fromDraft")){
-                check(item.get("fromDraft").isBoolean()&&item.get("fromDraft").asBoolean());
+                AssemblyFormat.require(item.get("fromDraft").isBoolean()&&item.get("fromDraft").asBoolean(),"pointer");
                 var source=state.path("fragments").path(name);
                 if(source.isTextual())source=parse(source.asText());
                 value=source.at(pointer);
-                check(!value.isMissingNode());
+                AssemblyFormat.require(!value.isMissingNode(),"pointer");
             }
             var changes=state.withObject("/replacements");
             if(!changes.has(name))changes.putObject(name);
             write((ObjectNode)changes.get(name),pointer,value,"replacements",name);
         }
         for(var edit:batch.path("textEdits")){
+            at("textedits");
             keys(edit,"file","before","after");
-            String name=file(text(edit.path("file"))),before=text(edit.path("before"));
-            check(patch&&!name.endsWith(".json")&&base.path(name).isTextual()&&edit.path("after").isTextual()
-                &&!edit.path("after").asText().equals(before));
+            AssemblyFormat.require(edit.path("before").isTextual()&&!edit.path("before").asText().isBlank(),"before");
+            String name=fileField(edit),before=text(edit.path("before"));
+            AssemblyFormat.require(patch&&!name.endsWith(".json")&&base.path(name).isTextual()&&edit.path("after").isTextual()
+                &&!edit.path("after").asText().equals(before),"edit");
             var changes=state.withObject("/textEdits");
             if(!changes.has(name))changes.putObject(name);
             var ranges=(ObjectNode)changes.get(name);
@@ -315,16 +344,25 @@ final class ObjectWorkspace {
             if(ranges.has(offset)&&!before.equals(ranges.path(offset).path("before").asText()))
                 throw ApiError.invalid("bpmn-assembly-object-anchor");
             write(ranges,offset,edit,"textEdits",name);
-            check(ranges.size()<=128);
+            AssemblyFormat.require(ranges.size()<=128,"ranges");
             int covered=0;
             for(var range:ranges)covered+=range.path("before").asText().length();
             if(covered>=original.length())requireRewrite(name);
         }
-        state.path("kept").fieldNames().forEachRemaining(path->check(!files.has(path)&&!open.has(path)
-            &&!state.path("textEdits").has(path)&&!state.path("replacements").has(path)));
-        check(state.path("files").size()+state.path("open").size()+state.path("textEdits").size()
-            +state.path("replacements").size()<=BpmnProductRuntimeSupport.MAX_FILES);
-        check(state.path("nodes").size()<=BpmnProductRuntimeSupport.MAX_NODES);
+        state.path("kept").fieldNames().forEachRemaining(path->AssemblyFormat.require(!files.has(path)&&!open.has(path)
+            &&!state.path("textEdits").has(path)&&!state.path("replacements").has(path),"keep"));
+        AssemblyFormat.require(state.path("files").size()+state.path("open").size()+state.path("textEdits").size()
+            +state.path("replacements").size()<=BpmnProductRuntimeSupport.MAX_FILES,"count");
+        AssemblyFormat.require(state.path("nodes").size()<=BpmnProductRuntimeSupport.MAX_NODES,"count");
+        if(state.get("pendingRepair") instanceof ObjectNode pendingRepair){
+            for(String key:pendingRepair.properties().stream().map(Map.Entry::getKey).toList()){
+                String id=key.substring(5);
+                if(key.startsWith("NODE:")&&state.path("nodes").has(id)||
+                    key.startsWith("FILE:")&&(files.has(id)||state.path("textEdits").has(id)||state.path("replacements").has(id)))
+                    pendingRepair.remove(key);
+            }
+            if(pendingRepair.isEmpty())state.remove("pendingRepair");
+        }
         Input.rejectKeyMaterial(state.toString());
         int pending=0;
         for(var value:open)pending+=value.toString().length();
@@ -348,14 +386,14 @@ final class ObjectWorkspace {
         var files=out.putObject("files");
         state.path("files").fields().forEachRemaining(e->files.put(e.getKey(),e.getValue().isTextual()?e.getValue().asText():e.getValue().toString()));
         state.path("replacements").fields().forEachRemaining(e->{
-            check(!files.has(e.getKey()));
+            AssemblyFormat.require(!files.has(e.getKey()),"pointer");
             Map<String,JsonNode> edits=new LinkedHashMap<>();
             e.getValue().fields().forEachRemaining(item->edits.put(item.getKey(),item.getValue()));
             files.put(e.getKey(),TechnicalRepair.splice(mapper,base.path(e.getKey()).asText(),edits,mapper.createObjectNode()));
         });
         state.path("textEdits").fields().forEachRemaining(e->{
             String name=e.getKey(),original=base.path(name).asText();
-            check(!files.has(name)&&!state.path("open").has(name)&&base.path(name).isTextual());
+            AssemblyFormat.require(!files.has(name)&&!state.path("open").has(name)&&base.path(name).isTextual(),"edit");
             var ranges=new TreeMap<Integer,JsonNode>();
             e.getValue().fields().forEachRemaining(r->ranges.put(Integer.valueOf(r.getKey()),r.getValue()));
             var outFile=new StringBuilder();
@@ -368,7 +406,7 @@ final class ObjectWorkspace {
                 cursor=start+before.length();
             }
             String updated=outFile.append(original,cursor,original.length()).toString();
-            check(!updated.isBlank());
+            AssemblyFormat.require(!updated.isBlank(),"ranges");
             files.put(name,updated);
         });
         if(state.has("resolutions"))state.get("resolutions").forEach(out.putArray("resolutions")::add);
@@ -385,7 +423,7 @@ final class ObjectWorkspace {
             String name=file(text(frame.path("file"))),before=text(frame.path("before"));
             String original=base.path(name).asText("");
             int start=original.indexOf(before);
-            check(patch&&!name.endsWith(".json")&&start>=0&&original.indexOf(before,start+1)<0);
+            AssemblyFormat.require(patch&&!name.endsWith(".json")&&start>=0&&original.indexOf(before,start+1)<0,"piece");
             if(original.equals(before))requireRewrite(name);
         }
         var completed=BoundedBatches.receive(state,batch,this::parse);
@@ -393,17 +431,19 @@ final class ObjectWorkspace {
     }
     synchronized int stage(String raw){
         if(delivery!=null)delivery.requireComplete();
-        check(!closed&&raw.length()<=BoundedBatches.LIMIT&&staged<16);
+        AssemblyFormat.require(!closed&&raw.length()<=BoundedBatches.LIMIT&&staged<16,"stage");
         Input.rejectKeyMaterial(raw);
         var batch=parse(raw);
+        AssemblyFormat.normalize(batch);
         if(batch.path("done").isBoolean()&&!batch.get("done").asBoolean())batch.remove("done");
-        check(!batch.has("done"));
+        AssemblyFormat.require(!batch.has("done"),"stage");
         var preview=new ObjectWorkspace(mapper,type,patch,(stagedState==null?state:stagedState).deepCopy());
         preview.base=base;preview.review=review;preview.formal=formal;
         preview.requireUnits=requireUnits;
         preview.state.withObject("/open");preview.state.withObject("/files");
         String before=preview.state.toString();
-        preview.receive(batch);
+        try{preview.receive(batch);}
+        catch(ApiError error){throw AssemblyFormat.located(error,1,preview.position,preview.rowIndex);}
         if(checkpoint!=null){
             if(before.equals(preview.state.toString())){
                 if(staged==0)throw ApiError.invalid("bpmn-assembly-object-stalled");
@@ -419,12 +459,60 @@ final class ObjectWorkspace {
         stagedState=preview.state;staged++;
         return staged;
     }
+    private void retainIndependent(ObjectNode baseline,List<ObjectNode> frames,ApiError failure){
+        if(checkpoint==null||BoundedBatches.pending(baseline)||patch&&(review==null||review.sourceContext==null&&retry()==null)||
+            !(failure.code().startsWith("bpmn-assembly-object-")||failure.code().equals("bpmn-agent-patch-node-delta")))return;
+        var groups=PartialDraft.groups(frames);
+        if(groups.isEmpty()||groups.size()>256)return;
+        var kept=baseline.deepCopy();
+
+        boolean advanced=false;
+        for(var group:groups.entrySet()){
+            String key=group.getKey();
+            if(key.startsWith("NODE:")&&!key.substring(5).matches("[A-Z][A-Z0-9_]{2,63}"))continue;
+            if(key.startsWith("FILE:")){
+                try{file(key.substring(5));}catch(ApiError malformed){continue;}
+            }
+            var preview=new ObjectWorkspace(mapper,type,patch,kept.deepCopy());
+            preview.base=base;preview.formal=formal;preview.review=review;preview.requireUnits=requireUnits;
+            try{
+                if(group.getValue().size()>1&&key.startsWith("NODE:"))throw AssemblyFormat.error("id");
+                for(var row:group.getValue())preview.receive(row.deepCopy());
+                if(patch&&key.startsWith("NODE:")&&retry()==null)
+                    review.sourceContext.checkSaved(preview.state.path("nodes").path(key.substring(5)));
+                CoverageBoard.pending(preview.state);
+                // Only complete file groups can be retained independently.
+                if(key.startsWith("FILE:")&&preview.state.path("open").has(key.substring(5)))continue;
+                if(!kept.equals(preview.state)){
+                    kept=preview.state;
+                    if(kept.get("pendingRepair") instanceof ObjectNode pending)pending.remove(key);
+                    advanced=true;
+                }
+            }catch(ApiError invalid){
+                if(key.startsWith("FILE:")&&!kept.path("files").has(key.substring(5))||
+                    key.startsWith("NODE:")&&!kept.path("nodes").has(key.substring(5)))
+                    kept.withObject("/pendingRepair").put(key,invalid.code());
+            }
+        }
+        if(!advanced)return;
+        kept.remove(List.of("completionPending","next"));
+        remember(kept);
+        checkpoint.accept(kept);
+    }
+
     private synchronized boolean finish(String raw){
         if(delivery!=null)delivery.requireComplete();
         closed=true;
         var batch=parse(raw);
+        AssemblyFormat.normalize(batch);
         var frames=ReplyDelivery.unpack(batch,raw.length());
-        if(!batch.path("done").isBoolean())throw ApiError.invalid("bpmn-assembly-object-end");
+        if(!batch.path("done").isBoolean()){
+            var rejected=ApiError.invalid("bpmn-assembly-object-end");
+            batch.remove(List.of("done","next"));
+            var saved=stagedState==null?state:stagedState;
+            retainIndependent(saved,List.of(batch),rejected);
+            throw rejected;
+        }
         state.withObject("/open");state.withObject("/files");
         String before=state.toString();
         if(stagedState!=null){state.removeAll();state.setAll(stagedState);}
@@ -439,16 +527,27 @@ final class ObjectWorkspace {
         }
         boolean done=batch.remove("done").asBoolean();
         boolean wasPending=BoundedBatches.pending(state);
-        // No checkpoint is written between frames. Invalid envelopes cannot commit a prefix.
-        for(var frame:frames)receive(frame);
-        if(frames.isEmpty())receive(batch);
+        // Never commit a prefix. Revalidate independent groups from the last durable state.
+        var baseline=state.deepCopy();
+        List<ObjectNode> all=frames.isEmpty()?List.of(batch):frames;
+        var originals=all.stream().map(ObjectNode::deepCopy).toList();
+        try{
+            int number=0;
+            for(var frame:all){
+                number++;position="batch";rowIndex=0;
+                try{receive(frame);}
+                catch(ApiError error){throw AssemblyFormat.located(error,number,position,rowIndex);}
+            }
+            if(done&&!state.path("open").isEmpty())throw ApiError.invalid("bpmn-assembly-object-open");
+        }catch(ApiError failure){
+            retainIndependent(baseline,originals,failure);
+            throw failure;
+        }
         if(BoundedBatches.pending(state)){
             done=false;next=null;
             state.remove("completionPending");
         }else if(wasPending&&frames.isEmpty()&&batch.isEmpty())throw ApiError.invalid("bpmn-assembly-object-piece");
-        if(done){
-            if(!state.path("open").isEmpty())throw ApiError.invalid("bpmn-assembly-object-open");
-        }else if(before.equals(state.toString()))throw ApiError.invalid("bpmn-assembly-object-stalled");
+        if(!done&&before.equals(state.toString()))throw ApiError.invalid("bpmn-assembly-object-stalled");
         remember(state);
         state.remove("next");
         if(!done&&next!=null)state.set("next",next);
@@ -700,6 +799,10 @@ final class ObjectWorkspace {
                 workspace.current=workspace.snapshot();
             }
             BoundedBatches.configure(mapper,request,state,smaller);
+            if(review!=null){
+                workspace.delivery=review.ensureContext(mapper,request,state,workspace.delivery);
+                workspace.current=workspace.snapshot();
+            }
             int nextPage=page+1, sent=bytes+(page==0?0:Input.utf8Bytes(request.toString()));
             String initial=root;
             if(pin!=null)workspace.checkpoint=partial->save(store,partial,hash,nextPage,sent,
@@ -737,6 +840,7 @@ final class ObjectWorkspace {
             if(done&&!missing.isEmpty()){
                 state.put("completionPending",true);
                 save(store,state,hash,page,bytes,revision,sha,root,0);
+                if(completing&&!state.path("pendingRepair").isEmpty())throw ApiError.invalid("bpmn-assembly-object-missing");
                 if(completing&&missing.stream().anyMatch(m->m.startsWith("PLANNED:")))
                     throw ApiError.invalid("bpmn-assembly-object-missing");
                 if(completing&&!state.path("retryRejected").isEmpty())throw ApiError.invalid("bpmn-agent-patch-recovery");

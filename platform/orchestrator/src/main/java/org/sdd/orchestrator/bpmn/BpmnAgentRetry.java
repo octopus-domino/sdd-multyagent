@@ -24,10 +24,10 @@ public final class BpmnAgentRetry {
     }
     public record Counts(int technical,int content,int contentLimit,String preflight){}
     public record View(String status,int maxAttempts,boolean canRetry,int filled,int total,boolean canRebuild,
-                       int pages,int savedChars,boolean parked,AgentTiming.Progress progress,Counts counts,boolean canRestore){
-        View timed(AgentTiming.Progress p){return new View(status,maxAttempts,canRetry,filled,total,canRebuild,pages,savedChars,parked,p,counts,canRestore);}
+                       int pages,int savedChars,boolean parked,AgentTiming.Progress progress,Counts counts,boolean canRestore,String formatHint){
+        View timed(AgentTiming.Progress p){return new View(status,maxAttempts,canRetry,filled,total,canRebuild,pages,savedChars,parked,p,counts,canRestore,formatHint);}
         View assembly(int done,int size,int pageCount,int chars,boolean saved){
-            return new View(status,maxAttempts,canRetry,done,size,canRebuild,pageCount,chars,saved,progress,counts,canRestore);
+            return new View(status,maxAttempts,canRetry,done,size,canRebuild,pageCount,chars,saved,progress,counts,canRestore,formatHint);
         }
     }
     private static final String RESTORE="OPERATOR_RESTORE_V1";
@@ -95,7 +95,20 @@ public final class BpmnAgentRetry {
         if("UNKNOWN".equals(w.state())&&interruption(w.failureCode()))distinct.add(w.attempts());
         return distinct.size();
     }
+    static boolean confirmedNetwork(String code){
+        return code!=null&&code.matches("model-gateway-http-502-codex-adapter-http-502-codex-exit-network-[1-9][0-9]{0,8}");
+    }
+    static boolean retryNetwork(Work work,String code){
+        if(!confirmedNetwork(code)||!"CLAIMED".equals(work.state())||!"AGENT".equals(work.kind())||
+            !Set.of("agent.execute","agent.rework","agent.review","agent.integrate","collective.review","collective.integrate").contains(work.operation()))return false;
+        int count=0;
+        for(var item:previous(work.result()))if(item instanceof Map<?,?> row){
+            if(confirmedNetwork(Objects.toString(row.get("failureCode"),"")))count++;
+        }
+        return count<2;
+    }
     static boolean interruption(String code){
+        if("bpmn-retry-context-capacity".equals(code))return true;
         if(code==null||BpmnAgentOutputBudget.oversized(code)||code.contains("invalid-codex")||code.contains("answer-"))return false;
         if(code.contains("codex-exit-")||code.endsWith("codex-result-unconfirmed")||code.endsWith("unexpected-codex-event"))return true;
         if(code.startsWith("model-gateway-http-")&&code.matches(".*http-(401|403|429)($|-.*)"))return true;
@@ -113,7 +126,7 @@ public final class BpmnAgentRetry {
         var counts=new Counts(outages,Math.max(0,work.attempts()-outages),limit(work,policy)-outages,
             "UNKNOWN".equals(work.state())&&Objects.toString(work.failureCode(),"").startsWith("bpmn-")?
                 Objects.toString(diagnostic(work.result()).get("preflight"),""):"");
-        return new View(status,limit(work,policy),allowed(work,policy),0,0,canRebuild(work,policy),0,0,false,null,counts,canRestore(work));
+        return new View(status,limit(work,policy),allowed(work,policy),0,0,canRebuild(work,policy),0,0,false,null,counts,canRestore(work),AssemblyFormat.hint(work.failureCode()));
     }
     private static String blockedStatus(Work work,Policy policy){
         String code=Objects.toString(work.failureCode(),"");
@@ -182,6 +195,11 @@ public final class BpmnAgentRetry {
                 hints.add(FACT_HINT);
                 continue;
             }
+            if(!AssemblyFormat.hint(code).isEmpty()){
+                hints.add(AssemblyFormat.hint(code));
+                hints.add("Сверь savedObjects. Повтори только недостающие записи, не отправляй заново уже сохранённые файлы.");
+                continue;
+            }
             if(code.startsWith("bpmn-assembly-"))hints.add(PART_HINT);
             if("bpmn-agent-plan-invalid".equals(code))hints.add("Проверь уникальность id задач, заголовок, statement, допустимые role и artifactType каждой работы.");
             if(code.equals("bpmn-agent-patch-node-delta"))hints.add(FACT_HINT);
@@ -212,7 +230,7 @@ public final class BpmnAgentRetry {
         var history=previous(prior);
         if(automatic)history.add(Map.of("previousAttempt",attempt,"failureCode",failure,"responseSha256",shape.getOrDefault("responseSha256",""),
             "actor",RuntimeAdmission.WORKER,"time",Instant.now().toString(),"inputSha256",inputHash,
-            "decision",failure.startsWith("bpmn-collective-")?"CORRECT_COLLECTIVE_RESPONSE":"CORRECT_REJECTED_PATCH","diagnostic",shape));
+            "decision",confirmedNetwork(failure)?"RETRY_CONFIRMED_NETWORK":failure.startsWith("bpmn-collective-")?"CORRECT_COLLECTIVE_RESPONSE":"CORRECT_REJECTED_PATCH","diagnostic",shape));
         return Map.of("_sdd",EffectJournal.preserve(prior,Map.of("agentRetryHistory",List.copyOf(history),"rejection",shape)));
     }
     public static Map<String,Object> record(Work work,String actor,String reason){

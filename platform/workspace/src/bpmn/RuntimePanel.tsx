@@ -270,6 +270,8 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
      {past?<><button className="back-history" onClick={()=>go("history")}>↑ К истории</button>
       <h2>{workLabel(step,w)}</h2><small>{actorLabel(step,w)}</small></>:
       <WorkHeading detail={active} w={w} step={step} actor={identity?.id} editable={edit} revision={revision}/>}
+     {w.state==="PENDING"&&w.failureCode?.match(/^model-gateway-http-502-codex-adapter-http-502-codex-exit-network-[1-9][0-9]*$/)&&
+       <p className="notice">Codex завершился из-за сетевого сбоя. Повтор в очереди. Сохранённые порции остаются в черновике. Допускаются два автоматических повтора на задание.</p>}
      {deltaStop&&<div className="notice" role="status">
        <strong>Правка не прошла проверку. Предыдущая редакция сохранена.</strong>
        <p>Агенту нужно сверить изменяемые поля и связи с исходной редакцией. Менять настройки запуска не требуется.</p>
@@ -338,12 +340,12 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {edit&&w.kind!=="HUMAN"&&<AttemptHistory key={w.taskId+w.state+w.attempts} connection={connection} id={active.instance.id} w={w} info={recovery} canCheck={!!identity?.permissions.includes("projects:manage")}/>}
   {w.state==="CLAIMED"&&edit&&recovery?.leaseUntil&&<p>Срок выполнения до {new Date(recovery.leaseUntil).toLocaleString("ru-RU")}</p>}
   {w.state==="CLAIMED"&&edit&&(!recovery?.leaseUntil||Date.parse(recovery.leaseUntil)<=Date.now())&&<details><summary>Задание выполняется слишком долго?</summary><button disabled={busy} onClick={()=>void action(()=>R.recover(connection,active.instance.id,w.taskId))}>Проверить истёкший срок исполнения (30 минут)</button></details>}
-  {!deltaStop&&w.failureCode&&!budgetPause(w)&&!(w.state==="UNKNOWN"&&w.operation==="artifact.validate")&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
+  {!deltaStop&&w.failureCode&&!budgetPause(w)&&!(w.state==="UNKNOWN"&&w.operation==="artifact.validate")&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{w.failureCode==="bpmn-retry-context-capacity"?"Недостаточно места для исходных полей, связей и замечаний. Запрос остановлен до обращения к модели. Проверьте лимиты входного контекста и чтений общей памяти.":status?.formatHint||failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
   {counts&&w.state==="UNKNOWN"&&(!deltaStop||counts.preflight)&&<p>{retrySummary(counts)}{counts.preflight&&<><br/>Автоповтор не запущен. {preflightGuidance(counts.preflight)||"Проверьте подключение."}</>}</p>}
   {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"&&!recovery?.checkpoint?<>
    {status?.canRestore?<div className="notice">
     <strong>Можно восстановить текущее задание</strong>
-    <p>Одна попытка с проверкой черновика. Принятые этапы и задачи Kaneo не повторятся. Действуют лимиты токенов.</p>
+    <p>Одна попытка исправления с проверкой черновика. При подтверждённом сетевом сбое возможны автоматические повторы. Принятые этапы и задачи Kaneo не повторятся. Действуют лимиты токенов.</p>
     {edit&&active.automaticDispatch?<button className="primary" type="button" disabled={busy} onClick={()=>{
       if(window.confirm("Восстановить задание и запустить попытку №"+((w.attempts??0)+1)+"? Агент израсходует токены. При новом отказе потребуется ваше решение."))
         void action(()=>R.restoreAgent(connection,active.instance.id,w));

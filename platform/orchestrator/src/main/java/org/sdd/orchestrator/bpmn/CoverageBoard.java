@@ -8,9 +8,7 @@ import org.sdd.common.ApiError;
 /** A persisted checklist separate from the published artifact. A link is not a test result. */
 final class CoverageBoard {
     private CoverageBoard(){}
-    private static void valid(boolean ok){
-        if(!ok)throw ApiError.invalid("bpmn-assembly-object-format");
-    }
+    private static void valid(boolean ok){AssemblyFormat.require(ok,"plan");}
     static void accept(ObjectNode draft,ObjectNode batch,boolean patch,String stage){
         var rows=batch.remove("planRows");
         if(rows==null)return;
@@ -36,7 +34,7 @@ final class CoverageBoard {
             if(!row.get(1).asText().equals("-")){
                 boolean linked=false;
                 for(var ref:node.path("links"))if(ref.equals(row.get(1)))linked=true;
-                valid(linked);
+                AssemblyFormat.require(linked,"coverage");
             }
             if(node.hasNonNull("file")){
                 var file=node.path("file").asText();
@@ -77,14 +75,14 @@ final class CoverageBoard {
     static void expand(ObjectNode batch,String stage,boolean patch){
         JsonNode groups=batch.remove("caseGroups");
         if(groups==null)return;
-        valid(!patch&&stage.equals("test-plan")&&groups.isArray()&&!groups.isEmpty()&&!batch.has("nodes"));
+        AssemblyFormat.require(!patch&&stage.equals("test-plan")&&groups.isArray()&&!groups.isEmpty()&&!batch.has("nodes"),"cases");
         var result=batch.putArray("nodes");
         for(var group:groups){
-            valid(group.isArray()&&group.size()==3&&group.get(0).isTextual()&&group.get(1).isTextual()
-                &&group.get(2).isArray()&&!group.get(2).isEmpty());
+            AssemblyFormat.require(group.isArray()&&group.size()==3&&group.get(0).isTextual()&&group.get(1).isTextual()
+                &&group.get(2).isArray()&&!group.get(2).isEmpty(),"cases");
             for(var row:group.get(2)){
-                valid(row.isArray()&&row.size()==4&&result.size()<BpmnProductRuntimeSupport.MAX_NODES);
-                for(var v:row)valid(v.isTextual()&&!v.asText().isBlank());
+                AssemblyFormat.require(row.isArray()&&row.size()==4&&result.size()<BpmnProductRuntimeSupport.MAX_NODES,"cases");
+                for(var v:row)AssemblyFormat.require(v.isTextual()&&!v.asText().isBlank(),"cases");
                 var node=result.addObject().put("id",row.get(0).asText()).put("title",row.get(1).asText()).put("kind","SCENARIO");
                 node.putArray("links").add(group.get(0));
                 var facts=node.putObject("facts").put("given",group.get(1).asText()).put("when",row.get(2).asText()).put("then",row.get(3).asText());
