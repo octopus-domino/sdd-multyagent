@@ -52,6 +52,14 @@ public class BpmnRuntimeController {
         var identity=actor(request,teamId,false);
         return runtime.graph(identity,teamId,id,-1,Input.read(request,mapper,540000));
     }
+    @PostMapping("/instances/{id}/product-graph/diagram")
+    public Object diagramPreview(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var identity=actor(request,teamId,false);
+        identity.require("projects:manage");
+        var body=Input.read(request,mapper,540000);
+        Input.only(body,"project","head","mode","xml","direction","diagramId","title","share","refreshed","processKey");
+        return DiagramSync.preview(runtime.graph(identity,teamId,id,-1,null),body);
+    }
     @PostMapping("/instances/{id}/product-graph/generate")
     public Object generateModel(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
         var identity=actor(request,teamId,false);

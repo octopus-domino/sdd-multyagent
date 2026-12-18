@@ -136,3 +136,9 @@ export const rehearse=(c:AuthoringConnection,id:string,stage:string,scenario:str
 
 export const rehearseDraft=(c:AuthoringConnection,saved:{root:string;versions:Record<string,number>},stage:string,scenario:string,rounds:number)=>
  api<Rehearsal>(c.token,base(c)+"/drafts/"+encodeURIComponent(saved.root)+"/rehearse",{stage,scenario,rounds,versions:saved.versions});
+
+export type DiagramDelta={xml:string;keys:string[];notes:import("./product-network").Note[];warnings:string[]};
+export const diagramDelta=(c:AuthoringConnection,id:string,body:{
+ project:string;head:string;mode:import("./diagrams").Mode;xml:string;direction:"PUSH"|"PULL";
+ diagramId:string;title:string;share:boolean;refreshed:boolean;processKey?:string
+})=>api<DiagramDelta>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/product-graph/diagram",body);

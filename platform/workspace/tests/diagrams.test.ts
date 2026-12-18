@@ -61,3 +61,22 @@ test("machine is projected as one step with valid target states",()=>{
  assert.match(ruleDiagram("Switch",spec),/Перейти в B/);
  assert.throws(()=>ruleDiagram("Switch",{...spec,rows:[["A","go","B"],["B","go","C"]]}));
 });
+
+test("a single review binds new objects and the private diagram to the same project head",async()=>{
+ const body=await pack("BPMN","<definitions/>");
+ const change={id:"p1",title:"Расчёт",kind:"PROCESS",body:"{}",file:"",links:[],share:true};
+ const patch=proposal(f,"BPMN","Расчёт",body,["note:p1"],undefined,[change],"canvas");
+ assert.deepEqual(patch.notes.map(n=>n.id),["canvas","p1"]);
+ assert.equal(patch.notes[0].share,false);
+ assert.equal(patch.notes[1].share,true);
+ assert.equal(patch.project,f.project);
+ assert.throws(()=>proposal(f,"BPMN","Расчёт",body,["note:missing"],undefined,[change],"canvas"));
+ assert.throws(()=>proposal(f,"BPMN","Расчёт",body,[],undefined,[change],"p1"));
+});
+test("ER arrows connect individual field IDs even in the same entity",()=>{
+ const field=(id:string)=>({...base,kind:"DATA",key:"note:"+id,body:"MODEL/1 "+JSON.stringify({
+  entity:"Account",field:id,type:"integer",key:"false",required:"true"})});
+ const diagram=seed("ER",{...f,nodes:[field("id"),{...field("parent"),links:[{type:"uses",target:"note:id"}]}]});
+ assert.match(diagram.xml,/source="g0r1" target="g0r0"/);
+ assert.match(diagram.xml,/sddLinks=".*note:id/);
+});

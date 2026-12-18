@@ -12,6 +12,16 @@ import {ModelEditor} from "./ModelEditor";
 
 export function ModelBody({n,previous}:{n:Pick<Note,"kind"|"body">;previous?:Pick<Note,"kind"|"body">}){
  if(diagramMode(n.body))return <DiagramPreview n={n}/>;
+ if(n.kind==="PROCESS"){
+  try{
+   const graph=JSON.parse(n.body) as {nodes:{id:string;type:string;name:string}[];flows:{id:string;name:string;source:string;target:string}[]};
+   const names=new Map(graph.nodes.map(row=>[row.id,row.name||row.id]));
+   return <div className="model-scroll"><table><thead><tr><th>Шаг</th><th>Тип</th><th>Переходы</th></tr></thead>
+    <tbody>{graph.nodes.map(row=><tr key={row.id}><td>{names.get(row.id)}</td><td>{row.type}</td>
+     <td>{graph.flows.filter(e=>e.source===row.id).map(e=><div key={e.id}>{e.name} → {names.get(e.target)}</div>)}</td></tr>)}</tbody></table>
+    {previous&&previous.body!==n.body&&<details><summary>Предыдущая версия</summary><ModelBody n={previous}/></details>}</div>;
+  }catch{return <pre>{n.body}</pre>;}
+ }
  const s=spec(n),old=previous&&spec(previous);
  const facts=decode(n.kind??"",n.body);
  if(facts)return <FactTable kind={n.kind!} facts={facts} prior={previous&&decode(previous.kind??"",previous.body)}/>;
@@ -48,7 +58,7 @@ export function ModelWorkspace({f,edit,submit,choose,connection,id}:{connection:
   <div className="pn-tools">{edit&&<button onClick={()=>open(null)}>Добавить элемент</button>}
    <button onClick={()=>exportDoc(false)}>Скачать ТЗ</button><button onClick={()=>exportDoc(true)}>Полная спецификация</button>
   </div>
-  <DiagramStudio f={f} edit={edit} submit={submit}/>
+  <DiagramStudio connection={connection} id={id} f={f} edit={edit} submit={submit}/>
   <ModelReport f={f} id={id} connection={connection} choose={choose}/>
   {error&&<p role="alert">{error}</p>}
   <div className="pn-tools">

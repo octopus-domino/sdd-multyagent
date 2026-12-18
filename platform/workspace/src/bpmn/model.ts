@@ -4,7 +4,7 @@ import {indexGraph,relations,type Frame,type Vertex,type Note} from "./product-n
 
 export const kinds:Record<string,string>={
  GOAL:"Цель",REQUIREMENT:"Требование",CONSTRAINT:"Ограничение",DECISION:"Решение",TABLE:"Таблица решений",
- MACHINE:"Состояния",COMPONENT:"Компонент",API:"Контракт",DATA:"Данные",SCREEN:"Экран",
+ PROCESS:"Бизнес-процесс",MACHINE:"Состояния",COMPONENT:"Компонент",API:"Контракт",DATA:"Данные",SCREEN:"Экран",
  TEST:"Проверка",DELIVERY:"Поставка",OPERATION:"Эксплуатация"
 };
 export type Spec={fields:string[];domains:string[][];initial?:string;rows:string[][];examples:string[][]};

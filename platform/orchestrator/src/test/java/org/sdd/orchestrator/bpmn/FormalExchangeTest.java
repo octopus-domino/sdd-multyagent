@@ -34,7 +34,13 @@ class FormalExchangeTest {
         assertNull(ModelFacts.parse("REQUIREMENT","Сложение"));
         assertThrows(ApiError.class,()->ModelFacts.render("REQUIREMENT",requirement().put("result","x\ny")));
         assertThrows(ApiError.class,()->ModelFacts.render("REQUIREMENT",requirement().put("unexpected",1)));
-        for(var kind:ProductModel.KINDS)assertTrue(ModelProgram.executable(kind)||ModelFacts.SCHEMA.has(kind));
+        for(var kind:ProductModel.KINDS){
+            if(kind.equals("PROCESS")){
+                String process="{\"nodes\":[{\"id\":\"s\",\"type\":\"startEvent\",\"name\":\"Start\"}],\"flows\":[]}";
+                assertEquals(process,ProductModel.normalize(kind,process));
+                assertThrows(ApiError.class,()->ProductModel.normalize(kind,"{}"));
+            }else assertTrue(ModelProgram.executable(kind)||ModelFacts.SCHEMA.has(kind));
+        }
     }
     @Test void allStagesGetObjectsOrAddressesWithoutGuessing()throws Exception{
         for(var stage:BpmnProductOperations.artifactTypes()){

@@ -77,7 +77,7 @@ export function ModelEditor({f,n,submit,cancel}:{f:Frame;n?:Vertex;submit:(p:Pat
   <div className="pn-diff"><label>Тип<select value={kind} disabled={!!n} onChange={e=>pick(e.target.value)}>{Object.entries(kinds).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
    <label>ID<input name="id" required maxLength={80} pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" defaultValue={n?.id} readOnly={!!n}/></label></div>
   <label>Название<input name="title" required maxLength={200} defaultValue={n?.title}/></label>
-  {kind==="TABLE"||kind==="MACHINE"?<Grid key={kind} initial={n&&spec(n)} machine={kind==="MACHINE"}/>:typed?<>{n&&!initial&&<details open><summary>Прежний текст для сопоставления</summary><p>{n.body}</p></details>}<FactInputs kind={kind} initial={initial} key={kind}/></>:<label>Содержание<textarea name="body" required rows={4} maxLength={32000} defaultValue={n?.body}/></label>}
+  {kind==="PROCESS"?<ProcessTable initial={n?.body}/>:kind==="TABLE"||kind==="MACHINE"?<Grid key={kind} initial={n&&spec(n)} machine={kind==="MACHINE"}/>:typed?<>{n&&!initial&&<details open><summary>Прежний текст для сопоставления</summary><p>{n.body}</p></details>}<FactInputs kind={kind} initial={initial} key={kind}/></>:<label>Содержание<textarea name="body" required rows={4} maxLength={32000} defaultValue={n?.body}/></label>}
   {kind==="CONSTRAINT"&&<p>Задайте условие допустимого значения. Для числовой границы используйте точку. Код ошибки применяется при нарушении условия.</p>}
   {kind==="API"&&<p>Укажите путь без параметров, уникальное имя операции, имена сущностей и код 2xx. Дефис означает отсутствие тела.</p>}
   {kind==="DATA"&&<p>Имя поля и сущности задайте латиницей. Для каждой сущности укажите один обязательный ключ, если нужен CRUD.</p>}
@@ -94,4 +94,51 @@ export function ModelEditor({f,n,submit,cancel}:{f:Frame;n?:Vertex;submit:(p:Pat
   <div className="pn-tools"><button>Посмотреть изменения</button><button type="button" onClick={cancel}>Отмена</button>
    {n&&<button type="button" onClick={()=>submit({...patch,notes:[{id:n.id,delete:true} as Patch["notes"][number]]})}>Предложить удаление</button>}</div>
  </form></div>;
+}
+
+type Step={id:string;name:string;type:string};
+type Transition={id:string;name:string;source:string;target:string};
+const stepLabels:Record<string,string>={
+ startEvent:"Начало",endEvent:"Конец",task:"Задача",userTask:"Задача пользователя",manualTask:"Ручная операция",
+ serviceTask:"Сервис",businessRuleTask:"Бизнес-правило",sendTask:"Отправка",receiveTask:"Получение",
+ exclusiveGateway:"Выбор одного пути",inclusiveGateway:"Выбор нескольких путей",parallelGateway:"Параллельные пути",
+ intermediateCatchEvent:"Ожидание события",intermediateThrowEvent:"Генерация события",eventBasedGateway:"Выбор по событию",callActivity:"Вызов процесса"
+};
+function ProcessTable({initial}:{initial?:string}){
+ const [{nodes,flows},set]=useState<{nodes:Step[];flows:Transition[]}>(()=>initial?JSON.parse(initial):{
+  nodes:[{id:"Start",type:"startEvent",name:"Начало"},{id:"End",type:"endEvent",name:"Конец"}],
+  flows:[{id:"Flow",source:"Start",target:"End",name:""}]
+ });
+ const full=nodes.length+flows.length>=500;
+ const update=(s:Step,patch:Partial<Step>)=>set({nodes:nodes.map(n=>n===s?{...n,...patch}:n),flows});
+ const route=(t:Transition,patch:Partial<Transition>)=>set({nodes,flows:flows.map(e=>e===t?{...e,...patch}:e)});
+ const choices=(end:"source"|"target")=>nodes.filter(n=>n.type!==(end==="source"?"endEvent":"startEvent"));
+ return <section className="model-scroll">
+  <input type="hidden" name="body" value={nodes.length?JSON.stringify({nodes,flows}):""}/>
+  <h4>Шаги бизнес-процесса</h4>
+  <table><thead><tr><th>Название</th><th>Тип</th><th>Действие</th></tr></thead>
+  <tbody>{nodes.map(s=>{
+   const outgoing=flows.some(e=>e.source===s.id),incoming=flows.some(e=>e.target===s.id);
+   return <tr key={s.id}>
+    <td><input aria-label="Название шага" maxLength={480} placeholder={s.id} value={s.name} onChange={e=>update(s,{name:e.target.value})}/></td>
+    <td><select aria-label="Тип шага" value={s.type} onChange={e=>update(s,{type:e.target.value})}>
+     {Object.entries(stepLabels).map(([v,label])=><option key={v} value={v} disabled={v==="endEvent"&&outgoing||v==="startEvent"&&incoming}>{label}</option>)}
+    </select></td>
+    <td><button type="button" disabled={nodes.length===1||incoming||outgoing} title="Сначала перенаправьте или удалите связанные переходы" onClick={()=>set({nodes:nodes.filter(n=>n!==s),flows})}>Убрать</button></td>
+   </tr>;
+  })}</tbody></table>
+  <button type="button" disabled={full} onClick={()=>set({nodes:[...nodes,{id:"Step_"+crypto.randomUUID(),type:"task",name:""}],flows})}>Добавить шаг</button>
+  <h4>Переходы</h4>
+  <table><thead><tr><th>Откуда</th><th>Куда</th><th>Название</th><th>Действие</th></tr></thead>
+   <tbody>{flows.map(t=><tr key={t.id}>
+    {(["source","target"] as const).map(end=><td key={end}><select aria-label={end==="source"?"Откуда":"Куда"} value={t[end]} onChange={e=>route(t,{[end]:e.target.value})}>
+     {choices(end).map(s=><option key={s.id} value={s.id}>{s.name||s.id}</option>)}
+    </select></td>)}
+    <td><input aria-label="Название перехода" maxLength={480} value={t.name} onChange={e=>route(t,{name:e.target.value})}/></td>
+    <td><button type="button" onClick={()=>set({nodes,flows:flows.filter(e=>e!==t)})}>Убрать</button></td>
+   </tr>)}</tbody></table>
+  <button type="button" disabled={full||!choices("source").length||!choices("target").length} onClick={()=>set({nodes,flows:[...flows,{
+   id:"Flow_"+crypto.randomUUID(),source:choices("source")[0].id,target:choices("target")[0].id,name:""
+  }]})}>Добавить переход</button>
+ </section>;
 }

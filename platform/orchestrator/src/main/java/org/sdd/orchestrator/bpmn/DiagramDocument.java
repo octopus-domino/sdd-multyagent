@@ -21,6 +21,11 @@ final class DiagramDocument {
             byte[] binary=Base64.getDecoder().decode(body.substring(pos+1));
             byte[] xml;
             try(var in=new GZIPInputStream(new ByteArrayInputStream(binary))){xml=in.readNBytes(240001);}
+            parse(xml,mode);
+        }catch(Exception ex){throw ProductGraph.invalid();}
+    }
+    static org.w3c.dom.Element parse(byte[] xml,String mode){
+        try{
             if(xml.length>240000)throw ProductGraph.invalid();
             var factory=DocumentBuilderFactory.newNSInstance();
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING,true);
@@ -38,6 +43,7 @@ final class DiagramDocument {
                     if(!"false".equals(((org.w3c.dom.Element)processes.item(i)).getAttribute("isExecutable")))throw ProductGraph.invalid();
             }else if(!(mode.equals("C4")||mode.equals("ER"))||
                     !("mxfile".equals(root.getNodeName())||"mxGraphModel".equals(root.getNodeName())))throw ProductGraph.invalid();
+            return root;
         }catch(Exception ex){throw ProductGraph.invalid();}
     }
 }

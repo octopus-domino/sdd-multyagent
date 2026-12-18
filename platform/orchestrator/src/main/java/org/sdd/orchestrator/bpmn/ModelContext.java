@@ -30,6 +30,7 @@ final class ModelContext {
                 default->Set.of("TABLE","MACHINE","API","SCREEN","CONSTRAINT");
             };
             for(var e:index.values())if(types.contains(e.kind()))queue.add(e.id());
+            for(var e:index.values())if(Set.of("PROCESS","COMPONENT","DATA").contains(e.kind())&&!types.contains(e.kind()))queue.add(e.id());
         }
         var selected=new LinkedHashMap<String,ObjectLedger.Entry>();
         while(!queue.isEmpty()&&selected.size()<16){

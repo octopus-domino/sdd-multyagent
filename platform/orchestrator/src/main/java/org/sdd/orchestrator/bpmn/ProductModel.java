@@ -9,7 +9,7 @@ import org.sdd.common.*;
 final class ProductModel {
     private ProductModel(){}
     static final Set<String> KINDS=Set.of("GOAL","REQUIREMENT","CONSTRAINT","DECISION","COMPONENT","API",
-        "DATA","SCREEN","TEST","DELIVERY","OPERATION","TABLE","MACHINE");
+        "DATA","SCREEN","TEST","DELIVERY","OPERATION","PROCESS","TABLE","MACHINE");
     private static final ObjectMapper JSON=new ObjectMapper()
         .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     private static void require(boolean valid,String code){
@@ -28,10 +28,11 @@ final class ProductModel {
     }
     static String normalize(String kind,String body){
         require(KINDS.contains(kind),"kind");
-        if(!Set.of("TABLE","MACHINE").contains(kind))return body;
+        if(!Set.of("TABLE","MACHINE","PROCESS").contains(kind))return body;
         JsonNode spec;
         try{spec=JSON.readTree(body);}catch(Exception ex){throw ApiError.invalid("model-format");}
         require(spec instanceof ObjectNode,"format");
+        if(kind.equals("PROCESS"))return ProcessDiagram.validate(spec).toString();
         boolean machine=kind.equals("MACHINE");
         if(machine)Input.only((ObjectNode)spec,"initial","states","events","rows","examples");
         else Input.only((ObjectNode)spec,"fields","domains","rows","examples");
