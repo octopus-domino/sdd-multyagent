@@ -135,6 +135,9 @@ public final class BpmnAgentExecutor {
         int ceiling=BpmnAgentRetry.budget(execution,settings.maxOutputTokens());
         if(collectiveIssues!=null)execution.put("collectiveIssues",IncrementalReview.forAuthor(collectiveIssues));
         data.set("executionEvidence",mapper.valueToTree(execution));
+        if(repair!=null&&repair.browser()){
+            data.retain("storyId","service","artifactType","contextPackageId","repairTargets");
+        }
         int tokenBudget=settings.maxOutputTokens();
         String configured=node.settings().get("maxOutputTokens");
         if(configured!=null&&!configured.isBlank()){
@@ -179,6 +182,14 @@ public final class BpmnAgentExecutor {
         if(collectiveIssues!=null)systemMessage.put("content",systemMessage.path("content").asText()+"\n"+BpmnCollectiveReview.integrationInstruction());
         if(repair!=null)systemMessage.put("content",roles.teamContract()+"\nТы "+node.role()+". "+
             prompts.standard(node.role(),role.contract())+"\n"+TechnicalRepair.FORMAT+sandboxContract(type));
+        if("automated-tests".equals(type)){
+            String guide=repair!=null&&repair.browser()?
+                roles.teamContract()+"\nТы "+node.role()+". "+prompts.standard(node.role(),role.contract())+
+                "\nВерни только JSON {\"fixes\":[исправленные объекты сценариев в порядке repairTargets]}. "+
+                "Сохрани смысл, ID (кроме неверных или повторных), исправные шаги и ожидаемые результаты. Не возвращай файлы. ":
+                systemMessage.path("content").asText()+"\n";
+            systemMessage.put("content",guide+BrowserSuite.GUIDE);
+        }
         if("api".equals(type))systemMessage.put("content",systemMessage.path("content").asText()+"\n"+DocumentAssembly.API_RULES);
         var compiled=TestCompiler.EMPTY;
         var rawPlan=DeliveryPlan.build(type,data,rework?"DELTA":FocusedPolicy.REPORTS.contains(type)?"VERIFY":"GENERATE",
@@ -419,6 +430,10 @@ public final class BpmnAgentExecutor {
                 inference.put("developerTests",units.size());
             }
             if(!matrix.isEmpty())content=ModelResponseProcessor.artifact(mapper,ContractMatrix.merge(mapper,content,matrix,inference),type,locks);
+        }
+        if("automated-tests".equals(type)&&!locks.fields().containsKey("files")&&
+            (!rework||inference.get("changedTargets") instanceof Collection<?> changed&&changed.contains(BrowserSuite.TARGET))){
+            content=BrowserSuite.prepare(mapper,content,inference);
         }
         if(content.length()>BpmnProductRuntimeSupport.ARTIFACT_LIMIT)throw ApiError.invalid("bpmn-agent-assembled-artifact-limit");
         if("code".equals(type)){

@@ -326,7 +326,14 @@ final class ObjectWorkspace {
             if(section.has("append"))AssemblyFormat.require(section.get("append").isBoolean(),"append");
             if(section.path("append").asBoolean()){
                 if(!parent.has(leaf))parent.putArray(leaf);
-                AssemblyFormat.require(parent.path(leaf).isArray(),"append");((ArrayNode)parent.get(leaf)).add(section.get("value").deepCopy());
+                AssemblyFormat.require(parent.path(leaf).isArray(),"append");
+                var array=(ArrayNode)parent.get(leaf);
+                var value=section.get("value");
+                if("automated-tests".equals(type)&&BrowserSuite.FILE.equals(path)&&route.size()==1&&
+                    "cases".equals(leaf)&&value.isArray()&&!value.isEmpty()&&
+                    java.util.stream.StreamSupport.stream(value.spliterator(),false).allMatch(JsonNode::isObject)){
+                    for(var row:value)array.add(row.deepCopy());
+                }else array.add(value.deepCopy());
             }else insert(parent,leaf,section.get("value"));
         }
         for(var item:batch.path("replacements")){

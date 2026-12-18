@@ -20,6 +20,8 @@ final class TechnicalRepair {
         """;
     record Edit(String target,String kind,String path,String rule,JsonNode input){}
     record Plan(String hash,List<Edit> edits,JsonNode definitions){
+        boolean browser(){return !edits.isEmpty()&&edits.stream().allMatch(e->"UI-SUITE".equals(e.rule()));}
+        boolean local(){return browser()&&edits.size()==1&&"flatten".equals(edits.getFirst().kind());}
         String feedback(ObjectMapper mapper,String source,String role){
             var root=mapper.createObjectNode().put("schemaVersion","sdd-review-1");
             var list=root.putArray("remarks");
@@ -41,7 +43,10 @@ final class TechnicalRepair {
             Map<String,ObjectNode> changes=new LinkedHashMap<>();
             Map<String,JsonNode> examples=new HashMap<>();
             ObjectNode schemas=mapper.createObjectNode();
-            for(int i=0;i<edits.size();i++){
+            if(browser()){
+                if(!"automated-tests".equals(type))throw invalid();
+                files.put(BrowserSuite.FILE,BrowserSuite.apply(doc.path("files").path(BrowserSuite.FILE).asText(),edits,fixes));
+            }else for(int i=0;i<edits.size();i++){
                 Edit e=edits.get(i);JsonNode v=fixes.get(i);
                 switch(e.kind()){
                     case "example"->{
@@ -101,6 +106,14 @@ final class TechnicalRepair {
                 String status=check.path("status").asText(),rule=check.path("ruleId").asText(),loc=check.path("location").asText();
                 if(Set.of("WARN","PASS","NOT_APPLICABLE").contains(status))continue;
                 if(!"FAIL".equals(status))return null;
+                if("UI-SUITE".equals(rule)){
+                    if(!"automated-tests".equals(doc.path("stepId").asText())||!"automated-tests".equals(loc)||
+                        locks.fields().containsKey("files"))return null;
+                    var fixes=BrowserSuite.edits(doc.path("files").path(BrowserSuite.FILE).asText());
+                    if(fixes.isEmpty())return null;
+                    edits.addAll(fixes);
+                    continue;
+                }
                 var m=NODE.matcher(loc);
                 if(m.matches()&&Set.of("SCHEMA-maxLength","SCHEMA-minLength").contains(rule)&&Integer.parseInt(m.group(1))==index){
                     JsonNode node=doc.path("nodes").path(Integer.parseInt(m.group(2)));
@@ -139,6 +152,7 @@ final class TechnicalRepair {
                 defs.set("schemas",api.path("components").path("schemas"));
             }
             if(edits.isEmpty()||edits.size()>20)return null;
+            if(edits.stream().anyMatch(e->"UI-SUITE".equals(e.rule()))&&edits.stream().anyMatch(e->!"UI-SUITE".equals(e.rule())))return null;
             return new Plan(hash,List.copyOf(edits),defs);
         }catch(RuntimeException malformed){return null;}
     }

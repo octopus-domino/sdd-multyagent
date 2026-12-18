@@ -1,3 +1,4 @@
+import {browserFile,inspectBrowserSuite} from "./browser-suite";
 import {missingRefs,referenceRemark} from "./api-references";
 import {artifactNames,roles} from "./RuntimeRoute";
 import {FileSource} from "./FileSource";
@@ -46,6 +47,7 @@ export function ReviewWorkspace({signedOnly,repairAvailable,failed,targets,summa
   setFocusRemark("");
  },[editorId,focusRemark]);
  const base=parseArtifact(raw),doc=parseArtifact(draft);
+ const suite=repairAvailable&&base?.files[browserFile]?inspectBrowserSuite(base.files[browserFile]):null;
  if(!base||!doc)return <p className="notice error">Не удалось открыть документ для структурированного ревью.</p>;
  const groups=requirementGroups(doc),changes=documentDiff(base,doc),changed=changes.length>0;
  const prior=previousApproved?parseArtifact(previousApproved):null;
@@ -136,7 +138,10 @@ export function ReviewWorkspace({signedOnly,repairAvailable,failed,targets,summa
   </div>}
   {repairAvailable&&!changed&&!hasRemarks&&<div className="notice">
    <strong>Адресное исправление</strong>
-   <p>Агент получит замечания валидатора и исправит только указанные места. Новую редакцию проверит валидатор. Согласование остаётся за вами.</p>
+   <p>{suite?.groups.length&&!suite.issues.length?
+    "Оркестратор развернёт группы в один список без вызова модели. Остальные файлы сохранятся.":
+    suite?.issues.length?"Автотестировщик получит только ошибочные сценарии. Остальные сценарии и файлы сохранятся.":
+    "Агент получит замечания валидатора и исправит только указанные места."} Новую редакцию проверит валидатор. Согласование остаётся за вами.</p>
    <button type="button" disabled={busy||pending} onClick={()=>onSubmit("","REPAIR","")}>Исправить и проверить</button>
   </div>}
   {!!missing.length&&(!repairAvailable||hasRemarks)&&!changed&&<div className="notice">

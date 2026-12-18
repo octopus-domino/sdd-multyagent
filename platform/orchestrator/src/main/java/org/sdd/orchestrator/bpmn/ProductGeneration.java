@@ -64,9 +64,19 @@ record ProductGeneration(Config config, ObjectMapper mapper, BpmnProductEvidence
         var facts=new LinkedHashMap<>(records().factualEvidence(history,type));
         if("agent.rework".equals(key)){
             String before=value(in,"previousRevision"),feedback=value(in,"feedback");
-            if(TechnicalRepair.ACTOR.equals(BpmnReviewFeedback.read(mapper,feedback,before).actor())){
+            var scope=BpmnReviewFeedback.read(mapper,feedback,before);
+            if(TechnicalRepair.ACTOR.equals(scope.actor())){
                 var plan=technicalPlan(history,type,before);
                 if(plan==null||!feedback.equals(plan.feedback(mapper,before,n.role())))throw blocked();
+                if(plan.local()){
+                    var content=plan.apply(mapper,before,"{\"fixes\":[null]}",scope,records().locks(history,type),type);
+                    var m=new LinkedHashMap<String,Object>(artifactMeta(type,content,n.role()));
+                    m.put("technicalRepair",Map.of("source",plan.hash(),"rules",List.of("UI-SUITE")));
+                    m.put("executionMode","UI_SUITE_NORMALIZE_NO_MODEL");
+                    m.put("changedTargets",List.of(BrowserSuite.TARGET));
+                    m.put("engineering",Engineering.audit(mapper,content,records().dependencyContent(history,type),x.run()));
+                    return result(Map.of("artifact",content,"outcome","COMPLETED"),m);
+                }
                 facts.put("technicalRepair",plan);
             }
             var answers=HumanDecisionLedger.messages(history,type,feedback);
