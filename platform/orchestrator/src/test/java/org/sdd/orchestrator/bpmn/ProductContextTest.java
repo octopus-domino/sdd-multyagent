@@ -106,7 +106,7 @@ class ProductContextTest {
             file.stage(),1,file.id(),file.kind(),"tampered","bad",List.of())),metrics));
     }
     private final HttpClient client=HttpClient.newHttpClient();
-    HttpResponse<String> send(String[] auth,String secret,String tool,Map<String,String> args)throws Exception{
+    HttpResponse<String> send(String[] auth,String secret,String tool,Map<String,?> args)throws Exception{
         var payload=json.writeValueAsString(Map.of("jsonrpc","2.0","id",1,"method","tools/call",
             "params",Map.of("name",tool,"arguments",args)));
         return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+auth[0]+"/mcp"))
@@ -137,6 +137,53 @@ class ProductContextTest {
             assertTrue(send(b,b[1],"read_object",Map.of("id","FILE:same.txt")).body().contains("ambiguous"));
             assertTrue(send(b,b[1],"read_object",Map.of("stage","implementation-plan","id","FILE:same.txt")).body().contains("planned"));
             assertTrue(json.readTree(send(b,b[1],"stage_objects",args).body()).at("/result/isError").asBoolean());
+        }
+    }
+    private JsonNode control(String[] auth,String method,String ticket,List<String> pages)throws Exception{
+        var payload=json.writeValueAsString(Map.of("jsonrpc","2.0","id",1,"method","sdd/"+method,"params",
+            Map.of("mode","resume","ticket",ticket,"pages",pages,"omitted",1500)));
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+auth[0]+"/mcp"))
+            .header("Authorization","Bearer "+auth[1]).POST(HttpRequest.BodyPublishers.ofString(payload)).build();
+        return json.readTree(client.send(req,HttpResponse.BodyHandlers.ofString()).body()).path("result");
+    }
+    private ObjectLedger.Entry page(int revision,String text){
+        return new ObjectLedger.Entry("code",revision,"FILE:A.java","FILE",text,Workflow.hash(text),List.of());
+    }
+    @Test void previousPageNeedsConfirmedTurnAndExactVersionAndStillAllowsReread()throws Exception{
+        var source="x".repeat(3500)+"TAIL";
+        var args=Map.of("stage","code","id","FILE:A.java");
+        var required=new ObjectLedger.Entry("assignment",1,"requiredReview","INPUT","REMARK",Workflow.hash("REMARK"),List.of());
+        var approved=Set.of("code");
+        var ticket=Workflow.hash("first");
+        List<String> pages;
+        try(var channel=new MemoryMcp(json,List.of(page(1,source),required),6)){
+            channel.authorizeHistory(ticket,approved);
+            var auth=attach(channel);
+            assertTrue(send(auth,auth[1],"read_object",args).body().contains("xxx"));
+            assertTrue(send(auth,auth[1],"read_object",Map.of("id","requiredReview")).body().contains("REMARK"));
+            var result=control(auth,"receipt",ticket,List.of());
+            assertEquals(1,result.path("pages").size());
+            pages=List.of(result.at("/pages/0").asText());
+        }
+        for(var entry:List.of(page(1,source),page(2,source),page(1,"NEW"))){
+            try(var channel=new MemoryMcp(json,List.of(entry,required),6)){
+                var next=Workflow.hash("second");
+                channel.authorizeHistory(next,approved);
+                var auth=attach(channel);
+                assertFalse(control(auth,"recall",ticket,pages).path("ok").asBoolean());
+                assertTrue(control(auth,"recall",next,pages).path("ok").asBoolean());
+                assertFalse(control(auth,"recall",next,pages).path("ok").asBoolean());
+                var text=send(auth,auth[1],"read_object",args).body();
+                if(entry.version()==1&&source.equals(entry.body())){
+                    assertTrue(text.contains("previousTurn")&&!text.contains("xxx"));
+                    assertTrue(send(auth,auth[1],"read_object",Map.of("id","FILE:A.java","offset",3500)).body().contains("TAIL"));
+                    assertTrue(send(auth,auth[1],"read_object",Map.of("id","FILE:A.java","force",true)).body().contains("xxx"));
+                    var report=control(auth,"receipt",next,List.of());
+                    assertEquals(1,report.path("hits").asInt());
+                    assertEquals(3500,report.path("bytes").asInt());
+                }else assertTrue(text.contains(entry.body().substring(0,3))&&!text.contains("previousTurn"));
+                assertTrue(send(auth,auth[1],"read_object",Map.of("id","requiredReview")).body().contains("REMARK"));
+            }
         }
     }
 }

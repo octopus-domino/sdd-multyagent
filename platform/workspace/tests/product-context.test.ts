@@ -20,3 +20,15 @@ test("accepted library separates access from delivered data and skips reused and
  assert.equal(rows[1].available.length,3);
  assert.deepEqual(rows[2].available,[]);
 });
+
+test("session evidence keeps measured bytes separate from actual token usage",()=>{
+ const task={taskId:"a",state:"COMPLETE",result:{_sdd:{artifactType:"code",inference:{context:{
+  role:"developer",session_fresh:1,session_resume:3,session_review:1,session_fallback:1,
+  sessionPageHits:4,sessionPageBytes:5200,sessionInstructionBytes:1900,
+  originalBytes:100,requestBytes:80,indexedNodes:1
+ }}}}} as unknown as Work;
+ const result=contextSummary([task,task]);
+ assert.equal(result.bytes,80);
+ assert.deepEqual(result.continuity,[{task:"a",role:"developer",type:"code",fresh:1,resumed:4,
+  fallback:1,compact:0,pages:4,pageBytes:5200,instructionBytes:1900}]);
+});

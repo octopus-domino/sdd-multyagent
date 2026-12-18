@@ -189,6 +189,15 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
  return <details className="story-board" open={!usage}>
   <summary>Общая память · {s.policy.contextMode==="FULL"?"полная":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"по связям":s.policy.strategy==="SHADOW"?"сравнение":"по ролям"} · вызовов шлюза {journal.calls} · без консультаций · повторно использовано заключений {s.reused}
     {s.original>0&&<> · объём запросов завершённых заданий {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
+  {!!s.continuity.length&&<details open><summary>Продолжение сессий · заданий {s.continuity.length}</summary>
+   <div className="passport-scroll"><table><thead><tr><th>Этап и роль</th><th>Новые</th><th>Продолжены</th><th>Смена по расходу</th><th>По черновику</th><th>Повторные страницы</th><th>Пропущено инструкций</th></tr></thead>
+    <tbody>{[...s.continuity].reverse().map(row=><tr key={row.task}>
+     <td>{artifactNames[row.type]??row.type}<small>{roles[row.role]??row.role}</small></td>
+     <td>{row.fresh}</td><td>{row.resumed}</td><td>{row.compact}</td><td>{row.fallback}</td>
+     <td>{row.pages} · {n(row.pageBytes)} Б</td><td>{n(row.instructionBytes)} Б</td>
+    </tr>)}</tbody></table></div>
+   <small>Завершённые задания автора с данными адаптера. Указан объём текста, заменённого ссылками. Фактические токены видны в разделе «Расход токенов».</small>
+  </details>}
   {!!s.library.length&&<details open><summary>Общий контекст продукта · заданий {s.library.length}</summary>
    <div className="passport-scroll"><table><thead><tr><th>Этап и роль</th><th>Снимок</th><th>Доступны по запросу</th><th>Получены через MCP</th></tr></thead>
     <tbody>{[...s.library].reverse().map(row=><tr key={row.task}>

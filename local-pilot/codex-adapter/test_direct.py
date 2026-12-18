@@ -151,7 +151,7 @@ class DirectTest(unittest.TestCase):
         roles = ("analyst","architect","lead","developer","qa","sdet","devops","operations")
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"SDD_CODEX_MODEL": ""}):
             f = Path(folder, "product.json")
-            for key in ("beforeSessionAdapter","beforeBoundedAdapter","beforeDiagnosticsAdapter","adapter"):
+            for key in ("beforeRecallAdapter","beforeSessionAdapter","beforeBoundedAdapter","beforeDiagnosticsAdapter","adapter"):
                 sha = direct.digest("|".join([allowed[key][index],gw,protocol,cli,""]).encode())
                 pins = {k: {"profile":"reasoning","sha256":sha,"revision":cli} for k in roles}
                 f.write_text(json.dumps({"modelPins":pins}), encoding="utf-8-sig")

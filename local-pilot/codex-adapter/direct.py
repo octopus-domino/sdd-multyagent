@@ -89,6 +89,7 @@ def run(value, stats, send=post):
     memory = pilot.memory_session(value, env)
     artifact = pilot.artifact_session(value)
     session = pilot.AuthorSession(value, artifact, profile(), stats, local=True)
+    session.exchange(memory, env, "recall")
     request = {"model": model, "messages": copy.deepcopy(value["messages"]),
                "max_tokens": value.get("max_tokens", 1024), "stream": False}
     if session.memory:
@@ -280,7 +281,7 @@ def verify_binding(manifest, root):
     index = allowed["adapter"].index(values[0])
     suffix = [*values[1:], "codex-cli-0.170.0-pilot1", model]
     accepted = {digest("|".join([allowed[name][index], *suffix]).encode())
-                for name in ("adapter", "beforeSessionAdapter", "beforeBoundedAdapter", "beforeDiagnosticsAdapter",
+                for name in ("adapter", "beforeRecallAdapter", "beforeSessionAdapter", "beforeBoundedAdapter", "beforeDiagnosticsAdapter",
                              "beforeArtifactAdapter", "beforeRecoveryAdapter", "timingAdapter", "previousAdapter")}
     roles = {"analyst", "architect", "lead", "developer", "qa", "sdet", "devops", "operations"}
     if (set(pins) != roles or len({p.get("sha256") for p in pins.values()}) != 1

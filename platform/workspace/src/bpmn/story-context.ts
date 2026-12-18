@@ -31,7 +31,8 @@ export function budgetTotals(rows:Usage[]){
  }
  return {total,unknown,stages:[...stages]};
 }
-type Receipt={productDelivered?:string[];productSnapshot?:string;productAccess?:string;productStages?:string[];productCacheHits?:number;productExtraObjects?:number;toolLimit?:number;derivedCount?:number;graphOperations?:number;graphUpdates?:number;graphRows?:number;graphSavedBytes?:number;productRefs?:string[];readRefs?:string[];modelChanges?:string[];inlineRefs?:string[];indexRefs?:string[];formalCount?:number;nodeCount?:number;refsTruncated?:boolean;modelPin?:string;changeCount?:number;route?:string;prefetched?:number;repairCalls?:number;inlineBytes?:number;mcpObjects?:number;mcpCalls?:number;mcpBytes?:number;objectCount?:number;partCount?:number;resumedParts?:number;partCalls?:number;partBytes?:number;indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
+type Receipt={session_fresh?:number;session_resume?:number;session_review?:number;session_compact?:number;session_fallback?:number;
+ sessionInstructionBytes?:number;sessionPageHits?:number;sessionPageBytes?:number;productDelivered?:string[];productSnapshot?:string;productAccess?:string;productStages?:string[];productCacheHits?:number;productExtraObjects?:number;toolLimit?:number;derivedCount?:number;graphOperations?:number;graphUpdates?:number;graphRows?:number;graphSavedBytes?:number;productRefs?:string[];readRefs?:string[];modelChanges?:string[];inlineRefs?:string[];indexRefs?:string[];formalCount?:number;nodeCount?:number;refsTruncated?:boolean;modelPin?:string;changeCount?:number;route?:string;prefetched?:number;repairCalls?:number;inlineBytes?:number;mcpObjects?:number;mcpCalls?:number;mcpBytes?:number;objectCount?:number;partCount?:number;resumedParts?:number;partCalls?:number;partBytes?:number;indexedLocal?:string[];expandedIds?:string[];expansionBytes?:number;strategy?:string;graphApplied?:boolean;baselineBytes?:number;candidateBytes?:number;candidateIndexed?:number;estimateExceeded?:boolean;estimatedTokens?:number;parts?:Record<string,number>;boardBytes?:number;inheritedDecisions?:number;mode:string;originalBytes:number;requestBytes:number;indexedNodes:number;role:string;outputBudget:number;storyRevision:string};
 type Meta={objectDelta?:string[];reviewReason?:string;unaffectedChanges?:string[];role?:string;storySettings?:Record<string,string>;artifactType?:string;reusedOpinionTaskId?:string;
  inference?:{context?:Receipt;checks?:Check[]}};
 export function contextSummary(work:Work[]){
@@ -58,13 +59,20 @@ export function contextSummary(work:Work[]){
  const graphExchange=calls.filter(c=>c.graphRows!=null||c.graphOperations!=null)
   .map(({task,type,role,graphRows,graphSavedBytes,graphOperations,graphUpdates})=>
    ({task,type,role,graphRows,graphSavedBytes,graphOperations,graphUpdates}));
+ const continuity=calls.flatMap(c=>{
+  const fresh=c.session_fresh??0,resumed=(c.session_resume??0)+(c.session_review??0);
+  const compact=c.session_compact??0,fallback=c.session_fallback??0;
+  if(!fresh&&!resumed&&!compact&&!fallback)return [];
+  return [{task:c.task,type:c.type,role:c.role,fresh,resumed,compact,fallback,pages:c.sessionPageHits??0,
+   pageBytes:c.sessionPageBytes??0,instructionBytes:c.sessionInstructionBytes??0}];
+ });
  const library=calls.flatMap(c=>{
   if(!c.productSnapshot||!c.productStages?.length)return [];
   const available=c.productAccess==="READ_ONLY"?c.productStages:[];
   const delivered=available.filter(stage=>c.productDelivered?.includes(stage));
   return [{task:c.task,type:c.type,role:c.role,snapshot:c.productSnapshot,available,delivered}];
  });
- return {policy,calls,carried,reused,bytes,original,indexed,graphExchange,library};
+ return {policy,calls,carried,reused,bytes,original,indexed,graphExchange,library,continuity};
 }
 
 /** One completed routing decision references only the reviews for that exact producer. */

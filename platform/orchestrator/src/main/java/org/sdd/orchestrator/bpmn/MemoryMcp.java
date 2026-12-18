@@ -23,7 +23,42 @@ final class MemoryMcp implements AutoCloseable {
     private final Path file=Path.of(System.getProperty("user.home"),".sdd-memory-"+ticket);
     private final String secret;
     private int calls,bytes,batches,reads,repeats,avoided,writes;
-    // An offset is reusable only within this exact inference and immutable source.
+    // Current-call visibility and confirmed earlier native reads have different reread policies.
+    private String control;
+    private Set<String> approved=Set.of();
+    private final Set<String> recalled=new HashSet<>();
+    private final Set<String> reusable=new LinkedHashSet<>();
+    private boolean restored;
+    private String sessionMode="";
+    private int omitted;
+    private int priorHits,priorBytes;
+    synchronized void authorizeHistory(String ticket,Set<String> stages){
+        if(ticket==null||!ticket.matches("[a-f0-9]{64}"))return;
+        control=ticket;
+        approved=Set.copyOf(stages);
+    }
+    private boolean cacheable(String stage){
+        return control!=null&&(approved.contains(stage)||Set.of("knowledge","skills","passports","product").contains(stage));
+    }
+    // Private adapter channel. Never listed as a model tool. No object data, bearer or CLI identifier.
+    private synchronized JsonNode history(String method,JsonNode params){
+        if(control==null||!MessageDigest.isEqual(control.getBytes(UTF_8),params.path("ticket").asText().getBytes(UTF_8)))
+            return json.createObjectNode().put("ok",false);
+        if("sdd/receipt".equals(method))
+            return json.valueToTree(Map.of("ok",true,"pages",reusable.stream().limit(160).toList(),"hits",priorHits,"bytes",priorBytes));
+        var pages=params.path("pages");
+        if(restored||listed||calls!=0||!pages.isArray()||pages.size()>160)return json.createObjectNode().put("ok",false);
+        for(var hash:pages)if(!hash.isTextual()||!hash.asText().matches("[a-f0-9]{64}"))
+            return json.createObjectNode().put("ok",false);
+        String mode=params.path("mode").asText();
+        if(!Set.of("fresh","resume","review","fallback","compact").contains(mode)||
+            !pages.isEmpty()&&!Set.of("resume","review").contains(mode))return json.createObjectNode().put("ok",false);
+        sessionMode=mode;
+        omitted=Math.max(0,Math.min(262144,params.path("omitted").asInt()));
+        pages.forEach(hash->recalled.add(hash.asText()));
+        restored=true;
+        return json.createObjectNode().put("ok",true);
+    }
     private record Page(String stage,int version,String id,String sha,int offset){}
     private final Set<Page> delivered=new HashSet<>();
     private final Set<String> deliveredStages=new TreeSet<>();
@@ -129,6 +164,10 @@ final class MemoryMcp implements AutoCloseable {
         metrics.merge("mcpCalls",calls,(a,b)->(int)a+(int)b);
         metrics.merge("mcpBytes",bytes,(a,b)->(int)a+(int)b);
         metrics.put("mcpObjects",entries.size());
+        if(!sessionMode.isEmpty())metrics.put("sessionMode",sessionMode);
+        metrics.put("sessionInstructionBytes",omitted);
+        metrics.put("sessionPageHits",priorHits);
+        metrics.put("sessionPageBytes",priorBytes);
     }
     private void handle(HttpExchange x)throws IOException{
         try(x){
@@ -154,6 +193,7 @@ final class MemoryMcp implements AutoCloseable {
                     out.set("result",json.valueToTree(Map.of("protocolVersion",VERSIONS.contains(v)?v:"2025-11-25",
                         "serverInfo",Map.of("name","team_memory","version","1.0"),"capabilities",Map.of("tools",Map.of()))));
                 }
+                case "sdd/recall","sdd/receipt" -> out.set("result",history(in.path("method").asText(),p));
                 case "ping" -> out.putObject("result");
                 case "tools/list" -> {
                     listed=true;
@@ -177,7 +217,7 @@ final class MemoryMcp implements AutoCloseable {
     }
     private Map<String,Object> readTool(){
         var id=Map.of("type","string","maxLength",512);
-        return Map.of("name","read_object","description","Use ids for 1-8 exact IDs in the same stage, or id for one. FILE:path.json#/pointer supported. Passports are data only. Reuse earlier text on alreadyRead. "+(strict?"Use only offset 0 or the returned nextOffset. Repeats cannot be forced.":"Offset in Unicode characters. Use force=true to reread."),
+        return Map.of("name","read_object","description","Use ids for 1-8 exact IDs in the same stage, or id for one. FILE:path.json#/pointer supported. Passports are data only. Reuse earlier text on alreadyRead. "+(!recalled.isEmpty()?"previousTurn=true means reuse the earlier page. If unavailable, request the same page with force=true. ":"")+(strict?"Use only offset 0 or the returned nextOffset. Current-call duplicates cannot be forced.":"Offset in Unicode characters. Use force=true to reread."),
             "annotations",Map.of("readOnlyHint",true),"inputSchema",Map.of("type","object","properties",Map.of(
                 "id",id,"stage",id,"ids",Map.of("type","array","items",id,"minItems",1,"maxItems",8),
                 "force",Map.of("type","boolean"),"offset",Map.of("type","integer","minimum",0)),"additionalProperties",false));
@@ -263,7 +303,9 @@ final class MemoryMcp implements AutoCloseable {
         var pending=new HashSet<Page>();
         var sent=new HashSet<String>();
         var sentStages=new TreeSet<String>();
-        int duplicate=0,saved=0;
+        var remember=new LinkedHashSet<String>();
+        var inherited=new HashSet<Page>();
+        int duplicate=0,saved=0,historyBytes=0;
         for(var key:ids){
             if(!key.isTextual()||key.asText().isBlank()||key.asText().length()>512)return reply("Invalid ID",true);
             String id=key.asText();
@@ -294,14 +336,19 @@ final class MemoryMcp implements AutoCloseable {
             if(end<length)result.put("nextOffset",end);
             var page=new Page(e.stage(),e.version(),id,e.sha(),offset);
             String part=body.substring(body.offsetByCodePoints(0,offset),body.offsetByCodePoints(0,end));
+            String hash=Workflow.hash(json.valueToTree(List.of(e.stage(),e.version(),id,e.sha(),offset)).toString());
             boolean repeat=delivered.contains(page)||pending.contains(page);
             if(repeat)duplicate++;
-            if(repeat&&(strict||!force)){
+            if(!repeat&&!force&&calls<limit&&cacheable(e.stage())&&recalled.contains(hash)){
+                result.put("alreadyRead",true).put("previousTurn",true).put("offset",offset);
+                inherited.add(page);
+                duplicate++;historyBytes+=part.getBytes(UTF_8).length;
+            }else if(repeat&&(strict||!force)){
                 result.put("alreadyRead",true).put("offset",offset);
                 saved+=part.getBytes(UTF_8).length;
             }else{
                 result.put("text",part);
-                String hash=Workflow.hash(json.valueToTree(List.of(e.stage(),e.version(),id,e.sha(),offset)).toString());
+                if(cacheable(e.stage()))remember.add(hash);
                 sent.add(hash);
                 sentStages.add(e.stage());
                 pageAttributes.put(hash,":"+part.getBytes(UTF_8).length+":"+PageHistory.kind(e.stage(),id,offset,
@@ -312,6 +359,10 @@ final class MemoryMcp implements AutoCloseable {
         String text=(batch?json.createObjectNode().set("objects",out):out.get(0)).toString();
         int size=text.getBytes(UTF_8).length;
         if(size>24000||bytes+size>65536)return reply("Memory byte budget exhausted. Reduce batch size.",true);
+        // A pointer never satisfies a mandatory delivery and never blocks a subsequent explicit read.
+        pending.removeAll(inherited);
+        reusable.addAll(remember);
+        priorHits+=inherited.size();priorBytes+=historyBytes;saved+=historyBytes;
         for(var p:pending)if(readRefs.size()<96)readRefs.add(p.stage()+"/"+p.id()+"@"+p.version());
         if(workspace!=null&&workspace.delivery!=null)
             for(var p:pending)workspace.delivery.accept(p.stage(),p.id(),p.sha(),p.offset());

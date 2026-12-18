@@ -41,6 +41,7 @@ final class ProductAdmission {
             for(int i=0;i<approved.required("adapter").size();i++)
                 for(var gateway:approved.required("gateway"))for(var protocol:approved.required("protocol")){
                     String tail="|"+gateway.asText()+"|"+protocol.asText()+"|codex-cli-0.170.0-pilot1|"+model;
+                    String session=Workflow.hash(approved.required("beforeRecallAdapter").get(i).asText()+tail);
                     String bounded=Workflow.hash(approved.required("beforeSessionAdapter").get(i).asText()+tail);
                     String diagnostics=Workflow.hash(approved.required("beforeBoundedAdapter").get(i).asText()+tail);
                     String artifact=Workflow.hash(approved.required("beforeDiagnosticsAdapter").get(i).asText()+tail);
@@ -49,7 +50,8 @@ final class ProductAdmission {
                     String timed=Workflow.hash(approved.required("timingAdapter").get(i).asText()+tail);
                     String earlier=Workflow.hash(approved.required("previousAdapter").get(i).asText()+tail);
                     if(current.equals(Workflow.hash(approved.required("adapter").get(i).asText()+tail)))
-                        return Set.of(bounded,diagnostics,artifact,recovery,before,timed,earlier);
+                        return Set.of(session,bounded,diagnostics,artifact,recovery,before,timed,earlier);
+                    if(current.equals(session))return Set.of(bounded,diagnostics,artifact,recovery,before,timed,earlier);
                     if(current.equals(bounded))return Set.of(diagnostics,artifact,recovery,before,timed,earlier);
                     if(current.equals(diagnostics))return Set.of(artifact,recovery,before,timed,earlier);
                     if(current.equals(artifact))return Set.of(recovery,before,timed,earlier);
@@ -70,7 +72,7 @@ final class ProductAdmission {
         String suffix="|codex-cli-0.170.0-pilot1|"+model;
         var prior=new HashSet<String>();
         boolean verified=false;
-        for(String kind:List.of("adapter","beforeSessionAdapter","beforeBoundedAdapter","beforeDiagnosticsAdapter","beforeArtifactAdapter","beforeRecoveryAdapter","timingAdapter","previousAdapter","mcpAdapter"))
+        for(String kind:List.of("adapter","beforeRecallAdapter","beforeSessionAdapter","beforeBoundedAdapter","beforeDiagnosticsAdapter","beforeArtifactAdapter","beforeRecoveryAdapter","timingAdapter","previousAdapter","mcpAdapter"))
             for(var adapter:approved.required(kind))
                 for(var gateway:approved.required("gateway")){
                     String prefix=adapter.asText()+"|"+gateway.asText()+"|";

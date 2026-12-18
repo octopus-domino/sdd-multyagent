@@ -39,7 +39,11 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         if(codex){
             wire=wire.deepCopy();
             timing.attach(wire,pin);
-            if(continuation!=null)continuation.attach(wire,stage,role,context==null?240000:context.policy().inputBytes());
+            if(continuation!=null){
+                continuation.attach(wire,stage,role,context==null?240000:context.policy().inputBytes());
+                if(session!=null&&context!=null&&continuation.ticket().equals(continuation.sent().get()))
+                    session.authorizeHistory(continuation.ticket(),context.product().stages());
+            }
             if(Input.utf8Bytes(wire.toString())>(context==null?240000:context.policy().inputBytes()))
                 throw ApiError.unavailable("context-budget-exceeded");
         }
@@ -85,8 +89,10 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
                 .linked(dispatch,(int)delta.getOrDefault("mcpCalls",0),(int)delta.getOrDefault("mcpBytes",0)));
         }
         if(session!=null){
-            for(String key:List.of("mcpCalls","mcpBytes"))metrics.merge(key,delta.get(key),(a,b)->(int)a+(int)b);
+            for(String key:List.of("mcpCalls","mcpBytes","sessionPageHits","sessionPageBytes","sessionInstructionBytes"))metrics.merge(key,delta.get(key),(a,b)->(int)a+(int)b);
             metrics.put("mcpObjects",delta.get("mcpObjects"));
+            if(delta.get("sessionMode") instanceof String mode)
+                metrics.merge("session_"+mode,1,(a,b)->(int)a+(int)b);
             ModelExchange.record(metrics,"readRefs",session.readRefs());
             if(context!=null&&context.product().available()){
                 var delivered=new TreeSet<>(session.deliveredStages());

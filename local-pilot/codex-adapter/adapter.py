@@ -1,5 +1,6 @@
 """Loopback Codex CLI adapter. Synthetic cloud pilot only, not a production model runtime."""
 import hashlib
+import http.client
 import sqlite3
 from contextlib import closing
 import json
@@ -103,6 +104,15 @@ def session_db():
         db.execute("""CREATE TABLE IF NOT EXISTS samples(
             ts INTEGER, stage TEXT, role TEXT, engine TEXT, mode TEXT,
             input INTEGER, cached INTEGER, output INTEGER, omitted_bytes INTEGER)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS recovery(
+            scope TEXT,ticket TEXT,backend TEXT,expires INTEGER,refs TEXT,
+            PRIMARY KEY(scope,ticket,backend))""")
+        db.execute("BEGIN IMMEDIATE")
+        fields = {r[1] for r in db.execute("PRAGMA table_info(samples)")}
+        for field in ("page_hits","page_bytes"):
+            if field not in fields:
+                db.execute("ALTER TABLE samples ADD COLUMN "+field+" INTEGER DEFAULT 0")
+        db.commit()
         return db
     except Exception:
         db.close()
@@ -115,14 +125,89 @@ def session_report():
         return [dict(row) for row in db.execute("""SELECT stage,role,engine,mode,count(*) calls,
             count(input) measured,count(cached) cache_measured,round(avg(input)) avg_input,
             round(avg(input-cached)) avg_uncached,round(avg(output)) avg_output,
-            sum(omitted_bytes) omitted_bytes FROM samples WHERE ts>=?
+            sum(input) measured_input,sum(input-cached) measured_uncached,sum(output) measured_output,
+            round(100.0*sum(cached)/nullif(sum(CASE WHEN cached IS NOT NULL THEN input END),0),1) cache_percent,
+            sum(omitted_bytes) omitted_bytes,sum(page_hits) page_hits,sum(page_bytes) page_bytes FROM samples WHERE ts>=?
             GROUP BY stage,role,engine,mode ORDER BY stage,role,engine,mode""", (int(time.time())-2592000,))]
 
 
-def thread_available(thread):
+def transcript(thread):
+    """Fingerprint a single local thread, never a 'latest' session or another user's directory."""
+    if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", thread):
+        return ""
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    return (bool(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", thread))
-            and any(p.is_file() for p in (home / "sessions").glob("*/*/*/rollout-*-" + thread + ".jsonl")))
+    try:
+        paths = list((home / "sessions").glob("*/*/*/rollout-*-" + thread + ".jsonl"))
+        if len(paths) != 1 or paths[0].is_symlink():
+            return ""
+        with paths[0].open("rb") as stream:
+            raw = stream.read(8 * 1024 * 1024 + 1)
+        if len(raw) > 8 * 1024 * 1024:
+            return ""
+        if not raw or not raw.endswith(b"\n"):
+            return ""
+        # A compaction or rollback can remove the content behind an earlier reference.
+        if re.search(rb'(?m)^\{[^\n]{0,160}"type"\s*:\s*"(?:compacted|thread_rolled_back|context_compacted)"',raw):
+            return ""
+        return hashlib.sha256(raw).hexdigest()
+    except OSError:
+        return ""
+
+
+def reference_summary(answer):
+    """Only paths and identifiers. Never store draft source code or model prose in recovery metadata."""
+    try:
+        data = json.loads(answer)
+        if not isinstance(data, dict):
+            return ""
+        refs = []
+        for obj in [data, *data.get("batches", [])[:4]]:
+            if not isinstance(obj, dict):
+                continue
+            ids = [row.get("id") for row in obj.get("nodes", []) if isinstance(row, dict)]
+            if isinstance(obj.get("files"), dict):
+                ids.extend("FILE:"+path for path in obj["files"])
+            refs.extend(i for i in ids if isinstance(i,str) and re.fullmatch(r"[\w./:-]{1,160}",i))
+        return json.dumps(list(dict.fromkeys(refs))[:12],ensure_ascii=False) if refs else ""
+    except (ValueError,TypeError,RecursionError,UnicodeError):
+        return ""
+
+
+def prefixes(text):
+    # Whole lines only. Dynamic suffixes, retries, tool limits and feedback remain in the current turn.
+    digest = hashlib.sha256()
+    marks = []
+    pos = 0
+    for line in text.splitlines(keepends=True):
+        if not line.endswith("\n") or "Лимит MCP" in line:
+            break
+        pos += len(line)
+        digest.update(line.encode())
+        if pos >= 512 and (not marks or pos-marks[-1][0] >= 256):
+            marks.append([pos,digest.hexdigest()])
+        if len(marks) >= 64:
+            break
+    if pos>=512 and len(marks)<64 and (not marks or marks[-1][0]!=pos):
+        marks.append([pos,digest.hexdigest()])
+    return marks
+
+
+def control(port, token, ticket, method, pages=(), mode="", omitted=0):
+    """Bounded loopback side channel independent from model tools. A miss always permits real reads."""
+    conn = http.client.HTTPConnection("127.0.0.1",port,timeout=1)
+    try:
+        packet = {"jsonrpc":"2.0","id":1,"method":"sdd/"+method,"params":{"ticket":ticket,"pages":pages,"mode":mode,"omitted":omitted}}
+        conn.request("POST","/mcp",canonical(packet),{"Content-Type":"application/json","Authorization":"Bearer "+token})
+        response = conn.getresponse()
+        if response.status == 200:
+            result = json.loads(response.read(16384))["result"]
+            if isinstance(result,dict) and result.get("ok") is True:
+                return result
+    except (OSError,http.client.HTTPException,ValueError,KeyError,TypeError,RecursionError):
+        pass
+    finally:
+        conn.close()
+    return {}
 
 
 class AuthorSession:
@@ -145,73 +230,145 @@ class AuthorSession:
         first["content"] = body
         scope, task, parent, ticket, self.stage, self.role = match.groups()
         self.engine = "local" if local else "codex"
-        self.backend = hashlib.sha256(canonical([self.engine, backend])).hexdigest()
+        self.backend = hashlib.sha256(canonical([self.engine, backend, self.stage, self.role])).hexdigest()
         self.scope, self.task, self.ticket = scope, task, ticket
         self.system = hashlib.sha256(body.encode()).hexdigest()
+        body_original = body
+        self.parent = parent
+        self.marks = prefixes(body)
+        self.pages = []
+        self.pressure = 0
+        self.row = None
+        self.proof = ""
         self.mode = "fresh" if parent == "-" else "fallback"
+        self.active = os.environ.get("SDD_AUTHOR_SESSIONS","1") != "0"
+        self.tool_limit = re.search(r"\nЛимит MCP ([0-9]{1,2})\.",body)
         now = int(time.time())
         try:
             with closing(session_db()) as db, db:
-                # Reserve before dispatch. A timeout may already have mutated a native thread.
                 db.execute("BEGIN IMMEDIATE")
                 db.execute("DELETE FROM continuation WHERE expires<=?", (now,))
+                db.execute("DELETE FROM recovery WHERE expires<=?", (now,))
                 db.execute("DELETE FROM samples WHERE ts<?", (now-2592000,))
-                key = (scope, parent, self.backend)
-                row = db.execute("""SELECT task,turns,volume,thread,memory,system_hash FROM continuation
-                                    WHERE scope=? AND ticket=? AND backend=?""", key).fetchone()
-                if row:
-                    db.execute("DELETE FROM continuation WHERE scope=? AND ticket=? AND backend=?", key)
-            self.active = os.environ.get("SDD_AUTHOR_SESSIONS", "1") != "0"
+                key = (scope,parent,self.backend)
+                row = db.execute("""SELECT task,turns,volume,thread,memory,system_hash,expires FROM continuation
+                                    WHERE scope=? AND ticket=? AND backend=?""",key).fetchone()
+                backup = db.execute("SELECT refs FROM recovery WHERE scope=? AND ticket=? AND backend=?",key).fetchone()
+                # A CLI thread is mutable. Only one dispatcher can claim it. Local history is immutable.
+                if row and not local and self.active:
+                    db.execute("DELETE FROM continuation WHERE scope=? AND ticket=? AND backend=?",key)
             if not self.active:
                 self.mode = "disabled"
             elif row:
-                previous, turns, volume, thread, memory, system = row
-                if turns >= 6 or volume >= 48000:
+                previous,turns,volume,thread,memory,system,expires = row
+                state = {} if local or not memory else json.loads(memory)
+                proof = transcript(thread) if not local else ""
+                if state.get("rotate"):
                     self.mode = "compact"
-                elif (local and memory and len(memory.encode()) <= 8192 and
-                      len(canonical(value))+len(memory.encode()) < 238000) or (not local and thread_available(thread)):
-                    self.mode = "resume" if previous == task else "review"
-                    self.turns, self.volume = turns, volume
-                    self.thread, self.memory = thread, memory
+                elif (local and memory and len(memory.encode())<=8192 and len(canonical(value))+len(memory.encode())<238000
+                      or not local and proof and state.get("proof")==proof):
+                    self.mode = "resume" if previous==task else "review"
+                    self.turns, self.volume = turns,volume
+                    self.row,self.proof = row,proof
+                    self.thread,self.memory = thread,memory if local else ""
+                    self.pressure = state.get("pressure",0)
+                    self.pages = state.get("pages",[])
+                    if not isinstance(self.pages,list) or len(self.pages)>160 or any(
+                            not isinstance(h,str) or not re.fullmatch("[a-f0-9]{64}",h) for h in self.pages):
+                        self.pages = []
                     note = "История справочная. Приоритет у текущего задания, его исходных данных, замечаний и ограничений. "
-                    if not local and system == self.system and len(body.encode()) > 1024:
-                        self.omitted = len(body.encode())
-                        body = "Действуют те же инструкции system, что в предыдущей порции."
+                    if not local and previous==task and state.get("anchor"):
+                        # Reference the last full instruction set, never a chain of compressed prompts.
+                        n = len(body) if system==self.system else max(
+                            (pos for pos,d in state.get("marks",[])[:64] if 0<pos<=len(body) and
+                             body[pos-1]=="\n" and hashlib.sha256(body[:pos].encode()).hexdigest()==d),default=0)
+                        if len(body[:n].encode())>1024:
+                            self.omitted = len(body[:n].encode())
+                            body = ("Соблюдай прежние правила system из последней полной инструкции." if n==len(body)
+                                    else "Сохрани начало предыдущей полной system до строки "+str(body[:n].count("\n"))+
+                                    " включительно. Остаток полностью замени следующим текстом.\n"+body[n:])
+                            self.anchor = state["anchor"]
+                            self.anchor_marks = state["marks"]
                     first["content"] = note + body
-        except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError):
+            if self.mode in ("fallback","compact") and backup:
+                # Current author checkpoint always wins. Avoid copying an index already supplied by BPMN.
+                if backup[0] and not any('"savedObjects"' in m["content"] for m in value["messages"][1:]):
+                    hint = "Ссылки из предыдущей порции, сверь с текущим черновиком. "+backup[0]+"\n"
+                    if len(canonical(value))+len(hint.encode())<238000:
+                        first["content"] += "\n"+hint
+                self.stats["checkpointRecovery"] = True
+        except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError, KeyError, RecursionError):
             self.active = False
+            self.thread = self.memory = ""
+            self.pages = []
+            first["content"] = body_original
             self.mode = "unavailable"
-        self.stats.update(session=self.mode, sessionTurn=self.turns+1, omittedBytes=self.omitted)
+        self.stats.update(session=self.mode,sessionTurn=self.turns+1,omittedBytes=self.omitted)
+
+    def release_unchanged(self):
+        # Called only after confirmed CLI termination. A changed or missing transcript stays consumed.
+        if not self.active or not self.thread or not self.row or not self.proof or transcript(self.thread)!=self.proof:
+            return
+        previous,turns,volume,thread,memory,system,expires = self.row
+        try:
+            with closing(session_db()) as db,db:
+                db.execute("INSERT OR IGNORE INTO continuation VALUES(?,?,?,?,?,?,?,?,?,?)",
+                           (self.scope,self.parent,previous,self.backend,expires,turns,volume,thread,memory,system))
+                self.stats["threadRestored"] = True
+            self.row = None
+        except (OSError,sqlite3.Error):
+            self.stats["threadRestored"] = False
+
+    def exchange(self, port, env, method):
+        if not port or not self.active:
+            return
+        result = control(port,env["SDD_MEMORY_SESSION"],self.ticket,method,self.pages if method=="recall" else [],self.mode,self.omitted)
+        if method=="receipt":
+            pages = result.get("pages",[])
+            if isinstance(pages,list) and all(isinstance(h,str) and re.fullmatch("[a-f0-9]{64}",h) for h in pages):
+                self.pages = list(dict.fromkeys([*pages,*self.pages]))[:160]
+            for key,field in (("pageHits","hits"),("pageBytes","bytes")):
+                amount = result.get(field)
+                if type(amount) is int and 0<=amount<=4_000_000:
+                    self.stats[key] = amount
 
     def complete(self, usage, answer, thread=""):
         if not hasattr(self, "mode"):
             return
         now = int(time.time())
         incoming, cached, outgoing = (usage.get(k) for k in ("input_tokens","cached_input_tokens","output_tokens"))
-        # Local models receive bounded assistant output only. Never replay previous tool grants or requests.
-        memory = answer if self.engine == "local" and len(answer.encode()) <= 8192 else ""
-        if self.engine == "local" and not memory:
-            # Compact long outputs to object references. Values come from the current validated checkpoint.
-            try:
-                obj = json.loads(answer)
-                if isinstance(obj, dict):
-                    refs = {"nodes": [n.get("id") for n in obj.get("nodes", []) if isinstance(n, dict)][:32],
-                            "files": list(obj["files"])[:32] if isinstance(obj.get("files"), dict) else []}
-                    if any(refs.values()) and len(canonical(refs)) <= 8192:
-                        memory = canonical(refs).decode()
-            except (ValueError, TypeError, RecursionError, UnicodeError):
-                pass
-        if self.thread and self.thread != thread:
-            thread = ""
+        refs = reference_summary(answer)
+        memory = ""
+        anchor = self.system
+        if self.engine=="local":
+            # Never feed a file payload back to a model which already receives the verified object index.
+            memory = refs or (answer if len(answer.encode())<=8192 and not answer.startswith(("{","[")) else "")
+        else:
+            if self.thread and self.thread != thread:
+                thread = ""
+            proof = transcript(thread)
+            if not proof:
+                thread = ""
+            fresh = max(0,incoming-cached) if incoming is not None and cached is not None else incoming
+            expensive = fresh is None or (fresh>=32000 and fresh*2>=incoming)
+            pressure = self.pressure+1 if expensive else 0
+            rotate = pressure>=3 or (incoming is not None and incoming>=196608)
+            anchor = getattr(self,"anchor",self.system)
+            memory = json.dumps({"proof":proof,"pressure":pressure,"rotate":rotate,"anchor":anchor,
+                                 "marks":getattr(self,"anchor_marks",self.marks),"pages":self.pages},separators=(",",":"))
         try:
             with closing(session_db()) as db, db:
-                db.execute("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?)",
-                           (now,self.stage,self.role,self.engine,self.mode,incoming,cached,outgoing,self.omitted))
-                if self.active and (thread or memory):
-                    db.execute("INSERT INTO continuation VALUES(?,?,?,?,?,?,?,?,?,?)",
-                               (self.scope,self.ticket,self.task,self.backend,now+86400,self.turns+1,
-                                self.volume+(incoming if incoming is not None else 48000),thread,memory,self.system))
-        except (OSError, sqlite3.Error, OverflowError):
+                db.execute("""INSERT INTO samples(ts,stage,role,engine,mode,input,cached,output,omitted_bytes,page_hits,page_bytes)
+                              VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                           (now,self.stage,self.role,self.engine,self.mode,incoming,cached,outgoing,self.omitted,
+                            self.stats.get("pageHits",0),self.stats.get("pageBytes",0)))
+                if self.active:
+                    db.execute("INSERT INTO recovery VALUES(?,?,?,?,?)",(self.scope,self.ticket,self.backend,now+86400,refs))
+                    if thread or (self.engine=="local" and memory):
+                        db.execute("INSERT INTO continuation VALUES(?,?,?,?,?,?,?,?,?,?)",
+                                   (self.scope,self.ticket,self.task,self.backend,now+86400,self.turns+1,
+                                    incoming or 0,thread,memory,anchor))
+        except (OSError,sqlite3.Error,OverflowError):
             self.stats["sessionSave"] = "unavailable"
 
 
@@ -493,6 +650,7 @@ def run(cli, value, model=None, timeout=TIMEOUT, diagnostics=None):
     artifact = artifact_session(value)
     session = AuthorSession(value, artifact, [CLI_VERSION,model], diagnostics)
     request = prompt(value, port is not None)
+    session.exchange(port, env, "recall")
     if diagnostics is not None:
         diagnostics.update(promptBytes=len(request), memory=port is not None)
     with tempfile.TemporaryDirectory(prefix="sdd-codex-") as directory:
@@ -511,6 +669,7 @@ def run(cli, value, model=None, timeout=TIMEOUT, diagnostics=None):
             try:
                 deadline = Deadline(time.monotonic(), hard, idle)
                 control = re.search(r"\nЛимит MCP ([0-9]{1,2})\.", value["messages"][0]["content"])
+                control = getattr(session,"tool_limit",control)
                 deadline.tool_limit = min(32, int(control[1])) if port and control else (32 if port else 0)
                 while process.poll() is None:
                     if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
@@ -523,10 +682,13 @@ def run(cli, value, model=None, timeout=TIMEOUT, diagnostics=None):
                     raise Rejected(502, exit_diagnostic(process.returncode, errors, events))
             finally:
                 stop_process(process)
+                if process.returncode != 0:
+                    session.release_unchanged()
         if events.stat().st_size > MAX_EVENTS or errors.stat().st_size > MAX_STDERR:
             raise Rejected(502, "codex-output-limit")
         content = read_answer(final, artifact)
         usage = read_events(events.read_bytes(), content, port is not None, diagnostics, session)
+        session.exchange(port, env, "receipt")
         session.complete(usage, content, getattr(session, "observed", ""))
         return content, usage
 
