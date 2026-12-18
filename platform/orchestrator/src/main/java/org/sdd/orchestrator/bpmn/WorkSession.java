@@ -208,7 +208,7 @@ final class WorkSession {
             for(var row:plan.path("focus"))if(visible.contains(row.path("stage").asText()+"/"+row.path("id").asText()))
                 ((ObjectNode)row).remove(List.of("object","title"));
         }
-        if(resume&&!packet.has("continuePiece")&&state.path("open").isEmpty()&&!packet.has("completionRequest")&&
+        if(resume&&!packet.has("draftRepair")&&!packet.has("continuePiece")&&state.path("open").isEmpty()&&!packet.has("completionRequest")&&
             !state.has("next")&&packet.path("objectTask").isObject()&&!plan.path("focus").isEmpty()){
             var task=packet.withObject("/objectTask");
             task.put("goal",stage.equals("automated-tests")?"Покрой оставшиеся сценарии workSession.focus. Проверь исходники и привяжи файлы к SCENARIO.":

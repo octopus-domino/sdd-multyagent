@@ -311,6 +311,10 @@ public final class BpmnAgentPatch {
 
     static java.util.function.Function<JsonNode,Set<String>> checker(JsonNode base,BpmnReviewFeedback.Scope scope,
             BpmnArtifactProtection.Locks locks,String type){
+        return checker(base,scope,locks,type,null);
+    }
+    static java.util.function.Function<JsonNode,Set<String>> checker(JsonNode base,BpmnReviewFeedback.Scope scope,
+            BpmnArtifactProtection.Locks locks,String type,DraftIntegrity integrity){
         var original=nodes(base);
         var allowed=writable(base,scope,type);
         return node->{
@@ -319,6 +323,7 @@ public final class BpmnAgentPatch {
             applyNodes(List.of(node.deepCopy()),original,output,allowed,scope,locks,changed);
             for(String id:changed)if(locks.nodes().containsKey(id)&&!locks.nodes().get(id).equals(output.get(id)))
                 throw ApiError.invalid("bpmn-agent-protected-human-content");
+            if(integrity!=null)for(String id:changed)if(output.get(id)!=null)integrity.validate(output.get(id));
             if(changed.isEmpty())return Set.of();
             for(var updated:output.values())for(var link:updated.path("links"))changed.add(link.asText());
             return changed;

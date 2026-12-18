@@ -83,6 +83,7 @@ final class ObjectWorkspace {
     synchronized String nextWork(){
         return session==null?"":session.progress(stagedState==null?state:stagedState);
     }
+    private DraftIntegrity integrity;
     private boolean requireUnits;
     private boolean closed,formal;
     private List<String> stagedMissing=List.of();
@@ -91,6 +92,9 @@ final class ObjectWorkspace {
         var result=new ArrayList<String>();
         if(BoundedBatches.pending(state))result.add(BoundedBatches.cursor(state));
         state.path("pendingRepair").fieldNames().forEachRemaining(key->result.add("REPAIR:"+key));
+        state.path("invalidNodes").fieldNames().forEachRemaining(id->{
+            if(!state.path("pendingRepair").has("NODE:"+id))result.add("REPAIR:NODE:"+id);
+        });
         if(!patch)for(var row:CoverageBoard.pending(state)){
             if(result.size()>=8)break;
             result.add("PLANNED:"+row.get(0).asText());
@@ -197,6 +201,7 @@ final class ObjectWorkspace {
         for(String key:List.of("nodes","sections","replacements","textEdits","chunks","resolutions")){
             if(batch.get(key) instanceof ObjectNode item&&!item.isEmpty())batch.putArray(key).add(item);
         }
+        if(integrity!=null&&!patch)integrity.expand(state,batch);
         if(formal){
             for(var row:batch.path("nodes"))if(row.isArray()&&row.path(1).isTextual())
                 state.withObject("/graphOps").put(row.get(1).asText(),row.path(0).asText());
@@ -264,7 +269,15 @@ final class ObjectWorkspace {
             if(retry()!=null&&"nodes".equals(key))retry().validate(state,id,node);
             if(retry()!=null&&"resolutions".equals(key)&&state.get("retryReplies") instanceof ObjectNode priorReplies)
                 priorReplies.remove(id);
+            if(integrity!=null&&key.equals("nodes")){
+                if(!patch)integrity.accept(state,node);
+                else if(review!=null&&retry()==null&&review.sourceContext!=null)review.sourceContext.checkSaved(node);
+            }
             write(state.withObject("/"+key),id,node,key,null);
+            if(!patch&&key.equals("nodes")&&state.get("invalidNodes") instanceof ObjectNode bad){
+                bad.remove(id);
+                if(bad.isEmpty())state.remove("invalidNodes");
+            }
         }
         if(batch.has("resolutions"))state.withObject("/resolutions");
         var files=state.withObject("/files");
@@ -443,7 +456,7 @@ final class ObjectWorkspace {
         if(batch.path("done").isBoolean()&&!batch.get("done").asBoolean())batch.remove("done");
         AssemblyFormat.require(!batch.has("done"),"stage");
         var preview=new ObjectWorkspace(mapper,type,patch,(stagedState==null?state:stagedState).deepCopy());
-        preview.base=base;preview.review=review;preview.formal=formal;
+        preview.integrity=integrity;preview.base=base;preview.review=review;preview.formal=formal;
         preview.requireUnits=requireUnits;
         preview.state.withObject("/open");preview.state.withObject("/files");
         String before=preview.state.toString();
@@ -479,7 +492,7 @@ final class ObjectWorkspace {
                 try{file(key.substring(5));}catch(ApiError malformed){continue;}
             }
             var preview=new ObjectWorkspace(mapper,type,patch,kept.deepCopy());
-            preview.base=base;preview.formal=formal;preview.review=review;preview.requireUnits=requireUnits;
+            preview.integrity=integrity;preview.base=base;preview.formal=formal;preview.review=review;preview.requireUnits=requireUnits;
             try{
                 if(group.getValue().size()>1&&key.startsWith("NODE:"))throw AssemblyFormat.error("id");
                 for(var row:group.getValue())preview.receive(row.deepCopy());
@@ -573,7 +586,8 @@ final class ObjectWorkspace {
             node.path("links").forEach(n->links.add(n.asText()));
             result.add(new ObjectLedger.Entry("draft",page,id,group,body,Workflow.hash(body),links));
         });
-        state.path("retryRejected").fields().forEachRemaining(e->{
+        if(integrity!=null)integrity.entries(result,page,state);
+        for(String group:List.of("invalidNodes","retryRejected"))state.path(group).fields().forEachRemaining(e->{
             String body=e.getValue().path("edit").toString();
             result.add(new ObjectLedger.Entry("draft",page,"REJECTED:"+e.getKey(),"rejected",body,Workflow.hash(body),List.of()));
         });
@@ -666,6 +680,13 @@ final class ObjectWorkspace {
             String binding,String type,boolean patch,String operation,Map<String,Object> metrics,JsonNode previousFiles,
             Pin pin,ReworkReview review,boolean smaller,boolean requireUnits,Set<String> requiredScenarios,TestCompiler.Plan compiled,
             List<ObjectNode> examples,Engineering.Seed seed){
+        return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,smaller,requireUnits,
+            requiredScenarios,compiled,examples,seed,null);
+    }
+    static DocumentAssembly.Result run(ObjectMapper mapper,DocumentAssembly.Store store,Send send,ObjectNode body,
+            String binding,String type,boolean patch,String operation,Map<String,Object> metrics,JsonNode previousFiles,
+            Pin pin,ReworkReview review,boolean smaller,boolean requireUnits,Set<String> requiredScenarios,TestCompiler.Plan compiled,
+            List<ObjectNode> examples,Engineering.Seed seed,DraftIntegrity integrity){
         if(store==null)throw ApiError.unavailable("memory-store-unavailable");
         String raw=store.load(),hash=Workflow.hash(VERSION+"|"+binding);
         int page=0,bytes=0;
@@ -724,6 +745,10 @@ final class ObjectWorkspace {
             state.set("compiledTests",mapper.valueToTree(compiled.ids()));
         }
         if(state.has("compiledTests"))metrics.put("compiledTests",state.path("compiledTests").size());
+        if(raw!=null&&integrity!=null&&!patch){
+            int isolated=integrity.inspect(state);
+            if(isolated>0)metrics.put("isolatedDraftNodes",isolated);
+        }
         int resumed=page;
         if(review!=null){
             ReworkTrace.begin(state,page);
@@ -736,6 +761,7 @@ final class ObjectWorkspace {
         boolean completing=false;
         while(page<8192){
             var workspace=new ObjectWorkspace(mapper,type,patch,state);
+            workspace.integrity=integrity;
             workspace.requireUnits=requireUnits&&!patch;
             workspace.review=review;workspace.base=previousFiles;workspace.formal=metrics.containsKey("modelPin");
             var request=body.deepCopy();
@@ -783,6 +809,7 @@ final class ObjectWorkspace {
                         completing=true;
                     }
                 }
+                if(integrity!=null&&!BoundedBatches.pending(state))integrity.describe(packet,state);
                 packet.put("batch",page+1);
                 if(review!=null&&!first.has("objectTask")&&first instanceof ObjectNode full)packet=full.setAll(packet);
                 user.put("content",packet.toString());
@@ -824,7 +851,7 @@ final class ObjectWorkspace {
                 workspace.closeWrites();
                 // Only an explicit rejected answer. Re-read all durable MCP receipts under the same lease.
                 metrics.put("sizeFallback",true);
-                return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,true,requireUnits,requiredScenarios,compiled,examples,seed);
+                return run(mapper,store,send,body,binding,type,patch,operation,metrics,previousFiles,pin,review,true,requireUnits,requiredScenarios,compiled,examples,seed,integrity);
             }finally{workspace.closeWrites();}
             if(pin!=null&&(!pin.revision().equals(reply.revision())||!pin.sha().equals(reply.sha())))
                 throw ApiError.unavailable("model-version-changed");

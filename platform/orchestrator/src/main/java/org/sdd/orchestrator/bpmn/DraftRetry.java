@@ -24,9 +24,12 @@ final class DraftRetry {
     private JsonNode original;
 
     DraftRetry(JsonNode base,BpmnReviewFeedback.Scope scope,BpmnArtifactProtection.Locks locks,String type){
+        this(base,scope,locks,type,null);
+    }
+    DraftRetry(JsonNode base,BpmnReviewFeedback.Scope scope,BpmnArtifactProtection.Locks locks,String type,DraftIntegrity integrity){
         this.locks=locks;
         this.base=base;
-        checkNode=BpmnAgentPatch.checker(base,scope,locks,type);
+        checkNode=BpmnAgentPatch.checker(base,scope,locks,type,integrity);
     }
 
     void inspect(ObjectNode state,ReworkReview review){
@@ -38,7 +41,7 @@ final class DraftRetry {
                 if(!id.equals(node.path("id").asText()))throw ApiError.invalid("bpmn-assembly-active");
                 try{supported.addAll(checkNode.apply(node));}
                 catch(ApiError bad){
-                    if(!bad.code().startsWith("bpmn-agent-patch-")&&!bad.code().equals("bpmn-agent-protected-human-content"))throw bad;
+                    if(!FactIssue.matches(bad.code())&&!bad.code().startsWith("bpmn-agent-patch-")&&!bad.code().equals("bpmn-agent-protected-human-content"))throw bad;
                     state.withObject("/retryRejected").putObject(id).put("reason",bad.code()).set("edit",nodes.remove(id));
                     if(state.get("graphOps") instanceof ObjectNode ops)ops.remove(id);
                 }

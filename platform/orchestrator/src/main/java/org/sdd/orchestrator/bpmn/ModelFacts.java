@@ -142,8 +142,8 @@ final class ModelFacts {
         if(kind.equals("INTERFACE"))FactIssue.require(facts.path("operation").equals(node.path("operationId")),"operation");
     }
     static String instruction(String stage){return instruction(stage,false,false);}
-    static String instruction(String stage,boolean graph,boolean patch){
-        String types=switch(stage){
+    static String kinds(String stage){
+        return switch(stage){
             case "requirements"->"REQUIREMENT CRITERION";
             case "implementation-plan"->"TASK";
             case "architecture"->"ADR";
@@ -157,6 +157,9 @@ final class ModelFacts {
             case "runbook"->"RUNBOOK";
             default->"REVIEW";
         };
+    }
+    static String instruction(String stage,boolean graph,boolean patch){
+        String types=kinds(stage);
         var shape=JSON.createObjectNode();
         for(String kind:types.split(" "))shape.set(kind,SCHEMA.get(type(kind)));
         if(graph)return GraphExchange.guide(stage,patch,shape);

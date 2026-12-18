@@ -283,11 +283,12 @@ public final class BpmnAgentExecutor {
         boolean inlineReview=!nativeObjects||correction instanceof String hint&&hint.contains("assignment/requiredReview");
         var review=objectMode&&rework?new ReworkReview(mapper,scope,collectiveIssues,teamReview,
             original.path("executionEvidence"),inlineReview?Math.min(reads,1):reads,taskKey):null;
+        var integrity=new DraftIntegrity(type,deps,locks,formal);
         if(review!=null){
             review.incremental=focused();
             review.inputLimit=shared==null?240000:Math.min(240000,shared.policy().inputBytes());
             review.availableReads=nativeObjects?shared.policy().mcpReads():0;
-            review.sourceContext=new DraftRetry(original.path("previousArtifact"),scope,locks,type);
+            review.sourceContext=new DraftRetry(original.path("previousArtifact"),scope,locks,type,integrity);
             if(retry)review.retry=review.sourceContext;
         }
         String runScope=inferenceGateway.sessionScope();
@@ -381,7 +382,7 @@ public final class BpmnAgentExecutor {
             !execution.containsKey("stageHandoffs")?RuleScenarios.exhaustive(mapper,deps):List.<ObjectNode>of();
         var seed=!decision.expert()&&unstarted&&shared.policy().mcpReads()>0&&!Boolean.TRUE.equals(metrics.get("inline"))?Engineering.seed(mapper,type,original.path("acceptedDependencies")):Engineering.Seed.EMPTY;
         var assembled=objectMode?ObjectWorkspace.run(mapper,store,dispatch,body,binding,type,rework,
-            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review,splitRetry,requireUnits,requiredScenarios,compiled,examples,seed):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
+            collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review,splitRetry,requireUnits,requiredScenarios,compiled,examples,seed,integrity):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
         requestBytes=((Number)metrics.getOrDefault("requestBytes",requestBytes)).intValue();
         String revision=assembled.revision(),sha=assembled.sha(),answer=assembled.content();
         if(objectMode)metrics.put("objectProtocol",ObjectWorkspace.VERSION);

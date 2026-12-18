@@ -38,6 +38,10 @@ final class FactIssue {
         }
         if(key.startsWith("java-line-"))return "Синтаксис Java в facts.source, строка "+key.substring(10)+". Проверь закрытие скобок и выражения.";
         return switch(key){
+            case "task"->"Укажи artifactType работы и соответствующую ему роль исполнителя";
+            case "title"->"Нужен непустой title узла до 200 символов";
+            case "refs"->"Проверь links. Используй уникальные ID из разрешённых источников и обязательные связи этапа";
+            case "repair"->"Для исправления нужен ID отклонённого объекта. Сохрани остальные объекты и ранее принятые файлы";
             case "kind"->"Укажи допустимый kind текущего этапа";
             case "shape"->"Для нового узла передай объект facts по kind, без statement и set";
             case "statement"->"Для изменения используй delta полей facts, не statement";
@@ -67,6 +71,8 @@ final class FactIssue {
             case "test"->"В facts.source нужен метод с @Test";
             case "method"->"Метод @Test должен быть void с телом, без private, static и @Disabled";
             case "duplicate"->"Имена тестовых методов должны быть уникальны";
+            case "mvc"->"Вызови perform на MockMvc для проверяемого контроллера. Используй @WebMvcTest(ИмяКонтроллера.class) или standaloneSetup(new ИмяКонтроллера(...)) и andExpect";
+            case "noassert"->"В методе @Test нет распознанной проверки. Сохрани результат вызова класса из file и проверь его через assertEquals либо используй MockMvc.perform(...).andExpect(...)";
             case "assert"->"Каждая проверка должна использовать результат вызова проверяемого класса или цепочку MockMvc.perform(...).andExpect(...)";
             case "cases"->"Для генерации теста нужны только unitTest, scenario, method, cases. Первая строка cases должна начинаться с ID scenario";
             case "row"->"facts.cases · до 20 строк [SCN_ID,[до 12 аргументов],результат]";

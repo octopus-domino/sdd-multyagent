@@ -80,26 +80,37 @@ final class DeveloperTests {
         todo.forEach(id->result.add("UNIT_SCENARIO:"+id));
         return result;
     }
-    static Map<String,JsonNode> collect(JsonNode code,JsonNode deps,boolean required){
+    static Set<String> scenarios(JsonNode deps){
         var scenarios=new HashSet<String>();
         for(var dep:deps)if("test-plan".equals(dep.path("stepId").asText()))
             for(var n:dep.path("nodes"))if("SCENARIO".equals(n.path("kind").asText()))scenarios.add(n.path("id").asText());
+        return Set.copyOf(scenarios);
+    }
+    // A file can arrive in a later batch. Scenario IDs and executable tests are already decidable.
+    static ObjectNode checkedUnit(JsonNode n,Set<String> scenarios){
+        String raw=n.path("statement").asText();
+        var facts=ModelFacts.parse("IMPLEMENTATION",raw);
+        String file=n.path("file").asText();
+        FactIssue.require(facts!=null,"unit");
+        FactIssue.require(scenarios.contains(facts.path("scenario").asText()),"scenario");
+        FactIssue.require(file.startsWith("src/main/java/")&&file.endsWith(".java"),"file");
+        var methods=checkedMethods(facts,file);
+        var links=new TreeSet<String>();
+        links.add(facts.path("scenario").asText());
+        for(String method:methods)if(scenarios.contains(method))links.add(method);
+        FactIssue.require(links.size()<=20&&(links.size()==1||methods.containsAll(links)),"coverage");
+        var linked=facts.putArray("covered");
+        links.forEach(linked::add);
+        return facts;
+    }
+    static Map<String,JsonNode> collect(JsonNode code,JsonNode deps,boolean required){
+        var scenarios=scenarios(deps);
         var units=new TreeMap<String,JsonNode>(String.CASE_INSENSITIVE_ORDER);
         for(var n:code.path("nodes")){
             String raw=n.path("statement").asText();
             if(!raw.startsWith(PREFIX)||!"IMPLEMENTATION".equals(n.path("kind").asText()))continue;
-            var facts=ModelFacts.parse("IMPLEMENTATION",raw);
-            String file=n.path("file").asText();
-            FactIssue.require(facts!=null,"unit");
-            FactIssue.require(scenarios.contains(facts.path("scenario").asText()),"scenario");
-            FactIssue.require(file.startsWith("src/main/java/")&&file.endsWith(".java")&&code.path("files").has(file),"file");
-            var methods=checkedMethods(facts,file);
-            var links=new TreeSet<String>();
-            links.add(facts.path("scenario").asText());
-            for(String method:methods)if(scenarios.contains(method))links.add(method);
-            FactIssue.require(links.size()<=20&&(links.size()==1||methods.containsAll(links)),"coverage");
-            var linked=facts.putArray("covered");
-            links.forEach(linked::add);
+            var facts=checkedUnit(n,scenarios);
+            FactIssue.require(code.path("files").has(n.path("file").asText()),"file");
             FactIssue.require(units.putIfAbsent(facts.path("unitTest").asText(),facts)==null,"collision");
         }
         FactIssue.require(!required||!units.isEmpty()&&missing(code,requiredScenarios(deps)).isEmpty(),"coverage");

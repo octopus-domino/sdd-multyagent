@@ -79,8 +79,32 @@ final class JavaChecks {
     private static final class Flow extends TreeScanner<Void,Void>{
         final String target;
         final Set<String> receivers=new HashSet<>(),values=new HashSet<>();
+        final Set<String> mvcResults=new HashSet<>(),controllers=new HashSet<>(),mvcFields=new HashSet<>();
+        final boolean mvc;
         boolean checked;
-        Flow(String target){this.target=target;}
+        Flow(String target,boolean mvc){this.target=target;this.mvc=mvc;}
+        private static String local(Tree ref){
+            String name=ref.toString();
+            return name.startsWith("this.")?name.substring(5):name;
+        }
+        // Only a perform on a bound MockMvc, or its still-live ResultActions, proves an MVC assertion.
+        boolean mvcResult(Tree ref){
+            if(ref==null)return false;
+            if(ref instanceof ParenthesizedTree p)return mvcResult(p.getExpression());
+            if(!(ref instanceof MethodInvocationTree c))return mvcResults.contains(local(ref));
+            if(!(c.getMethodSelect() instanceof MemberSelectTree sel))return false;
+            return switch(method(c)){
+                case "perform"->mvcFields.contains(local(sel.getExpression()))||builder(sel.getExpression());
+                case "andDo","andExpect","andExpectAll"->mvcResult(sel.getExpression());
+                default->false;
+            };
+        }
+        boolean builder(Tree ref){
+            if(!(ref instanceof MethodInvocationTree c))return false;
+            if(method(c).equals("standaloneSetup"))return c.getArguments().stream().anyMatch(a->
+                a instanceof NewClassTree n&&targetType(n.getIdentifier().toString(),target)||controllers.contains(local(a)));
+            return c.getMethodSelect() instanceof MemberSelectTree sel&&builder(sel.getExpression());
+        }
         boolean actual(Tree expression){
             if(expression==null)return false;
             var found=new boolean[1];
@@ -89,9 +113,14 @@ final class JavaChecks {
                     if(values.contains(t.getName().toString()))found[0]=true;
                     return null;
                 }
+                @Override public Void visitMemberReference(MemberReferenceTree ref,Void v){
+                    String owner=local(ref.getQualifierExpression());
+                    if(receivers.contains(owner)||targetType(owner,target))found[0]=true;
+                    return null;
+                }
                 @Override public Void visitMethodInvocation(MethodInvocationTree t,Void v){
                     if(t.getMethodSelect() instanceof MemberSelectTree select){
-                        String receiver=select.getExpression().toString();
+                        String receiver=local(select.getExpression());
                         if((receivers.contains(receiver)||targetType(receiver,target))&&!method(t).startsWith("assert")
                             ||select.getExpression() instanceof NewClassTree c&&targetType(c.getIdentifier().toString(),target))
                             found[0]=true;
@@ -104,13 +133,23 @@ final class JavaChecks {
         void variable(VariableTree t){
             String name=t.getName().toString();
             String type=Objects.toString(t.getType(),"");
-            if(targetType(type,target)||t.getInitializer() instanceof NewClassTree c&&targetType(c.getIdentifier().toString(),target))
-                receivers.add(name);
+            receivers.remove(name);values.remove(name);controllers.remove(name);mvcResults.remove(name);mvcFields.remove(name);
+            if(targetType(type,target)||t.getInitializer() instanceof NewClassTree c&&targetType(c.getIdentifier().toString(),target)){
+                receivers.add(name);controllers.add(name);
+            }
+            if(mvc&&type.endsWith("MockMvc")||builder(t.getInitializer())){
+                mvcFields.add(name);receivers.add(name);
+            }
+            if(mvcResult(t.getInitializer()))mvcResults.add(name);
             if(actual(t.getInitializer()))values.add(name);
         }
         @Override public Void visitVariable(VariableTree t,Void v){variable(t);return super.visitVariable(t,v);}
         @Override public Void visitAssignment(AssignmentTree t,Void v){
-            if(actual(t.getExpression()))values.add(t.getVariable().toString());else values.remove(t.getVariable().toString());
+            String name=local(t.getVariable());
+            if(mvcResult(t.getExpression()))mvcResults.add(name);else mvcResults.remove(name);
+            if(builder(t.getExpression())){mvcFields.add(name);receivers.add(name);}
+            else if(mvcFields.remove(name))receivers.remove(name);
+            if(actual(t.getExpression()))values.add(name);else values.remove(name);
             return super.visitAssignment(t,v);
         }
         @Override public Void visitLambdaExpression(LambdaExpressionTree t,Void v){return null;}
@@ -122,11 +161,15 @@ final class JavaChecks {
         @Override public Void visitMethodInvocation(MethodInvocationTree call,Void v){
             var args=call.getArguments();
             String name=method(call);
+            if("assertAll".equals(name)){
+                for(var arg:args)if(arg instanceof LambdaExpressionTree lambda)scan(lambda.getBody(),v);
+                return super.visitMethodInvocation(call,v);
+            }
             if(ASSERTIONS.contains(name)||FLUENT.contains(name)&&call.getMethodSelect().toString().contains("assertThat(")){
                 boolean ok=false;
                 if(name.startsWith("andExpect")){
-                    String chain=call.getMethodSelect().toString();
-                    ok=chain.contains(".perform(")&&!args.isEmpty()&&receivers.contains(chain.substring(0,chain.indexOf(".perform(")));
+                    ok=!args.isEmpty()&&call.getMethodSelect() instanceof MemberSelectTree sel&&mvcResult(sel.getExpression());
+                    FactIssue.require(ok,"mvc");
                 }else if(FLUENT.contains(name)){
                     ok=actual(call.getMethodSelect());
                 }else if(Set.of("assertTrue","assertFalse","assertNull","assertNotNull").contains(name)){
@@ -161,19 +204,26 @@ final class JavaChecks {
             found=true;
             FactIssue.require(!annotation(type.getModifiers(),"Disabled")&&!type.getModifiers().getFlags().contains(javax.lang.model.element.Modifier.ABSTRACT),"disabled");
             boolean mvc=target==null||type.getModifiers().getAnnotations().stream()
-                .anyMatch(a->a.getAnnotationType().toString().endsWith("WebMvcTest")&&a.toString().contains(target+".class"))
-                ||type.toString().contains("standaloneSetup(new "+target+"(");
+                .anyMatch(a->a.getAnnotationType().toString().endsWith("WebMvcTest")&&
+                    java.util.regex.Pattern.compile("(?<![A-Za-z0-9_$])"+java.util.regex.Pattern.quote(target)+"[.]class").matcher(a.toString()).find());
             for(var member:type.getMembers()){
                 if(!(member instanceof MethodTree m)||!annotation(m.getModifiers(),"Test"))continue;
                 FactIssue.require(m.getBody()!=null&&m.getReturnType()!=null&&!annotation(m.getModifiers(),"Disabled")&&"void".equals(m.getReturnType().toString())
                     &&Collections.disjoint(m.getModifiers().getFlags(),Set.of(javax.lang.model.element.Modifier.PRIVATE,javax.lang.model.element.Modifier.STATIC)),"method");
-                var flow=new Flow(target);
-                for(var field:type.getMembers())if(field instanceof VariableTree f){
-                    flow.variable(f);
-                    if(mvc&&f.getType().toString().endsWith("MockMvc"))flow.receivers.add(f.getName().toString());
+                var flow=new Flow(target,mvc);
+                for(var field:type.getMembers())if(field instanceof VariableTree f)flow.variable(f);
+                // Only a setup assignment can bind an MVC field. Never credit assertions made in setup.
+                for(var memberSetup:type.getMembers())if(memberSetup instanceof MethodTree setup
+                    &&annotation(setup.getModifiers(),"BeforeEach")&&setup.getBody()!=null){
+                    for(var stmt:setup.getBody().getStatements())if(stmt instanceof ExpressionStatementTree exp
+                        &&exp.getExpression() instanceof AssignmentTree assign&&flow.builder(assign.getExpression())){
+                        String field=Flow.local(assign.getVariable());
+                        flow.mvcFields.add(field);flow.receivers.add(field);
+                    }
                 }
+                for(var param:m.getParameters())flow.variable(param);
                 flow.scan(m.getBody(),null);
-                FactIssue.require(flow.checked,"assert");
+                FactIssue.require(flow.checked,"noassert");
                 FactIssue.require(methods.add(m.getName().toString()),"duplicate");
             }
         }
