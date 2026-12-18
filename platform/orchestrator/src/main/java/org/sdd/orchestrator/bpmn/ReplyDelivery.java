@@ -30,9 +30,10 @@ final class ReplyDelivery {
             """);
     }
     // Keep valid siblings available to the independent-group validator on a malformed envelope.
-    static void unpack(ObjectNode response,int size,java.util.function.Function<String,ObjectNode> parse,List<ObjectNode> frames){
+    static boolean unpack(ObjectNode response,int size,java.util.function.Function<String,ObjectNode> parse,List<ObjectNode> frames){
         var list=response.remove("batches");
-        if(list==null)return;
+        if(list==null)return false;
+        boolean retired=false;
         if(!list.isArray()||list.isEmpty()||list.size()>4||size>12000||
            response.size()!=(response.has("next")?2:1)||!response.path("done").isBoolean())throw AssemblyFormat.error("batch");
         ApiError rejected=null;
@@ -44,7 +45,8 @@ final class ReplyDelivery {
                     catch(ApiError malformed){throw AssemblyFormat.error("frame");}
                 }
                 if(!(item instanceof ObjectNode part)||part.isEmpty())throw AssemblyFormat.error("frame");
-                AssemblyFormat.normalize(part);
+                boolean hadPlan=AssemblyFormat.normalize(part);
+                retired|=hadPlan;
                 if(part.has("batches"))throw AssemblyFormat.error("nested");
                 var end=part.remove("done");
                 if(end!=null&&(!end.isBoolean()||end.asBoolean()&&(i+1!=list.size()||!response.path("done").asBoolean())))
@@ -52,7 +54,7 @@ final class ReplyDelivery {
                 // Routing hints are optional. Only the terminal hint may be promoted.
                 var next=part.remove("next");
                 if(next!=null&&i+1==list.size()&&!response.has("next"))response.set("next",next);
-                if(part.isEmpty())throw AssemblyFormat.error("frame");
+                if(part.isEmpty()&&!hadPlan)throw AssemblyFormat.error("frame");
                 // Normal payloads go through BoundedBatches.receive, including large file values.
                 frames.add(part);
             }catch(ApiError e){
@@ -60,6 +62,7 @@ final class ReplyDelivery {
             }
         }
         if(rejected!=null)throw rejected;
+        return retired;
     }
     // Separate operational diagnostics from product text. Never cut out an arbitrary middle clause.
     static void checkHeader(JsonNode header){

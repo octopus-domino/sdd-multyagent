@@ -45,6 +45,13 @@ class CostControlsTest {
             if(calls[0]++==0)return new DocumentAssembly.Reply(FIRST,"rev","sha");
             throw new RunPassport.BudgetPause("operation-token-limit");
         }));
+        // Simulate the old writer. New model replies must never be able to set this board.
+        var cache=(ObjectNode)json.readTree(store.raw);
+        var saved=(ObjectNode)json.readTree(cache.path("draft").asText());
+        assertFalse(saved.has("coveragePlan"));
+        var legacy=saved.putObject("coveragePlan");
+        for(var row:json.readTree(FIRST).at("/batches/0/planRows"))legacy.set(row.get(0).asText(),row);
+        store.raw=cache.put("draft",saved.toString()).put("hash",Workflow.hash(saved.toString())).toString();
         String before=store.raw;
         assertNotNull(before);
         assertThrows(ApiError.class,()->run(store,(r,o,w)->new DocumentAssembly.Reply("""
@@ -59,7 +66,7 @@ class CostControlsTest {
             assertEquals(1,plan.path("outstanding").asInt());
             assertEquals("SCN_TWO",plan.at("/nextRows/0/0").asText());
             return new DocumentAssembly.Reply("""
-                {"caseGroups":[["AC_SUM","JUnit",[["SCN_TWO","Two","add 0","0"]]]],"done":true}
+                {"planRows":[["SCN_TWO","WRONG","different","instruction"]],"caseGroups":[["AC_SUM","JUnit",[["SCN_TWO","Two","add 0","0"]]]],"done":true}
                 ""","rev","sha");
         });
         var doc=json.readTree(result.content());
@@ -213,29 +220,79 @@ class CostControlsTest {
         assertTrue(AssemblyFormat.hint("bpmn-assembly-object-format-plan-at-1-batch-0").contains("пропусти planRows"));
     }
 
-    @Test void oldPlansNormalizeWithoutLosingOrOverwritingRows()throws Exception{
-        var state=json.createObjectNode();
-        var tuple=json.readTree("[\"TEST_ONE\",\"SCN_ONE\",\"api\",\"error\"]");
-        for(var rows:List.of(tuple,json.createArrayNode().add(tuple),
-            json.createObjectNode().put("id","TEST_ONE").put("ref","SCN_ONE").put("level","api").put("variant","error"))){
-            CoverageBoard.accept(state,json.createObjectNode().set("planRows",rows),false,"automated-tests",i->{});
-            assertEquals(List.of(tuple),CoverageBoard.pending(state));
+    @Test void retiredTransportFieldCannotCreateOrModifyCoverageInAnyStage()throws Exception{
+        assertEquals(16,BpmnProductOperations.artifactTypes().size());
+        for(String type:BpmnProductOperations.artifactTypes())for(boolean patch:List.of(false,true)){
+            var state=json.createObjectNode();
+            state.putObject("coveragePlan").putArray("OLD_ROW").add("OLD_ROW").add("REQ_ONE").add("unit").add("ok");
+            var workspace=new ObjectWorkspace(json,type,patch,state);
+            assertEquals(0,workspace.stage("{\"planRows\":\"not a table\"}"));
+            assertEquals(1,workspace.stage("""
+                {"planRows":[["OLD_ROW","BAD","other","wrong"]],"files":{"doc.txt":"{\\"planRows\\":123}"}}
+                """));
+            assertEquals("REQ_ONE",state.at("/coveragePlan/OLD_ROW/1").asText());
+            assertThrows(ApiError.class,()->workspace.stage("{\"planRows\":[],\"unknownField\":true}"));
         }
-        var batch=json.createObjectNode();
-        batch.putArray("planRows").addArray().add("TEST_TWO").add("SCN_TWO").add("api").add("ok");
-        batch.withArray("planRows").addArray().add("TEST_ONE").add("SCN_OTHER").add("api").add("error");
-        var failure=assertThrows(ApiError.class,()->CoverageBoard.accept(state,batch,false,"automated-tests",i->{}));
-        assertTrue(failure.code().endsWith("plan-conflict"));
-        assertEquals(List.of(tuple),CoverageBoard.pending(state));
-        assertThrows(ApiError.class,()->CoverageBoard.accept(state,batch,true,"automated-tests",i->{}));
     }
 
-    @Test void firstBatchLocatesInvalidPlanCellWithoutEchoingTheResponse(){
+    @Test void ignoredMetadataPreservesPayloadAndDoesNotMaskOtherErrors()throws Exception{
+        String raw=FIRST.replace("zero","secret".repeat(18)).replace("\"batches\":[","\"planRows\":false,\"batches\":[{\"planRows\":null},")
+            .replace("\"done\":false","\"done\":true");
+        var result=run(new Draft(),(r,o,w)->new DocumentAssembly.Reply(raw,"rev","sha"));
+        assertEquals("SCN_ONE",json.readTree(result.content()).at("/nodes/0/id").asText());
+        assertFalse(result.content().contains("secret"));
+        assertThrows(ApiError.class,()->run(new Draft(),(r,o,w)->new DocumentAssembly.Reply(
+            raw.replace("caseGroups","unknownField"),"rev","sha")));
+        var batch=(ObjectNode)json.readTree("""
+            {"planRows":[],"sections":[{"file":"data.json","value":{"planRows":[1,2]}}]}
+            """);
+        assertTrue(AssemblyFormat.normalize(batch));
+        assertEquals(2,batch.at("/sections/0/value/planRows").size());
+    }
+
+    @Test void planOnlyGetsOneBoundedFollowUpWithoutFakeCheckpoint()throws Exception{
         var store=new Draft();
-        var error=assertThrows(ApiError.class,()->run(store,(r,o,w)->new DocumentAssembly.Reply(
-            FIRST.replace("zero","secret".repeat(18)),"rev","sha")));
-        String hint=AssemblyFormat.hint(error.code());
-        assertTrue(hint.contains("planRows[1]")&&hint.contains("Четвёртое поле"),hint);
-        assertFalse(hint.contains("secret"));
+        int[] calls={0};
+        String only="{\"batches\":[{\"planRows\":123}],\"done\":false}";
+        var result=run(store,(r,o,w)->{
+            assertNull(store.raw);
+            if(calls[0]++==0)return new DocumentAssembly.Reply(only,"rev","sha");
+            assertTrue(r.at("/messages/0/content").asText().contains("План не записан"));
+            return new DocumentAssembly.Reply(FIRST.replace("\"done\":false","\"done\":true"),"rev","sha");
+        });
+        assertEquals(2,calls[0]);
+        assertEquals(0,result.resumed());
+        calls[0]=0;
+        var error=assertThrows(ApiError.class,()->run(store,(r,o,w)->{
+            calls[0]++;return new DocumentAssembly.Reply(only,"rev","sha");
+        }));
+        assertEquals("bpmn-assembly-object-stalled",error.code());
+        assertEquals(2,calls[0]);assertNull(store.raw);
+    }
+    @Test void calc8ResumesSavedFileAndIgnoresAPlanInsideReassembledContent()throws Exception{
+        var store=new Draft();
+        String type="automated-tests";
+        var state=json.createObjectNode();
+        state.putObject("meta").put("title","Tests").put("summary","Suite").put("apiChange","NONE");
+        state.putObject("files").put("src/test/java/SumTest.java","unchanged");
+        String draft=state.toString();
+        store.raw=json.createObjectNode().put("protocol",ObjectWorkspace.VERSION)
+            .put("binding",Workflow.hash(ObjectWorkspace.VERSION+"|bind")).put("draft",draft)
+            .put("hash",Workflow.hash(draft)).put("filled",1).put("total",2)
+            .put("revision","rev").put("sha","sha").toString();
+        var data=json.createObjectNode();
+        data.put("planRows","invalid");
+        var node=data.putArray("nodes").addObject().put("id","TEST_SUM").put("kind","AUTOTEST")
+            .put("title","Sum").put("file","src/test/java/SumTest.java").put("statement","Verify sum");
+        node.putArray("links").add("SCN_SUM");
+        var batch=json.createObjectNode().put("done",true);
+        batch.putObject("piece").put("index",0).put("last",true).put("text",data.toString());
+        var result=ObjectWorkspace.run(json,store,(r,o,w)->new DocumentAssembly.Reply(batch.toString(),"rev","sha"),
+            wire(),"bind",type,false,"agent.execute",new HashMap<>(),json.createObjectNode());
+        assertEquals(1,result.resumed());
+        var out=json.readTree(result.content());
+        assertEquals("unchanged",out.path("files").path("src/test/java/SumTest.java").asText());
+        assertEquals("TEST_SUM",out.at("/nodes/0/id").asText());
+        assertFalse(out.has("planRows"));
     }
 }

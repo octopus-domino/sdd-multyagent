@@ -43,7 +43,7 @@ final class AssemblyFormat {
         Map.entry("keep","keepOriginal · только для импортированного черновика без других правок того же файла"),
         Map.entry("count","Превышено допустимое число файлов или узлов, не повторяй готовые объекты"),
         Map.entry("piece","piece · передай только ожидаемый index, непустой text и логическое last. Для замены file и before укажи только при index=0"),
-        Map.entry("plan","В старой попытке причина ошибки planRows не уточнена. Для автотестов пропусти planRows, сразу передай AUTOTEST с links на сценарии и файлы. На других этапах используй [[ID,ссылка,уровень,вариант]]."),
+        Map.entry("plan","В старой попытке причина ошибки planRows не уточнена. Для автотестов пропусти planRows, сразу передай AUTOTEST с links на сценарии и файлы. На остальных этапах также пропусти planRows."),
         Map.entry("plan-patch","При доработке пропусти planRows, передай только изменения"),
         Map.entry("plan-shape","Нужны четыре строки [ID результата, ID входа, уровень, вариант]. Для автотестов пропусти planRows"),
         Map.entry("plan-id","Первое поле — ID результата по [A-Z][A-Z0-9_]{2,63}, без пути и префикса"),
@@ -52,7 +52,7 @@ final class AssemblyFormat {
         Map.entry("plan-variant","Четвёртое поле — вариант, непустая строка до 100 знаков без переносов и управляющих символов"),
         Map.entry("plan-conflict","Повторный ID результата с другими данными. Сохрани прежнюю строку, дополнительные связи укажи в nodes.links"),
         Map.entry("plan-limit","Превышено допустимое число строк плана"),
-        Map.entry("coverage","nodes.links · добавь ссылку из соответствующей строки planRows"),
+        Map.entry("coverage","nodes.links · добавь ссылку из сохранённой строки nextRows"),
         Map.entry("cases","caseGroups · только test-plan без nodes, массив [ссылка,дано,[[ID,название,когда,тогда]]]"),
         Map.entry("stage","stage_objects · до 16 порций по 3500 символов, без done=true"),
         Map.entry("done","done · логическое true или false")
@@ -83,6 +83,7 @@ final class AssemblyFormat {
         if(code.equals("bpmn-assembly-object-fields"))return RULES.get("fields");
         if(!code.startsWith(PREFIX))return "";
         String key=code.substring(PREFIX.length());
+        if(key.startsWith("plan-")&&RULES.containsKey(key))return RULES.get(key)+". Теперь пропусти planRows и передай данные артефакта напрямую.";
         return RULES.getOrDefault(key,switch(key){
             case "nodes","resolutions","sections","replacements","textedits","chunks" ->
                 (key.equals("textedits")?"textEdits":key)+" · ожидается массив записей";
@@ -95,7 +96,9 @@ final class AssemblyFormat {
             if("true".equals(value)||"false".equals(value))item.put(key,Boolean.parseBoolean(value));
         }
     }
-    static void normalize(ObjectNode batch){
+    static boolean normalize(ObjectNode batch){
+        // Transport metadata only. Never traverse a file, JSON section or user facts.
+        boolean retired=batch.remove("planRows")!=null;
         flag(batch,"done");
         flag(batch.path("piece"),"last");
         for(String key:List.of("chunks","sections","replacements")){
@@ -109,10 +112,11 @@ final class AssemblyFormat {
             var files=batch.objectNode();
             for(var row:list){
                 if(!row.isObject()||row.size()!=2||!row.path("file").isTextual()||!row.path("text").isTextual()||
-                    files.has(row.path("file").asText()))return;
+                    files.has(row.path("file").asText()))return retired;
                 files.set(row.get("file").asText(),row.get("text"));
             }
             batch.set("files",files);
         }
+        return retired;
     }
 }

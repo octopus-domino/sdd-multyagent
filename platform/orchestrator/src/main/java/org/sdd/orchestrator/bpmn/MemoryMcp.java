@@ -239,7 +239,9 @@ final class MemoryMcp implements AutoCloseable {
         if(calls>=limit)return reply("MCP budget exhausted",true);
         calls++;
         if(!replyOnly&&workspace!=null&&"stage_objects".equals(name)&&a.size()==1&&a.path("batch").isTextual()){
-            try{int count=workspace.stage(a.path("batch").asText());writes++;return reply("Saved draft batch "+count+" missingRequired="+workspace.stagedMissing()+workspace.nextWork()+" remainingCalls="+(limit-calls),false);}
+            try{int count=workspace.stage(a.path("batch").asText());
+                if(count==0)return reply("No draft write. Omit planRows and submit the actual objects or files. remainingCalls="+(limit-calls),false);
+                writes++;return reply("Saved draft batch "+count+" missingRequired="+workspace.stagedMissing()+workspace.nextWork()+" remainingCalls="+(limit-calls),false);}
             catch(ApiError invalid){String hint=AssemblyFormat.hint(invalid.code());if(!hint.isEmpty())return reply(invalid.code()+" "+hint,true);return reply((invalid.code().startsWith("bpmn-assembly-")||invalid.code().startsWith("bpmn-agent-patch-")||invalid.code().startsWith("bpmn-collective-reply-"))?invalid.code():"Draft write rejected",true);}
             catch(RuntimeException invalid){return reply("Draft write failed",true);}
         }

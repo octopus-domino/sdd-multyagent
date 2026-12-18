@@ -3,56 +3,13 @@ package org.sdd.orchestrator.bpmn;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
-import java.util.function.IntConsumer;
+
 
 /** A persisted checklist separate from the published artifact. A link is not a test result. */
 final class CoverageBoard {
     private CoverageBoard(){}
-    private static JsonNode canonical(JsonNode row){
-        if(row.isObject()&&row.size()==4){
-            for(var keys:List.of(List.of("id","ref","level","variant"),List.of("id","ref","description","result"))){
-                if(keys.stream().allMatch(row::has)){
-                    var tuple=((ObjectNode)row).arrayNode();
-                    for(String key:keys)tuple.add(row.get(key));
-                    return tuple;
-                }
-            }
-        }
-        AssemblyFormat.require(row.isArray()&&row.size()==4,"plan-shape");
-        return row;
-    }
-    static void accept(ObjectNode draft,ObjectNode batch,boolean patch,String stage,IntConsumer position){
-        var rows=batch.get("planRows");
-        if(rows==null)return;
-        position.accept(0);
-        AssemblyFormat.require(!patch,"plan-patch");
-        if(rows.isObject()||rows.isArray()&&rows.path(0).isTextual())rows=batch.arrayNode().add(rows);
-        AssemblyFormat.require(rows.isArray(),"plan-shape");
-        var board=draft.path("coveragePlan");
-        var additions=draft.objectNode();
-        for(int i=0;i<rows.size();i++){
-            position.accept(i);
-            var row=canonical(rows.get(i));
-            var id=row.get(0);
-            var ref=row.get(1);
-            AssemblyFormat.require(id.isTextual()&&id.asText().matches("[A-Z][A-Z0-9_]{2,63}"),"plan-id");
-            AssemblyFormat.require(ref.isTextual()&&(ref.asText().matches("[A-Z][A-Z0-9_]{2,63}")||
-                ("requirements".equals(stage)&&ref.asText().equals("-"))),"plan-ref");
-            for(int col=2;col<4;col++){
-                var cell=row.get(col);
-                AssemblyFormat.require(cell.isTextual()&&!cell.asText().isBlank()&&
-                    cell.asText().codePointCount(0,cell.asText().length())<=100&&
-                    cell.asText().chars().noneMatch(Character::isISOControl),col==2?"plan-level":"plan-variant");
-            }
-            String key=id.asText();
-            var prior=board.has(key)?board.get(key):additions.get(key);
-            AssemblyFormat.require(prior==null||prior.equals(row),"plan-conflict");
-            if(prior==null)additions.set(key,row);
-            AssemblyFormat.require(board.size()+additions.size()<=BpmnProductRuntimeSupport.MAX_NODES,"plan-limit");
-        }
-        if(!additions.isEmpty())draft.withObject("/coveragePlan").setAll(additions);
-        batch.remove("planRows");
-    }
+    // Only read obligations from a previously bound checkpoint. New replies cannot
+    // change the board. WorkSession derives outstanding inputs from accepted artifacts.
     static List<JsonNode> pending(JsonNode draft){
         var pending=new ArrayList<JsonNode>();
         for(var row:draft.path("coveragePlan")){

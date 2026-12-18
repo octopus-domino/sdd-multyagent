@@ -208,8 +208,6 @@ final class ObjectWorkspace {
             GraphExchange.expand(batch,patch,index->{position="nodes";rowIndex=index;});
             position="batch";rowIndex=0;
         }
-        CoverageBoard.accept(state,batch,patch,type,index->{position="planrows";rowIndex=index;});
-        position="batch";rowIndex=0;
         CoverageBoard.expand(batch,type,patch);
         String prior=review==null?null:state.toString();
         if(retry()!=null)retry().omit(state,batch);
@@ -457,9 +455,10 @@ final class ObjectWorkspace {
         AssemblyFormat.require(!closed&&raw.length()<=BoundedBatches.LIMIT&&staged<16,"stage");
         Input.rejectKeyMaterial(raw);
         var batch=parse(raw);
-        AssemblyFormat.normalize(batch);
+        boolean retired=AssemblyFormat.normalize(batch);
         if(batch.path("done").isBoolean()&&!batch.get("done").asBoolean())batch.remove("done");
         AssemblyFormat.require(!batch.has("done"),"stage");
+        if(retired&&batch.isEmpty())return 0;
         var preview=new ObjectWorkspace(mapper,type,patch,(stagedState==null?state:stagedState).deepCopy());
         preview.integrity=integrity;preview.base=base;preview.review=review;preview.formal=formal;
         preview.requireUnits=requireUnits;
@@ -523,16 +522,22 @@ final class ObjectWorkspace {
         checkpoint.accept(kept);
     }
 
+    private boolean planOnly;
     private synchronized boolean finish(String raw){
         if(delivery!=null)delivery.requireComplete();
         closed=true;
         var batch=parse(raw);
-        AssemblyFormat.normalize(batch);
+        boolean retired=AssemblyFormat.normalize(batch);
         var frames=new ArrayList<ObjectNode>();
-        try{ReplyDelivery.unpack(batch,raw.length(),this::parse,frames);}
+        try{retired|=ReplyDelivery.unpack(batch,raw.length(),this::parse,frames);}
         catch(ApiError invalid){
             if(!frames.isEmpty())retainIndependent(stagedState==null?state:stagedState,frames,invalid);
             throw invalid;
+        }
+        if(retired&&stagedState==null&&frames.stream().allMatch(ObjectNode::isEmpty)&&
+            batch.properties().stream().allMatch(e->Set.of("next","done").contains(e.getKey()))){
+            planOnly=true;
+            return false;
         }
         if(!batch.path("done").isBoolean()){
             var rejected=ApiError.invalid("bpmn-assembly-object-end");
@@ -764,12 +769,17 @@ final class ObjectWorkspace {
         // A premature done is a request to check completeness. Allow one focused
         // follow-up per execution through the same metered, pinned dispatch.
         boolean completing=false;
+        int planRetryPage=-1;
         while(page<8192){
             var workspace=new ObjectWorkspace(mapper,type,patch,state);
             workspace.integrity=integrity;
             workspace.requireUnits=requireUnits&&!patch;
             workspace.review=review;workspace.base=previousFiles;workspace.formal=metrics.containsKey("modelPin");
             var request=body.deepCopy();
+            if(page==planRetryPage){
+                var system=(ObjectNode)request.at("/messages/0");
+                system.put("content",system.path("content").asText()+"\nПлан не записан. Верни сами объекты, файлы или правки без planRows. Сохрани ранее записанные данные.");
+            }
             if(page>0){
                 ObjectNode user=(ObjectNode)request.at("/messages/1");
                 var first=BpmnReviewFeedback.parse(mapper,user.path("content").asText());
@@ -845,7 +855,7 @@ final class ObjectWorkspace {
                 workspace.delivery=review.ensureContext(mapper,request,state,workspace.delivery);
                 workspace.current=workspace.snapshot();
             }
-            int nextPage=page+1, sent=bytes+(page==0?0:Input.utf8Bytes(request.toString()));
+            int nextPage=page+1, sent=bytes+(page==0&&planRetryPage<0?0:Input.utf8Bytes(request.toString()));
             String initial=root;
             if(pin!=null)workspace.checkpoint=partial->save(store,partial,hash,nextPage,sent,
                 pin.revision(),pin.sha(),initial,workspace.staged+1);
@@ -860,7 +870,7 @@ final class ObjectWorkspace {
             }finally{workspace.closeWrites();}
             if(pin!=null&&(!pin.revision().equals(reply.revision())||!pin.sha().equals(reply.sha())))
                 throw ApiError.unavailable("model-version-changed");
-            if(page==0){revision=reply.revision();sha=reply.sha();}
+            if(page==0&&planRetryPage<0){revision=reply.revision();sha=reply.sha();}
             if(!revision.equals(reply.revision())||!sha.equals(reply.sha()))throw ApiError.unavailable("model-version-changed");
             boolean done;
             try{done=workspace.finish(reply.text());}
@@ -870,10 +880,18 @@ final class ObjectWorkspace {
                 if(!workspace.formal||!FactIssue.matches(error.code()))throw error;
                 throw new ModelResponseProcessor.Rejected(error,reply.text(),null,List.of());
             }
+            if(workspace.planOnly){
+                // One metered follow-up, no fictitious checkpoint, receipt or accepted ticket.
+                if(planRetryPage>=0)throw ApiError.invalid("bpmn-assembly-object-stalled");
+                planRetryPage=page;
+                metrics.put("planOnlyRetry",true);
+                bytes=sent;
+                continue;
+            }
             // Never promote a staged or rejected reply to the continuation of an accepted page.
             if(workspace.pendingTicket==null)state.remove("authorTicket");
             else state.put("authorTicket",workspace.pendingTicket);
-            if(page>0)bytes+=Input.utf8Bytes(request.toString());
+            bytes=sent;
             page++;
             metrics.put("objectBatches",page);
             var missing=workspace.missing();
@@ -910,7 +928,7 @@ final class ObjectWorkspace {
                 metrics.put("graphUpdates",java.util.stream.StreamSupport.stream(state.path("graphOps").spliterator(),false)
                     .filter(op->"~".equals(op.asText())).count());
             }
-            if(done)return new DocumentAssembly.Result(workspace.render(),revision,sha,page,resumed,bytes,page-1,root);
+            if(done)return new DocumentAssembly.Result(workspace.render(),revision,sha,page,resumed,bytes,page-1+(planRetryPage>=0?1:0),root);
             if(page==8192)throw ApiError.invalid("bpmn-assembly-part-count");
             save(store,state,hash,page,bytes,revision,sha,root,0);
         }

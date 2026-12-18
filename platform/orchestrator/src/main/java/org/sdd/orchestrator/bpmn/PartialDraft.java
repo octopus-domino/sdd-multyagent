@@ -13,7 +13,7 @@ final class PartialDraft {
         Map<String,List<ObjectNode>> groups=new LinkedHashMap<>();
         for(var frame:frames){
             if(frame.has("piece")||frame.has("keepOriginal")||frame.has("omitRejected")||
-                frame.has("planRows")||frame.has("caseGroups")||!frame.findValues("$part").isEmpty())return Map.of();
+                frame.has("caseGroups")||!frame.findValues("$part").isEmpty())return Map.of();
             for(var entry:frame.properties()){
                 String key=entry.getKey();
                 var value=entry.getValue();
