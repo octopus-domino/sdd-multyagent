@@ -293,7 +293,8 @@ public final class BpmnAgentExecutor {
         String runScope=meter instanceof RunPassport.Account account?account.sessionScope():"";
         String sessionScope=runScope.isBlank()?"":Workflow.hash(mapper.valueToTree(Arrays.asList(
             runScope,storyId,service,contextId,type,node.role(),roleHash(node.role()),inputs.get("task"),
-            pinnedModelRevision,pinnedModelHash,dependencyArtifacts,context.items())).toString());
+            pinnedModelRevision,pinnedModelHash,dependencyArtifacts,context.items(),
+            shared==null?"":shared.product().digest())).toString());
         var lastTicket=new java.util.concurrent.atomic.AtomicReference<String>();
         ObjectWorkspace.Send dispatch=(request,operation,workspace)->{
             inferenceGateway.budget(shared,type,false);

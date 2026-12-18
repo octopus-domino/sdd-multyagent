@@ -47,9 +47,10 @@ record RunExecutionFactory(RunStore runStore, JdbcTemplate jdbc, ObjectMapper ma
         var bound=modelPin==null||modelPin.equals("launch")?null:runStore.scoped(actor,team,()->
             new ProductGraphStore(jdbc,mapper,actor.scope(),team,receipt.snapshot().projectId()).bind(modelPin,false));
         return product.forRun(settings,activation,new RunPassport.Account(){
+            private final ObjectLedger.Claim pinnedObjects=new ObjectLedger(jdbc,mapper,actor.scope(),team,id).new Claim();
             public List<ObjectLedger.Entry> objects(SharedStoryContext context,com.fasterxml.jackson.databind.JsonNode data){
                 return runStore.scoped(actor,team,()->{
-                    var rows=new ArrayList<>(new ObjectLedger(jdbc,mapper,actor.scope(),team,id).snapshot(context,data));
+                    var rows=new ArrayList<>(pinnedObjects.snapshot(context,data));
                     if(bound!=null&&modelPin.equals(context.board().get("modelPin")))rows.addAll(bound);
                     else if(receipt!=null&&receipt.snapshot().projectId()!=null)
                         rows.addAll(ProductGraphStore.pinned(jdbc,mapper,actor.scope(),team,id));

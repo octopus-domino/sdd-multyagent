@@ -97,6 +97,14 @@ class PublishedProcessPostgresTest {
             assertEquals(doc,db.queryForObject("SELECT content FROM orchestration.bpmn_artifact_revision WHERE instance_id=?",String.class,id));
             var objects=ledger.snapshot(context,source);
             assertEquals(2,objects.size());
+            var claim=ledger.new Claim();
+            var projected=BpmnReviewFeedback.parse(json,doc);
+            var firstProjection=claim.read("requirements","t",projected);
+            assertEquals(objects,firstProjection);
+            assertSame(firstProjection,claim.read("requirements","t",projected.deepCopy()));
+            assertThrows(IllegalStateException.class,()->claim.read("requirements","different",projected));
+            assertThrows(IllegalStateException.class,()->claim.read("requirements","t",json.readTree(doc.replace("version one","other"))));
+            assertNotSame(firstProjection,ledger.new Claim().read("requirements","t",projected));
             assertEquals("version one",objects.getFirst().body());
             assertThrows(IllegalStateException.class,()->new ObjectLedger(db,json,"demo",team,UUID.randomUUID()).snapshot(context,source));
             assertEquals("CLAIMED",db.queryForObject("SELECT state FROM orchestration.bpmn_work_order WHERE instance_id=?",String.class,id));

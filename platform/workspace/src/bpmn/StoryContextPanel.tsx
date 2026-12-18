@@ -189,6 +189,18 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
  return <details className="story-board" open={!usage}>
   <summary>Общая память · {s.policy.contextMode==="FULL"?"полная":s.policy.strategy==="OBJECT"?"Объектная сборка":s.policy.strategy==="GRAPH"?"по связям":s.policy.strategy==="SHADOW"?"сравнение":"по ролям"} · вызовов шлюза {journal.calls} · без консультаций · повторно использовано заключений {s.reused}
     {s.original>0&&<> · объём запросов завершённых заданий {s.bytes>s.original?"+":""}{(100*(s.bytes-s.original)/s.original).toFixed(1)}%</>}</summary>
+  {!!s.library.length&&<details open><summary>Общий контекст продукта · заданий {s.library.length}</summary>
+   <div className="passport-scroll"><table><thead><tr><th>Этап и роль</th><th>Снимок</th><th>Доступны по запросу</th><th>Получены через MCP</th></tr></thead>
+    <tbody>{[...s.library].reverse().map(row=><tr key={row.task}>
+     <td>{artifactNames[row.type]??row.type}<small>{roles[row.role]??row.role}</small></td>
+     <td><code title={row.snapshot}>{row.snapshot.slice(0,12)}</code></td>
+     <td>{row.available.length?<details><summary>Этапов · {row.available.length}</summary>
+      {row.available.map(key=><div key={key}>{artifactNames[key]??key}</div>)}</details>:"Только задание"}</td>
+     <td>{row.delivered.length?row.delivered.map(key=><div key={key}>{artifactNames[key]??key}</div>):"Без дополнительных чтений"}</td>
+    </tr>)}</tbody>
+   </table></div>
+   <small>Одинаковый снимок означает один набор принятых редакций. Диалоги ролей разделены. В последней колонке указаны этапы, из которых MCP вернул хотя бы один фрагмент. Данные в исходном задании и просмотр каталога сюда не входят.</small>
+  </details>}
   {!!s.calls.length&&<details><summary>Обмен объектами по этапам · заданий {s.calls.length}</summary>
    <div className="passport-scroll"><table><thead><tr><th>Этап</th><th>Роль</th><th>По полям</th><th>Строк на входе G/1</th><th>Команд G/1 от агента</th><th>Сокращение, Б</th><th>Чтения MCP</th><th>Изменения</th></tr></thead>
     <tbody>{[...s.calls].reverse().map(c=><tr key={c.task}><td>{artifactNames[c.type]??c.type}</td><td>{roles[c.role]??c.role}</td>
@@ -284,6 +296,12 @@ export function StoryContextPanel({detail,usage=false}:{detail:Detail;usage?:boo
     <summary>{artifactNames[c.type]??c.type} · {roles[c.role]??c.role} · {n(c.requestBytes)} Б {c.checks.length>0&&"· проверок "+c.checks.length}</summary>
     <p>{c.mode==="FULL"?"Полный":"Компактный"} · снимок {c.storyRevision.slice(0,12)} · исходный запрос {n(c.originalBytes)} Б · лимит ответа {c.outputBudget} токенов</p>
     <p>Пунктов в индексе · {c.indexedNodes} · решений из принятых этапов · {c.inheritedDecisions??0}{c.boardBytes!==undefined&&<> · общие данные {n(c.boardBytes)} Б</>}</p>
+    {c.productSnapshot&&c.productStages?.length?<details open>
+     <summary>Общий контекст продукта · {c.productStages.length} этапов · {c.productSnapshot.slice(0,12)}</summary>
+     <p>{c.productAccess==="INLINE_ONLY"?"В запросе не хватило места для подключения каталога. Переданы данные задания.":"Доступны для чтения принятые редакции. У каждой роли свой диалог."}</p>
+     <p>{c.productStages.map(key=>artifactNames[key]??key).join(" · ")}</p>
+     <small>Из кеша оркестратора при последнем обращении · {c.productCacheHits??0} из {c.productStages.length}. Это доступные материалы. Фактические запросы указаны в журнале чтений MCP.</small>
+    </details>:null}
     {(c.modelPin||c.readRefs?.length||c.productRefs?.length)?<details open={!!c.modelPin}><summary>Обмен объектами {c.modelPin==="launch"?"· модель запуска":c.modelPin?"· модель v"+c.modelPin.split(":")[0]:"· MCP"}</summary>
      {c.formalCount!=null&&<p>С формальными полями · {c.formalCount} из {c.nodeCount}</p>}
      {([["Поля в запросе",c.inlineRefs],["Адреса объектов",c.indexRefs],["Карточки модели",c.productRefs],["Чтения MCP",c.readRefs],["Изменения",c.modelChanges]] as const).map(([label,ids])=>!!ids?.length&&<details key={label}><summary>{label} · {ids.length}</summary><ul>{ids.map(id=><li key={id}>{id}</li>)}</ul></details>)}

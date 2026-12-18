@@ -8,7 +8,12 @@ import org.sdd.common.ApiError;
 import org.sdd.orchestrator.bpmn.BpmnProcessRuntime.Work;
 
 /** A run-local read model. The ordered work ledger and the original artifacts remain authoritative. */
-record SharedStoryContext(Policy policy, String revision, Map<String,Object> board) {
+record SharedStoryContext(Policy policy, String revision, Map<String,Object> board,
+        @com.fasterxml.jackson.annotation.JsonIgnore ProductContext product) {
+    SharedStoryContext(Policy policy,String revision,Map<String,Object> board){
+        this(policy,revision,board,ProductContext.EMPTY);
+    }
+    // Reference data is deliberately outside modelBoard, checkpoint bindings and request serialization.
     Map<String,Object> modelBoard(){
         if(!"COMPACT".equals(policy.mode()))return board;
         var copy=new TreeMap<>(board);
@@ -170,6 +175,7 @@ record SharedStoryContext(Policy policy, String revision, Map<String,Object> boa
         board.put("progress",progress);
         if(!decisions.isEmpty()) board.put("humanDecisions",decisions);
         String revision=Workflow.hash(context+"|"+settings+"|"+mapper.valueToTree(board));
-        return new SharedStoryContext(policy,revision,Collections.unmodifiableMap(board));
+        var product=policy.mcpReads()>0?ProductContext.select(mapper,evidence,history,type):ProductContext.EMPTY;
+        return new SharedStoryContext(policy,revision,Collections.unmodifiableMap(board),product);
     }
 }

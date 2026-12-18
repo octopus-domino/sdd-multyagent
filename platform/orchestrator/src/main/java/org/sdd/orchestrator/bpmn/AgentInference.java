@@ -81,8 +81,35 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             for(String key:List.of("mcpCalls","mcpBytes"))metrics.merge(key,delta.get(key),(a,b)->(int)a+(int)b);
             metrics.put("mcpObjects",delta.get("mcpObjects"));
             ModelExchange.record(metrics,"readRefs",session.readRefs());
+            if(context!=null&&context.product().available()){
+                var delivered=new TreeSet<>(session.deliveredStages());
+                delivered.retainAll(context.product().stages());
+                ModelExchange.record(metrics,"productDelivered",delivered);
+            }
         }
         return response;
+    }
+    // Inline reviews keep their compact input. Expose a private read-only channel for optional references.
+    private java.net.http.HttpResponse<JsonNode> inline(ObjectNode request,SharedStoryContext context,Map<String,Object> metrics,
+            ObjectWorkspace workspace,String role,String stage,String operation,String revision,String pin,Continuation continuation){
+        if(context==null||!context.product().available()||context.policy().mcpReads()==0||
+            !(meter instanceof RunPassport.Account account)||account.sessionScope().isBlank()||
+            revision==null||!revision.startsWith("codex-cli-")||pin==null)
+            return post(request,context,metrics,null,workspace,role,stage,operation,revision,pin,continuation);
+        var wire=request.deepCopy();
+        var rows=context.product().extend(mapper,account.sessionScope(),List.of(),metrics);
+        int limit=Math.min(context.policy().mcpReads(),6);
+        try(var session=new MemoryMcp(mapper,rows,limit,null,true)){
+            session.bound();
+            session.readOnly();
+            session.attach(wire);
+            if(Input.utf8Bytes(wire.toString())+160>Math.min(240000,context.policy().inputBytes())){
+                metrics.put("productAccess","INLINE_ONLY");
+                return post(request,context,metrics,null,workspace,role,stage,operation,revision,pin,continuation);
+            }
+            metrics.put("productAccess","READ_ONLY");
+            return post(wire,context,metrics,session,workspace,role,stage,operation,revision,pin,continuation);
+        }catch(java.io.IOException e){throw ApiError.unavailable("memory-mcp-unavailable");}
     }
     java.net.http.HttpResponse<JsonNode> infer(ObjectNode request,SharedStoryContext context,JsonNode source,
             String revision,String pin,Map<String,Object> metrics,ObjectWorkspace workspace,String role,String stage,String operation){
@@ -92,7 +119,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
             String revision,String pin,Map<String,Object> metrics,ObjectWorkspace workspace,String role,String stage,String operation,
             Continuation continuation){
         if(context==null||context.policy().mcpReads()==0||Boolean.TRUE.equals(metrics.get("inline"))&&(workspace==null||workspace.delivery==null))
-            return post(request,context,metrics,null,workspace,role,stage,operation,revision,pin,continuation);
+            return inline(request,context,metrics,workspace,role,stage,operation,revision,pin,continuation);
         if(!(meter instanceof RunPassport.Account account)||revision==null||!revision.startsWith("codex-cli-"))
             throw ApiError.unavailable("memory-mcp-profile");
         var rows=new ArrayList<>(account.objects(context,source));
@@ -131,7 +158,7 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
                     if(!tools){
                         request.set("messages",candidate.get("messages"));
                         metrics.clear();metrics.putAll(direct);
-                        return post(request,context,metrics,null,null,role,stage,operation,revision,pin,continuation);
+                        return inline(request,context,metrics,null,role,stage,operation,revision,pin,continuation);
                     }
                     metrics.put("routeByUsage",true);
                 }
@@ -152,7 +179,9 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         var wire=request.deepCopy();
         if(workspace!=null&&"OBJECT".equals(context.policy().strategy()))
             workspace.plan(wire,source,account.taskKey(),rows,context.policy().inputBytes());
-        try(var session=new MemoryMcp(mapper,rows,limit,workspace,AdaptiveContext.enabled(this,context))){
+        var accessible=context.product().extend(mapper,account.sessionScope(),rows,metrics);
+        if(accessible!=rows)metrics.put("productAccess","READ_ONLY");
+        try(var session=new MemoryMcp(mapper,accessible,limit,workspace,AdaptiveContext.enabled(this,context))){
             if(graph){
                 session.bound();
                 var system=(ObjectNode)wire.at("/messages/0");

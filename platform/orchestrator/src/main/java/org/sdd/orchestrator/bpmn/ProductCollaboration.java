@@ -105,6 +105,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         var messages=assignment.messages();
         if(shared!=null){
             meta.put("storyContextRevision",shared.revision());
+            if(shared.product().available())meta.put("productSnapshot",shared.product().digest());
             meta.put("opinionContextKey",shared.opinionKey(mapper));
         }
         JsonNode conversation=mapper.valueToTree(messages);
@@ -169,6 +170,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             else if(routed!=null&&!pin.profile().equals(m.path("modelProfile").asText())||!pin.revision().equals(m.path("modelRevision").asText())||!pin.sha256().equals(m.path("modelSha256").asText()))mismatch="MODEL";
             else if(!agents.roleHash(reviewer).equals(m.path("roleSha256").asText()))mismatch="ROLE";
             else if(!ctx.contextId().toString().equals(m.path("contextId").asText()))mismatch="KNOWLEDGE";
+            else if(approvedSource.isEmpty()&&shared!=null&&!shared.product().digest().equals(m.path("productSnapshot").asText()))mismatch="MEMORY";
             else if(approvedSource.isEmpty()&&shared!=null&&!meta.get("opinionContextKey").equals(m.path("opinionContextKey").asText(m.path("storyContextRevision").asText())))mismatch="MEMORY";
             if(mismatch!=null){
                 if(nearest)reason=mismatch;
