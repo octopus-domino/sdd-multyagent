@@ -28,6 +28,17 @@ class StageResumeTest {
     DocumentAssembly.Result run(Store s,ObjectWorkspace.Pin pin,ObjectWorkspace.Send send){
         return ObjectWorkspace.run(json,s,send,body(),binding(pin.sha()),stage,false,"agent.execute",new HashMap<>(),json.createObjectNode(),pin);
     }
+    @Test void missingAccountIdentifiersDisableContinuation(){
+        var account=new RunPassport.Account(){
+            public String sessionScope(){return null;}
+            public String taskKey(){return null;}
+            public List<RunPassport.Usage> totals(){return List.of();}
+            public void accept(RunPassport.Meter usage){}
+        };
+        var gateway=new AgentInference(null,null,json,account,null);
+        assertEquals("",gateway.sessionScope());
+        assertEquals("",gateway.sessionTask());
+    }
     @Test void authorControlDoesNotDisplaceRequiredInput(){
         var sent=new java.util.concurrent.atomic.AtomicReference<String>();
         var next=new AgentInference.Continuation(Workflow.hash("scope"),Workflow.hash("task"),"-",Workflow.hash("ticket"),sent);

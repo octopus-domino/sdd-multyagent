@@ -126,7 +126,7 @@ final class ProductContext {
 
     /** Extend the lookup space only after the stage-specific work order has been planned. */
     List<Entry> extend(ObjectMapper json,String scope,List<Entry> existing,Map<String,Object> metrics){
-        if(!available()||scope.isBlank())return existing;
+        if(!available()||scope==null||scope.isBlank())return existing;
         var keys=new HashMap<List<String>,String>();
         for(var e:existing)keys.put(List.of(e.stage(),e.id()),e.sha());
         var rows=new ArrayList<>(existing);

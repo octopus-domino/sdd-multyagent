@@ -153,7 +153,7 @@ public final class BpmnAgentExecutor {
                 "\nSET_TITLE означает только нормализацию пробелов в title. Если принято, передай точное новое значение без других правок этого пункта.":""));
         // Transport formatting only: keep the exact pinned semantic contract, evidence and model.
         var store=meter instanceof RunPassport.Account account?account.assembly():null;
-        String taskKey=meter instanceof RunPassport.Account account?account.taskKey():"";
+        String taskKey=inferenceGateway.sessionTask();
         boolean nativeObjects=shared!=null&&"OBJECT".equals(shared.policy().strategy())&&repair==null;
         // ObjectWorkspace imports both checkpoint formats after validating the original task binding.
         boolean objectMode=nativeObjects||(rework||requireUnits)&&repair==null&&store!=null;
@@ -290,7 +290,7 @@ public final class BpmnAgentExecutor {
             review.sourceContext=new DraftRetry(original.path("previousArtifact"),scope,locks,type);
             if(retry)review.retry=review.sourceContext;
         }
-        String runScope=meter instanceof RunPassport.Account account?account.sessionScope():"";
+        String runScope=inferenceGateway.sessionScope();
         String sessionScope=runScope.isBlank()?"":Workflow.hash(mapper.valueToTree(Arrays.asList(
             runScope,storyId,service,contextId,type,node.role(),roleHash(node.role()),inputs.get("task"),
             pinnedModelRevision,pinnedModelHash,dependencyArtifacts,context.items(),

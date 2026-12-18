@@ -79,6 +79,16 @@ class ProductContextTest {
         produce("requirements","rejected");
         assertFalse(ProductContext.select(json,evidence,history,"architecture").available());
     }
+    @Test void unscopedCallsKeepOnlyAlreadyGrantedObjects(){
+        pin();accept("requirements","approved");
+        var product=snapshot("implementation-plan").product();
+        var granted=List.of(new ObjectLedger.Entry("assignment",1,"workOrder","INPUT","task","hash",List.of()));
+        var metrics=new HashMap<String,Object>();
+        for(String absent:Arrays.asList(null,"","  ")){
+            assertSame(granted,product.extend(json,absent,granted,metrics));
+            assertTrue(metrics.isEmpty());
+        }
+    }
     @Test void cacheIsScopedAndImmutable(){
         pin();accept("requirements","approved");
         var view=snapshot("implementation-plan").product();

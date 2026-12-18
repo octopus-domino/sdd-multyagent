@@ -11,6 +11,13 @@ import org.sdd.orchestrator.Workflow;
 /** Owns MCP session lifetime, gateway dispatch accounting and token admission. */
 record AgentInference(OrchestratorSettings settings, LocalJsonClient client, ObjectMapper mapper,
                       java.util.function.Consumer<RunPassport.Meter> meter, ProjectRegistry.Settings project) {
+    // Optional session identity. A missing scope must never become a shared cache key.
+    String sessionScope(){
+        return meter instanceof RunPassport.Account account?Objects.toString(account.sessionScope(),""):"";
+    }
+    String sessionTask(){
+        return meter instanceof RunPassport.Account account?Objects.toString(account.taskKey(),""):"";
+    }
     record Continuation(String scope,String task,String parent,String ticket,java.util.concurrent.atomic.AtomicReference<String> sent){
         // Insert last, after all MCP and timing controls. Optional metadata must never displace source data.
         void attach(ObjectNode wire,String stage,String role,int limit){
@@ -92,12 +99,12 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
     // Inline reviews keep their compact input. Expose a private read-only channel for optional references.
     private java.net.http.HttpResponse<JsonNode> inline(ObjectNode request,SharedStoryContext context,Map<String,Object> metrics,
             ObjectWorkspace workspace,String role,String stage,String operation,String revision,String pin,Continuation continuation){
-        if(context==null||!context.product().available()||context.policy().mcpReads()==0||
-            !(meter instanceof RunPassport.Account account)||account.sessionScope().isBlank()||
+        String scope=sessionScope();
+        if(context==null||!context.product().available()||context.policy().mcpReads()==0||scope.isBlank()||
             revision==null||!revision.startsWith("codex-cli-")||pin==null)
             return post(request,context,metrics,null,workspace,role,stage,operation,revision,pin,continuation);
         var wire=request.deepCopy();
-        var rows=context.product().extend(mapper,account.sessionScope(),List.of(),metrics);
+        var rows=context.product().extend(mapper,scope,List.of(),metrics);
         int limit=Math.min(context.policy().mcpReads(),6);
         try(var session=new MemoryMcp(mapper,rows,limit,null,true)){
             session.bound();
@@ -178,8 +185,8 @@ record AgentInference(OrchestratorSettings settings, LocalJsonClient client, Obj
         }
         var wire=request.deepCopy();
         if(workspace!=null&&"OBJECT".equals(context.policy().strategy()))
-            workspace.plan(wire,source,account.taskKey(),rows,context.policy().inputBytes());
-        var accessible=context.product().extend(mapper,account.sessionScope(),rows,metrics);
+            workspace.plan(wire,source,sessionTask(),rows,context.policy().inputBytes());
+        var accessible=context.product().extend(mapper,sessionScope(),rows,metrics);
         if(accessible!=rows)metrics.put("productAccess","READ_ONLY");
         try(var session=new MemoryMcp(mapper,accessible,limit,workspace,AdaptiveContext.enabled(this,context))){
             if(graph){
