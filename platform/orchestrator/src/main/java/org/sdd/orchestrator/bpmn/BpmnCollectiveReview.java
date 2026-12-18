@@ -200,6 +200,14 @@ public final class BpmnCollectiveReview {
             if(m.has("riskSlot")){
                 if(p.reviewers().size()!=1||p.rounds()!=1||!expected.equals(m.path("riskSlot").asText()))throw invalid();
                 expected=FocusedPolicy.select(mapper,type,expected,material,producer);
+                if(m.has("decisionReviewer")){
+                    String delegate=m.path("decisionReviewer").asText();
+                    if(!expected.equals(m.path("riskSlot").asText())||!EngineeringDecisions.allowed(type,delegate)
+                        ||!delegate.equals(m.at("/decision/rule/review").asText())||!type.equals(m.at("/decision/facts/stage").asText())
+                        ||!"REVIEW".equals(m.at("/decision/facts/phase").asText())||"collective.integrate".equals(producer.operation())
+                        ||StageHandoff.approved(producer))throw invalid();
+                    expected=delegate;
+                }
             }
             if(expected.equals(p.owner())||!expected.equals(m.path("role").asText())||
                 !p.canonical().equals(m.path("collectivePolicy").asText())||!producer.taskId().equals(m.path("producerTaskId").asText())||

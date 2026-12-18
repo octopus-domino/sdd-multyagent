@@ -1,3 +1,6 @@
+import {expand} from "./dmn";
+import type {Detail} from "./runtime-api";
+import {choice} from "./decisions";
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import Viewer from "bpmn-js/lib/NavigatedViewer";
@@ -13,7 +16,7 @@ import "./process-preview.css";
 
 export type PreviewSource={publication:Publication}|{template:string}|{draft:Draft;group:Draft[]};
 type Canvas={zoom:(factor?:number|"fit-viewport")=>number;scrollToElement:(id:string)=>void};
-function Diagram({xml,openChild}:{xml:string;openChild:(id:string)=>void}){
+function Diagram({xml,openChild,status}:{status?:Map<string,string>;xml:string;openChild:(id:string)=>void}){
  const host=useRef<HTMLDivElement>(null),canvas=useRef<Canvas|null>(null);
  const [view,setView]=useState<"lanes"|"diagram"|"native">("diagram");
  const [data,setData]=useState<ReturnType<typeof diagramData>>();
@@ -29,6 +32,10 @@ function Diagram({xml,openChild}:{xml:string;openChild:(id:string)=>void}){
    if(!active)return;
    colorRoles(viewer);
    const graph=diagramData(viewer);
+   if(status)for(const n of graph.nodes){
+    const tag=status.get(n.id);
+    if(tag)n.name=tag+" · "+(n.name||n.operation);
+   }
    if(graph.nodes.length)setData(graph);else setView("native");
    const c=viewer.get<Canvas>("canvas");canvas.current=c;
    c.zoom("fit-viewport");
@@ -46,6 +53,8 @@ function Diagram({xml,openChild}:{xml:string;openChild:(id:string)=>void}){
  return <>
   <div className="bpmn-view-tabs"><DiagramModes view={view} change={setView}/></div>
   <div className="bpmn-diagram-legend"><span><i className="legend-agent"/> Цифровой двойник</span><span><i className="legend-human"/> Человек</span><span><i className="legend-service"/> Автоматически</span><span><i className="legend-stage"/> Подпроцесс</span></div>
+  {status&&<p>✓ Завершено · ● Текущая задача · ! Остановлено. Нажмите на шаг для просмотра правила. Статусы видны в схеме и дорожках.</p>}
+  {selected&&status?.get(selected)&&<p>{status.get(selected)} · {data?.nodes.find(n=>n.id===selected)?.operation}</p>}
   {data&&view!=="native"&&<RoleDiagram key={view} {...data} withLanes={view==="lanes"} selected={selected} readOnly
     onSelect={id=>{select(id);const child=data.nodes.find(n=>n.id===id)?.child;if(child)openChild(child);}}
     onOpenChild={openChild} onNative={()=>setView("native")}/>}
@@ -58,7 +67,7 @@ function Diagram({xml,openChild}:{xml:string;openChild:(id:string)=>void}){
  </div></>;
 }
 
-export default function ProcessPreview({connection,source,onClose}:{connection?:AuthoringConnection;source:PreviewSource;onClose:(copied:boolean)=>void}){
+export default function ProcessPreview({connection,source,onClose,execution}:{execution?:Detail;connection?:AuthoringConnection;source:PreviewSource;onClose:(copied:boolean)=>void}){
  const modal=useRef<HTMLDialogElement>(null);
  const publication="publication" in source?source.publication:null;
  const root=publication?.draftId??("template" in source?source.template:"draft" in source?source.draft.groupId??source.draft.id:"");
@@ -73,6 +82,27 @@ export default function ProcessPreview({connection,source,onClose}:{connection?:
  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[copy,setCopy]=useState<ServerDraft|null>(null);
  const [requestId]=useState(()=>crypto.randomUUID());
  const current=rows.find(d=>d.id===selected);
+ let status:Map<string,string>|undefined;
+ if(execution&&publication&&current&&rows.length){
+  try{
+   const key=(d:Draft)=>publication.sourceMembers.find(m=>m.draftId===d.id)?.key??d.templateId??d.id;
+   const source=rows.find(r=>r.id===root);
+   if(source){
+    const graph=expand(rows.map(d=>({key:key(d),xml:d.xml})),key(source));
+    const prefixes=graph.members.get(key(current));
+    if(prefixes?.length===1){
+     status=new Map();
+     for(const w of execution.work){
+      const id=w.activityId;
+      if(!id.startsWith(prefixes[0])||!graph.route.steps.some(n=>n.id===id&&n.operation===w.operation))continue;
+      const decision=choice(w);
+      const mark=w.state==="COMPLETE"?(w.result.verdict==="FAIL"?"!":"✓"):w.state==="UNKNOWN"?"!":w.state==="CANCELLED"?"×":"●";
+      status.set(id.slice(prefixes[0].length),mark+(decision?" "+(decision.rule.id==="default"?"база":decision.rule.id):""));
+     }
+    }
+   }
+  }catch{status=undefined;}
+ }
  useEffect(()=>{const dialog=modal.current!;dialog.showModal();return ()=>dialog.close();},[]);
  useEffect(()=>{
   if(!connection||!publication)return;
@@ -110,7 +140,7 @@ export default function ProcessPreview({connection,source,onClose}:{connection?:
     </select></label>
     {selected!==root&&rows.some(d=>d.id===root)&&<button onClick={()=>select(root)}>К основной схеме</button>}
    </div>
-   {current.xml&&<Diagram key={selected} xml={current.xml} openChild={id=>{const child=rows.find(d=>d.templateId===id);if(child)select(child.id);}}/>}
+   {current.xml&&<Diagram key={selected+JSON.stringify(Array.from(status??[]))} status={status} xml={current.xml} openChild={id=>{const child=rows.find(d=>d.templateId===id);if(child)select(child.id);}}/>}
   </>:!error&&<p>Загружаем схему…</p>}
  </dialog>,document.body);
 }

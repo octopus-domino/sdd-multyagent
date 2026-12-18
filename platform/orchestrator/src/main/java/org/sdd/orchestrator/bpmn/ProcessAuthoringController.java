@@ -35,8 +35,13 @@ public final class ProcessAuthoringController {
     }
     @GetMapping("/teams/{teamId}/drafts/{id}") public ProcessDraftStore.Draft get(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){return store.get(team(request,teamId,false),teamId,id);}
     @PostMapping("/teams/{teamId}/clone") public ProcessDraftStore.Draft clone(@PathVariable String teamId,HttpServletRequest request){
-        var a=team(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"id","templateId","templateRevision");
+        var a=team(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"id","templateId","templateRevision","methodRevision");
         UUID id=uuid(Input.text(b,"id",36));int revision=Input.integer(b,"templateRevision",-1,1,1000);
+        if(b.has("methodRevision")){
+            if(!BmadPackage.REV.equals(Input.text(b,"methodRevision",40))||!BmadPackage.ROOT.equals(Input.id(b,"templateId")))
+                throw ApiError.invalid("bpmn-method-package");
+            return store.clonePackage(a,teamId,id,BmadPackage.ROOT,revision,true);
+        }
         return store.clonePackage(a,teamId,id,Input.id(b,"templateId"),revision);
     }
     @PostMapping("/teams/{teamId}/drafts/{id}") public ProcessDraftStore.Draft save(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){

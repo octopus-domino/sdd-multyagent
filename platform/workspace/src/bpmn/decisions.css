@@ -34,3 +34,18 @@
 .handoff-choice label { display:grid; gap:6px; font-weight:600; }
 .handoff-choice select,.handoff-choice textarea { width:100%; min-width:0; max-width:100%; font-weight:400; }
 .handoff-confirm button { margin: 4px 8px 4px 0; }
+
+.decisions {min-width:0;max-width:100%;margin-block:12px;color:#213948;text-align:left;overflow-wrap:anywhere}
+.decisions summary {font-weight:600;cursor:pointer;color:#11596a;padding:8px 0}
+.decisions fieldset {border:0;min-width:0;margin:0;padding:0}
+.decisions .dm-scroll {overflow:auto;max-height:29rem;max-width:100%;margin:12px 0;border:1px solid #d6e1e6;border-radius:9px}
+.decisions .dm-scroll table {border-collapse:collapse;width:100%;font-size:13px;table-layout:auto;background:white}
+.decisions .dm-scroll th,.decisions .dm-scroll td {padding:8px;border-bottom:1px solid #e3eaef;vertical-align:top;text-align:left;min-width:85px}
+.decisions .dm-scroll th {position:sticky;top:0;background:#edf4f6;z-index:1}
+.decisions .dm-scroll tr[data-active=true] {background:#e2f5ee}
+.decisions .dm-scroll select {width:auto;min-width:95px;max-width:175px}
+.decisions small {display:block;margin-top:3px;color:#536572}
+.decisions .dm-controls {display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:12px 0}
+.decisions .dm-controls label {display:grid;gap:4px;font-size:13px}
+.decisions .dm-controls input:not([type=checkbox]) {max-width:190px}
+.decisions [role=alert] {color:#963518}

@@ -132,7 +132,11 @@ public class ProcessDraftStore {
         });
     }
     public Draft clonePackage(Access.Identity actor,String team,UUID group,String template,int templateRevision){
+        return clonePackage(actor,team,group,template,templateRevision,false);
+    }
+    Draft clonePackage(Access.Identity actor,String team,UUID group,String template,int templateRevision,boolean bmad){
         var source=templates.get(template);
+        if(bmad&&!BmadPackage.ROOT.equals(template))throw ApiError.invalid("bpmn-method-package");
         if(source.revision()!=templateRevision)throw new ApiError(HttpStatus.CONFLICT,"bpmn-template-changed");
         return scoped(actor,team,()->{
             lockTeam(actor.scope(),team);
@@ -140,13 +144,16 @@ public class ProcessDraftStore {
                 (rs,i)->row(rs,true),actor.scope(),team,group);
             if(!prior.isEmpty()){
                 var root=prior.getFirst();
-                if(!template.equals(root.templateId())||!Integer.valueOf(templateRevision).equals(root.templateRevision()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-draft-conflict");
+                if(bmad!=BmadPackage.LABEL.equals(root.name())||!template.equals(root.templateId())||!Integer.valueOf(templateRevision).equals(root.templateRevision()))throw new ApiError(HttpStatus.CONFLICT,"bpmn-draft-conflict");
                 return getCurrent(actor.scope(),team,group);
             }
             var pack=templates.packageFor(template);capacity(actor.scope(),team,pack.size());
+            var xml=new LinkedHashMap<String,String>();
+            for(var t:pack)xml.put(t.id(),templates.xml(t.id()));
+            var generated=bmad?BmadPackage.generate(xml):xml;
             for(var t:pack){
                 UUID id=t.id().equals(template)?group:UUID.nameUUIDFromBytes((group+"|"+t.id()).getBytes(StandardCharsets.UTF_8));
-                insert(actor,team,id,group,t.id(),t.revision(),t.name(),templates.xml(t.id()));
+                insert(actor,team,id,group,t.id(),t.revision(),bmad&&group.equals(id)?BmadPackage.LABEL:t.name(),generated.get(t.id()));
             }
             return getCurrent(actor.scope(),team,group);
         });

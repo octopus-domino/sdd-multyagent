@@ -1,0 +1,85 @@
+import {empty,fields,issue,type Rule} from "./decisions.ts";
+import type {Route,RouteStep} from "./runtime-api.ts";
+const ns="https://www.omg.org/spec/DMN/20191111/MODEL/";
+const safe=(v:string)=>{if(!/^(?:[A-Za-z][A-Za-z0-9_-]{0,80}|\*)$/.test(v))throw Error("Некорректное значение DMN");return v;};
+const inputs=fields.slice(0,4),outputs=fields.slice(4);
+export function exportDMN(rules:Rule[]){
+ const rows=[...rules,empty("*","default")];
+ return '<?xml version="1.0" encoding="UTF-8"?>\n<definitions xmlns="'+ns+'" id="SDD_Profile_1" name="Engineering" namespace="urn:sdd:decisions:1">\n'+
+ inputs.map(k=>'<inputData id="source_'+k+'" name="'+k+'"><variable name="'+k+'" typeRef="string"/></inputData>').join("\n")+
+ '\n<decision id="engineering" name="engineering">\n'+inputs.map(k=>'<informationRequirement><requiredInput href="#source_'+k+'"/></informationRequirement>').join("\n")+
+ '\n<decisionTable hitPolicy="FIRST">\n'+inputs.map(k=>'<input label="'+k+'"><inputExpression typeRef="string"><text>'+k+'</text></inputExpression></input>').join("\n")+
+ '\n'+outputs.map(k=>'<output name="'+k+'" typeRef="string"/>').join("\n")+
+ '\n'+rows.map(r=>'<rule id="rule_'+safe(r.id)+'">'+fields.map((k,i)=>{
+  const t=i<4?"inputEntry":"outputEntry";
+  return "<"+t+"><text>"+(r[k]==="*"?"-":'"'+safe(r[k])+'"')+"</text></"+t+">";
+ }).join("")+"</rule>").join("\n")+"\n</decisionTable></decision></definitions>";
+}
+function xml(raw:string){
+ if(raw.length>1500000||/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error("Недопустимый XML");
+ const doc=new DOMParser().parseFromString(raw,"application/xml");
+ if(doc.querySelector("parsererror"))throw Error("Ошибка XML");
+ return doc;
+}
+// Strict structural roundtrip prevents importing ignored scripts, extra rules or unsupported FEEL.
+export function importDMN(raw:string,stages:string[]){
+ const doc=xml(raw);
+ const rows=Array.from(doc.getElementsByTagNameNS(ns,"rule")).map(row=>{
+  const r=empty("*",row.id.slice(5));
+  fields.forEach((k,i)=>{
+   const v=row.children[i]?.textContent?.trim()??"";
+   r[k]=v==="-"?"*":v.slice(1,-1);
+  });return r;
+ });
+ rows.pop();
+ const error=issue(rows,stages);
+ if(error)throw Error(error);
+ function canonical(node:Element,depth=0):string{
+  if(depth>10||node.namespaceURI!==ns)throw Error("Неизвестный профиль DMN");
+  const attrs=Array.from(node.attributes).filter(a=>!a.name.startsWith("xmlns")).map(a=>[a.name,a.value]).sort();
+  const text=Array.from(node.childNodes).filter(n=>n.nodeType!==1).map(n=>n.textContent?.trim()).join("");
+  return JSON.stringify([node.localName,attrs,text,Array.from(node.children,e=>canonical(e,depth+1))]);
+ }
+ if(canonical(doc.documentElement)!==canonical(xml(exportDMN(rows)).documentElement))throw Error("Поддерживается таблица SDD FIRST 1 со строковыми условиями и неизменной последней строкой.");
+ return rows;
+}
+const ext="urn:sdd:bpmn:authoring:1";
+export type Source={key:string;xml:string};
+export function expand(sources:Source[],root:string){
+ const route:Route={steps:[],edges:[]},members=new Map<string,string[]>(),active=new Set<string>();
+ let invocation=0;
+ function visit(key:string,prefix:string){
+  const item=sources.find(s=>s.key===key);
+  if(!item||active.has(key)||active.size>=12||invocation>256)throw Error("Проверьте ссылку на подпроцесс "+key);
+  active.add(key);members.set(key,[...members.get(key)??[],prefix]);
+  const proc=xml(item.xml).getElementsByTagNameNS("http://www.omg.org/spec/BPMN/20100524/MODEL","process")[0];
+  if(!proc)throw Error("Нет определения процесса");
+  const children=Array.from(proc.children);
+  const calls=new Map<string,{start:string;success:string}>();
+  let start="",success="";
+  for(const el of children){
+   if(el.localName==="callActivity"){calls.set(el.id,visit(el.getAttribute("calledElement")??"","p"+(++invocation)+"_"));continue;}
+   if(!/(?:Task|Event|Gateway)$/.test(el.localName)&&el.localName!=="task")continue;
+   const id=prefix+el.id;
+   const get=(k:string)=>el.getAttributeNS(ext,k)??"";
+   const settings=JSON.parse(get("settings")||"{}");
+   if(el.localName==="startEvent")start=id;
+   if(el.localName==="endEvent"&&get("endOutcome")!=="STOPPED")success=id;
+   const step:RouteStep & {method?:string}={id,method:settings.bmadMethod,kind:get("executorKind")||(!prefix&&id===start?"START":!prefix&&el.localName==="endEvent"?"END":"TRANSIT"),
+    artifactType:settings.artifactType??"",role:get("roleKey"),operation:get("operationKey"),name:el.getAttribute("name")||el.id,assignee:"",collectivePolicy:settings.collectivePolicy};
+   route.steps.push(step);
+   if(route.steps.length>8000)throw Error("Слишком большой маршрут");
+  }
+  for(const e of children.filter(c=>c.localName==="sequenceFlow")){
+   const from=e.getAttribute("sourceRef")??"",to=e.getAttribute("targetRef")??"";
+   const test=JSON.parse(e.getAttributeNS(ext,"condition")||"{}");
+   route.edges.push({from:calls.get(from)?.success??prefix+from,to:calls.get(to)?.start??prefix+to,
+    condition:test.operator&&test.operator!=="eq"?"UNSUPPORTED":String(test.value??"")});
+  }
+  active.delete(key);
+  if(!start||!success)throw Error("Нужны начало и успешное завершение процесса");
+  return {start,success};
+ }
+ visit(root,"");
+ return {route,members};
+}

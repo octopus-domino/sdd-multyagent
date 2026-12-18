@@ -22,6 +22,7 @@ export function RunPractice({connection,version}:{connection:AuthoringConnection
    {Object.entries(d.instructions).map(([id,text])=><p key={id}><b>{artifactNames[id]??id}</b><br/>{text}</p>)}
    {d.disabled.length>0&&<p>Отключено в команде · {d.disabled.join(", ")}</p>}
    {d.skills.map((s,i)=><p key={i}><b>{roles[s.role]??s.role} · {artifactNames[s.stage]??"Все этапы"} · {s.name}{!s.enabled&&" · отключён"}</b><br/>{s.instruction}</p>)}
-   {!d.rules&&!Object.keys(d.roles).length&&!Object.keys(d.instructions).length&&!d.disabled.length&&!d.skills.length&&<p>Стандартные настройки команды.</p>}
+   {!!d.decisions?.length&&<details><summary>Правила DMN · {d.decisions.length}</summary>{d.decisions.map(r=><p key={r.id}>{r.id} · {artifactNames[r.stage]??r.stage} · {r.phase} · {r.risk} · {r.change} → {r.generation} · {r.review} · {r.reuse} · {r.check} · {r.method}</p>)}</details>}
+   {!d.decisions?.length&&!d.rules&&!Object.keys(d.roles).length&&!Object.keys(d.instructions).length&&!d.disabled.length&&!d.skills.length&&<p>Стандартные настройки команды.</p>}
  </div>;
 }

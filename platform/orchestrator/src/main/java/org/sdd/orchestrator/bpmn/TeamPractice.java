@@ -12,10 +12,13 @@ import org.springframework.http.HttpStatus;
 public final class TeamPractice {
     public record Skill(String name,String role,String stage,String instruction,boolean enabled){}
     public record Document(String rules,Map<String,String> roles,Map<String,String> instructions,
-                           List<String> disabled,List<Skill> skills){
+                           List<String> disabled,List<Skill> skills,List<EngineeringDecisions.Row> decisions){
+        public Document(String rules,Map<String,String> roles,Map<String,String> instructions,List<String> disabled,List<Skill> skills){
+            this(rules,roles,instructions,disabled,skills,List.of());
+        }
         public Document {
             roles=Map.copyOf(roles);instructions=Map.copyOf(instructions);
-            disabled=List.copyOf(disabled);skills=List.copyOf(skills);
+            decisions=decisions==null?List.of():List.copyOf(decisions);disabled=List.copyOf(disabled);skills=List.copyOf(skills);
         }
     }
     public record Revision(int version,String actor,String createdAt,Document document){
@@ -95,7 +98,7 @@ public final class TeamPractice {
     }
     static Document parse(JsonNode node){
         if(!(node instanceof ObjectNode o)||Input.utf8Bytes(o.toString())>150000)throw invalid();
-        Input.only(o,"rules","roles","instructions","disabled","skills");
+        Input.only(o,"rules","roles","instructions","disabled","skills","decisions");
         Input.rejectKeyMaterial(o.toString());
         var roles=texts(o.path("roles"),PracticeCatalog.ROLES.keySet(),6000);
         var instructions=texts(o.path("instructions"),PracticeCatalog.SKILLS.keySet(),2000);
@@ -116,7 +119,7 @@ public final class TeamPractice {
                 ||!seen.add(role+"|"+stage+"|"+name.toLowerCase(Locale.ROOT)))throw invalid();
             skills.add(new Skill(name,role,stage,text(item.path("instruction"),2000,false),item.path("enabled").asBoolean()));
         }
-        return new Document(text(o.path("rules"),2000,true),roles,instructions,List.copyOf(disabled),skills);
+        return new Document(text(o.path("rules"),2000,true),roles,instructions,List.copyOf(disabled),skills,EngineeringDecisions.parse(o.path("decisions")));
     }
     int latest(){
         return db.queryForObject("SELECT COALESCE(max(version),0) FROM orchestration.bpmn_team_practice WHERE scope=? AND team_id=?",Integer.class,scope,team);

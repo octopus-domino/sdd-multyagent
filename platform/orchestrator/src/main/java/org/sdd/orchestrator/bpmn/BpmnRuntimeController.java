@@ -76,6 +76,12 @@ public class BpmnRuntimeController {
     public Map<String,Object> practice(@PathVariable String teamId,@RequestParam(defaultValue="-1") int version,HttpServletRequest request){
         return runtime.practiceView(actor(request,teamId,false),teamId,version);
     }
+    /** Pure preview. No runtime, work reservation, gateway, repository or sandbox access. */
+    @PostMapping("/practice/simulate")
+    public List<EngineeringDecisions.Choice> simulate(@PathVariable String teamId,HttpServletRequest request){
+        actor(request,teamId,false).require("roles:read");
+        return EngineeringDecisions.simulate(Input.read(request,mapper));
+    }
     @PostMapping("/practice")
     public TeamPractice.Revision savePractice(@PathVariable String teamId,HttpServletRequest request){
         var identity=actor(request,teamId,true);

@@ -40,6 +40,7 @@ public final class BpmnAgentExecutor {
         prompts = new AgentPrompts(mapper,roles,effective,inferenceGateway);
         reviews = new AgentReviews(settings,roles,mapper,knowledge,inferenceGateway,prompts);
     }
+    TeamPractice.Revision practice(){return inferenceGateway.practice();}
     boolean focused(){return inferenceGateway.meter() instanceof RunPassport.Account account&&account.focused();}
     String roleHash(String key){return inferenceGateway.practice().fingerprint(roles.role(key).contractSha256());}
     static String webContract(String text){
@@ -179,40 +180,45 @@ public final class BpmnAgentExecutor {
         var compiled=TestCompiler.EMPTY;
         var initialPlan=DeliveryPlan.build(type,data,rework?"DELTA":FocusedPolicy.REPORTS.contains(type)?"VERIFY":"GENERATE",
             inferenceGateway.practice().version());
+        var decision=EngineeringDecisions.decide(practice().version(),practice().document().decisions(),new EngineeringDecisions.Facts(type,initialPlan.risk(),
+            repair==null?EngineeringDecisions.inputs(data):EngineeringDecisions.change(BpmnReviewFeedback.parse(mapper,previous),mapper.createObjectNode()),rework?"REWORK":"CREATE"),node.settings().getOrDefault("bmadMethod","NONE"));
+        boolean allowDerive=!decision.expert()&&decision.instruction().isEmpty();
+        if(!decision.instruction().isEmpty())
+            systemMessage.put("content",systemMessage.path("content").asText()+"\n"+decision.instruction());
         boolean unstarted=focused()&&nativeObjects&&!rework&&store!=null&&correction==null&&previousShape==null&&!splitRetry
             &&locks.fields().isEmpty()&&locks.nodes().isEmpty()&&!execution.containsKey("stageHandoffs")
             &&store.load()==null;
         boolean fresh=unstarted&&!data.has("projectCheck")&&!shared.board().containsKey("priorDecisions")&&!data.has("teamPractice");
-        if(fresh&&"quality-review".equals(type)&&!"HIGH".equals(initialPlan.risk())){
+        if(allowDerive&&fresh&&"quality-review".equals(type)&&!"HIGH".equals(initialPlan.risk())){
             var quality=Engineering.quality(mapper,deps,data.path("executionEvidence"),locks);
             if(quality!=null){
                 if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
                 return new Candidate(quality.content(),Workflow.hash(quality.content()),pinnedModelRevision,pinnedModelHash,
-                    roleHash(node.role()),contextId,DeliveryPlan.derived(quality.receipt(),initialPlan,List.of()));
+                    roleHash(node.role()),contextId,decision.attach(DeliveryPlan.derived(quality.receipt(),initialPlan,List.of())));
             }
         }
         if(focused()&&nativeObjects&&!rework&&"automated-tests".equals(type)&&store!=null&&
            correction==null&&previousShape==null&&!splitRetry&&locks.fields().isEmpty()&&locks.nodes().isEmpty()&&store.load()==null){
             compiled=TestCompiler.plan(deps,units);
-            if(compiled.complete()&&!"HIGH".equals(initialPlan.risk())&&!execution.containsKey("stageHandoffs")&&!data.has("projectCheck")&&
+            if(allowDerive&&compiled.complete()&&!"HIGH".equals(initialPlan.risk())&&!execution.containsKey("stageHandoffs")&&!data.has("projectCheck")&&
                 !shared.board().containsKey("priorDecisions")&&!data.has("teamPractice")){
                 var result=compiled.finish(mapper,units,deps,locks);
                 if(result!=null){
                     if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
                     return new Candidate(result.content(),Workflow.hash(result.content()),pinnedModelRevision,pinnedModelHash,
-                        roleHash(node.role()),contextId,DeliveryPlan.derived(result.receipt(),initialPlan,compiled.ids()));
+                        roleHash(node.role()),contextId,decision.attach(DeliveryPlan.derived(result.receipt(),initialPlan,compiled.ids())));
                 }
             }
         }
         var matrix=objectMode&&!rework&&"contract-tests".equals(type)?ContractMatrix.build(mapper,deps):List.<ObjectNode>of();
-        if(focused()&&nativeObjects&&repair==null&&correction==null&&previousShape==null&&!splitRetry&&store!=null&&
+        if(allowDerive&&focused()&&nativeObjects&&repair==null&&correction==null&&previousShape==null&&!splitRetry&&store!=null&&
             (!matrix.isEmpty()||collectiveIssues!=null)&&store.load()==null){
             var derived=rework?DerivedArtifacts.normalize(mapper,previous,type,collectiveIssues,scope,locks):
                 DerivedArtifacts.contracts(mapper,deps,matrix,locks);
             if(derived!=null){
                 if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
                 return new Candidate(derived.content(),Workflow.hash(derived.content()),pinnedModelRevision,pinnedModelHash,
-                    roleHash(node.role()),contextId,DeliveryPlan.derived(derived.receipt(),initialPlan,List.of()));
+                    roleHash(node.role()),contextId,decision.attach(DeliveryPlan.derived(derived.receipt(),initialPlan,List.of())));
             }
         }
         if(!matrix.isEmpty())systemMessage.put("content",systemMessage.path("content").asText()+
@@ -301,6 +307,9 @@ public final class BpmnAgentExecutor {
             String content=repair.apply(mapper,previous,reply.text(),scope,locks,type);
             if(!context.items().equals(knowledge.read(contextId,storyId).items()))throw ApiError.unavailable("context-package-changed");
             Map<String,Object> info=new LinkedHashMap<>();
+            info.put("decision",decision);
+            if(!"BASE".equals(decision.rule().check()))info.put("control",DecisionChecks.run(decision,
+                BpmnReviewFeedback.parse(mapper,content),BpmnReviewFeedback.parse(mapper,previous),original.path("acceptedDependencies")));
             prompts.recordSkills(info,data);
             var report=ReworkReview.summary(mapper,taskKey,content,scope.targets(),Input.utf8Bytes(reply.text()));
             report.set("transfers",ReworkTrace.technical(mapper,repair,content,Input.utf8Bytes(reply.text())));
@@ -336,11 +345,11 @@ public final class BpmnAgentExecutor {
             return send.call(next,"context.expand");
         },singleTarget?1:shared==null?8:shared.policy().batchNodes(),splitRetry);
         String roleInstruction=(splitRetry?"После превышения размера передавай результат по частям, сохрани все условия и подробности. ":"")+"Ты "+node.role()+". Только текст. Запрещены инструменты, команды, секреты и вымышленные доказательства. "+
-            BpmnAgentOutputBudget.WRITING+"\n"+(inferenceGateway.practice().document().roles().containsKey(node.role())?prompts.standard(node.role(),role.contract()):"")+"\n"+node.instruction()+"\n"+prompts.skill(original,node.role(),type,collectiveIssues!=null?"integration":rework?"rework":"produce");
-        var examples=focused()&&nativeObjects&&!rework&&"test-plan".equals(type)&&store!=null&&store.load()==null&&
+            BpmnAgentOutputBudget.WRITING+"\n"+(inferenceGateway.practice().document().roles().containsKey(node.role())?prompts.standard(node.role(),role.contract()):"")+"\n"+node.instruction()+"\n"+prompts.skill(original,node.role(),type,collectiveIssues!=null?"integration":rework?"rework":"produce")+(decision.instruction().isEmpty()?"":"\n"+decision.instruction());
+        var examples=!decision.expert()&&focused()&&nativeObjects&&!rework&&"test-plan".equals(type)&&store!=null&&store.load()==null&&
             correction==null&&previousShape==null&&!splitRetry&&locks.nodes().isEmpty()&&locks.fields().isEmpty()&&
             !execution.containsKey("stageHandoffs")?RuleScenarios.exhaustive(mapper,deps):List.<ObjectNode>of();
-        var seed=unstarted&&shared.policy().mcpReads()>0&&!Boolean.TRUE.equals(metrics.get("inline"))?Engineering.seed(mapper,type,original.path("acceptedDependencies")):Engineering.Seed.EMPTY;
+        var seed=!decision.expert()&&unstarted&&shared.policy().mcpReads()>0&&!Boolean.TRUE.equals(metrics.get("inline"))?Engineering.seed(mapper,type,original.path("acceptedDependencies")):Engineering.Seed.EMPTY;
         var assembled=objectMode?ObjectWorkspace.run(mapper,store,dispatch,body,binding,type,rework,
             collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,original.at("/previousArtifact/files"),checkpointPin,review,splitRetry,requireUnits,requiredScenarios,compiled,examples,seed):assembly.run(body,original,binding,type,rework,locks,roleInstruction,collectiveIssues!=null?"collective.integrate":node.operationKey(),metrics,checkpointPin);
         requestBytes=((Number)metrics.getOrDefault("requestBytes",requestBytes)).intValue();
@@ -352,6 +361,7 @@ public final class BpmnAgentExecutor {
         }
         String content;
         Map<String,Object> inference=new LinkedHashMap<>();
+        inference.put("decision",decision);
         prompts.recordSkills(inference,data);
         if(shared!=null) inference.put("context",metrics);
         else inference.put("context",Map.of("delivery",deliveryPlan));
@@ -401,6 +411,8 @@ public final class BpmnAgentExecutor {
         }
         var confirmed=knowledge.read(contextId,storyId);
         if(!context.items().equals(confirmed.items()))throw ApiError.unavailable("context-package-changed");
+        if(!"BASE".equals(decision.rule().check()))inference.put("control",DecisionChecks.run(decision,
+            BpmnReviewFeedback.parse(mapper,content),original.path("previousArtifact"),original.path("acceptedDependencies")));
         return new Candidate(content,Workflow.hash(content),revision,sha,inferenceGateway.practice().fingerprint(role.contractSha256()),contextId,Map.copyOf(inference));
     }
 }

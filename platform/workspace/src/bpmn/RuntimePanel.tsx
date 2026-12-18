@@ -1,3 +1,4 @@
+import {Decisions,Explain} from "./EngineeringBoard";
 import {ReworkControl} from "./ReworkControl";
 import {retrySummary,preflightGuidance} from "./retry-guidance";
 import ProductNetwork from "./ProductNetwork";
@@ -107,7 +108,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     <span aria-hidden="true">/</span><strong>{projectName}</strong>
    </>}
   </nav>
-  {diagram&&<ProcessPreview connection={connection} source={{publication:diagram}} onClose={()=>setDiagram(null)}/>}
+  {diagram&&<ProcessPreview connection={connection} source={{publication:diagram}} execution={active?.publication.id===diagram.id?active:undefined} onClose={()=>setDiagram(null)}/>}
   <div className="actions">{!listing&&active&&<button onClick={()=>setDiagram(active.publication)}>Схема BPMN</button>}
   <button disabled={busy||consultBusy} onClick={()=>void refresh()}>Обновить</button></div>
  </header>
@@ -144,6 +145,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
  <div hidden={section!=="documents"} className="run-docs">
   {!active.artifacts?.length&&<p className="panel">Документы появятся после подготовки первой редакции.</p>}
  {section==="documents"&&<CoveragePanel key={active.instance.id} detail={active}/>}
+ {section==="documents"&&<Explain work={active.work.filter(w=>["AGENT","HUMAN"].includes(w.kind)||["sandbox.test","artifact.validate","artifact.accept","stage.register"].includes(w.operation))}/>}
  <RunDocuments key={active.instance.id+"-docs"} detail={active} connection={connection} editable={edit}/>
   {active.work.filter(w=>w.operation==="sandbox.test"&&w.state==="COMPLETE").slice(-1).map(w=>{
     const report=w.result._sdd as Record<string,unknown>|undefined;
@@ -161,6 +163,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   </details>
  </div>
  <div hidden={section!=="passport"}>
+ {active.passport&&<Decisions key={active.instance.id} c={connection} detail={active}/>}
  <RunPassport canManage={edit&&identity?.permissions.includes("projects:manage")} key={active.instance.id+(active.passport?.checkpoint??"")} detail={active} connection={connection} editable={edit} busy={busy||consultBusy} onUpdated={row=>setActive(old=>old?.instance.id===row.instance.id?row:old)}/>
  {active.project&&identity?.permissions.includes("projects:manage")&&<details className="panel"><summary>Подключения и интеграции · версия этого запуска</summary><IntegrationChecks c={connection} target={{runId:active.instance.id}} settings={active.project.snapshot.settings}/></details>}
  </div>

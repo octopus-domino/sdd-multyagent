@@ -29,14 +29,32 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         if(reviews.size()>=policy.reviewers().size()||!n.role().equals(policy.reviewers().get(reviews.size())))throw blocked();
         Work producer=history.get(evidence.currentIndex(history,type,material));
         boolean focused=policy.reviewers().size()==1&&policy.rounds()==1&&agents.focused();
-        String reviewer=focused?FocusedPolicy.select(mapper,type,n.role(),material,producer):n.role();
+        var materialDoc=records().json(material);
+        Object previous=producer.inputs().get("collective.integrate".equals(producer.operation())?"artifact":"previousRevision");
+        var baseline=previous instanceof String prior&&!prior.isBlank()?records().json(prior):mapper.createObjectNode();
+        var input=mapper.createObjectNode();
+        input.set("artifact",materialDoc);
+        var actualFacts=records().factualEvidence(history,type);
+        input.set("executionEvidence",mapper.valueToTree(actualFacts));
+        if(!agents.practice().document().decisions().isEmpty())input.set("acceptedDependencies",mapper.valueToTree(records().dependencyContent(history,type).stream().map(records()::json).toList()));
+        var risk=DeliveryPlan.build(type,input,"VERIFY",agents.practice().version()).risk();
+        var decision=EngineeringDecisions.decide(agents.practice(),new EngineeringDecisions.Facts(type,risk,
+            EngineeringDecisions.change(materialDoc,baseline),"REVIEW"));
+        String proposed=focused?FocusedPolicy.select(mapper,type,n.role(),material,producer):n.role();
+        boolean delegated=focused&&EngineeringDecisions.allowed(type,decision.rule().review())&&
+            !"collective.integrate".equals(producer.operation())&&proposed.equals(n.role())&&
+            !policy.owner().equals(decision.rule().review())&&!StageHandoff.approved(producer);
+        final String reviewer=delegated?decision.rule().review():proposed;
         if(policy.owner().equals(reviewer)||!BpmnCollectiveReview.AGENTS.contains(reviewer))throw blocked();
         var ctx=records().collectiveContext(history,type,material);var pin=modelPins.get(reviewer);if(pin==null)throw blocked();
         Map<String,Object> meta=records().collectiveMeta(type,material,reviewer,policy,history);
         if(!reviewer.equals(n.role()))meta.put("riskSlot",n.role());
-        var actualFacts=records().factualEvidence(history,type);
+        meta.put("decision",decision);
+        if(delegated)meta.put("decisionReviewer",reviewer);
+        if(!"BASE".equals(decision.rule().check()))meta.put("control",DecisionChecks.run(decision,materialDoc,baseline,input.path("acceptedDependencies")));
         if(focused&&FocusedPolicy.REPORTS.contains(type)){
             String checked=FocusedPolicy.report(mapper,type,reviewer,material,actualFacts,x.run());
+            if(!"EXPERT".equals(decision.rule().review())&&decision.instruction().isEmpty()&&!decision.fresh()){
             BpmnCollectiveReview.parse(mapper,checked,material,type,reviewer);
             meta.put("opinionSha256",Workflow.hash(checked));
             meta.put("reviewRoute","RULES");
@@ -44,6 +62,7 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             meta.put("verification","LINKS_AND_SANDBOX_COMMIT");
             meta.put("modelCalled",false);
             return result(Map.of("opinion",checked),meta);
+            }
         }
         String factsHash=Workflow.hash(records().encode(new TreeMap<>(actualFacts)));
         meta.put("collectiveFactsSha256",factsHash);
@@ -87,7 +106,11 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
         boolean partial=shared!=null&&"OBJECT".equals(shared.policy().strategy())&&shared.policy().targeted()
             &&shared.policy().verify()&&shared.policy().reuse()&&Set.of("collective.integrate","agent.rework").contains(producer.operation());
         var reviewFacts=new LinkedHashMap<String,Object>(actualFacts);
-        boolean enabled=shared==null||shared.policy().reuse();
+        if(!decision.instruction().isEmpty()){
+            reviewFacts.put("requiredReviewFocus",decision.instruction());
+            reviewFacts.put("structuralObservations",meta.get("control"));
+        }
+        boolean enabled=decision.instruction().isEmpty()&&!decision.fresh()&&!"EXPERT".equals(decision.rule().review())&&(shared==null||shared.policy().reuse());
         String layout=IncrementalReview.layoutKey(material);
         String reason=enabled?"FIRST":"DISABLED";
         // Both paths require identical dependencies, policy and pinned role/model/context.
@@ -98,6 +121,9 @@ record ProductCollaboration(Config config, ObjectMapper mapper, BpmnProductEvide
             if(!enabled&&approvedSource.isEmpty())break;
             var m=evidence.meta(w);
             if(!reviewer.equals(m.path("role").asText()))continue;
+            if(approvedSource.isEmpty()&&decision.enabled()&&
+               (!decision.rule().id().equals(m.at("/decision/rule/id").asText())||
+                !decision.digest().equals(m.at("/decision/digest").asText())))continue;
             boolean same=material.equals(w.inputs().get("artifact"));
             boolean formatOnly=!same&&shared!=null&&assignment.checks().isEmpty()&&w.inputs().get("artifact") instanceof String prior
                 &&(layout.equals(IncrementalReview.layoutKey(prior))||focused&&CheckedRevision.equivalent(prior,material));

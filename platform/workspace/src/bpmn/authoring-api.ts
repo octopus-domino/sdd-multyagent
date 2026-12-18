@@ -8,7 +8,7 @@ const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.
 export const listTeams=(token:string)=>api<Team[]>(token,"/v1/bpmn/teams");
 export const listDrafts=(c:AuthoringConnection)=>api<ServerDraft[]>(c.token,base(c)+"/drafts");
 export const getDraft=(c:AuthoringConnection,id:string)=>api<ServerDraft>(c.token,base(c)+"/drafts/"+encodeURIComponent(id));
-export const cloneDraft=(c:AuthoringConnection,id:string,templateId:string,templateRevision:number)=>api<ServerDraft>(c.token,base(c)+"/clone",{id,templateId,templateRevision});
+export const cloneDraft=(c:AuthoringConnection,id:string,templateId:string,templateRevision:number,methodRevision?:string)=>api<ServerDraft>(c.token,base(c)+"/clone",{id,templateId,templateRevision,methodRevision});
 export const saveServerDraft=(c:AuthoringConnection,id:string,name:string,xml:string,expectedVersion:number)=>api<ServerDraft>(c.token,base(c)+"/drafts/"+encodeURIComponent(id),{name,xml,expectedVersion});
 export const listRevisions=(c:AuthoringConnection,id:string)=>api<Revision[]>(c.token,base(c)+"/drafts/"+encodeURIComponent(id)+"/history");
 export const getRevision=(c:AuthoringConnection,id:string,version:number)=>api<ServerDraft>(c.token,base(c)+"/drafts/"+encodeURIComponent(id)+"/revisions/"+version);

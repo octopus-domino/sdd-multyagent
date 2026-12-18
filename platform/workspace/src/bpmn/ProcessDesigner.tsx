@@ -1,3 +1,6 @@
+import {revision as methodRevision} from "./delivery";
+import {Decisions} from "./EngineeringBoard";
+import {expand} from "./dmn";
 import {artifactNames} from "./RuntimeRoute";
 import {StorySettings} from "./StoryContextPanel";
 import {useEffect,useRef,useState,type ChangeEvent,type MouseEvent as ReactMouseEvent,type DragEvent as ReactDragEvent} from "react";
@@ -344,13 +347,13 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
   const full=connection.current?await getDraft(connection.current,row.id):row;
   return await open(full.xml,{id:full.id,name:full.name,templateId:full.templateId,groupId:full.groupId,templateRevision:full.templateRevision,version:full.version,sha256:full.sha256},true);
  }catch(e){setError(connection.current?errorText(e):message(e));return false;}finally{setLibraryBusy(false);}}
- async function cloneTemplate(t:Template){if(libraryBusy||busy)return;setLibraryBusy(true);try{
+ async function cloneTemplate(t:Template,bmad=false){if(libraryBusy||busy)return;setLibraryBusy(true);try{
   if(dirtyRef.current&&!await saveDraft())return;
   const conn=connection.current;
   if(conn){
-   const old=cloneRequest.current;const id=old&&old.template===t.id&&old.revision===t.revision?old.id:emptyId();
-   cloneRequest.current={template:t.id,revision:t.revision,id};
-   const row=await cloneDraft(conn,id,t.id,t.revision);const rows=await listDrafts(conn);savedRef.current=rows;setSaved(rows);cloneRequest.current=null;setTrail([]);await openSaved(row);
+   const key=t.id+(bmad?"-bmad":"");const old=cloneRequest.current;const id=old&&old.template===key&&old.revision===t.revision?old.id:emptyId();
+   cloneRequest.current={template:key,revision:t.revision,id};
+   const row=await cloneDraft(conn,id,t.id,t.revision,bmad?methodRevision:undefined);const rows=await listDrafts(conn);savedRef.current=rows;setSaved(rows);cloneRequest.current=null;setTrail([]);await openSaved(row);
   }else{
    const groupId=emptyId(),now=new Date().toISOString();const rows=packageIds(t.id).map((id,i)=>{const x=templateById(id);return {id:i===0?groupId:emptyId(),name:x.name,xml:x.xml,templateId:id,groupId,templateRevision:x.revision,updatedAt:now};});
    persistMany(rows);setTrail([]);await openSaved(rows[0]);
@@ -431,6 +434,18 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
  return <><section hidden={runtimeOpen} className={"sdd-modeler "+(wide&&!library?"bpmn-wide":"")} data-revision={tick}>
   <header className="bpmn-heading"><div><span className="eyebrow">Инженерные процессы · BPMN 2.0</span><h1>{library?"Библиотека процессов":draft.name}</h1><p>{library?"Выберите готовый маршрут, затем настройте его для команды.":"Изменения относятся только к этой копии процесса."}</p></div><div className="bpmn-actions">{server&&onApprovals&&<button disabled={busy||libraryBusy} onClick={()=>void goApprovals()}>Настройки согласований</button>}{server&&<button disabled={busy||libraryBusy} onClick={()=>void openRuntime()}>Исполнение</button>}{library&&onChangeTeam&&<button onClick={onChangeTeam}>← Команды</button>}{!library&&<button disabled={busy} onClick={()=>void backToLibrary()}>← Библиотека</button>}<button disabled={busy||!ready||libraryBusy} onClick={()=>void newBlank()}>+ Пустая схема</button><button disabled={busy||!ready} onClick={()=>file.current?.click()}>Импорт BPMN</button><input ref={file} type="file" accept=".bpmn,.xml,application/xml" hidden onChange={importFile}/></div></header>
   {preview?<p className="bpmn-preview-note">Учебные черновики · сохранение в браузере · без публикации и запуска агентов. Только синтетические данные.</p>:<p className="bpmn-preview-note">Команда: {server?.team.name} · Серверные черновики · допуск к исполнению проверяется отдельно.</p>}
+  {server&&<Decisions c={server} stage={typeof settings.artifactType==="string"?settings.artifactType:undefined}
+    draft={library?undefined:async()=>{
+     const m=model.current;
+     if(!m||!ready||busy)throw Error("Дождитесь загрузки процесса");
+     const group=draft.groupId??draft.id;
+     const rows=await Promise.all(saved.filter(r=>(r.groupId??r.id)===group&&r.id!==draft.id).map(r=>r.xml?r:getDraft(server,r.id)));
+     const current={...draft,xml:await xmlOf(m)};
+     const all=[current,...rows],root=all.find(r=>r.id===group)??current;
+     const key=root.templateId??root.id;
+     return {route:expand(all.map(r=>({key:r.templateId??r.id,xml:r.xml})),key).route,focused:key==="SDD_Pilot_Focused_Overview",name:root.name};
+    }}/>}
+  {library&&server?.team.editable&&<p><button type="button" disabled={busy||libraryBusy} onClick={()=>void cloneTemplate(templateById("SDD_Pilot_Focused_Overview"),true)}>Создать процесс SDLC с BMAD</button> Отдельный черновик с четырьмя методиками · версия {methodRevision.slice(0,7)}. Публикация и запуски не меняются.</p>}
   {library&&<TemplateLibrary connection={server} onCopied={()=>{if(server)void listDrafts(server).then(rows=>{savedRef.current=rows;setSaved(rows);}).catch(e=>setError(errorText(e)));}} templates={templates} saved={saved} busy={!ready||busy||libraryBusy||directoryLoading} onClone={t=>void cloneTemplate(t)} onOpen={row=>{setTrail([]);void openSaved(row);}} onDelete={id=>void removeLocal(id)}/>}
   <div hidden={library} className="bpmn-edit-screen">
   <div className="bpmn-breadcrumb"><button onClick={()=>void backToLibrary()}>Все процессы</button>{trail.length>0&&<button onClick={()=>void backToParent()}>← Родительский процесс</button>}<span>{sourceMeta?"Копия шаблона · "+sourceMeta.name:"Пользовательская схема"}</span>{groupRows.length>1&&<label>Подпроцесс<select value={draft.id} onChange={e=>{const row=groupRows.find(x=>x.id===e.target.value);if(row){setTrail([]);void openSaved(row);}}}>{groupRows.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}</div>
@@ -471,6 +486,11 @@ export default function ProcessDesigner({preview=true,server,onChangeTeam,initia
       <label>Исполнитель<select value={kind} onChange={e=>changeKind(e.target.value as Kind)}><option value="HUMAN">Человек</option><option value="AGENT">Цифровой двойник</option><option value="SERVICE">Автоматическая операция</option></select></label>
       <label>Роль<select value={text(bo,"sdd:roleKey")} onChange={e=>attr("roleKey",e.target.value)}><option value="">Выбрать роль</option>{supportedRoles(kind).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       {<label>{kind==="HUMAN"?"Вид работы":kind==="AGENT"?"Работа двойника":"Действие"}<select value={text(bo,"sdd:operationKey")} onChange={e=>setOperation(e.target.value)}><option value="">Выбрать действие</option>{Array.from(new Set(catalog.filter(o=>o.kinds.includes(kind)).map(o=>o.provider))).map(provider=><optgroup key={provider} label={provider}>{catalog.filter(o=>o.provider===provider&&o.kinds.includes(kind)).map(o=><option key={o.key} value={o.key}>{o.title}</option>)}</optgroup>)}</select></label>}
+      {typeof settings.bmadMethod==="string"&&<p>Методика BPMN · BMAD {settings.bmadMethod}<button type="button" onClick={()=>{const s={...settings};delete s.bmadMethod;attr("settings",JSON.stringify(s));}}>Вернуть выбор по DMN</button></p>}
+      {server&&operation&&typeof settings.artifactType==="string"&&<button type="button" onClick={()=>{
+       const panel=host.current?.closest(".sdd-modeler")?.querySelector<HTMLDetailsElement>("details.decisions");
+       if(panel){panel.open=true;panel.scrollIntoView({block:"start"});}
+      }}>Правила этапа и симулятор</button>}
       {operation&&["agent.rework","agent.integrate","collective.review","collective.integrate"].includes(operation.key)&&<details>
        <summary>Обработка ответа модели</summary>
        {([

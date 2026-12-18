@@ -70,6 +70,13 @@ public final class BpmnProductOperations {
             case "git.pr.upsert"->Set.of("checkedCommit");
             default->Set.of();
         };
+        if(node.settings().containsKey("bmadMethod")){
+            if(!"agent.execute".equals(node.operationKey())||
+                !BmadPackage.allowed(node.settings().getOrDefault("artifactType",""),node.role(),node.settings().get("bmadMethod")))
+                throw new IllegalArgumentException("Invalid BMAD method binding");
+            allowed=new java.util.HashSet<>(allowed);
+            allowed.add("bmadMethod");
+        }
         if(node.settings().containsKey("developerTests")){
             if(!"REQUIRED".equals(node.settings().get("developerTests"))||
                 !Set.of("code","automated-tests").contains(node.settings().getOrDefault("artifactType",""))||
