@@ -16,7 +16,7 @@ const ProcessWorkspace=lazy(()=>import("./bpmn/ProcessWorkspace"));
 const TeamProcessShell=lazy(()=>import("./bpmn/TeamProcessShell"));
 type Session={token:string;me:Identity};
 type Screen="dashboard"|"stories"|"inbox"|"agents"|"consult"|"approvalSettings"|"knowledge"|"processes";
-const nav:Record<Screen,string>={dashboard:"Рабочий стол",stories:"Пользовательские истории",inbox:"Согласования",agents:"Цифровые роли",consult:"Мой цифровой двойник",approvalSettings:"Настройки согласований",knowledge:"База знаний",processes:"Процессы BPMN"};
+const nav:Record<Screen,string>={dashboard:"Рабочий стол",stories:"Пользовательские истории",inbox:"Согласования",agents:"Цифровые роли",consult:"Мой цифровой двойник",approvalSettings:"Настройки согласований",knowledge:"База знаний",processes:"Управление инженерным процессом"};
 const icons:Record<Screen,string>={dashboard:"▦",stories:"▤",inbox:"✓",agents:"◇",consult:"◉",approvalSettings:"⚙",knowledge:"▥",processes:"↗"};
 function StatusPill({status}:{status:Status}){return <span className={"status "+status.toLowerCase()}>{statusNames[status]??status}</span>;}
 function Login({onLogin}:{onLogin:(session:Session)=>void}){

@@ -1,3 +1,4 @@
+import {attachSkill,methodsFor,type Area,type Skill} from "./engineering-center";
 import {CapacityPanel} from "./CapacityPanel";
 import {useEffect,useState} from "react";
 import {ApiFailure,errorText} from "../api";
@@ -5,10 +6,10 @@ import type {AuthoringConnection} from "./authoring-api";
 import {comparePractice,type Comparison,type Benchmarks,readPractice,savePractice,simulate,type Catalog,type Revision} from "./practice-api";
 import {artifactNames,roles,opLabel} from "./RuntimeRoute";
 import {mine,controlsDelta,forecast,modelCosts,skillOutcomes} from "./process-insights";
-import {rehearse,rehearseDraft,type Rehearsal,instances,publicationSources,detail as loadDetail,type Detail,type Route,type Instance} from "./runtime-api";
+import {rehearse,rehearseDraft,type Rehearsal,instances,publicationSources,monitoringSnapshot,type Detail,type Route,type Instance} from "./runtime-api";
 import {policies,scenarioFile,choice,labels,empty,fields,options,normalize,issue,walk,methods,changes,risks,phases,estimates,type Choice,type Rule,type Field,type Scenario} from "./decisions";
 import {importCompiled,importTable,exportDMN,expand} from "./dmn";
-import {recipes,revision as bmadVersion} from "./delivery";
+import {adapt,recipes,revision as bmadVersion} from "./delivery";
 import {templates} from "./template-library";
 import {methodLibrary} from "./method-library";
 import "./decisions.css";
@@ -40,17 +41,22 @@ function download(rows:Rule[],policy:string){
  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 type Preview={route:Route;focused:boolean;name:string;saved?:{root:string;versions:Record<string,number>}};
-type Props={c:AuthoringConnection;detail?:Detail;stage?:string;draft?:()=>Promise<Preview>};
-export function Decisions(props:Props){
+export type BoardProps={routeRevision?:string;canManageSkills?:boolean;c:AuthoringConnection;detail?:Detail;stage?:string;draft?:()=>Promise<Preview>};
+export function Decisions(props:BoardProps){
  const [open,set]=useState(false);
  return <details className="panel decisions" onToggle={e=>{if(e.currentTarget.open)set(true);}}>
   <summary>Инженерные проверки · DMN, BMAD и симулятор</summary>
   {open&&<Board {...props}/>}
  </details>;
 }
-function Board({c,detail,stage,draft}:Props){
+export function Board({c,detail,stage,draft,routeRevision,area,navigate,onDirty,onBusy,canManageSkills}:BoardProps&{
+ area?:Area;navigate?:(area:Area)=>void;onDirty?:(dirty:boolean)=>void;onBusy?:(busy:boolean)=>void;
+}){
+ const [skills,setSkills]=useState<Skill[]>([]);
+ const [retry,again]=useState(0);
  const [revision,setRev]=useState<Revision>(),[base,setBase]=useState<Revision>(),[rows,setRows]=useState<Rule[]>([]);
- const [section,sectionOf]=useState(detail?"Симулятор":"Правила");
+ const [internal,sectionOf]=useState(detail?"Симулятор":"Правила");
+ const section=area==="DMN"?internal:area??internal;
  const [catalog,setCatalog]=useState<Catalog>();
  const [floors,setFloors]=useState<Record<string,string>>({});
  const [benchmarks,setBenchmarks]=useState<Benchmarks>({});
@@ -61,6 +67,7 @@ function Board({c,detail,stage,draft}:Props){
  const [notice,tell]=useState(""),[error,fail]=useState(""),[busy,wait]=useState(false);
  const [selected,choose]=useState(stage&&stages.includes(stage)?stage:"code");
  useEffect(()=>{if(stage&&stages.includes(stage))choose(stage);show(undefined);},[stage,detail?.instance.id,detail?.instance.updatedAt]);
+ useEffect(()=>show(undefined),[routeRevision]);
  const [story,setStory]=useState<ReturnType<typeof scenarioFile>>();
  const [risk,setRisk]=useState("STANDARD"),[change,setChange]=useState("DOCUMENT"),[scenario,setScenario]=useState<Scenario>("pass");
  const [rounds,setRounds]=useState(1);
@@ -74,19 +81,22 @@ function Board({c,detail,stage,draft}:Props){
   void readPractice(c.token,c.team.id,-1,ctrl.signal).then(async index=>{
    const live=detail?.practiceVersion??index.latest;
    const pinned=live===index.latest?index.revision:(await readPractice(c.token,c.team.id,live,ctrl.signal)).revision;
-   if(!ctrl.signal.aborted){show(undefined);setCatalog(index.catalog);setFloors(index.revision.document.riskFloors??{});setRoutes(index.revision.document.riskModels??{});setBenchmarks(index.revision.document.benchmarks??{});setPolicy(index.revision.document.hitPolicy??"FIRST");setBase(pinned);setRev(index.revision);setRows(index.revision.document.decisions??[]);versionOf(live);}
+   if(!ctrl.signal.aborted){show(undefined);setCatalog(index.catalog);setFloors(index.revision.document.riskFloors??{});setRoutes(index.revision.document.riskModels??{});setBenchmarks(index.revision.document.benchmarks??{});setPolicy(index.revision.document.hitPolicy??"FIRST");setBase(pinned);setRev(index.revision);setSkills(index.revision.document.skills??[]);setRows(index.revision.document.decisions??[]);versionOf(live);}
   }).catch(e=>{if(!ctrl.signal.aborted)fail(problem(e));});
   return ()=>ctrl.abort();
- },[c.token,c.team.id,detail?.practiceVersion]);
- if(!revision||!base)return <p role="status">{error||"Загрузка версий…"}</p>;
- const invalid=issue(rows,stages,policy),dirty=JSON.stringify(benchmarks)!==JSON.stringify(revision.document.benchmarks??{})||JSON.stringify(floors)!==JSON.stringify(revision.document.riskFloors??{})||JSON.stringify(routes)!==JSON.stringify(revision.document.riskModels??{})||policy!==(revision.document.hitPolicy??"FIRST")||JSON.stringify(rows)!==JSON.stringify(revision.document.decisions??[]);
- const matrixKey=JSON.stringify([c.team.id,base.version,revision.version,policy,rows,floors,routes,benchmarks]);
+ },[c.token,c.team.id,detail?.practiceVersion,retry]);
+ const dirty=!!revision&&(JSON.stringify(skills)!==JSON.stringify(revision.document.skills??{})||JSON.stringify(benchmarks)!==JSON.stringify(revision.document.benchmarks??{})||JSON.stringify(floors)!==JSON.stringify(revision.document.riskFloors??{})||JSON.stringify(routes)!==JSON.stringify(revision.document.riskModels??{})||policy!==(revision.document.hitPolicy??"FIRST")||JSON.stringify(rows)!==JSON.stringify(revision.document.decisions??[]));
+ useEffect(()=>onDirty?.(dirty),[dirty,onDirty]);
+ useEffect(()=>onBusy?.(busy),[busy,onBusy]);
+ if(!revision||!base)return error?<p role="alert">{error} <button type="button" onClick={()=>{fail("");again(v=>v+1);}}>Повторить загрузку</button></p>:<p role="status">Загрузка версий…</p>;
+ const invalid=issue(rows,stages,policy);
+ const matrixKey=JSON.stringify([c.team.id,base.version,revision.version,policy,rows,floors,routes,benchmarks,skills]);
  const report=matrix?.key===matrixKey?matrix.value:undefined;
  async function checkMatrix(){
   if(!base||!revision||busy||invalid)return;
   wait(true);fail("");setMatrix(undefined);
   try{
-   const value=await comparePractice(c.token,c.team.id,base.document,{...revision.document,decisions:rows,hitPolicy:policy,riskModels:routes,riskFloors:floors,benchmarks});
+   const value=await comparePractice(c.token,c.team.id,base.document,{...revision.document,skills,decisions:rows,hitPolicy:policy,riskModels:routes,riskFloors:floors,benchmarks});
    setMatrix({key:matrixKey,value});filterMatrix("");
   }catch(e){fail(problem(e));}finally{wait(false);}
  }
@@ -103,8 +113,8 @@ function Board({c,detail,stage,draft}:Props){
   if(!edit||busy||invalid||!dirty)return;
   wait(true);fail("");
   try{
-   const next=await savePractice(c.token,c.team.id,revision.version,{...revision.document,decisions:rows,hitPolicy:policy,riskModels:routes,riskFloors:floors,benchmarks});
-   setRev(next);setRows(next.document.decisions??[]);show(undefined);
+   const next=await savePractice(c.token,c.team.id,revision.version,{...revision.document,skills,decisions:rows,hitPolicy:policy,riskModels:routes,riskFloors:floors,benchmarks});
+   setRev(next);setSkills(next.document.skills??[]);setRows(next.document.decisions??[]);show(undefined);
    tell("Сохранена версия команды "+next.version+". Действующие запуски сохраняют прежнюю версию до переключения в паспорте.");
   }catch(e){fail(problem(e));}finally{wait(false);}
  };
@@ -165,11 +175,42 @@ function Board({c,detail,stage,draft}:Props){
  const control=catalog?.stages[selected];
  const recipe=recipes.find(r=>r.stage===selected);
  return <>
-  <p>{detail?"В запуске закреплена версия "+base.version+". Показана последняя версия команды для сравнения.":"Правила команды действуют для задач BPMN по типу артефакта и операции. Сохранение создаёт версию команды для новых запусков."} Версия команды {revision.version}{dirty?" · черновик":""}.</p>
+  <p>{detail?"В запуске закреплена версия "+base.version+". Показана последняя версия команды для сравнения.":edit?"Изменения сохраняются в новой версии команды. Запущенные процессы сохраняют свои настройки.":"Просмотр настроек команды."} Версия команды {revision.version}{dirty?" · черновик":""}.</p>
   <fieldset disabled={busy}>
-  <nav className="dm-nav" aria-label="Инженерный процесс">{["Правила","Зависимости","Симулятор","Мониторинг"].map(k=><button type="button" aria-pressed={section===k} key={k} onClick={()=>sectionOf(k)}>{k}{k==="Правила"&&dirty?" · изменено":""}</button>)}</nav>
-  <div className="dm-controls"><label>Этап {select("Этап",selected,stages,v=>{choose(v);show(undefined);})}</label>
+  <nav className="dm-nav" hidden={!!area&&area!=="DMN"} aria-label="Разделы таблицы решений">{(area?["Правила","Зависимости"]:["Правила","Зависимости","Симулятор","Мониторинг"]).map(k=><button type="button" aria-pressed={section===k} key={k} onClick={()=>sectionOf(k)}>{k}{k==="Правила"&&dirty?" · изменено":""}</button>)}</nav>
+  <div className="dm-controls" hidden={section==="BMAD"}><label>Этап {select("Этап",selected,stages,v=>{choose(v);show(undefined);})}</label>
   </div>
+  {section==="BMAD"&&<section>
+   <h2>Методики по этапам SDLC</h2>
+   <p>Методика задаёт способ работы при создании артефакта. Условия её применения задаются в DMN. Назначения в конкретной схеме BPMN проверяйте в симуляторе.</p>
+   <p>Версия BMAD · {bmadVersion.slice(0,7)}. Остальные методики разработаны командой. Навык роли включается отдельно.</p>
+   <div className="dm-scroll ec-methods"><table><thead><tr><th>Этап и роль</th><th>Методика</th><th>Правила DMN</th><th>Навык роли</th></tr></thead>
+    <tbody>{methodsFor(rows,skills).map(({stage,method,recipe,skill,bindings})=><tr key={stage} data-active={stage===selected}>
+     <td><strong>{title(stage)}</strong>{title(method.role)}</td>
+     <td><strong>{method.name}</strong>{recipe?<a href={"https://github.com/bmad-code-org/BMAD-METHOD/blob/"+bmadVersion+"/"+recipe.file} target="_blank" rel="noreferrer">BMAD · источник</a>:"Методика команды"}
+      <p>{recipe?.instruction??method.instruction}</p></td>
+     <td>{bindings.length?bindings.map(r=><p key={r.id}>{r.id} · {r.risk==="*"?"Любой риск":r.risk.split(",").map(title).join(", ")}</p>):<p>Нет назначения</p>}
+      <button type="button" onClick={()=>{
+       choose(stage);sectionOf("Правила");show(undefined);
+       if(edit&&!bindings.length){const rule=empty(stage,freshId());rule.phase="CREATE";rule.method=method.key;update([rule,...rows]);}
+       navigate?.("DMN");
+      }}>{edit&&!bindings.length?"Добавить в черновик DMN":"К правилам"}</button></td>
+     <td>{!recipe?"—":skill?<><label><input type="checkbox" checked={skill.enabled} disabled={!edit||!canManageSkills} onChange={e=>{
+       setSkills(skills.map(s=>s===skill?{...s,enabled:e.target.checked}:s));tell("");show(undefined);
+      }}/> {skill.enabled?"Включён":"Выключен"}</label><details><summary>Инструкция</summary><p>{skill.instruction}</p></details></>:
+      edit&&canManageSkills?<label>Добавить из .md<input type="file" accept=".md" aria-label={"Навык BMAD · "+title(stage)} onChange={async e=>{
+       const f=e.target.files?.[0];e.target.value="";if(!f)return;
+       wait(true);fail("");tell("");
+       try{
+        if(f.size>64000)throw Error();
+        const incoming=await adapt(recipe.role,await f.text());
+        if(incoming.stage!==stage)throw Error();
+        setSkills(attachSkill(skills,incoming));tell("Проверенный навык добавлен в черновик и выключен.");show(undefined);
+       }catch{fail("Проверьте файл закреплённой версии BMAD, соответствие этапу и лимит 64 навыка.");}finally{wait(false);}
+      }}/></label>:"Не добавлен"}</td>
+    </tr>)}</tbody>
+   </table></div>
+  </section>}
   <div hidden={section!=="Правила"}><div className="dm-controls">
   {edit&&<button type="button" onClick={()=>insert()}>Добавить правило</button>}
   {edit&&methods[selected]&&<button type="button" onClick={()=>insert(true)}>Добавить методику {recipe?"BMAD":"команды"}</button>}
@@ -212,7 +253,7 @@ function Board({c,detail,stage,draft}:Props){
      try{
       if(file.size>10000||!base||!revision)throw Error("Проверьте размер файла.");
       const next={...benchmarks,[id]:JSON.parse(await file.text())},manual={...routes};delete manual[id];
-      await comparePractice(c.token,c.team.id,base.document,{...revision.document,decisions:rows,hitPolicy:policy,riskModels:manual,riskFloors:floors,benchmarks:next});
+      await comparePractice(c.token,c.team.id,base.document,{...revision.document,skills,decisions:rows,hitPolicy:policy,riskModels:manual,riskFloors:floors,benchmarks:next});
       setRoutes(manual);setBenchmarks(next);show(undefined);tell("Испытания проверены по формату. Сохраните версию после сравнения правил.");
      }catch(err){fail(problem(err));}finally{wait(false);}
     }}/></label>}</section>;
@@ -258,7 +299,7 @@ function Board({c,detail,stage,draft}:Props){
   </tbody></table></div>
   </div>
   {edit&&section!=="Мониторинг"&&<div className="dm-controls"><button type="button" className="primary" disabled={!dirty||!!invalid} onClick={()=>void save()}>Сохранить версию команды</button>
-  <button type="button" disabled={!dirty} onClick={()=>{setPolicy(revision.document.hitPolicy??"FIRST");setFloors(revision.document.riskFloors??{});setRoutes(revision.document.riskModels??{});setBenchmarks(revision.document.benchmarks??{});update(revision.document.decisions??[]);}}>Отменить правки</button>
+  <button type="button" disabled={!dirty} onClick={()=>{setSkills(revision.document.skills??[]);setPolicy(revision.document.hitPolicy??"FIRST");setFloors(revision.document.riskFloors??{});setRoutes(revision.document.riskModels??{});setBenchmarks(revision.document.benchmarks??{});update(revision.document.decisions??[]);}}>Отменить правки</button>
   <label>Сравнить с версией<input type="number" min={0} max={revision.version} value={version} onChange={e=>versionOf(Number(e.target.value))}/></label>
   <button type="button" onClick={async()=>{try{setBase((await readPractice(c.token,c.team.id,version)).revision);show(undefined);tell("Для сравнения выбрана версия "+version);}catch(e){fail(problem(e));}}}>Выбрать</button>
   {base.version<revision.version&&<button type="button" onClick={()=>{setPolicy(base.document.hitPolicy??"FIRST");setFloors(base.document.riskFloors??{});setRoutes(base.document.riskModels??{});setBenchmarks(base.document.benchmarks??{});update(base.document.decisions??[]);}}>Восстановить таблицу версии {base.version} в черновике</button>}</div>}
@@ -333,13 +374,13 @@ function Board({c,detail,stage,draft}:Props){
   </div>
   <div hidden={section!=="Мониторинг"}><h3>Сравнить фактические запуски</h3>
    <button type="button" onClick={async()=>{try{setHistory(await instances(c));}catch(e){fail(problem(e));}}}>Загрузить список</button>
-   {!!history.length&&<select aria-label="Второй запуск" value={project} onChange={async e=>{const id=e.target.value;setProject(id);compare(undefined);if(id){wait(true);try{compare(await loadDetail({...c},id));}catch(e){fail(problem(e));}finally{wait(false);}}}}><option value="">Выберите запуск</option>{history.map(h=><option key={h.id} value={h.id}>{h.storyTitle??h.id}</option>)}</select>}
+   {!!history.length&&<select aria-label="Второй запуск" value={project} onChange={async e=>{const id=e.target.value;setProject(id);compare(undefined);if(id){wait(true);try{compare(await monitoringSnapshot(c,id));}catch(e){fail(problem(e));}finally{wait(false);}}}}><option value="">Выберите запуск</option>{history.map(h=><option key={h.id} value={h.id}>{h.storyTitle??h.id}</option>)}</select>}
    {detail&&<Actual d={detail}/>}{other&&<Actual d={other}/>}
   </div>
   {error&&<p role="alert">{error}</p>}
   </fieldset></>;
 }
-function Actual({d}:{d:Detail}){
+export function Actual({d}:{d:Detail}){
  const usage=d.passport?.usage??[],timed=usage.map(u=>Date.parse(u.startedAt??"")).filter(Number.isFinite);
  const end=Date.parse(d.instance.updatedAt),minutes=timed.length?Math.round((end-Math.min(...timed))/60000):-1;
  const checks=d.work.filter(w=>["artifact.validate","sandbox.test"].includes(w.operation)&&w.state==="COMPLETE");

@@ -31,6 +31,9 @@ export const instances=(c:AuthoringConnection)=>api<Instance[]>(c.token,base(c)+
 export const projects=(c:AuthoringConnection)=>api<Project[]>(c.token,base(c)+"/projects");
 export const stories=(c:AuthoringConnection,project:string,page:number)=>api<StoryPage>(c.token,base(c)+"/projects/"+encodeURIComponent(project)+"/stories?page="+page);
 export const start=(c:AuthoringConnection,id:string,publicationId:string,storyId:string,passport?:{id:string;version:number})=>api<Detail>(c.token,base(c)+"/instances",{id,publicationId,storyId,...(passport?{projectId:passport.id,version:passport.version}:{})});
+// Read-only monitoring consumes receipts and hashes, never expand revision references.
+export const monitoringSnapshot=(c:AuthoringConnection,id:string,signal?:AbortSignal)=>
+ api<Detail>(c.token,base(c)+"/instances/"+encodeURIComponent(id)+"/snapshot",undefined,signal);
 // Keep only the current authenticated view in memory. Navigation or sign-out releases the cache.
 const materials=new WeakMap<AuthoringConnection,{path:string;values:Map<string,string>}>();
 export async function detail(c:AuthoringConnection,id:string):Promise<Detail>{

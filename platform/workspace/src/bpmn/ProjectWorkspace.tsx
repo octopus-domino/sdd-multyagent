@@ -133,7 +133,7 @@ export default function ProjectWorkspace({
       {loading && <p>Загружаем настройки…</p>}
       {data && !loading && !pubs.length && (
         <p className="notice">
-          В разделе «Процессы BPMN» опубликуйте продуктовую схему для текущего профиля стенда.
+          В разделе «Управление инженерным процессом → BPMN» опубликуйте продуктовую схему для текущего профиля стенда.
         </p>
       )}
       {data && !data.projects.length && (

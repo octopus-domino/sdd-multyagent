@@ -1,3 +1,4 @@
+import {EngineeringCenter} from "./EngineeringCenter";
 import { ReadOnlyLibrary } from "./TemplateLibrary";
 import Integrations from "./Integrations";
 import ProjectWorkspace from "./ProjectWorkspace";
@@ -11,8 +12,10 @@ import { listTeams, type Team } from "./authoring-api";
 export default function ProcessWorkspace({
   token,
   initialMode = "processes",
+  canManageSkills=false,
 }: {
   token: string;
+  canManageSkills?:boolean;
   initialMode?: "integrations" | "projects" | "processes" | "approvals" | "runtime";
 }) {
   const [mode, setMode] = useState(initialMode),
@@ -69,12 +72,15 @@ export default function ProcessWorkspace({
   if (chosen && mode === "runtime")
     return <RuntimePanel connection={{ token, team: chosen }} onClose={() => setChosen(null)} />;
   if (chosen && !chosen.editable)
-    return <ReadOnlyLibrary connection={{token,team:chosen}} onClose={()=>setChosen(null)} />;
+    return <EngineeringCenter key={chosen.id} c={{token,team:chosen}} onChangeTeam={()=>setChosen(null)}>
+      <ReadOnlyLibrary connection={{token,team:chosen}} onClose={()=>setChosen(null)} />
+    </EngineeringCenter>;
   if (chosen)
     return (
       <ProcessDesigner
         key={chosen.id + ":" + (target?.draftId ?? "library") + ":" + (target?.activityId ?? "")}
         preview={false}
+        canManageSkills={canManageSkills}
         server={{ token, team: chosen }}
         initialTarget={target ?? undefined}
         onApprovals={() => {

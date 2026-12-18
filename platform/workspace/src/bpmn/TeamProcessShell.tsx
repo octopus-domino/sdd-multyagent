@@ -6,7 +6,7 @@ type Section = "integrations" | "projects" | "runtime" | "processes" | "approval
 const menu: Record<Section, string> = {
   runtime: "Задачи и исполнение",
   projects: "Проекты",
-  processes: "Процессы BPMN",
+  processes: "Управление инженерным процессом",
   approvals: "Настройки согласований",
   roles: "Цифровые двойники",
   knowledge: "База знаний",
@@ -28,7 +28,7 @@ export default function TeamProcessShell({
   function navigate(next: Section) {
     if (next === section) return;
     if (
-      (section === "processes" || section === "knowledge") &&
+      (section === "processes" || section==="approvals" || section === "knowledge") &&
       !window.confirm("Перейти в другой раздел? Сохраните изменения перед переходом.")
     )
       return;
@@ -57,7 +57,7 @@ export default function TeamProcessShell({
                     : true,
             )
             .map((key) => (
-              <button key={key} className={section === key ? "nav-active" : ""} onClick={() => navigate(key)}>
+              <button key={key} className={[(section===key?"nav-active":""),key==="processes"?"engineering-link":""].join(" ")} aria-current={section===key?"page":undefined} onClick={() => navigate(key)}>
                 <span className="nav-icon">
                   {key === "integrations" ? "⇄" : key === "projects"
                     ? "▣"
@@ -93,7 +93,7 @@ export default function TeamProcessShell({
             <button
               onClick={() => {
                 if (
-                  (section !== "processes" && section !== "knowledge") ||
+                  (section !== "processes" && section!=="approvals" && section !== "knowledge") ||
                   window.confirm("Сохраните изменения перед выходом. Выйти?")
                 )
                   onLogout();
@@ -109,7 +109,7 @@ export default function TeamProcessShell({
           ) : section === "knowledge" ? (
             <KnowledgeWorkspace token={token} me={identity} />
           ) : (
-            <ProcessWorkspace key={section} token={token} initialMode={section} />
+            <ProcessWorkspace key={section} token={token} initialMode={section} canManageSkills={["roles:read","projects:manage","process:edit"].every(k=>identity.permissions.includes(k))} />
           )}
         </main>
       </div>
