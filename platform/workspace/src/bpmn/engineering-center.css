@@ -4,7 +4,7 @@
 .engineering-center .ec-head h1{font-size:clamp(19px,2vw,25px);line-height:1.25;margin:3px 0}
 .ec-head>div:first-child{margin-right:auto}
 .ec-head small,.ec-tabs small,.ec-methods small{display:block;color:#526976;font-size:12px;font-weight:400}
-.ec-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin-bottom:16px}
+.ec-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin-bottom:16px}
 .ec-tabs button{font-size:15px;text-align:left;padding:11px 13px;border:1px solid #d5dfe6;background:#fff;border-radius:8px;line-height:1.45;font-weight:650;color:#234255;white-space:normal;overflow-wrap:anywhere}
 .ec-tabs button:hover{border-color:#257674}
 .ec-tabs button[aria-pressed=true]{color:#074f54;background:#e4f5f2;border-color:#22807a;box-shadow:inset 0 -3px #22807a}
@@ -22,3 +22,14 @@
 .sidebar nav button.engineering-link{white-space:normal;line-height:1.35;height:auto;min-height:44px;text-align:left}
 @media(max-width:980px){.ec-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.ec-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.ec-tabs button{padding:9px}.ec-panel{padding:10px}.ec-tabs small{font-size:11px}}
+.so .so-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:12px 0}
+.so .so-metrics>div{background:#f4f9fa;color:#455e6b;border:1px solid #d6e5e8;border-radius:8px;padding:12px;font-size:13px}
+.so .so-metrics strong{display:block;color:#115966;font-size:21px;margin:5px 0;font-variant-numeric:tabular-nums}
+.so .dm-controls label select{max-width:min(100%,360px)}
+.so .dm-controls label{min-width:0;max-width:100%}
+.so small{display:block;color:#536976;font-size:12px;margin-top:4px;overflow-wrap:anywhere}
+.so .dm-scroll td{vertical-align:top;overflow-wrap:anywhere;white-space:normal;max-width:320px}
+.so .dm-scroll td:nth-child(n+5){font-variant-numeric:tabular-nums}
+.so>details{border-bottom:1px solid #d7e3e7;padding:12px 0}
+.so summary{color:#125467;cursor:pointer;font-weight:600}
+.so [role=alert]{color:#923e1a}

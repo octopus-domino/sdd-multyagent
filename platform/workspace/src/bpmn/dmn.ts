@@ -69,7 +69,7 @@ export function expand(sources:Source[],root:string){
    const settings=JSON.parse(get("settings")||"{}");
    if(el.localName==="startEvent")start=id;
    if(el.localName==="endEvent"&&get("endOutcome")!=="STOPPED")success=id;
-   const step:RouteStep & {method?:string}={id,method:settings.bmadMethod,kind:get("executorKind")||(!prefix&&id===start?"START":!prefix&&el.localName==="endEvent"?"END":"TRANSIT"),
+   const step:RouteStep & {method?:string}={id,instruction:get("instruction")||undefined,method:settings.bmadMethod,kind:get("executorKind")||(!prefix&&id===start?"START":!prefix&&el.localName==="endEvent"?"END":"TRANSIT"),
     artifactType:settings.artifactType??"",role:get("roleKey"),operation:get("operationKey"),name:el.getAttribute("name")||el.id,assignee:"",collectivePolicy:settings.collectivePolicy};
    route.steps.push(step);
    if(route.steps.length>8000)throw Error("Слишком большой маршрут");

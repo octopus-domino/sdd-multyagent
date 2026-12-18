@@ -226,6 +226,18 @@ public class BpmnProcessRuntime {
         });
         return RouteRehearsal.run(source,scenario,stage,rounds);
     }
+    record Observation(String taskId,String taskKey,long startMs,long endMs,String state,int attempts){}
+    // Only timestamps and the same opaque dispatch key used by the usage ledger.
+    List<Observation> observations(Access.Identity actor,String team,UUID id){
+        return runStore.scoped(actor,team,()->jdbc.query("""
+            SELECT task_id,created_at,
+                   CASE WHEN state IN ('COMPLETE','CANCELLED') THEN updated_at ELSE CURRENT_TIMESTAMP END,
+                   state,attempt_count
+            FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=?
+            """,(rs,n)->new Observation(rs.getString(1),Workflow.hash(id+"|"+rs.getString(1)),
+                rs.getTimestamp(2).getTime(),rs.getTimestamp(3).getTime(),rs.getString(4),rs.getInt(5)),
+            actor.scope(),team,id));
+    }
     public Detail detail(Access.Identity actor,String team,UUID id){
         return runStore.scoped(actor,team,()->detailIn(actor,team,id));
     }

@@ -296,9 +296,18 @@ public class BpmnRuntimeController {
             @PathVariable String sha,HttpServletRequest request){
         return Map.of("content",runtime.revision(actor(request,teamId,false),teamId,id,revision,hash(sha)));
     }
+    @GetMapping("/instances/{id}/stage-snapshot")
+    public JsonNode stageSnapshot(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
+        var identity=actor(request,teamId,false);
+        var view=(com.fasterxml.jackson.databind.node.ObjectNode)compactSnapshot(runtime.detail(identity,teamId,id));
+        view.set("observations",mapper.valueToTree(runtime.observations(identity,teamId,id)));
+        return view;
+    }
     @GetMapping("/instances/{id}/snapshot")
     public JsonNode snapshot(@PathVariable String teamId,@PathVariable UUID id,HttpServletRequest request){
-        var detail=runtime.detail(actor(request,teamId,false),teamId,id);
+        return compactSnapshot(runtime.detail(actor(request,teamId,false),teamId,id));
+    }
+    private JsonNode compactSnapshot(BpmnProcessRuntime.Detail detail){
         var pins=new HashMap<String,UUID>();
         for(var item:detail.artifacts())pins.put(item.revision().sha256(),item.revision().id());
         JsonNode view=mapper.valueToTree(detail);

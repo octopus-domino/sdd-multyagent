@@ -1,3 +1,4 @@
+import {StageOverview} from "./StageOverview";
 import {attachSkill,methodsFor,type Area,type Skill} from "./engineering-center";
 import {CapacityPanel} from "./CapacityPanel";
 import {useEffect,useState} from "react";
@@ -49,8 +50,8 @@ export function Decisions(props:BoardProps){
   {open&&<Board {...props}/>}
  </details>;
 }
-export function Board({c,detail,stage,draft,routeRevision,area,navigate,onDirty,onBusy,canManageSkills}:BoardProps&{
- area?:Area;navigate?:(area:Area)=>void;onDirty?:(dirty:boolean)=>void;onBusy?:(busy:boolean)=>void;
+export function Board({c,detail,stage,draft,routeRevision,area,run:runId,pickRun,navigate,onDirty,onBusy,canManageSkills}:BoardProps&{
+ area?:Area|"Этапы SDLC";run?:string;pickRun?:(id:string)=>void;navigate?:(area:Area)=>void;onDirty?:(dirty:boolean)=>void;onBusy?:(busy:boolean)=>void;
 }){
  const [skills,setSkills]=useState<Skill[]>([]);
  const [retry,again]=useState(0);
@@ -172,6 +173,11 @@ export function Board({c,detail,stage,draft,routeRevision,area,navigate,onDirty,
   Math.max(0,cap-(active?recorded.reduce((n,u)=>n+u.input!+u.output!,0):0)):-1;
  const projection=plans[1]&&forecast(plans[1].result,usage,budget);
  const delta=result?controlsDelta(result.before,result.after):[];
+ if(area==="Этапы SDLC"&&pickRun&&navigate)return <StageOverview c={c} stage={selected} choose={v=>{choose(v);show(undefined);}}
+   draft={draft} routeRevision={routeRevision} run={runId??""} pickRun={pickRun} catalog={catalog} dirty={dirty}
+   team={{...revision,document:{...revision.document,decisions:rows,skills,riskFloors:floors,riskModels:routes,benchmarks,hitPolicy:policy}}}
+   risk={risk} change={change} setRisk={setRisk} setChange={setChange}
+   navigate={a=>{if(a==="DMN")sectionOf("Правила");show(undefined);navigate(a);}}/>;
  const control=catalog?.stages[selected];
  const recipe=recipes.find(r=>r.stage===selected);
  return <>

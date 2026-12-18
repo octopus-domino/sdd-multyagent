@@ -9,9 +9,11 @@ import "./engineering-center.css";
 
 type Props=Omit<BoardProps,"c"|"detail"> & {c?:AuthoringConnection;children:ReactNode;wide?:boolean;onChangeTeam?:()=>void;draftName?:string;onGuard?:(guard:boolean)=>void};
 export function EngineeringCenter({c,children,wide,onChangeTeam,draftName,onGuard,...props}:Props){
- const [area,select]=useState<Area>("BPMN");
+ const [area,select]=useState<Area|"Этапы SDLC">(props.draft?"BPMN":"Этапы SDLC");
  const [changed,setChanged]=useState(false);
- const [visited,visit]=useState(false);
+ const [visited,visit]=useState(!props.draft);
+ const [run,pickRun]=useState("");
+ useEffect(()=>{if(props.draft||wide)select("BPMN");},[!!props.draft,wide]);
  const [monitor,watch]=useState(false);
  const [pending,setPending]=useState(false);
  useEffect(()=>{onGuard?.(changed||pending);},[changed,pending,onGuard]);
@@ -22,7 +24,7 @@ export function EngineeringCenter({c,children,wide,onChangeTeam,draftName,onGuar
   return ()=>window.removeEventListener("beforeunload",warn);
  },[changed,pending]);
  if(!c)return <>{children}</>;
- function open(next:Area){
+ function open(next:Area|"Этапы SDLC"){
   if(next==="Мониторинг")watch(true);
   else if(next!=="BPMN")visit(true);
   select(next);
@@ -37,34 +39,36 @@ export function EngineeringCenter({c,children,wide,onChangeTeam,draftName,onGuar
    }}>Сменить команду</button>}
   </header>
   <nav className="ec-tabs" aria-label="Управление инженерным процессом" hidden={wide}>
+   <button type="button" aria-pressed={area==="Этапы SDLC"} onClick={()=>open("Этапы SDLC")}>Этапы SDLC<small>Операции и расходы</small></button>
    {areas.map(([name,description])=><button type="button" key={name} aria-pressed={name===area}
     onClick={()=>open(name)}>{name}<small>{description}</small></button>)}
   </nav>
   <div hidden={area!=="BPMN"}>{children}</div>
   {visited&&<section className="panel decisions ec-panel" hidden={area==="BPMN"||area==="Мониторинг"}>
    {area==="Симулятор"&&<p><b>Маршрут для расчёта</b> · {draftName??"Стандартный SDLC v7"}. Выберите другой маршрут во вкладке BPMN.</p>}
-   <Board {...props} c={c} area={area} navigate={open} onDirty={setChanged} onBusy={setPending}/>
+   <Board {...props} c={c} run={run} pickRun={pickRun} area={area} navigate={open} onDirty={setChanged} onBusy={setPending}/>
   </section>}
   {monitor&&<section className="panel decisions ec-panel" hidden={area!=="Мониторинг"}>
-    <Monitor c={c}/>
+    <Monitor c={c} active={area==="Мониторинг"} run={run} pickRun={pickRun}/>
   </section>}
  </div>;
 }
 
-function Monitor({c}:{c:AuthoringConnection}){
+function Monitor({c,active,run:first,pickRun:choose}:{c:AuthoringConnection;active:boolean;run:string;pickRun:(v:string)=>void}){
  const [list,setList]=useState<Instance[]>(),[error,fail]=useState(""),[refresh,reload]=useState(0);
- const [first,choose]=useState(""),[second,compare]=useState("");
+ const [second,compare]=useState("");
  useEffect(()=>{
+  if(!active)return;
   let live=true;
   fail("");
   void instances(c).then(items=>{
    if(!live)return;
    setList([...items].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt)));
-   choose(id=>items.some(i=>i.id===id)?id:"");
-   compare(id=>items.some(i=>i.id===id)?id:"");
+   if(first&&!items.some(i=>i.id===first))choose("");
+   compare(id=>id!==first&&items.some(i=>i.id===id)?id:"");
   }).catch(e=>{if(live)fail(errorText(e));});
   return ()=>{live=false;};
- },[c.team.id,c.token,refresh]);
+ },[c.team.id,c.token,refresh,active,first]);
  function picker(label:string,value:string,set:(v:string)=>void,exclude:string){
   return <label>{label}<select value={value} onChange={e=>set(e.target.value)}>
    <option value="">Выберите запуск</option>
@@ -78,8 +82,8 @@ function Monitor({c}:{c:AuthoringConnection}){
    <button type="button" onClick={()=>reload(v=>v+1)}>Обновить данные</button>
   </div>
   {error?<p role="alert">{error}</p>:!list?<p role="status">Загрузка запусков…</p>:!list.length&&<p>У команды пока нет запусков.</p>}
-  {first&&<RunSnapshot key={first+":"+refresh} c={c} id={first}/>}
-  {second&&<RunSnapshot key={second+":"+refresh} c={c} id={second}/>}
+  {active&&first&&<RunSnapshot key={first+":"+refresh} c={c} id={first}/>}
+  {active&&second&&second!==first&&<RunSnapshot key={second+":"+refresh} c={c} id={second}/>}
  </>;
 }
 
