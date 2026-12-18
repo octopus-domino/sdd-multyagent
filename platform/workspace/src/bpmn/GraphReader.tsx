@@ -1,3 +1,5 @@
+import {objectHistory} from "./object-history";
+import {decode,fields} from "./formal";
 import {createContext,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {SafeMarkdown} from "../Artifacts";
 import {artifactNames,roles,opLabel} from "./RuntimeRoute";
@@ -60,10 +62,22 @@ export function ObjectCard({item}:{item:Vertex}){
  const uses=graph.outgoing.get(item.key)??[];
  const used=(graph.incoming.get(item.key)??[]).filter(v=>graph.active.has(v.key));
  const doc=graph.snapshots.get(r.id)?.doc;
+ const facts=decode(item.node.kind,item.node.statement);
+ const history=useMemo(()=>objectHistory(graph,item),[graph,item]);
  return <Revision.Provider value={r.id}><article className="kg-card">
   <small>{stage(item)} · v{r.version} · {status(item)}</small>
   <h3>{item.node.title}</h3>
-  <Readable content={item.node.statement}/>
+  {facts?<dl>{Object.entries(fields(item.node.kind)).map(([key,title])=><div key={key}>
+    <dt><strong>{title}</strong></dt><dd>{facts[key]}</dd></div>)}</dl>:<Readable content={item.node.statement}/>}
+  <details key={item.key}><summary>История объекта · событий {history.length}</summary>
+   {history.map(({item:v,snapshot:s,label,changes})=><section key={s.view.revision.id}>
+    <h4>Редакция {s.view.revision.version} · {label}</h4>
+    <small>{roles[s.view.revision.author]??s.view.revision.author} · {artifactStates[s.view.status]??s.view.status}</small>
+    {v&&v.key!==item.key&&<p><Reference item={v}/></p>}
+    {!!changes.length&&<table><thead><tr><th>Поле</th><th>Было</th><th>Стало</th></tr></thead>
+    <tbody>{changes.map((c,i)=><tr key={i}><th scope="row">{c.label}</th><td>{c.before??"—"}</td><td>{c.after??"—"}</td></tr>)}</tbody></table>}
+   </section>)}
+  </details>
   {item.node.file&&<p>Файл · {item.node.file}</p>}
   {item.node.operationId&&<p>Операция · {item.node.operationId}</p>}
   {[uses,used].map((rows,i)=><div key={i}><strong>{i?"Используется в текущих редакциях":"Опирается на"} · {rows.length}</strong>

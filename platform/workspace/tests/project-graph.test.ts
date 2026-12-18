@@ -73,3 +73,26 @@ test("legacy UUIDs resolve to the exact source task, revision or decision withou
   "Веб-калькулятор · ред. 15 и Веб-калькулятор · ред. 15 · Решение · Аналитик · ТЗ "+unknown);
  assert.equal(JSON.stringify(d),before);
 });
+
+import {objectHistory} from "../src/bpmn/object-history.ts";
+test("field timeline resolves pins and deletion without crossing unreadable versions or stages",()=>{
+ const data=fixture();
+ const body=(action:string)=>"MODEL/1 "+JSON.stringify({action,result:"ok",dependency:"api",check:"test"});
+ data.add("requirements",1,"REQ",[],{});
+ data.add("requirements",2,"REQ",[],{});
+ data.add("implementation-plan",1,"X",["REQ"],{requirements:"requirements1"},body("A"));
+ data.add("implementation-plan",2,"X",["REQ"],{requirements:"requirements2"},body("B"));
+ data.add("implementation-plan",3,"X",["REQ"],{requirements:"requirements2"},body("B"));
+ data.add("implementation-plan",4,"Y",[],{});
+ data.add("implementation-plan",5,"X",[],{},body("C"));
+ data.add("implementation-plan",6,"X",[],{},body("D"));
+ data.work.at(-1)!.result.artifact="bad";
+ data.add("implementation-plan",7,"X",[],{},body("E"));
+ data.add("architecture",1,"X",[],{});
+ const graph=projectGraph({...data,artifacts:data.artifacts.reverse()});
+ const events=objectHistory(graph,graph.latest.get("implementation-plan")!.items[0]);
+ assert.deepEqual(events.map(x=>x.label),["Нет данных для сравнения","Редакция недоступна","Объект снова появился","Удалён","Изменён","Создан"]);
+ assert.deepEqual(events[4].changes.map(c=>c.label),["Действие","Источник связи"]);
+ assert.equal(events[4].changes[0].before,"A");
+ assert.equal(events[4].changes[0].after,"B");
+});
