@@ -24,11 +24,32 @@ public final class BpmnAgentRetry {
     }
     public record Counts(int technical,int content,int contentLimit,String preflight){}
     public record View(String status,int maxAttempts,boolean canRetry,int filled,int total,boolean canRebuild,
-                       int pages,int savedChars,boolean parked,AgentTiming.Progress progress,Counts counts){
-        View timed(AgentTiming.Progress p){return new View(status,maxAttempts,canRetry,filled,total,canRebuild,pages,savedChars,parked,p,counts);}
+                       int pages,int savedChars,boolean parked,AgentTiming.Progress progress,Counts counts,boolean canRestore){
+        View timed(AgentTiming.Progress p){return new View(status,maxAttempts,canRetry,filled,total,canRebuild,pages,savedChars,parked,p,counts,canRestore);}
         View assembly(int done,int size,int pageCount,int chars,boolean saved){
-            return new View(status,maxAttempts,canRetry,done,size,canRebuild,pageCount,chars,saved,progress,counts);
+            return new View(status,maxAttempts,canRetry,done,size,canRebuild,pageCount,chars,saved,progress,counts,canRestore);
         }
+    }
+    private static final String RESTORE="OPERATOR_RESTORE_V1";
+
+    // One explicit authorisation per completed local rejection, never an automatic retry window.
+    static boolean canRestore(Work w){
+        if(!"AGENT".equals(w.kind())||!"UNKNOWN".equals(w.state())||w.attempts()<1||
+            !Set.of("agent.execute","agent.rework","agent.review","agent.integrate","collective.review","collective.integrate").contains(w.operation()))return false;
+        String code=Objects.toString(w.failureCode(),"");
+        if(Set.of("bpmn-agent-patch-source","bpmn-agent-protected-human-content","bpmn-collective-stored-opinion","bpmn-assembly-active").contains(code))return false;
+        return !BpmnAgentPatch.correction(code).isEmpty()||!BpmnCollectiveReview.correction(code).isEmpty()||
+            code.startsWith("bpmn-assembly-object-")||code.startsWith("bpmn-collective-reply-")||
+            Set.of("bpmn-agent-plan-invalid","bpmn-agent-artifact-invalid","bpmn-collective-resolution-unproven","bpmn-agent-patch-recovery").contains(code)||
+            BpmnAgentOutputBudget.oversized(code);
+    }
+    static Map<String,Object> restore(Work w,Policy policy,String actor,int expected){
+        if(!canRestore(w)||w.attempts()!=expected)throw ApiError.invalid("bpmn-agent-retry-not-admitted");
+        var history=previous(w.result());
+        history.add(Map.of("previousAttempt",expected,"failureCode",w.failureCode(),"actor",actor,"time",Instant.now().toString(),
+            "inputSha256",w.inputSha256(),"decision",RESTORE,"diagnostic",diagnostic(w.result()),
+            "contentLimit",Math.max(limit(w,policy)-technical(w),expected-technical(w)+1)));
+        return Map.of("_sdd",EffectJournal.preserve(w.result(),Map.of("agentRetryHistory",List.copyOf(history),"rejection",diagnostic(w.result()))));
     }
     private static final String REVIEW="REOPEN_REJECTED_RESPONSE_V1";
     private static final String REBUILD="REBUILD_ASSEMBLY_V2";
@@ -61,7 +82,10 @@ public final class BpmnAgentRetry {
     private static int limit(Work w,Policy policy){
         // An infrastructure outage consumes no document correction slot. Each further
         // inference still requires the operator's explicit confirmation and a budget check.
-        return (rebuilt(w.result())?policy.attempts()*2:policy.attempts())+technical(w);
+        int cap=rebuilt(w.result())?policy.attempts()*2:policy.attempts();
+        for(Object entry:previous(w.result()))if(entry instanceof Map<?,?> row&&RESTORE.equals(row.get("decision"))
+            &&row.get("contentLimit") instanceof Number n)cap=Math.max(cap,n.intValue());
+        return cap+technical(w);
     }
     private static int technical(Work w){
         var distinct=new HashSet<Integer>();
@@ -89,7 +113,7 @@ public final class BpmnAgentRetry {
         var counts=new Counts(outages,Math.max(0,work.attempts()-outages),limit(work,policy)-outages,
             "UNKNOWN".equals(work.state())&&Objects.toString(work.failureCode(),"").startsWith("bpmn-")?
                 Objects.toString(diagnostic(work.result()).get("preflight"),""):"");
-        return new View(status,limit(work,policy),allowed(work,policy),0,0,canRebuild(work,policy),0,0,false,null,counts);
+        return new View(status,limit(work,policy),allowed(work,policy),0,0,canRebuild(work,policy),0,0,false,null,counts,canRestore(work));
     }
     private static String blockedStatus(Work work,Policy policy){
         String code=Objects.toString(work.failureCode(),"");
@@ -134,11 +158,12 @@ public final class BpmnAgentRetry {
         String guide=FACT_HINT+" В новом объекте заполни все обязательные поля facts. Не передавай statement.";
         if(patch)guide+=" Если меняешь только файл, оставь nodes пустым. "+
             (graph?"В G/1 для существующего ID используй ~ и только изменённые ключи без обёртки facts. Для нового ID используй +.":
-                "В MODEL/1 для замены фактов существующего ID укажи set.facts со всеми полями его типа.");
-        if("automated-tests".equals(stage)){
-            guide+=" Для AUTOTEST поля given, when, then — непустые строки без переносов, до 480 знаков каждая, вместе до 1000. file и links находятся вне facts.";
+                "В MODEL/1 в set.facts существующего ID передавай только изменяемые поля, если исходные поля известны.");
+        if(Set.of("automated-tests","contract-tests","test-plan").contains(stage)){
+            guide+=" Для "+switch(stage){case "contract-tests"->"CONTRACT_TEST";case "test-plan"->"SCENARIO";default->"AUTOTEST";}+" поля given, when, then — непустые строки без переносов, до 480 знаков каждая, вместе до 1000. file и links находятся вне facts.";
             if(patch&&graph)guide+=" Пример изменения ожидаемого результата: nodes=[[\"~\",\"TEST_ID\",{\"then\":\"Ожидаемый результат\"}]]. Подставь реальный ID и результат.";
         }
+        if(patch)guide+=" Если retryBase.typed=false, прочитай исходный пункт и передай полный набор полей его типа. Для типизированного пункта не повторяй неизменённые значения. Связи меняй только через add и drop.";
         if("requirements".equals(stage))guide+=" Для конечных правил проверь полноту комбинаций и примеры.";
         return hint.replace(FACT_HINT,guide);
     }
@@ -171,6 +196,8 @@ public final class BpmnAgentRetry {
         return result.get("_sdd") instanceof Map<?,?> meta&&meta.get("rejection") instanceof Map<?,?> d?d:Map.of();
     }
     static boolean correct(Work work,Policy policy,ModelResponseProcessor.Rejected failure){
+        var rows=previous(work.result());
+        if(!rows.isEmpty()&&rows.getLast() instanceof Map<?,?> last&&RESTORE.equals(last.get("decision")))return false;
         if(work.attempts()-technical(work)>policy.automatic()||work.attempts()>=limit(work,policy)||
             !BpmnDispatchPolicy.correctable(work.operation(),failure.error))return false;
         for(var entry:previous(work.result()))if(entry instanceof Map<?,?> row&&

@@ -310,9 +310,13 @@ record RunDispatch(RunStore runStore, RunTransitions transitions, RunExecutionFa
         return retryAgent(actor,team,id,taskId,expectedHash,reason,false);
     }
     Detail retryAgent(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,String reason,boolean rebuild){
+        return retryAgent(actor,team,id,taskId,expectedHash,reason,rebuild,null);
+    }
+    Detail retryAgent(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,String reason,boolean rebuild,Integer restoreAttempt){
         actor.require("process:edit");
         Work observed=runStore.scoped(actor,team,()->{
             var work=runStore.work(actor.scope(),team,id,taskId);
+            if(restoreAttempt!=null&&(restoreAttempt!=work.attempts()||!BpmnAgentRetry.canRestore(work)))throw conflict();
             if(!"AGENT".equals(work.kind())||!"UNKNOWN".equals(work.state())||!expectedHash.equals(work.inputSha256())
                 ||runStore.checkpoint(actor,team,id,taskId)!=null)throw conflict();
             return work;
@@ -320,15 +324,16 @@ record RunDispatch(RunStore runStore, RunTransitions transitions, RunExecutionFa
         executions.preflight(actor,team,id);
         return runStore.scoped(actor,team,()->{
             runStore.lockTeam(actor,team);var row=runStore.instance(actor.scope(),team,id);var b=runStore.bound(actor.scope(),team,row.publicationId());var w=runStore.work(actor.scope(),team,id,taskId);
+            if(restoreAttempt!=null)runStore.noConsultation(actor,team,id);
             if(w.attempts()!=observed.attempts()||!Objects.equals(w.failureCode(),observed.failureCode()))throw conflict();
             if(runStore.checkpoint(actor,team,id,taskId)!=null)throw conflict();
             var policy=BpmnAgentRetry.Policy.read(b.nodes().get(w.activityId()).settings());
             if(!transitions.productProfile(actor,team,b.publication())||!product.automaticDispatch()||!expectedHash.equals(w.inputSha256())||
-                !(rebuild?BpmnAgentRetry.canRebuild(w,policy):BpmnAgentRetry.allowed(w,policy)))throw conflict();
+                !(restoreAttempt!=null?BpmnAgentRetry.canRestore(w):rebuild?BpmnAgentRetry.canRebuild(w,policy):BpmnAgentRetry.allowed(w,policy)))throw conflict();
             transitions.activeTask(row,w,b);
             Integer others=jdbc.queryForObject("SELECT count(*)::int FROM orchestration.bpmn_work_order WHERE scope=? AND team_id=? AND instance_id=? AND task_id<>? AND state IN ('CLAIMED','UNKNOWN')",Integer.class,actor.scope(),team,id,taskId);
             if(!Integer.valueOf(0).equals(others))throw conflict();
-            String audit=runStore.encode(rebuild?BpmnAgentRetry.rebuild(w,policy,actor.id()):BpmnAgentRetry.record(w,actor.id(),reason,policy));
+            String audit=runStore.encode(restoreAttempt!=null?BpmnAgentRetry.restore(w,policy,actor.id(),restoreAttempt):rebuild?BpmnAgentRetry.rebuild(w,policy,actor.id()):BpmnAgentRetry.record(w,actor.id(),reason,policy));
             int changed=jdbc.update("""
                 UPDATE orchestration.bpmn_work_order SET state='PENDING',actor=?,updated_at=now(),
                     result_data=CAST(? AS jsonb),next_attempt_at=now(),failure_code=NULL

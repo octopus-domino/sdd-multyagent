@@ -17,12 +17,16 @@ final class ModelResponseProcessor {
         final ApiError error;
         final Map<String,Object> diagnostic;
         Rejected(ApiError error,String raw,ObjectNode answer,List<Issue> expected) {
+            this(error,raw,answer,expected,null);
+        }
+        Rejected(ApiError error,String raw,ObjectNode answer,List<Issue> expected,String signedTarget) {
             super(error.code(),error);
             this.error=error;
             // Keep only structural information. No model text, file names or arbitrary keys.
             var shape=new TreeMap<String,Object>();
             shape.put("responseSha256",Workflow.hash(raw));
             shape.put("characters",raw.length());
+            if(signedTarget!=null)shape.put("repairTarget",signedTarget);
             if(answer!=null) {
                 for(String key:List.of("fields","nodes","files","findings","resolutions","checks"))
                     if(answer.has(key))shape.put(key,answer.get(key).size());

@@ -147,7 +147,7 @@ public final class BpmnAgentPatch {
 
     // Compare against the signed base only. Validate every requested relation before
     // filtering echoes so an add/drop conflict cannot disappear during normalization.
-    private static ObjectNode effectiveDelta(ObjectNode original,ObjectNode set){
+    private static ObjectNode effectiveDelta(ObjectNode original,ObjectNode set,boolean replaced){
         var clean=set.deepCopy();
         if(clean.has("statement")||clean.has("facts"))throw reject("node-delta");
         if(clean.get("delta") instanceof ObjectNode edits){
@@ -174,7 +174,7 @@ public final class BpmnAgentPatch {
             }
             if(effective.isEmpty())clean.remove(op);
         }
-        if(clean.isEmpty()||clean.size()==1&&original.path("title").equals(clean.get("title")))throw reject("node-delta");
+        if(!replaced&&(clean.isEmpty()||clean.size()==1&&original.path("title").equals(clean.get("title"))))throw reject("node-delta");
         return clean;
     }
 
@@ -185,8 +185,29 @@ public final class BpmnAgentPatch {
         String column=set.has("facts")?"facts":"delta";
         if(!(set.get(column) instanceof ObjectNode values)||values.isEmpty())return set;
         String kind=original.path("kind").asText();
+        // Old clients may echo metadata next to the edited values. Strip only
+        // byte-equivalent echoes. A differing file or link set is never inferred.
+        var fields=values.deepCopy();
+        for(String key:List.of("id","kind","file","links","title"))
+            if(fields.has(key)&&fields.get(key).equals(original.get(key)))fields.remove(key);
+        if(fields.isEmpty())return set;
+        values=fields;
         var prior=ModelFacts.parse(kind,original.path("statement").asText());
-        if(prior==null||prior.has("spec")||prior.has("source"))return set;
+        if(prior==null){
+            // A legacy statement has no typed base for a partial merge. Accept only a
+            // complete, schema-checked scalar replacement and preserve all metadata.
+            var schema=ModelFacts.SCHEMA.path(ModelFacts.type(kind));
+            var replacement=ModelFacts.canonicalKeys(kind,values);
+            if(!schema.isObject()||replacement.size()!=schema.size()||replacement.properties().stream()
+                .anyMatch(e->!schema.has(e.getKey())||!e.getValue().isTextual()))return set;
+            String source=original.path("statement").asText();
+            if(source.startsWith("RULE/1")||source.startsWith(DeveloperTests.PREFIX))return set;
+            var normalized=set.deepCopy();
+            normalized.remove(column);
+            normalized.set("facts",replacement);
+            return normalized;
+        }
+        if(prior.has("spec")||prior.has("source"))return set;
         var canonical=ModelFacts.canonicalKeys(kind,values);
         if(canonical.properties().stream().anyMatch(e->!prior.has(e.getKey())||!e.getValue().isTextual()))return set;
         var normalized=set.deepCopy();
@@ -238,7 +259,15 @@ public final class BpmnAgentPatch {
                 fieldsToSet=normalizeSet(original,(ObjectNode)fieldsToSet);
                 if(fieldsToSet.has("delta")||fieldsToSet.has("add")||fieldsToSet.has("drop")){
                     try{
-                        var clean=effectiveDelta(original,(ObjectNode)fieldsToSet);
+                        var relationEdit=((ObjectNode)fieldsToSet).deepCopy();
+                        boolean replaced=false;
+                        if(relationEdit.has("facts")&&!relationEdit.has("delta")&&!relationEdit.has("statement")){
+                            // Full facts are validated below. Validate links independently.
+                            relationEdit.remove("facts");
+                            var rendered=ModelFacts.render(original.path("kind").asText(),fieldsToSet.get("facts"));
+                            replaced=!rendered.equals(original.path("statement").asText());
+                        }
+                        var clean=effectiveDelta(original,relationEdit,replaced);
                         GraphExchange.merge(original,updated,clean);
                     }catch(ApiError malformed){throw reject("node-delta");}
                 }

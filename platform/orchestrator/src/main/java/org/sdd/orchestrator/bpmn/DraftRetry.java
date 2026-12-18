@@ -12,7 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 final class DraftRetry {
     static final String GUIDE="""
 
-        Повтор. В requiredReview все замечания. retryBase при наличии показывает исходные связи и допустимые ключи. invalidKeys запрещены. При typed=false не используй частичную замену facts. Ответь на каждый ID из patchTemplate.resolutions.
+        Повтор. В requiredReview все замечания. retryBase при наличии показывает исходные связи и допустимые ключи. invalidKeys запрещены. При typed=false прочитай исходный пункт и передай все requiredKeys полностью. Частичная замена невозможна. Ответь на каждый ID из patchTemplate.resolutions.
         Сохранённые ответы и правки сохранятся автоматически. Исправляй только ошибочные записи.
         Для замены передай новую правку к исходной редакции один раз с тем же ID, JSON Pointer или уникальным before.
         При необходимости уточни сохранённый ответ по его ID. Для каждого retryRejected верни исправленный узел. При доступе к MCP старая правка в draft по ID REJECTED:<ID>.
@@ -91,6 +91,8 @@ final class DraftRetry {
         if(!raw.startsWith("{")||Input.utf8Bytes(wire.toString())+2304>max)return;
         var packet=(ObjectNode)BpmnReviewFeedback.parse(mapper,raw);
         var ids=new LinkedHashSet<String>();
+        var target=packet.at("/previousResponseShape/repairTarget");
+        if(target.isTextual())ids.add(target.asText());
         state.path("retryRejected").fieldNames().forEachRemaining(ids::add);
         for(var issue:review.issues)if(!state.path("resolutions").has(issue.id())||
             "OPEN".equals(state.path("resolutions").path(issue.id()).path("status").asText()))ids.add(issue.target());
@@ -99,7 +101,7 @@ final class DraftRetry {
         var refs=mapper.createObjectNode();
         // Preserve the topology and legal keys for as many targets as possible first.
         // Optional values may otherwise displace the next correction or the entire hint.
-        var values=new LinkedHashMap<String,ObjectNode>();
+        var values=new LinkedHashMap<String,JsonNode>();
         packet.set("retryBase",refs);
         int limit=max-2048;
         for(String id:ids){
@@ -109,7 +111,13 @@ final class DraftRetry {
             row.set("links",node.path("links"));
             if(node.has("file"))row.set("file",node.get("file"));
             var facts=ModelFacts.parse(node.path("kind").asText(),node.path("statement").asText());
-            if(facts==null)row.put("typed",false);
+            if(facts==null){
+                row.put("typed",false);
+                if(node.path("statement").isTextual()&&Input.utf8Bytes(node.path("statement").asText())<=1400)
+                    values.put(id,node.get("statement"));
+                var keys=row.putArray("requiredKeys");
+                ModelFacts.SCHEMA.path(ModelFacts.type(node.path("kind").asText())).fieldNames().forEachRemaining(keys::add);
+            }
             else{
                 var keys=row.putArray("keys");
                 facts.fieldNames().forEachRemaining(keys::add);
@@ -127,8 +135,9 @@ final class DraftRetry {
         }
         for(var entry:values.entrySet()){
             var row=(ObjectNode)refs.get(entry.getKey());
-            row.set("facts",entry.getValue());
-            if(!fits(wire,user,packet,refs,limit))row.remove("facts");
+            String field=entry.getValue().isTextual()?"originalStatement":"facts";
+            row.set(field,entry.getValue());
+            if(!fits(wire,user,packet,refs,limit))row.remove(field);
         }
         user.put("content",refs.isEmpty()?raw:packet.toString());
     }
@@ -150,8 +159,17 @@ final class DraftRetry {
         }
     }
 
+    private String failedTarget;
+    String failedTarget(){return failedTarget;}
     void validate(ObjectNode state,String id,JsonNode node){
-        checkNode.apply(node);
+        failedTarget=null;
+        try{checkNode.apply(node);}
+        catch(ApiError bad){
+            // Reflect only a known ID from the signed base, never a model-supplied key or value.
+            if("bpmn-agent-patch-node-delta".equals(bad.code())&&!locks.nodes().containsKey(id))
+                for(var prior:base.path("nodes"))if(id.equals(prior.path("id").asText())){failedTarget=id;break;}
+            throw bad;
+        }
         if(state.get("retryRejected") instanceof ObjectNode bad)bad.remove(id);
     }
 

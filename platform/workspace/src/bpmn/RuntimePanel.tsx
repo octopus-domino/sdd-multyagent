@@ -257,7 +257,7 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
     const legacyContract=w.kind==="AGENT"&&w.failureCode==="bpmn-collective-contract";
 
     const deltaStop=w.state==="UNKNOWN"&&w.kind==="AGENT"&&w.failureCode==="bpmn-agent-patch-node-delta"&&!recovery?.checkpoint;
-    const retryButton=edit&&active.automaticDispatch&&retryAllowed&&<button className="primary" disabled={busy} onClick={()=>{
+    const retryButton=!status?.canRestore&&edit&&active.automaticDispatch&&retryAllowed&&<button className="primary" disabled={busy} onClick={()=>{
     const attempt="Сначала проверим подключение. Запуск №"+((w.attempts??0)+1)+" потребует токены модели.";
     const reason=rejected?(window.confirm("Повторить задание по той же редакции? "+attempt)?"Повтор после ошибки проверки ответа":""):
      window.prompt("Подтвердите завершение прошлого вызова и укажите причину повтора. "+attempt);
@@ -341,7 +341,14 @@ export default function RuntimePanel({connection,onClose,passport}:{passport?:Re
   {!deltaStop&&w.failureCode&&!budgetPause(w)&&!(w.state==="UNKNOWN"&&w.operation==="artifact.validate")&&<p className={rejected&&w.state==="PENDING"?"notice":"notice error"}>{failureMessage(w.failureCode)} {rejected&&w.state==="PENDING"&&active.automaticDispatch&&"Двойник автоматически подготовит исправленный ответ."} Попыток — {w.attempts??0}.</p>}
   {counts&&w.state==="UNKNOWN"&&(!deltaStop||counts.preflight)&&<p>{retrySummary(counts)}{counts.preflight&&<><br/>Автоповтор не запущен. {preflightGuidance(counts.preflight)||"Проверьте подключение."}</>}</p>}
   {w.state==="UNKNOWN"&&<>{w.kind==="AGENT"&&!recovery?.checkpoint?<>
-   {status?.canRebuild?<div className="notice">
+   {status?.canRestore?<div className="notice">
+    <strong>Можно восстановить текущее задание</strong>
+    <p>Одна попытка с проверкой черновика. Принятые этапы и задачи Kaneo не повторятся. Действуют лимиты токенов.</p>
+    {edit&&active.automaticDispatch?<button className="primary" type="button" disabled={busy} onClick={()=>{
+      if(window.confirm("Восстановить задание и запустить попытку №"+((w.attempts??0)+1)+"? Агент израсходует токены. При новом отказе потребуется ваше решение."))
+        void action(()=>R.restoreAgent(connection,active.instance.id,w));
+    }}>Восстановить задание</button>:<p>{edit?"Автоматическое выполнение отключено.":"Восстановление доступно оператору."}</p>}
+   </div>:status?.canRebuild?<div className="notice">
     Лимит исправлений исчерпан. Можно один раз открыть дополнительную серию попыток только для этого задания. Редакция, история и задачи Kaneo сохранятся.
     {edit&&active.automaticDispatch?<button type="button" disabled={busy} onClick={()=>{
      if(window.confirm("Продолжить текущее задание после проверки модели? Будут использованы токены модели. Завершённые этапы не повторятся."))

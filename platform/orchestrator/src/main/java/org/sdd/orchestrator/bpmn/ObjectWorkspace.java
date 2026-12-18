@@ -638,7 +638,7 @@ final class ObjectWorkspace {
                     state.path("open").fieldNames().forEachRemaining(f->ids.add("FILE:"+f));
                     if(ids.isEmpty())ids.add(patch?"assignment/reviewRemarks":"assignment/workOrder");
                 }
-                for(String field:List.of("providedUnitTests","compiledTests","teamPractice","projectCheck","wholeDocument","remainingArtifactChars","writableTargets","patchTemplate","protectedHumanContent","reviewRemarks","repairTargets"))
+                for(String field:List.of("previousResponseShape","providedUnitTests","compiledTests","teamPractice","projectCheck","wholeDocument","remainingArtifactChars","writableTargets","patchTemplate","protectedHumanContent","reviewRemarks","repairTargets"))
                     if(first.has(field)){
                         if(review!=null&&!first.has("objectTask")||first.get(field).toString().length()<1400)packet.set(field,first.get(field));
                         else packet.put(field,"INDEX_ONLY: assignment/"+field);
@@ -712,6 +712,8 @@ final class ObjectWorkspace {
             boolean done;
             try{done=workspace.finish(reply.text());}
             catch(ApiError error){
+                if("bpmn-agent-patch-node-delta".equals(error.code())&&workspace.retry()!=null&&workspace.retry().failedTarget()!=null)
+                    throw new ModelResponseProcessor.Rejected(error,reply.text(),null,List.of(),workspace.retry().failedTarget());
                 if(!workspace.formal||!"bpmn-assembly-object-facts".equals(error.code()))throw error;
                 throw new ModelResponseProcessor.Rejected(error,reply.text(),null,List.of());
             }

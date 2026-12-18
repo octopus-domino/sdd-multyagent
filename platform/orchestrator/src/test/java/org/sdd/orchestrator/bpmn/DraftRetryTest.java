@@ -112,7 +112,12 @@ class DraftRetryTest {
     }
     @Test void failedCorrectionDoesNotWritePrefixOrReplaceGoodWork(){
         String old=store.raw;
-        for(String invalid:List.of(FIX.replace("then","bogus"),"""
+        var rejected=assertThrows(ModelResponseProcessor.Rejected.class,()->run("automated-tests",true,(r,o,w)->answer(FIX.replace("then","bogus"))));
+        assertEquals("bpmn-agent-patch-node-delta",rejected.error.code());
+        assertEquals("TEST_SUM",rejected.diagnostic.get("repairTarget"));
+        assertFalse(rejected.diagnostic.toString().contains("bogus"));
+        assertEquals(old,store.raw);
+        for(String invalid:List.of("""
             {"omitRejected":["TEST_DIV"],"done":true}
             ""","""
             {"batches":[{"nodes":[{"id":"TEST_DIV","set":{"title":"first"}}]},
@@ -255,7 +260,8 @@ class DraftRetryTest {
         var saved=store.raw;
         for(var bad:List.of("unknown","file")){
             String response="{\"nodes\":[[\"~\",\"TEST_SUM\",{\"facts\":{\""+bad+"\":\"x\"}}]],\"done\":true}";
-            assertThrows(ApiError.class,()->run("automated-tests",true,(r,o,w)->answer(response)));
+            var refusal=assertThrows(ModelResponseProcessor.Rejected.class,()->run("automated-tests",true,(r,o,w)->answer(response)));
+            assertEquals("bpmn-agent-patch-node-delta",refusal.error.code());
             assertEquals(saved,store.raw);
         }
     }
@@ -313,5 +319,68 @@ class DraftRetryTest {
             var normalized=ModelFacts.canonicalKeys(entry.getKey(),given);
             entry.getValue().fieldNames().forEachRemaining(k->assertEquals(k,normalized.path(k).textValue()));
         }
+    }
+
+    private BpmnProcessRuntime.Work stopped(int attempt,String code,Map<String,Object> history){
+        return new BpmnProcessRuntime.Work("task","a","collective.integrate","AGENT","sdet","UNKNOWN",Map.of(),
+            Workflow.hash("demo"),history,"worker",attempt,code);
+    }
+    @Test void operatorRestoresBeyondBothWindowsWithoutStartingAnAutomaticSeries(){
+        var policy=BpmnAgentRetry.Policy.read(Map.of());
+        var code="bpmn-agent-patch-node-delta";
+        var history=BpmnAgentRetry.rebuild(stopped(3,code,Map.of()),policy,"operator");
+        for(int i=6;i<=20;i++){
+            var w=stopped(i,code,history);
+            var view=BpmnAgentRetry.view(w,policy);
+            assertFalse(view.canRetry());
+            assertFalse(view.canRebuild());
+            assertTrue(view.canRestore());
+            assertEquals(i,view.maxAttempts());
+            assertThrows(ApiError.class,()->BpmnAgentRetry.restore(w,policy,"operator",w.attempts()-1));
+            history=BpmnAgentRetry.restore(w,policy,"operator",i);
+            assertEquals(i+1,BpmnAgentRetry.view(stopped(i,code,history),policy).maxAttempts());
+            assertTrue(BpmnAgentRetry.forStage(BpmnAgentRetry.correction(history),"contract-tests",true,true).contains("CONTRACT_TEST"));
+        }
+        for(String error:List.of("bpmn-agent-protected-human-content","bpmn-agent-patch-source","bpmn-claim-expired","codex-timeout","bpmn-assembly-active"))
+            assertFalse(BpmnAgentRetry.canRestore(stopped(21,error,history)));
+    }
+
+    @Test void contractChecksResumeWithLegacyTextAndRejectLossyPartialEdits()throws Exception{
+        var original=(ObjectNode)base.at("/nodes/0");
+        original.put("kind","CONTRACT_TEST").put("statement","2 and 3, add, expect 6");
+        String before=store.raw;
+        var bad=assertThrows(ModelResponseProcessor.Rejected.class,()->run("contract-tests",true,(r,o,w)->answer(FIX)));
+        assertEquals("TEST_SUM",bad.diagnostic.get("repairTarget"));
+        assertEquals(before,store.raw);
+        var packet=json.createObjectNode();
+        packet.putObject("objectTask");
+        packet.set("previousResponseShape",json.valueToTree(bad.diagnostic));
+        ((ObjectNode)wire.at("/messages/1")).put("content",packet.toString());
+        var result=run("contract-tests",true,(r,o,w)->{
+            var input=BpmnReviewFeedback.parse(json,r.at("/messages/1/content").asText());
+            assertEquals("TEST_SUM",input.at("/previousResponseShape/repairTarget").asText());
+            assertFalse(input.at("/retryBase/TEST_SUM/typed").asBoolean(true));
+            assertEquals(3,input.at("/retryBase/TEST_SUM/requiredKeys").size());
+            assertEquals(original.path("statement"),input.at("/retryBase/TEST_SUM/originalStatement"));
+            return answer("""
+              {"nodes":[["~","TEST_SUM",{"given":"2 and 3","when":"add","then":"5"},{"add":["SCN_NEW"]}]],
+               "resolutions":[{"id":"qa-1","status":"APPLIED","rationale":"corrected"}],"done":true}
+              """);
+        });
+        assertEquals(3,result.resumed());
+        var applied=ModelResponseProcessor.patch(json,result.content(),base.toString(),scope,locks,"contract-tests",issues);
+        var doc=json.readTree(applied.patch().content());
+        assertEquals("5",ModelFacts.parse("CONTRACT_TEST",doc.at("/nodes/0/statement").asText()).path("then").asText());
+        assertEquals(json.valueToTree(List.of("SCN_ONE","SCN_NEW")),doc.at("/nodes/0/links"));
+        assertEquals("division",doc.at("/nodes/1/title").asText());
+        assertEquals(2,applied.resolutions().size());
+    }
+
+    @Test void onlyExactMetadataEchoesAreSafe()throws Exception{
+        String raw=FIX.replace("\"then\"","\"links\":[\"SCN_ONE\"],\"then\"");
+        var result=run("contract-tests",true,(r,o,w)->answer(raw));
+        var applied=ModelResponseProcessor.patch(json,result.content(),base.toString(),scope,locks,"contract-tests",issues);
+        assertEquals(base.at("/nodes/0/links"),json.readTree(applied.patch().content()).at("/nodes/0/links"));
+        assertThrows(ModelResponseProcessor.Rejected.class,()->run("contract-tests",true,(r,o,w)->answer(raw.replace("SCN_ONE","SCN_NEW"))));
     }
 }

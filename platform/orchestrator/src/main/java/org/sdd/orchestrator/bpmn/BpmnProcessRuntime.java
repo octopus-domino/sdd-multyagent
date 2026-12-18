@@ -696,6 +696,9 @@ public class BpmnProcessRuntime {
     Detail recoverService(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,boolean publishDocument,Repair mode,int expectedAttempt){
         return dispatcher().recoverService(actor,team,id,taskId,expectedHash,publishDocument,mode,expectedAttempt);
     }
+    Detail restoreAgent(Access.Identity actor,String team,UUID id,String taskId,String hash,int attempt){
+        return dispatcher().retryAgent(actor,team,id,taskId,hash,"",false,attempt);
+    }
     public Detail retryAgent(Access.Identity actor,String team,UUID id,String taskId,String expectedHash,String reason){
         return dispatcher().retryAgent(actor,team,id,taskId,expectedHash,reason);
     }

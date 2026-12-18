@@ -190,6 +190,13 @@ public class BpmnRuntimeController {
         var a=actor(request,teamId,false);var b=Input.read(request,mapper);Input.only(b,"inputSha256","receiptId");
         return runtime.retryValidation(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),Input.identifier(Input.text(b,"receiptId",64)));
     }
+    @PostMapping("/instances/{id}/work/{taskId}/restore-agent")
+    public BpmnProcessRuntime.Detail restoreAgent(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
+        var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256","confirm","attempt");
+        if(!b.path("confirm").isBoolean()||!b.path("confirm").booleanValue()||!b.path("attempt").isIntegralNumber()||
+            !b.path("attempt").canConvertToInt()||b.path("attempt").intValue()<1)throw ApiError.invalid("bpmn-agent-retry-confirmation-required");
+        return runtime.restoreAgent(a,teamId,id,Input.identifier(taskId),hash(Input.text(b,"inputSha256",64)),b.path("attempt").intValue());
+    }
     @PostMapping("/instances/{id}/work/{taskId}/rebuild-agent")
     public BpmnProcessRuntime.Detail rebuildAgent(@PathVariable String teamId,@PathVariable UUID id,@PathVariable String taskId,HttpServletRequest request){
         var a=actor(request,teamId,true);var b=Input.read(request,mapper);Input.only(b,"inputSha256","confirm");

@@ -17,7 +17,7 @@ export type Reply={decisions?:{target:string;topic:string;answer:string}[];type:
 export type Passport={pausedTaskKeys?:Record<string,string>;replies?:Reply[];currentCommit:string;contracts:Record<string,import("./project-api").Contract>;contextId:string|null;policy:Record<string,string>;
  activation:{actor:string;createdAt:string;contextId:string;checkpoint:string}|null;checkpoint:string;availability:string;collective:boolean;usage:Usage[]};
 export type ValidationReport={receiptId:string;artifactSha256:string;status:string;checks:{ruleId:string;status:string;location:string;message:string}[]};
-export type Detail={clock?:{elapsedMs:number;humanOnlyMs:number;automaticMs:number;decisions:number}|null;draftVersions?:Record<string,number>;technicalRepairs?:string[];recovery?:Record<string,Recovery>;practiceVersion?:number;latestPracticeVersion?:number;validationRetries?:Record<string,ValidationReport[]>;passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean;counts?:import("./retry-guidance").RetryCounts;canRebuild?:boolean;filled?:number;total?:number;pages?:number;savedChars?:number;parked?:boolean;progress?:{rework?:import("./rework-control").TransferAudit;elapsed:number;hard:number;idle:number}}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
+export type Detail={clock?:{elapsedMs:number;humanOnlyMs:number;automaticMs:number;decisions:number}|null;draftVersions?:Record<string,number>;technicalRepairs?:string[];recovery?:Record<string,Recovery>;practiceVersion?:number;latestPracticeVersion?:number;validationRetries?:Record<string,ValidationReport[]>;passport?:Passport|null;agentStatus?:Record<string,{status:string;maxAttempts:number;canRetry:boolean;counts?:import("./retry-guidance").RetryCounts;canRestore?:boolean;canRebuild?:boolean;filled?:number;total?:number;pages?:number;savedChars?:number;parked?:boolean;progress?:{rework?:import("./rework-control").TransferAudit;elapsed:number;hard:number;idle:number}}>;project?:import("./project-api").Receipt|null;instance:Instance;publication:Publication;work:Work[];automaticDispatch:boolean;artifacts:ArtifactRevisionView[];route?:Route;migrations?:Migration[]};
 export type Project={id:string;name:string};
 export type StoryPage={rows:{id:string;title:string;status:string}[];page:number;totalPages:number};
 const base=(c:AuthoringConnection)=>"/v1/bpmn/teams/"+encodeURIComponent(c.team.id)+"/runtime";
@@ -71,6 +71,8 @@ export const reconcile=(c:AuthoringConnection,id:string,task:string,inputSha256:
 
 export const retryValidation=(c:AuthoringConnection,id:string,task:string,inputSha256:string,receiptId:string)=>
  api<Detail>(c.token,workPath(c,id,task)+"/retry-validation",{inputSha256,receiptId});
+export const restoreAgent=(c:AuthoringConnection,id:string,w:Work)=>
+ api<Detail>(c.token,workPath(c,id,w.taskId)+"/restore-agent",{inputSha256:w.inputSha256,attempt:w.attempts,confirm:true});
 export const rebuildAgent=(c:AuthoringConnection,id:string,task:string,inputSha256:string)=>api<Detail>(c.token,workPath(c,id,task)+"/rebuild-agent",{inputSha256,confirm:true});
 export const retryAgent=(c:AuthoringConnection,id:string,task:string,inputSha256:string,reason:string)=>api<Detail>(c.token,workPath(c,id,task)+"/retry-agent",{inputSha256,reason,confirm:true});
 
