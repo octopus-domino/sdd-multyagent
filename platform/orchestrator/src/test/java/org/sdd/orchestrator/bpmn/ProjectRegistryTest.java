@@ -247,6 +247,27 @@ class ProjectRegistryTest {
         assertFalse(upgraded.matches("team",product(BROWSER,null,"f".repeat(64)).profile()));
         assertFalse(upgraded.matches("team",product("a".repeat(64),null,pin).profile()));
     }
+    @Test void peerRetirementAdmitsOnlyExactFocusedPredecessors()throws Exception{
+        for(String policy:List.of(BROWSER,SPECTRAL,BpmnProductService.OBJECT_POLICY,BpmnProductService.SNAPSHOT_POLICY)){
+            var current=json.createObjectNode().put("admissionPolicySha256",policy)
+                .put("artifactControlsSha256",BpmnArtifactPolicy.current().digest())
+                .put("teamContractSha256","current").put("frontendContractSha256","current")
+                .put("projectId","CALC8");
+            current.putArray("roleContracts").addObject().put("role","developer").put("contractSha256","current");
+            var accepted=ProductAdmission.admittedProfiles(json,current,null);
+            boolean focused=policy.equals(BpmnProductService.OBJECT_POLICY)||policy.equals(BpmnProductService.SNAPSHOT_POLICY);
+            for(String digest:List.of("e423fef784429f55edf4ede4298c0ecd891976617fb877bec1c490782a6cc4fd",
+                                      "8945091232a6bb53f15febcafd705eab0718262f26086a7482c4681ee4da9436")){
+                var old=current.deepCopy().put("artifactControlsSha256",digest);
+                String exact=BpmnProductService.PROFILE+":"+Workflow.hash(json.writeValueAsString(old));
+                var overlap=new HashSet<>(ProductAdmission.admittedProfiles(json,old,null));
+                overlap.retainAll(accepted);
+                assertEquals(focused?Set.of(exact):Set.of(),overlap);
+                old.put("projectId","other");
+                assertFalse(accepted.contains(BpmnProductService.PROFILE+":"+Workflow.hash(json.writeValueAsString(old))));
+            }
+        }
+    }
     @Test void browserProtocolTransitionPreservesReceiptAndUsesCurrentGateway()throws Exception{
         for(String policy:List.of(BROWSER,SPECTRAL))verifyBrowserTransition(policy);
     }

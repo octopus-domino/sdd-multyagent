@@ -94,13 +94,17 @@ final class ProductAdmission {
     static Set<String> admittedProfiles(ObjectMapper canonical,com.fasterxml.jackson.databind.node.ObjectNode current,String image)
             throws java.io.IOException{
         var profiles=new TreeSet<String>();
-        // Recompute the exact former manifest with the original approval policy (LF or CRLF).
-        // Every other pin, including the project, model and user assignments, stays bound.
-        if(BpmnArtifactPolicy.current().digest().equals(current.path("artifactControlsSha256").asText())){
+        // A focused pilot may have been published before peer retirement. Change just
+        // the controls digest, without recursively combining it with archived roles,
+        // predecessor validators or pre-browser sandbox images.
+        String policy=current.path("admissionPolicySha256").asText();
+        if((SNAPSHOT_POLICY.equals(policy)||OBJECT_POLICY.equals(policy))&&
+            BpmnArtifactPolicy.current().digest().equals(current.path("artifactControlsSha256").asText())){
             for(String old:List.of("e423fef784429f55edf4ede4298c0ecd891976617fb877bec1c490782a6cc4fd",
-                                   "8945091232a6bb53f15febcafd705eab0718262f26086a7482c4681ee4da9436"))
-                if(!old.equals(BpmnArtifactPolicy.current().digest()))
-                    profiles.addAll(admittedProfiles(canonical,current.deepCopy().put("artifactControlsSha256",old),image));
+                                   "8945091232a6bb53f15febcafd705eab0718262f26086a7482c4681ee4da9436")){
+                var prior=current.deepCopy().put("artifactControlsSha256",old);
+                profiles.add(PROFILE+":"+Workflow.hash(canonical.writeValueAsString(prior)));
+            }
         }
         profiles.add(PROFILE+":"+Workflow.hash(canonical.writeValueAsString(current)));
         if(image!=null)profiles.add(legacyBrowserProfile(canonical,current,image));
