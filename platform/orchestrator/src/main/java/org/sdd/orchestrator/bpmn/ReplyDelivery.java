@@ -66,7 +66,7 @@ final class ReplyDelivery {
         for(String key:List.of("title","summary")){
             String value=header.path(key).asText().toLowerCase(Locale.ROOT);
             if(value.contains("stage_objects")||value.contains("approval_policy=")||value.contains("sdd_memory_session")
-               ||value.contains("memory-mcp-not-connected"))throw ApiError.invalid("bpmn-assembly-object-facts");
+               ||value.contains("memory-mcp-not-connected"))throw FactIssue.error("header");
         }
     }
 }

@@ -29,7 +29,7 @@ final class TestCompiler {
             nodes.forEach(n->ids.add(n.path("id").asText()));
             for(var c:checks){
                 String id="AT_HTTP_"+Workflow.hash(c.id()).substring(0,16).toUpperCase(Locale.ROOT);
-                if(!names.add(c.path())||!ids.add(id))throw ApiError.invalid("bpmn-assembly-object-facts");
+                if(!names.add(c.path())||!ids.add(id))throw FactIssue.error("collision");
                 files.put(c.path(),c.source());
                 nodes.addObject().put("id",id).put("kind","AUTOTEST").put("file",c.path())
                     .put("title","MockMvc · "+c.id()).put("statement",ModelFacts.render("AUTOTEST",c.facts()))

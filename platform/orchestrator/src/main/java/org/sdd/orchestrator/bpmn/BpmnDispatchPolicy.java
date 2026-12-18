@@ -15,7 +15,7 @@ public final class BpmnDispatchPolicy {
             &&Set.of(429,502,503,504).contains(e.status().value());
     }
     static boolean correctable(String operation,RuntimeException failure){
-        if(failure instanceof ApiError local&&local.status().value()==400&&"bpmn-assembly-object-facts".equals(local.code())&&
+        if(failure instanceof ApiError local&&local.status().value()==400&&FactIssue.matches(local.code())&&
             Set.of("agent.execute","agent.rework","agent.integrate","collective.integrate").contains(operation))return true;
         if(Set.of("agent.rework","agent.integrate","collective.integrate").contains(operation)
             &&failure instanceof ApiError rejected&&rejected.status().value()==400

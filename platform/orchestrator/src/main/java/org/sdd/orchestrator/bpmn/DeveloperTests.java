@@ -13,15 +13,18 @@ final class DeveloperTests {
     private DeveloperTests(){}
     static final String PREFIX="UNIT/1 ";
     private static final Pattern PATH=Pattern.compile("src/test/java/(?:[A-Za-z][A-Za-z0-9_]*/)*([A-Za-z][A-Za-z0-9_]*Test)\\.java");
-    static void require(boolean valid){
-        if(!valid)throw ApiError.invalid("bpmn-assembly-object-facts");
-    }
+    static final String GUIDE="Обычный IMPLEMENTATION содержит facts={unit,responsibility,check}. Для JUnit создай отдельный IMPLEMENTATION. "+
+        "В facts только unitTest (src/test/java/…/NameTest.java), scenario (ID из test-plan), source (полный многострочный Java без лимита 480 на поле). "+
+        "file проверяемого src/main/java/…/Name.java вне facts, в G/1 внутри extra. В @Test проверяй результат вызова этого класса.";
     static String encode(JsonNode facts){
-        require(facts.isObject()&&facts.size()==3&&facts.path("unitTest").isTextual()&&facts.path("source").isTextual()
-            &&facts.path("scenario").asText().matches("[A-Z][A-Z0-9_]{2,63}"));
+        FactIssue.require(facts.isObject(),"unit");
+        FactIssue.require(facts.path("unitTest").isTextual(),"testpath");
+        FactIssue.require(facts.path("scenario").asText().matches("[A-Z][A-Z0-9_]{2,63}"),"scenario");
+        FactIssue.require(facts.path("source").isTextual()&&!facts.path("source").asText().isBlank(),"source");
+        FactIssue.require(facts.size()==3,"unit");
         String path=facts.path("unitTest").asText();
         var match=PATH.matcher(path);
-        require(path.length()<=160&&match.matches());
+        FactIssue.require(path.length()<=160&&match.matches(),"testpath");
         JavaChecks.tests(facts.path("source").asText(),match.group(1),null);
         return PREFIX+TeamObjectMemory.canonical(facts);
     }
@@ -52,7 +55,7 @@ final class DeveloperTests {
     }
     static String target(String file){return file.substring(file.lastIndexOf('/')+1,file.length()-5);}
     static Set<String> checkedMethods(JsonNode f,String path){
-        require(f!=null&&path.startsWith("src/main/java/")&&path.endsWith(".java"));
+        FactIssue.require(f!=null&&path.startsWith("src/main/java/")&&path.endsWith(".java"),"file");
         return JavaChecks.tests(f.path("source").asText(),target(f.path("unitTest").asText()),target(path));
     }
     static List<String> missing(JsonNode doc,Set<String> required){
@@ -65,7 +68,7 @@ final class DeveloperTests {
         for(var node:doc.path("nodes")){
             if(!"IMPLEMENTATION".equals(node.path("kind").asText())||!node.path("statement").asText().startsWith(PREFIX))continue;
             var f=ModelFacts.parse("IMPLEMENTATION",node.path("statement").asText());
-            require(f!=null);
+            FactIssue.require(f!=null,"unit");
             String path=node.path("file").asText();
             var names=checkedMethods(f,path);
             todo.remove(f.path("scenario").asText());
@@ -87,23 +90,24 @@ final class DeveloperTests {
             if(!raw.startsWith(PREFIX)||!"IMPLEMENTATION".equals(n.path("kind").asText()))continue;
             var facts=ModelFacts.parse("IMPLEMENTATION",raw);
             String file=n.path("file").asText();
-            require(facts!=null&&scenarios.contains(facts.path("scenario").asText())&&file.startsWith("src/main/java/")
-                &&file.endsWith(".java")&&code.path("files").has(file));
+            FactIssue.require(facts!=null,"unit");
+            FactIssue.require(scenarios.contains(facts.path("scenario").asText()),"scenario");
+            FactIssue.require(file.startsWith("src/main/java/")&&file.endsWith(".java")&&code.path("files").has(file),"file");
             var methods=checkedMethods(facts,file);
             var links=new TreeSet<String>();
             links.add(facts.path("scenario").asText());
             for(String method:methods)if(scenarios.contains(method))links.add(method);
-            require(links.size()<=20&&(links.size()==1||methods.containsAll(links)));
+            FactIssue.require(links.size()<=20&&(links.size()==1||methods.containsAll(links)),"coverage");
             var linked=facts.putArray("covered");
             links.forEach(linked::add);
-            require(units.putIfAbsent(facts.path("unitTest").asText(),facts)==null);
+            FactIssue.require(units.putIfAbsent(facts.path("unitTest").asText(),facts)==null,"collision");
         }
-        require(!required||!units.isEmpty()&&missing(code,requiredScenarios(deps)).isEmpty());
+        FactIssue.require(!required||!units.isEmpty()&&missing(code,requiredScenarios(deps)).isEmpty(),"coverage");
         return units;
     }
     static void verify(JsonNode doc,Map<String,JsonNode> units){
         units.forEach((path,f)->{
-            require(doc.path("files").path(path).equals(f.path("source")));
+            FactIssue.require(doc.path("files").path(path).equals(f.path("source")),"attach");
             for(var n:doc.path("nodes"))if("AUTOTEST".equals(n.path("kind").asText())&&path.equals(n.path("file").asText()))
                 if(!f.path("covered").isEmpty()){
                     var ids=new HashSet<String>();
@@ -112,13 +116,13 @@ final class DeveloperTests {
                     for(var id:f.path("covered"))all&=ids.contains(id.asText());
                     if(all)return;
                 }
-            throw ApiError.invalid("bpmn-assembly-object-facts");
+            throw FactIssue.error("attach");
         });
     }
     static String attach(ObjectMapper mapper,String raw,Map<String,JsonNode> units){
         if(units.isEmpty())return raw;
         var doc=(ObjectNode)BpmnReviewFeedback.parse(mapper,raw);
-        require(doc.path("files").isObject()&&doc.path("nodes").isArray());
+        FactIssue.require(doc.path("files").isObject()&&doc.path("nodes").isArray(),"attach");
         var files=doc.withObject("/files");
         var nodes=doc.withArray("nodes");
         var names=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
@@ -127,7 +131,7 @@ final class DeveloperTests {
         nodes.forEach(n->ids.add(n.path("id").asText()));
         units.forEach((path,f)->{
             String id="DEV_TEST_"+Workflow.hash(path).substring(0,20).toUpperCase(Locale.ROOT);
-            require(names.add(path)&&ids.add(id));
+            FactIssue.require(names.add(path)&&ids.add(id),"collision");
             files.put(path,f.path("source").asText());
             var node=nodes.addObject().put("kind","AUTOTEST").put("file",path).put("id",id)
                 .put("title",path.substring(path.lastIndexOf('/')+1));

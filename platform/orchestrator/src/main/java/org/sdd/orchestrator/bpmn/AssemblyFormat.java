@@ -67,6 +67,8 @@ final class AssemblyFormat {
             }
         }
         if(code==null)return "";
+        if("bpmn-assembly-object-facts".equals(code))return "В этой попытке точное поле не записано. При повторе агент получит правила для текущего этапа и сохранённых объектов.";
+        if(FactIssue.matches(code))return FactIssue.hint(code);
         if(code.equals("bpmn-assembly-object-format"))return "Проверь files (путь → текст), chunks (file, text, last), sections для JSON. Не повторяй закрытые файлы. Верни одну порцию с логическим done.";
         if(code.equals("bpmn-assembly-object-piece"))return RULES.get("piece");
         if(code.equals("bpmn-assembly-object-end"))return RULES.get("done");

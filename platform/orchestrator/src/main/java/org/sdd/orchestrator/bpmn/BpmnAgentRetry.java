@@ -62,7 +62,7 @@ public final class BpmnAgentRetry {
         String code=Objects.toString(w.failureCode(),"");
         if(!"AGENT".equals(w.kind())||!"UNKNOWN".equals(w.state())||w.attempts()!=limit(w,policy)||rebuilt(w.result()))return false;
         if(Set.of("collective.review","collective.integrate","agent.integrate","agent.rework").contains(w.operation())
-            &&(code.equals("bpmn-assembly-object-facts")||code.startsWith("bpmn-collective-reply-")||!BpmnAgentPatch.correction(code).isEmpty()
+            &&(FactIssue.matches(code)||code.startsWith("bpmn-collective-reply-")||!BpmnAgentPatch.correction(code).isEmpty()
                ||"bpmn-collective-resolution-unproven".equals(code)||BpmnAgentOutputBudget.oversized(code)))return true;
         return "agent.execute".equals(w.operation())&&(BpmnAgentOutputBudget.oversized(code)||code.startsWith("bpmn-assembly-object-")||Set.of("bpmn-assembly-invalid","bpmn-assembly-placeholder",
                 "bpmn-assembly-placeholder-empty","bpmn-assembly-placeholder-shape","bpmn-assembly-placeholder-length",
@@ -177,6 +177,7 @@ public final class BpmnAgentRetry {
             if(patch&&graph)guide+=" Пример изменения ожидаемого результата: nodes=[[\"~\",\"TEST_ID\",{\"then\":\"Ожидаемый результат\"}]]. Подставь реальный ID и результат.";
         }
         if(patch)guide+=" Если retryBase.typed=false, прочитай исходный пункт и передай полный набор полей его типа. Для типизированного пункта не повторяй неизменённые значения. Связи меняй только через add и drop.";
+        if("code".equals(stage))guide+=" "+DeveloperTests.GUIDE+" Сверь savedObjects. Продолжай с недостающих данных, не повторяй сохранённые файлы.";
         if("requirements".equals(stage))guide+=" Для конечных правил проверь полноту комбинаций и примеры.";
         return hint.replace(FACT_HINT,guide);
     }
@@ -191,7 +192,8 @@ public final class BpmnAgentRetry {
                 hints.add("Перечитай исходный файл. Для textEdits укажи уникальный before с соседними строками без пересечений. Не передавай существующий файл через chunks.");
                 continue;
             }
-            if(code.equals("bpmn-assembly-object-facts")){
+            if(FactIssue.matches(code)){
+                if(!FactIssue.hint(code).isEmpty())hints.add(AssemblyFormat.hint(code));
                 hints.add(FACT_HINT);
                 continue;
             }

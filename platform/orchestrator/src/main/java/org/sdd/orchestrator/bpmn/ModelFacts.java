@@ -26,25 +26,38 @@ final class ModelFacts {
             default->kind;
         };
     }
-    private static void require(boolean valid){if(!valid)throw ApiError.invalid("bpmn-assembly-object-facts");}
+    // Transport only. Do not repair persisted data, conflicting values, edits or code.
+    static void normalizeNew(ObjectNode node){
+        if(!(node.get("facts") instanceof ObjectNode facts)||node.has("set"))return;
+        if(facts.size()==1&&facts.get("facts") instanceof ObjectNode inner){
+            node.set("facts",inner);facts=inner;
+        }
+        if("IMPLEMENTATION".equals(node.path("kind").asText())&&facts.path("file").isTextual()
+            &&(!node.has("file")||node.get("file").equals(facts.get("file"))))node.set("file",facts.remove("file"));
+        if(node.has("statement")&&node.path("statement").isTextual()&&node.path("statement").asText().isBlank())node.remove("statement");
+    }
     static String render(String kind,JsonNode facts){
-        if("IMPLEMENTATION".equals(kind)&&facts.has("unitTest"))return DeveloperTests.encode(facts);
+        if("IMPLEMENTATION".equals(kind)&&(facts.has("unitTest")||facts.has("source")||facts.has("scenario")))
+            return DeveloperTests.encode(facts);
         if(kind.equals("CRITERION")&&facts.has("rule")){
             String rule=facts.path("rule").asText();
-            require(facts.size()==2&&ModelProgram.executable(rule)&&facts.path("spec").isObject());
+            FactIssue.require(facts.size()==2&&ModelProgram.executable(rule)&&facts.path("spec").isObject(),"rule");
             String spec=TeamObjectMemory.canonical(facts.path("spec"));
-            require(spec.length()<=1170);
-            try{ModelProgram.compile(rule,spec);}catch(ApiError malformed){throw ApiError.invalid("bpmn-assembly-object-facts");}
+            FactIssue.require(spec.length()<=1170,"specsize");
+            try{ModelProgram.compile(rule,spec);}catch(ApiError malformed){throw FactIssue.error("spec");}
             return "RULE/1 "+rule+" "+spec;
         }
         var fields=SCHEMA.path(type(kind));
-        require(fields.isObject()&&facts.isObject()&&facts.size()==fields.size());
+        FactIssue.require(fields.isObject(),"kind");
+        FactIssue.require(facts.isObject(),"shape");
+        for(var key:fields.properties())if(!facts.has(key.getKey()))throw FactIssue.error("missing-"+key.getKey());
+        if(facts.size()!=fields.size())throw FactIssue.error("extra-"+type(kind).toLowerCase(Locale.ROOT));
         var lines=new StringJoiner("\n");
         fields.fields().forEachRemaining(e->{
             String key=e.getKey(),v=facts.path(key).asText("");
-            require(facts.path(key).isTextual()&&!v.isBlank()&&v.strip().equals(v)&&v.length()<=480&&
-                v.chars().noneMatch(Character::isISOControl));
-            require(switch(key){
+            FactIssue.require(facts.path(key).isTextual()&&!v.isBlank()&&v.strip().equals(v)&&v.length()<=480&&
+                v.chars().noneMatch(Character::isISOControl),"text-"+key);
+            FactIssue.require(switch(key){
                 case "method"->v.matches("GET|POST|PUT|PATCH|DELETE");
                 case "path"->v.matches("/[a-zA-Z0-9_./-]*")&&!v.contains("..");
                 case "status"->v.matches("2[0-9]{2}");
@@ -56,15 +69,15 @@ final class ModelFacts {
                 case "request","response"->v.matches("[A-Za-z][A-Za-z0-9_]{0,47}|-");
                 case "operation"->!kind.equals("API")||v.matches("[A-Za-z][A-Za-z0-9_]{0,63}");
                 default->true;
-            });
+            },"value-"+key);
             lines.add(e.getValue().asText()+" · "+v);
         });
-        if(kind.equals("DATA")&&facts.path("key").asBoolean())require(facts.path("required").asBoolean());
+        if(kind.equals("DATA")&&facts.path("key").asBoolean())FactIssue.require(facts.path("required").asBoolean(),"required");
         if(kind.equals("API")){
-            if(Set.of("GET","DELETE").contains(facts.path("method").asText()))require("-".equals(facts.path("request").asText()));
-            if("204".equals(facts.path("status").asText()))require("-".equals(facts.path("response").asText()));
+            if(Set.of("GET","DELETE").contains(facts.path("method").asText()))FactIssue.require("-".equals(facts.path("request").asText()),"request");
+            if("204".equals(facts.path("status").asText()))FactIssue.require("-".equals(facts.path("response").asText()),"response");
         }
-        require(lines.length()<=1200);
+        FactIssue.require(lines.length()<=1200,"length");
         return lines.toString();
     }
     static ObjectNode parse(String kind,String text){
@@ -122,11 +135,11 @@ final class ModelFacts {
 
     static void materialize(ObjectNode node){
         if(!node.has("facts"))return;
-        require(!node.has("statement")&&!node.has("set"));
+        FactIssue.require(!node.has("statement")&&!node.has("set"),"shape");
         var facts=node.remove("facts");
         String kind=node.path("kind").asText();
         node.put("statement",render(kind,facts));
-        if(kind.equals("INTERFACE"))require(facts.path("operation").equals(node.path("operationId")));
+        if(kind.equals("INTERFACE"))FactIssue.require(facts.path("operation").equals(node.path("operationId")),"operation");
     }
     static String instruction(String stage){return instruction(stage,false,false);}
     static String instruction(String stage,boolean graph,boolean patch){

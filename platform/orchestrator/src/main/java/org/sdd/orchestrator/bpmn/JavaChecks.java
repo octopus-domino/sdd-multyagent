@@ -7,7 +7,7 @@ import java.net.URI;
 import java.util.*;
 import javax.tools.*;
 import org.sdd.common.ApiError;
-import static org.sdd.orchestrator.bpmn.DeveloperTests.require;
+
 
 /** Parse only. No class loading, annotation processing, compilation or execution of proposed files. */
 final class JavaChecks {
@@ -27,9 +27,12 @@ final class JavaChecks {
         try(var manager=compiler.getStandardFileManager(errors,Locale.ROOT,null)){
             var task=(JavacTask)compiler.getTask(null,manager,errors,List.of("-proc:none"),null,List.of(input));
             var unit=task.parse().iterator().next();
-            require(errors.getDiagnostics().stream().noneMatch(d->d.getKind()==Diagnostic.Kind.ERROR));
+            for(var d:errors.getDiagnostics())if(d.getKind()==Diagnostic.Kind.ERROR){
+                long line=d.getLineNumber();
+                throw FactIssue.error(line>0?"java-line-"+line:"java");
+            }
             return unit.getTypeDecls().stream().filter(ClassTree.class::isInstance).map(ClassTree.class::cast).toList();
-        }catch(java.io.IOException|StackOverflowError failure){throw ApiError.invalid("bpmn-assembly-object-facts");}
+        }catch(java.io.IOException|StackOverflowError failure){throw FactIssue.error("java");}
     }
     static void inspect(String source,Map<String,Integer> findings){
         for(String line:source.split("\\R")){
@@ -131,7 +134,7 @@ final class JavaChecks {
                 }else if(args.size()>=2){
                     ok=!args.get(0).toString().equals(args.get(1).toString())&&(actual(args.get(0))||actual(args.get(1)));
                 }
-                require(ok);
+                FactIssue.require(ok,"assert");
                 checked=true;
             }
             return super.visitMethodInvocation(call,v);
@@ -152,26 +155,30 @@ final class JavaChecks {
     }
     private static Set<String> check(String source,String name,String target){
         var methods=new TreeSet<String>();
+        boolean found=false;
         for(var type:parse(source)){
             if(!type.getSimpleName().contentEquals(name))continue;
-            require(!annotation(type.getModifiers(),"Disabled")&&!type.getModifiers().getFlags().contains(javax.lang.model.element.Modifier.ABSTRACT));
+            found=true;
+            FactIssue.require(!annotation(type.getModifiers(),"Disabled")&&!type.getModifiers().getFlags().contains(javax.lang.model.element.Modifier.ABSTRACT),"disabled");
             boolean mvc=target==null||type.getModifiers().getAnnotations().stream()
                 .anyMatch(a->a.getAnnotationType().toString().endsWith("WebMvcTest")&&a.toString().contains(target+".class"))
                 ||type.toString().contains("standaloneSetup(new "+target+"(");
             for(var member:type.getMembers()){
                 if(!(member instanceof MethodTree m)||!annotation(m.getModifiers(),"Test"))continue;
-                require(m.getBody()!=null&&m.getReturnType()!=null&&!annotation(m.getModifiers(),"Disabled")&&"void".equals(m.getReturnType().toString())
-                    &&Collections.disjoint(m.getModifiers().getFlags(),Set.of(javax.lang.model.element.Modifier.PRIVATE,javax.lang.model.element.Modifier.STATIC)));
+                FactIssue.require(m.getBody()!=null&&m.getReturnType()!=null&&!annotation(m.getModifiers(),"Disabled")&&"void".equals(m.getReturnType().toString())
+                    &&Collections.disjoint(m.getModifiers().getFlags(),Set.of(javax.lang.model.element.Modifier.PRIVATE,javax.lang.model.element.Modifier.STATIC)),"method");
                 var flow=new Flow(target);
                 for(var field:type.getMembers())if(field instanceof VariableTree f){
                     flow.variable(f);
                     if(mvc&&f.getType().toString().endsWith("MockMvc"))flow.receivers.add(f.getName().toString());
                 }
                 flow.scan(m.getBody(),null);
-                require(flow.checked&&methods.add(m.getName().toString()));
+                FactIssue.require(flow.checked,"assert");
+                FactIssue.require(methods.add(m.getName().toString()),"duplicate");
             }
         }
-        require(!methods.isEmpty());
+        FactIssue.require(found,"class");
+        FactIssue.require(!methods.isEmpty(),"test");
         return methods;
     }
 }
