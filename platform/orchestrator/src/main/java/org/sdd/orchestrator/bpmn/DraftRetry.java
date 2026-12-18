@@ -199,6 +199,27 @@ final class DraftRetry {
         }
     }
 
+    // Normalize before checkpointing so the next call sees only effective changes.
+    boolean prepare(ObjectNode node){
+        if(!(node.get("set") instanceof ObjectNode fields)||fields.isEmpty()||
+            node.size()!=(node.has("op")?3:2)||!"UPDATE".equals(node.path("op").asText("UPDATE")))return true;
+        String id=node.path("id").asText();
+        for(var prior:base.path("nodes")){
+            if(!id.equals(prior.path("id").asText())||locks.nodes().containsKey(id))continue;
+            failedTarget=null;
+            try{
+                var clean=NodeIntent.compile((ObjectNode)prior,fields);
+                if(clean.isEmpty())return false;
+                node.set("set",clean);
+            }catch(ApiError bad){
+                if(FactIssue.matches(bad.code()))failedTarget=id;
+                throw bad;
+            }
+            break;
+        }
+        return true;
+    }
+
     private String failedTarget;
     String failedTarget(){return failedTarget;}
     void validate(ObjectNode state,String id,JsonNode node){
@@ -206,7 +227,7 @@ final class DraftRetry {
         try{checkNode.apply(node);}
         catch(ApiError bad){
             // Reflect only a known ID from the signed base, never a model-supplied key or value.
-            if("bpmn-agent-patch-node-delta".equals(bad.code())&&!locks.nodes().containsKey(id))
+            if((FactIssue.matches(bad.code())||"bpmn-agent-patch-node-delta".equals(bad.code()))&&!locks.nodes().containsKey(id))
                 for(var prior:base.path("nodes"))if(id.equals(prior.path("id").asText())){failedTarget=id;break;}
             throw bad;
         }

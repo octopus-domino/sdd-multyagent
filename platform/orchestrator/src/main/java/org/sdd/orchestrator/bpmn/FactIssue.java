@@ -40,6 +40,8 @@ final class FactIssue {
         return switch(key){
             case "task"->"Укажи artifactType работы и соответствующую ему роль исполнителя";
             case "title"->"Нужен непустой title узла до 200 символов";
+            case "mixedlinks"->"Передай только итоговый список links без add и drop";
+            case "mixedfacts"->"Передай изменённые поля в facts без delta и statement";
             case "refs"->"Проверь links. Используй уникальные ID из разрешённых источников и обязательные связи этапа";
             case "repair"->"Для исправления нужен ID отклонённого объекта. Сохрани остальные объекты и ранее принятые файлы";
             case "kind"->"Укажи допустимый kind текущего этапа";

@@ -15,7 +15,7 @@ final class GraphExchange {
         if("code".equals(stage))out.append(" "+DeveloperTests.GUIDE);
         if("requirements".equals(stage))out.append(" Для полностью заданных конечных правил CRITERION используй facts={rule:TABLE,spec:{fields,domains,rows,examples}} или {rule:MACHINE,spec:{initial,states,events,rows,examples}}. rows — все комбинации строковых входов с результатом в конце. Минимум один независимый пример. До 1170 символов. Не додумывай недостающие варианты.");
         if(patch){
-            out.append(" PATCH: [\"~\",id,{изменённые поля facts},{title?,add?:[ID],drop?:[ID]}?] или [\"-\",id] при явном разрешении человека на DOCUMENT и ID. Одна строка на ID. Не повторяй неизменённое. Зависимости снимка через read_object(stage=impact,id=этап/ID).");
+            out.append(" PATCH: [\"~\",id,{изменённые поля facts},{title?,links?:[ID]}?] или [\"-\",id] при явном разрешении человека на DOCUMENT и ID. Одна строка на ID. Не повторяй неизменённое. Зависимости снимка через read_object(stage=impact,id=этап/ID).");
             if(stage.equals("requirements"))out.append(" Для spec используй {spec:{rows:[[входы...,старый,новый]],examples:[[входы...,старый,новый]]}}. Обновляй только затронутые примеры.");
             if(stage.equals("code"))out.append(" UNIT/1 source меняй по уникальным фрагментам: {source:[[до,после]]}.");
         }
@@ -69,7 +69,7 @@ final class GraphExchange {
                     if(r.size()==4){
                         FactIssue.require(r.get(3).isObject(),"patch");
                         r.get(3).fields().forEachRemaining(e->{
-                            FactIssue.require(Set.of("title","add","drop").contains(e.getKey()),"patch");
+                            FactIssue.require(Set.of("title","links","add","drop").contains(e.getKey()),"patch");
                             set.set(e.getKey(),e.getValue());
                         });
                     }

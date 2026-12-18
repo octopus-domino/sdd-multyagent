@@ -463,4 +463,69 @@ class DraftRetryTest {
         assertTrue(hint.contains("chunks[1]")&&hint.contains("last"));
         assertTrue(BpmnAgentRetry.correction(BpmnAgentRetry.restore(work,policy,"operator",2)).contains(hint));
     }
+    @Test void resumeOneBatchAndCompileDesiredLinksWithoutLosingDecisions()throws Exception{
+        var cache=(ObjectNode)json.readTree(store.raw);
+        cache.put("filled",1).put("total",2);
+        store.raw=cache.toString();
+        var result=run("automated-tests",true,(r,o,w)->answer("""
+            {"nodes":[["~","TEST_SUM",{"given":"2 and 3","when":"add","then":"5"},{"links":["SCN_NEW"]}]],
+             "resolutions":[{"id":"qa-1","status":"APPLIED","rationale":"corrected"}],"done":true}
+            """));
+        assertEquals(1,result.resumed());
+        var applied=ModelResponseProcessor.patch(json,result.content(),base.toString(),scope,locks,"automated-tests",issues);
+        var doc=json.readTree(applied.patch().content());
+        assertEquals(json.readTree("[\"SCN_NEW\"]"),doc.at("/nodes/0/links"));
+        assertEquals("5",ModelFacts.project(doc.at("/nodes/0")).at("/facts/then").asText());
+        assertEquals("division",doc.at("/nodes/1/title").asText());
+        assertTrue(doc.path("files").path("src/test.java").asText().contains("retained"));
+        assertEquals(2,applied.resolutions().size());
+    }
+
+    @Test void desiredFieldsAndLinksAreIndependentAndFailClosed()throws Exception{
+        var prior=(ObjectNode)base.at("/nodes/0");
+        var set=json.createObjectNode();
+        set.putObject("facts").put("then","5").put("when","add");
+        assertEquals(json.readTree("{\"delta\":{\"then\":\"5\"}}"),NodeIntent.compile(prior,set));
+        set.putArray("links");
+        assertEquals("SCN_ONE",NodeIntent.compile(prior,set).at("/drop/0").asText());
+        set.withArray("links").add("SCN_ONE");
+        assertFalse(NodeIntent.compile(prior,set).has("drop"));
+        set.putArray("drop");
+        assertEquals("bpmn-assembly-object-format-fact-mixedlinks",assertThrows(ApiError.class,()->NodeIntent.compile(prior,set)).code());
+        set.remove("drop");
+        for(String bad:List.of("SCN_ONE","TEST_SUM","bad")){
+            set.putArray("links").add("SCN_ONE").add(bad);
+            assertThrows(ApiError.class,()->NodeIntent.compile(prior,set));
+        }
+        assertEquals("SCN_ONE",prior.at("/links/0").asText());
+    }
+
+    @Test void desiredDeveloperTestBecomesOnlyAnAnchoredChange(){
+        var original=json.createObjectNode().put("kind","IMPLEMENTATION");
+        String source="class SumTest { @Test void sum(){assertEquals(3,Sum.add(2,2));} }";
+        original.putObject("facts").put("unitTest","src/test/java/SumTest.java").put("scenario","SCN_SUM").put("source",source);
+        ModelFacts.materialize(original);
+        var set=json.createObjectNode();
+        var next=source.replace("Equals(3","Equals(4");
+        set.putObject("facts").put("scenario","SCN_SUM").put("source",next);
+        var delta=NodeIntent.compile(original,set);
+        assertEquals("3",delta.at("/delta/source/0/0").asText());
+        var changed=original.deepCopy();
+        GraphExchange.merge(original,changed,delta);
+        assertEquals(next,ModelFacts.project(changed).at("/facts/source").asText());
+        assertEquals(source,ModelFacts.project(original).at("/facts/source").asText());
+    }
+
+    @Test void desiredRuleMatchesInputsAndRejectsDomainChanges()throws Exception{
+        var original=json.createObjectNode().put("kind","CRITERION");
+        original.putObject("facts").put("rule","TABLE").set("spec",json.readTree(ProductModelTest.TABLE));
+        ModelFacts.materialize(original);
+        var set=json.createObjectNode();
+        set.putObject("facts").set("spec",json.readTree(ProductModelTest.TABLE.replace("E01","E02")));
+        var changed=original.deepCopy();
+        GraphExchange.merge(original,changed,NodeIntent.compile(original,set));
+        assertEquals("E02",ModelFacts.project(changed).at("/facts/spec/rows/0/1").asText());
+        ((ObjectNode)set.at("/facts/spec")).remove("domains");
+        assertThrows(ApiError.class,()->NodeIntent.compile(original,set));
+    }
 }

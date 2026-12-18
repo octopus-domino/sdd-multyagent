@@ -62,7 +62,7 @@ final class ModelResponseProcessor {
         } catch(ApiError error) {
             if(!patch&&"bpmn-review-remarks-invalid".equals(error.code()))error=ApiError.invalid("bpmn-collective-reply-format");
             String code=error.code();
-            if(BpmnAgentPatch.correction(code).isEmpty()&&!code.startsWith("bpmn-collective-reply-")&&
+            if(!FactIssue.matches(code)&&BpmnAgentPatch.correction(code).isEmpty()&&!code.startsWith("bpmn-collective-reply-")&&
                 !Set.of("bpmn-collective-resolution-unproven","bpmn-agent-protected-human-content",
                     "bpmn-agent-assembled-artifact-limit").contains(code))throw error;
             throw new Rejected(error,raw,answer,expected);

@@ -30,7 +30,7 @@ public final class BpmnAgentPatch {
         Map.entry("node-relation","Неверная операция со связью. Проверь LINK или UNLINK и ID цели, отличной от исходного пункта."),
         Map.entry("node-link-state","Связь уже добавлена или уже отсутствует. Сверь links исходной редакции и передай только изменения."),
         Map.entry("node-set","Для изменения пункта нужны ID и непустой объект set. Не смешивай set с полями полного пункта."),
-        Map.entry("node-delta","Сверь исходную редакцию и retryBase при наличии. Не меняй file или links как facts. В add включай только новые связи, в drop только существующие. Не повторяй ID и не передавай пустую правку."),
+        Map.entry("node-delta","Сверь ключи facts с retryBase и исходной редакцией. Не меняй file. Передай итоговые links отдельно от facts. Не повторяй ID и не передавай пустую правку."),
         Map.entry("node-facts","Поля facts не соответствуют типу пункта. Проверь имена, значения и длину по схеме этого типа."),
         Map.entry("node-value","В set указано недопустимое поле или значение. Проверь непустой текст и заголовок до 200 символов."),
         Map.entry("node-duplicate","Один ID указан в нескольких правках. Объедини изменения пункта в одну операцию."),
@@ -81,14 +81,14 @@ public final class BpmnAgentPatch {
             При wholeDocument=false оставь fields пустым. writableTargets перечисляет цели до применения protectedHumanContent.
             fields: только изменённые title/summary/apiChange, если разрешено областью замечаний.
             nodes: для изменения текста существующего пункта передай {"id":"ID","set":{"statement":"новый текст"}}.
-            В set допустимы только изменённые statement и title (в MODEL/1 вместо statement обязателен facts). Новый пункт требует id, kind, title, links, statement (в MODEL/1 facts) и поля своего типа. В G/1 используй строки + и ~ по схеме G/1.
+            В set допустимы изменённые statement и title (в MODEL/1 вместо statement используй facts, связи передавай в set.links). Новый пункт требует id, kind, title, links, statement (в MODEL/1 facts) и поля своего типа. В G/1 используй строки + и ~ по схеме G/1.
             %s Сохрани корректность ссылок.
             Для адресного замечания изменяй только указанные пункты, связанные с ними критерии приёмки/ссылки, либо указанные файлы.
             Не затрагивай пункты, защищённые человеком. Для DOCUMENT исправляй только необходимое по замечаниям.
             Исходная User Story и принятые зависимости обязательны. Все неуказанные поля, узлы и файлы сервер сохранит автоматически.
             Не повторяй неизменённое содержимое. Не выдавай полную редакцию; не обрезай JSON. Лимит одного ответа — 16000 символов. %s
             """.formatted(objects?"Не удаляй файлы. Для существующих файлов используй textEdits или replacements.":"files: только изменённые или новые файлы, каждый целиком, не удаляй файлы.",
-                objects?"Новые длинные текстовые файлы передавай по частям через chunks.":"Большие значения передавай через $part.");
+                objects?"Новые длинные текстовые файлы передавай по частям через chunks.":"Большие значения передавай через $part.")+NodeIntent.GUIDE;
     }
     public static Applied apply(ObjectMapper mapper,String previous,String patch,BpmnReviewFeedback.Scope scope,
                                 BpmnArtifactProtection.Locks locks,String type){
@@ -150,17 +150,6 @@ public final class BpmnAgentPatch {
     private static ObjectNode effectiveDelta(ObjectNode original,ObjectNode set,boolean replaced){
         var clean=set.deepCopy();
         if(clean.has("statement")||clean.has("facts"))throw reject("node-delta");
-        if(clean.get("delta") instanceof ObjectNode edits){
-            var before=ModelFacts.parse(original.path("kind").asText(),original.path("statement").asText());
-            if(before!=null){
-                var keys=edits.fieldNames();
-                while(keys.hasNext()){
-                    String key=keys.next();
-                    if(edits.get(key).isTextual()&&edits.get(key).equals(before.get(key))&&!key.equals("source"))keys.remove();
-                }
-            }
-            if(edits.isEmpty())clean.remove("delta");
-        }
         var present=new HashSet<String>();
         original.path("links").forEach(ref->present.add(ref.asText()));
         var seen=new HashSet<String>();
@@ -176,45 +165,6 @@ public final class BpmnAgentPatch {
         }
         if(!replaced&&(clean.isEmpty()||clean.size()==1&&original.path("title").equals(clean.get("title"))))throw reject("node-delta");
         return clean;
-    }
-
-    // A strict subset of the original scalar facts can be applied as a delta.
-    // Source code, rule tables, unknown keys and mixed representations keep their original validation path.
-    private static ObjectNode normalizeSet(ObjectNode original,ObjectNode set){
-        if(set.has("statement")||set.has("facts")&&set.has("delta"))return set;
-        String column=set.has("facts")?"facts":"delta";
-        if(!(set.get(column) instanceof ObjectNode values)||values.isEmpty())return set;
-        String kind=original.path("kind").asText();
-        // Old clients may echo metadata next to the edited values. Strip only
-        // byte-equivalent echoes. A differing file or link set is never inferred.
-        var fields=values.deepCopy();
-        for(String key:List.of("id","kind","file","links","title"))
-            if(fields.has(key)&&fields.get(key).equals(original.get(key)))fields.remove(key);
-        if(fields.isEmpty())return set;
-        values=fields;
-        var prior=ModelFacts.parse(kind,original.path("statement").asText());
-        if(prior==null){
-            // A legacy statement has no typed base for a partial merge. Accept only a
-            // complete, schema-checked scalar replacement and preserve all metadata.
-            var schema=ModelFacts.SCHEMA.path(ModelFacts.type(kind));
-            var replacement=ModelFacts.canonicalKeys(kind,values);
-            if(!schema.isObject()||replacement.size()!=schema.size()||replacement.properties().stream()
-                .anyMatch(e->!schema.has(e.getKey())||!e.getValue().isTextual()))return set;
-            String source=original.path("statement").asText();
-            if(source.startsWith("RULE/1")||source.startsWith(DeveloperTests.PREFIX))return set;
-            var normalized=set.deepCopy();
-            normalized.remove(column);
-            normalized.set("facts",replacement);
-            return normalized;
-        }
-        if(prior.has("spec")||prior.has("source"))return set;
-        var canonical=ModelFacts.canonicalKeys(kind,values);
-        if(canonical.properties().stream().anyMatch(e->!prior.has(e.getKey())||!e.getValue().isTextual()))return set;
-        var normalized=set.deepCopy();
-        normalized.remove(column);
-        boolean partial=canonical.size()<prior.size()||set.has("add")||set.has("drop");
-        normalized.set(partial?"delta":column,canonical);
-        return normalized;
     }
 
     // Both checkpoint inspection and the final transaction use exactly the same node rules.
@@ -256,7 +206,8 @@ public final class BpmnAgentPatch {
                     !oldNodes.containsKey(id))throw reject(oldNodes.containsKey(id)?"node-set":"node-missing");
                 var original=(ObjectNode)oldNodes.get(id);
                 var updated=original.deepCopy();
-                fieldsToSet=normalizeSet(original,(ObjectNode)fieldsToSet);
+                fieldsToSet=NodeIntent.compile(original,(ObjectNode)fieldsToSet);
+                if(fieldsToSet.isEmpty())throw reject("node-delta");
                 if(fieldsToSet.has("delta")||fieldsToSet.has("add")||fieldsToSet.has("drop")){
                     try{
                         var relationEdit=((ObjectNode)fieldsToSet).deepCopy();
@@ -269,7 +220,10 @@ public final class BpmnAgentPatch {
                         }
                         var clean=effectiveDelta(original,relationEdit,replaced);
                         GraphExchange.merge(original,updated,clean);
-                    }catch(ApiError malformed){throw reject("node-delta");}
+                    }catch(ApiError malformed){
+                        if(FactIssue.matches(malformed.code())&&!malformed.code().endsWith("-fact-delta"))throw malformed;
+                        throw reject("node-delta");
+                    }
                 }
                 var entries=fieldsToSet.fields();
                 while(entries.hasNext()){

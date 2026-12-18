@@ -258,6 +258,10 @@ final class ObjectWorkspace {
                     ModelFacts.parse(item.path("kind").asText(),item.path("statement").asText())==null)
                     throw FactIssue.error("shape");
                 if(formal&&item.path("set").has("statement"))throw FactIssue.error("statement");
+                if(patch&&review!=null){
+                    var source=retry()!=null?retry():review.sourceContext;
+                    if(source!=null&&!source.prepare(item))continue;
+                }
             }
             if(key.equals("nodes")&&!(id.matches("[A-Z][A-Z0-9_]{2,63}")&&
                 (patch&&(node.path("set").isObject()||node.has("op"))||node.path("links").isArray()&&node.path("statement").isTextual())))throw ApiError.invalid("bpmn-assembly-object-node");
@@ -860,7 +864,7 @@ final class ObjectWorkspace {
             boolean done;
             try{done=workspace.finish(reply.text());}
             catch(ApiError error){
-                if("bpmn-agent-patch-node-delta".equals(error.code())&&workspace.retry()!=null&&workspace.retry().failedTarget()!=null)
+                if((FactIssue.matches(error.code())||"bpmn-agent-patch-node-delta".equals(error.code()))&&workspace.retry()!=null&&workspace.retry().failedTarget()!=null)
                     throw new ModelResponseProcessor.Rejected(error,reply.text(),null,List.of(),workspace.retry().failedTarget());
                 if(!workspace.formal||!FactIssue.matches(error.code()))throw error;
                 throw new ModelResponseProcessor.Rejected(error,reply.text(),null,List.of());

@@ -176,7 +176,7 @@ public final class BpmnAgentRetry {
             guide+=" Для "+switch(stage){case "contract-tests"->"CONTRACT_TEST";case "test-plan"->"SCENARIO";default->"AUTOTEST";}+" поля given, when, then — непустые строки без переносов, до 480 знаков каждая, вместе до 1000. file и links находятся вне facts.";
             if(patch&&graph)guide+=" Пример изменения ожидаемого результата: nodes=[[\"~\",\"TEST_ID\",{\"then\":\"Ожидаемый результат\"}]]. Подставь реальный ID и результат.";
         }
-        if(patch)guide+=" Если retryBase.typed=false, прочитай исходный пункт и передай полный набор полей его типа. Для типизированного пункта не повторяй неизменённые значения. Связи меняй только через add и drop.";
+        if(patch)guide+=" Если retryBase.typed=false, прочитай исходный пункт и передай полный набор полей его типа. Для типизированного пункта не повторяй неизменённые значения. Для изменения связей передай итоговый массив links отдельно от facts. Пропусти links, если связи не меняются.";
         if("code".equals(stage)&&hint.contains(AssemblyFormat.hint(FactIssue.error("assert").code())))
             guide+=" Для каждого @Test вызови именно класс из file. Пример формы: var actual = service.calculate(input); assertEquals(expected, actual.result()); Для MVC используй @WebMvcTest(Controller.class) и mvc.perform(request).andExpect(status().isOk()). Подставь фактический класс, вызов и ожидания. Не заменяй отрицательные проверки успешными. Не сравнивай константы.";
         if("code".equals(stage))guide+=" "+DeveloperTests.GUIDE+" Сверь savedObjects. Продолжай с недостающих данных, не повторяй сохранённые файлы.";
