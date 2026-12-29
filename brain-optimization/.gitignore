@@ -1,0 +1,17 @@
+local/
+results/
+logs/
+.env*
+*.local
+*.log
+*.jsonl
+*.csv
+*.gguf
+*.onnx
+*.npy
+*.tar.gz
+*.zip
+__pycache__/
+.venv/
+REPORT.md
+dashboard.html
